@@ -34,6 +34,9 @@ source ./clean-old-install.sh
 protected_name linux-image-6.1.0-50-cloud-amd64
 protected_name openssh-server
 protected_package systemd yes important
+protected_package tasksel-data yes important
+protected_package tasksel-data no required
+! protected_package tasksel-data no important
 target_package php8.2-mysql
 ! target_package docker-ce
 ! target_package python3
@@ -63,7 +66,9 @@ for package in autoconf automake autotools-dev binutils binutils-common \
     libssl-dev zlib1g-dev python3-dev python3.9-dev python3.13-dev \
     libpython3-dev libpython3.9-dev libpython3.13-dev mosquitto openvpn easy-rsa \
     exim4-config exim4-daemon-light sox libsox-fmt-alsa libsox-fmt-base \
-    libsox-fmt-mp3 libttspico-utils; do
+    libsox-fmt-mp3 libttspico-utils libsox3 libttspico0 libttspico-data \
+    libmosquitto1 lua5.1 read-edid qrencode xdg-user-dirs tasksel tasksel-data \
+    can-utils minicom lrzsz opensc opensc-pkcs11 pcscd libccid; do
     target_package "$package:arm64"
 done
 for package in gcc-10-base gcc-14-base libc6 libgcc-s1 libstdc++6 libssl1.1 \
@@ -82,6 +87,11 @@ done
                 'gcc-10-base:arm64|installed|no|optional\n'
                 'mosquitto|not-installed|no|optional\n'
                 'libsox-fmt-mp3:arm64|installed|no|optional\n'
+                'libmosquitto1:arm64|installed|no|optional\n'
+                'pcscd|installed|no|optional\n'
+                'tasksel|installed|no|optional\n'
+                'tasksel-data|installed|no|important\n'
+                'lua5.1|not-installed|no|optional\n'
                 'openvpn|config-files|no|optional\n'
                 'make|installed|no|required\n'
                 'docker-ce|installed|no|optional\n'
@@ -90,7 +100,7 @@ done
 source ./clean-old-install.sh
 EXTRA_PACKAGES=(missing-package old-plugin)
 collect_packages "$1"
-[[ ${PACKAGES[*]} == 'gcc-10:arm64 libsox-fmt-mp3:arm64 openvpn old-plugin' ]]
+[[ ${PACKAGES[*]} == 'gcc-10:arm64 libsox-fmt-mp3:arm64 libmosquitto1:arm64 pcscd tasksel tasksel-data openvpn old-plugin' ]]
 '''
             subprocess.run(['bash', '-e', '-c', script, 'test', str(inventory)], cwd=ROOT, check=True)
 

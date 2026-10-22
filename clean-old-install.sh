@@ -1,6 +1,6 @@
 #!/bin/bash
 # Purge d'une installation NATIVE sur une machine DEDIEE, Debian 11/12/13.
-# Version 2.3 - 2026-10-22. Aucune sauvegarde n'est creee.
+# Version 2.4 - 2026-10-22. Aucune sauvegarde n'est creee.
 # Sources : jeedom/core/master/install/install.sh et resources/install_nodejs.sh.
 # Limites : pas de remise a zero de Debian, pas d'effacement securise du disque,
 # pas de suppression des sauvegardes distantes ni d'une BDD distante.
@@ -35,7 +35,8 @@ Sans option : apercu uniquement, aucune modification de la machine.
 MACHINE DEDIEE UNIQUEMENT : tout /var/www et toutes les BDD MySQL/MariaDB
 locales sont supprimes, ainsi que PHP, Apache et Node.js.
 Les paquets applicatifs, outils de compilation, Mosquitto, OpenVPN, Easy-RSA,
-Exim et outils audio sont purges s'ils sont presents. Un paquet absent est ignore.
+Exim, outils audio/Lua/serie/CAN et cartes a puce sont purges s'ils sont presents.
+Un paquet absent est ignore.
 Puis apt-get autoremove retire les dependances orphelines.
 Les paquets systeme proteges sont conserves.
 Les fichiers de sauvegarde Jeedom reconnaissables sont recherches dans
@@ -66,11 +67,19 @@ target_package() {
         autoconf|automake|autotools-dev|binutils|binutils-common|binutils-*-linux-gnu|gcc|gcc-[0-9]|gcc-[0-9][0-9]|cpp|cpp-[0-9]|cpp-[0-9][0-9]|make|m4|cargo|rustc|rust-gdb|libstd-rust-dev|gdb|libc6-dbg|libc-devtools|dpkg-dev|fakeroot|pkg-config|libtool|libtool-bin|manpages-dev) return 0 ;;
         libc6-dev|libc-dev-bin|libcrypt-dev|libgcc-[0-9]*-dev|linux-libc-dev|libcurl4-openssl-dev|libexpat1-dev|libffi-dev|libjansson-dev|libjson-c-dev|libltdl-dev|liblua5.1-0-dev|libmosquitto-dev|libpaho-mqtt-dev|libncurses-dev|libncurses5-dev|libnsl-dev|libtirpc-dev|libreadline-dev|libssl-dev|zlib1g-dev|python3-dev|python3.[0-9]*-dev|libpython3-dev|libpython3.[0-9]*-dev) return 0 ;;
         mosquitto|openvpn|easy-rsa|exim4-config|exim4-daemon-light|sox|libsox-fmt-*|libttspico-utils) return 0 ;;
+        libsox3|libttspico0|libttspico-data|libmosquitto1|lua5.1|read-edid|qrencode|xdg-user-dirs|tasksel|tasksel-data|can-utils|minicom|lrzsz|opensc|opensc-pkcs11|pcscd|libccid) return 0 ;;
     esac
     return 1
 }
 
 protected_package() {
+    # Tasksel sert a l'installation ; ses anciennes priorites ne doivent pas
+    # bloquer le nettoyage (Debian #1055016). Essential/required restent proteges.
+    case "${1%%:*}" in
+        tasksel|tasksel-data)
+            [[ $2 == yes || $3 == required ]] && return 0
+            return 1 ;;
+    esac
     [[ $2 == yes || $3 == required || $3 == important ]] || protected_name "$1"
 }
 

@@ -28,8 +28,16 @@ La liste inclut aussi les compilateurs et bibliothèques de développement de
 l'hôte, Mosquitto, OpenVPN, Easy-RSA, `exim4-config`, `exim4-daemon-light`, SoX,
 ses paquets `libsox-fmt-*` et `libttspico-utils`. Les familles versionnées sont
 résolues à partir de l'inventaire local : aucun motif générique n'est transmis
-à APT. Les bibliothèques d'exécution et les composants réseau/matériels ne sont
-pas ciblés par cette extension.
+à APT.
+
+Le nettoyage cible également les restes `libsox3`, `libttspico0`,
+`libttspico-data`, `libmosquitto1`, ainsi que `lua5.1`, `read-edid`, `qrencode`,
+`xdg-user-dirs`, `tasksel`, `tasksel-data`, `can-utils`, `minicom`, `lrzsz`,
+`opensc`, `opensc-pkcs11`, `pcscd` et `libccid`. Ces outils et bibliothèques
+de l'hôte sont retirés même s'ils ont été installés manuellement ; cela inclut
+les outils série/CAN et la prise en charge des lecteurs de cartes à puce.
+L'ancienne priorité « important » de Tasksel ne bloque pas sa suppression ;
+les protections `Essential` et `required` restent appliquées.
 
 Les options répétables `--extra-path` et `--extra-package` permettent de couvrir
 une ancienne installation personnalisée ; le plan reste contrôlé avant purge.
