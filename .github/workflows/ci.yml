@@ -39,6 +39,8 @@ jobs:
         run: test -z "$(gofmt -l cmd internal)"
       - name: Vet
         run: go vet ./...
+      - name: Release orchestration tests
+        run: python3 .github/tests/test_release.py
       - name: Tests with race detector
         run: go test -race -count=1 -timeout=90s ./...
       - name: Build static Linux archive and checksum

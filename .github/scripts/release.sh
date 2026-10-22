@@ -5,7 +5,9 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
   echo 'Invalid release VERSION' >&2; exit 2
 fi
 tag="v$version"
-existing_draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+if ! existing_draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+  existing_draft=''
+fi
 if [[ "$existing_draft" = false ]]; then
   echo "$tag is already published; bump VERSION to publish another release."
   exit 0
@@ -17,7 +19,16 @@ test -s dist/jeego_linux_amd64.tar.gz
 test -s dist/jeego_linux_arm64.tar.gz
 
 # A tag created outside this workflow must identify the tested commit.
-tag_object="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | [.type,.sha] | @tsv' 2>/dev/null || true)"
+tag_error="$(mktemp)"
+trap 'rm -f "$tag_error"' EXIT
+if ! tag_object="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | [.type,.sha] | @tsv' 2>"$tag_error")"; then
+  if ! grep -q '(HTTP 404)' "$tag_error"; then
+    cat "$tag_error" >&2
+    exit 1
+  fi
+  # gh api can print a JSON error body on stdout despite returning nonzero.
+  tag_object=''
+fi
 if [[ -n "$tag_object" ]]; then
   read -r tag_type tag_commit <<<"$tag_object"
   if [[ "$tag_type" = tag ]]; then
