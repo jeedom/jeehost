@@ -326,22 +326,7 @@ func TestFileRollbackDoesNotOverwriteExternalChanges(t *testing.T) {
 		}
 	}
 }
-func TestWiFiSecretsAndLunaGating(t *testing.T) {
-	m, f := fixture(t)
-	if m.Luna() {
-		t.Fatal("generic host detected as Luna")
-	}
-	if _, e := m.Scan(context.Background(), "eth0"); e == nil || len(f.calls) > 0 {
-		t.Fatal("non-Luna scan executed", e)
-	}
-	writeFixture(t, m, "/etc/hostname", "JeedomLuna")
-	if m.Luna() {
-		t.Fatal("hostname is not hardware identity")
-	}
-	writeFixture(t, m, "/proc/device-tree/model", "Jeedom Luna\x00")
-	if !m.Luna() {
-		t.Fatal("Luna model not detected")
-	}
+func TestWiFiSecrets(t *testing.T) {
 	id, _ := newID()
 	p := &Pending{ID: id, Interface: "wlan0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Minute), Phase: "applying", Candidate: "jeego-" + id}
 	r := Request{Interface: "wlan0", Action: "connect", SSID: "a:b\\ c", Security: "wpa-psk", Password: "my secret\\word"}
@@ -363,7 +348,7 @@ func TestWiFiSecretsAndLunaGating(t *testing.T) {
 }
 func TestPhysicalAndAmbiguousManagerRejected(t *testing.T) {
 	m, f := fixture(t)
-	if m.physical("docker0") || m.physical("../eth0") {
+	if m.supportedInterface("docker0") || m.supportedInterface("../eth0") {
 		t.Fatal("virtual/invalid interface accepted")
 	}
 	writeFixture(t, m, "/etc/network/interfaces", "auto eth0\niface eth0 inet dhcp\n")
@@ -421,5 +406,114 @@ func TestIfupdownRuntimeAndRollbackIncludeUnchangedIPv6(t *testing.T) {
 		if !strings.Contains(c, "address 2001:db8::2/64") {
 			t.Fatal("IPv6 not restored", c)
 		}
+	}
+}
+
+func TestWiFiWithoutHardwareModelAndSharedRadio(t *testing.T) {
+	m, f := fixture(t)
+	for _, name := range []string{"wlan0", "wlan1"} {
+		for _, dir := range []string{"device", "wireless"} {
+			if err := os.MkdirAll(m.path("/sys/class/net/"+name+"/"+dir), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	radio := m.path("/sys/devices/wifi/ieee80211/phy0")
+	if err := os.MkdirAll(radio, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"wlan0", "wlan1"} {
+		if err := os.Symlink(radio, m.path("/sys/class/net/"+name+"/phy80211")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+		s := strings.Join(args, " ")
+		if strings.Contains(s, "GENERAL.CON-UUID") && strings.Contains(s, "wlan") {
+			return "--", nil
+		}
+		if strings.Contains(s, "IN-USE,SSID,SIGNAL,SECURITY") {
+			return "*:Maison:82:WPA2", nil
+		}
+		return f.run(ctx, name, args...)
+	}
+	// Neither a hostname, a Jeedom package nor a factory/model marker is needed.
+	for _, name := range []string{"wlan0", "wlan1"} {
+		if err := m.CheckTarget(Request{Interface: name, Action: "connect"}); err != nil {
+			t.Fatal(err)
+		}
+		aps, err := m.Scan(context.Background(), name)
+		if err != nil || len(aps) != 1 || aps[0].SSID != "Maison" {
+			t.Fatal(name, aps, err)
+		}
+	}
+	// wlan1 remains configurable with phy80211 alone (no legacy WEXT sysfs).
+	if err := os.Remove(m.path("/sys/class/net/wlan1/wireless")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CheckTarget(Request{Interface: "wlan1", Action: "connect"}); err != nil {
+		t.Fatal(err)
+	}
+	report := m.Inspect(context.Background())
+	radios := map[string]string{}
+	for _, i := range report.Interfaces {
+		if i.Wireless {
+			if i.Reason != "" {
+				t.Fatal(i)
+			}
+			radios[i.Name] = i.Radio
+		}
+	}
+	if len(radios) != 2 || radios["wlan0"] != "phy0" || radios["wlan1"] != "phy0" {
+		t.Fatal(radios)
+	}
+	if err := m.CheckTarget(Request{Interface: "eth0", Action: "connect"}); err == nil {
+		t.Fatal("Ethernet accepted as Wi-Fi")
+	}
+	request := Request{Interface: "wlan0", Action: "connect", SSID: "Maison", Security: "wpa-psk", Password: "correct-password"}
+	if _, err := m.Tasks.Start(context.Background(), "network-change", m.Work(request)); err != nil {
+		t.Fatal(err)
+	}
+	pending := waitPending(t, m)
+	if err := m.Confirm(pending.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	m.Tasks.Wait()
+	profile := "/etc/NetworkManager/system-connections/jeego-" + pending.ID + ".nmconnection"
+	info, err := os.Stat(m.path(profile))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+	if !strings.Contains(m.read(profile), "psk=correct-password") {
+		t.Fatal("Wi-Fi profile was not persisted")
+	}
+	for _, call := range f.calls {
+		if strings.Contains(call, "correct-password") {
+			t.Fatal("password passed as process argument")
+		}
+	}
+}
+
+func TestWiFiDisconnectOnGenericHost(t *testing.T) {
+	m, f := fixture(t)
+	m.Timeout = 20 * time.Millisecond
+	for _, dir := range []string{"device", "wireless"} {
+		if err := os.MkdirAll(m.path("/sys/class/net/wlan0/"+dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "GENERAL.DEVICES") {
+			return "wlan0", nil
+		}
+		return f.run(ctx, name, args...)
+	}
+	_, err := m.Tasks.Run(context.Background(), "network-change", m.Work(Request{Interface: "wlan0", Action: "disconnect"}))
+	if err == nil || !strings.Contains(err.Error(), "rétablie") {
+		t.Fatal(err)
+	}
+	calls := strings.Join(f.calls, "\n")
+	if !strings.Contains(calls, "device disconnect wlan0") || !strings.Contains(calls, "connection up uuid "+oldUUID+" ifname wlan0") {
+		t.Fatal(calls)
 	}
 }

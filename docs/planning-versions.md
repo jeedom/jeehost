@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **2.0** — 22 octobre 2026.
+Version du document : **2.1** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -12,7 +12,7 @@ matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; 
 réels reste à compléter. La 0.4 implémente la maintenance de l’image et de l’hôte ;
 sa qualification réelle reste à compléter. La 0.5 implémente le reset confirmé et sa
 reprise ; sa qualification matérielle reste à compléter. Les jalons suivants restent à développer.
-La 0.6 implémente la configuration IPv4 et le Wi-Fi Luna avec retour automatique.
+La 0.6 implémente la configuration IPv4 et le Wi-Fi de l’hôte avec retour automatique.
 Les adaptateurs ont des restrictions documentées ; leur qualification réelle et
 la stabilisation de l’ensemble restent à compléter.
 La 0.7 ajoutera le téléchargement des sauvegardes Jeedom locales existantes
@@ -33,7 +33,7 @@ notamment pour Debian 11 et arm64.
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | Implémenté — tests code/web, qualification réelle et mesures à compléter |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | Implémenté — tests code/web, qualification matérielle à compléter |
-| 6 | `0.6.0` | IP fixe/DHCP, Wi-Fi Luna, qualification et stabilisation. | `0.5.0`. | Implémenté — qualification réelle réseau et Luna à compléter |
+| 6 | `0.6.0` | IP fixe/DHCP, Wi-Fi de l’hôte, qualification et stabilisation. | `0.5.0`. | Implémenté — qualification réelle réseau et Wi-Fi à compléter |
 | 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0`. | À faire |
 | 8 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.7.0` et recette bêta complète. | À faire |
 | 9 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
@@ -211,7 +211,7 @@ de conteneurs n'écrit simultanément dans le même stockage MariaDB.
 Exigences principales : `RESET-01`, `JOB-01`, `DATA-01`.
 Recette principale : `REC-13`, `REC-14`, `REC-15`, `REC-16`.
 
-### 0.6.0 — Configuration IP, Wi-Fi Luna et stabilisation
+### 0.6.0 — Configuration IP, Wi-Fi de l’hôte et stabilisation
 
 Implémentation le **22 octobre 2026**, publiée sur le canal normal après CI.
 Voir le [guide réseau](network-0.6.md) pour les restrictions des adaptateurs et
@@ -221,7 +221,7 @@ les tests automatisés. La recette réelle ci-dessous reste à réaliser.
 
 - Panneau Réseau dans Jeego, disponible sur tous les hôtes Debian pris en charge,
   avec affichage des interfaces, du mode DHCP/fixe, des adresses, de la passerelle
-  et des DNS ; sous-partie Wi-Fi réservée aux Luna.
+  et des DNS ; sous-partie Wi-Fi disponible sur les hôtes équipés.
 - Choix de l'interface physique et passage DHCP ↔ IPv4 fixe dans le web et la CLI :
   adresse IP, masque ou préfixe CIDR, passerelle et serveurs DNS.
 - Validation des paramètres avant application, affichage de la nouvelle adresse
@@ -240,10 +240,10 @@ les tests automatisés. La recette réelle ci-dessous reste à réaliser.
 
 Périmètre détaillé : exigence `NET-01` du [cahier des charges](cahier-des-charges.md).
 
-**Gestion du Wi-Fi sur Luna — implémentée, qualification matérielle à faire**
+**Gestion du Wi-Fi sur les hôtes équipés — implémentée, qualification matérielle à faire**
 
-- Détection fiable du modèle Luna ; panneau Wi-Fi visible uniquement sur Luna,
-  sans activation sur les autres hôtes Debian.
+- Depuis 0.6.1, détection des interfaces Wi-Fi sur tous les hôtes, sans contrôle
+  de modèle Luna ; affichage de la radio partagée par plusieurs interfaces.
 - Pilotage de NetworkManager directement sur l'hôte par Jeego, indépendant
   de Docker, de Jeedom et du plugin Luna ; aucun second gestionnaire réseau
   dans le conteneur.
@@ -290,8 +290,9 @@ Docker et Jeedom arrêtés. Un mauvais mot de passe, un réseau absent et la per
 d'accès pendant une modification aboutissent à une erreur explicite et au retour
 à la configuration précédente. La fermeture du navigateur ou un redémarrage de
 Jeego ne laisse pas une modification non validée appliquée définitivement.
-Sur un hôte non Luna, aucune gestion Wi-Fi n'est proposée ou exécutée ; la
-configuration IP reste disponible pour ses interfaces physiques prises en charge.
+Sur les autres hôtes équipés de Wi-Fi et de NetworkManager, les mêmes fonctions
+sont proposées. Sur un hôte sans Wi-Fi, la configuration IP des interfaces réseau
+prises en charge reste disponible.
 
 Tous les critères de recette applicables passent. Chaque limite matérielle ou
 restriction de plateforme est documentée ; aucune combinaison non testée n'est
@@ -299,8 +300,8 @@ présentée comme qualifiée. Aucun défaut bloquant connu de perte de données,
 reprise, supervision ou suppression de ressources étrangères ne reste ouvert.
 
 Exigences ajoutées : `NET-01` et `WIFI-01`. Recette : `REC-01` à `REC-23`, dans
-le périmètre du cahier des charges. La qualification Wi-Fi nécessite une Luna
-réelle ; les tests simulés ne suffisent pas. Les changements d'adresse IP et leur
+le périmètre du cahier des charges. La qualification Wi-Fi nécessite des hôtes
+réels, dont une Luna ; les tests simulés ne suffisent pas. Les changements d'adresse IP et leur
 retour arrière nécessitent des essais réels par gestionnaire réseau pris en charge.
 
 ### 0.7.0 — Sauvegardes Jeedom et version du Core

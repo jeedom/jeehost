@@ -25,7 +25,7 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	scope, action := args[0], args[1]
 	f, p := flags(scope+" "+action, stderr)
 	var r network.Request
-	f.StringVar(&r.Interface, "interface", "", "interface physique à modifier")
+	f.StringVar(&r.Interface, "interface", "", "interface réseau à modifier")
 	f.StringVar(&r.Mode, "mode", "", "dhcp ou static")
 	f.StringVar(&r.Address, "address", "", "adresse IPv4 en CIDR")
 	f.StringVar(&r.Mask, "mask", "", "masque IPv4 alternatif au CIDR")
@@ -147,9 +147,16 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 		if err = json.NewDecoder(res.Body).Decode(&report); err != nil {
 			return err
 		}
-		if !report.Luna {
-			return errors.New("Wi-Fi disponible uniquement sur une Luna reconnue")
+		wireless := make([]network.Interface, 0)
+		for _, i := range report.Interfaces {
+			if i.Wireless {
+				wireless = append(wireless, i)
+			}
 		}
+		if len(wireless) == 0 {
+			return errors.New("aucune interface Wi-Fi prise en charge détectée sur l'hôte")
+		}
+		report.Interfaces = wireless
 		return json.NewEncoder(out).Encode(report)
 	}
 	if _, err = io.Copy(out, io.LimitReader(res.Body, 1<<20)); err != nil {

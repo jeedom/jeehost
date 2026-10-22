@@ -91,7 +91,7 @@
         <p class="muted">Configurez la connexion de votre box. Chaque changement doit être confirmé sous deux minutes ; sans confirmation, les réglages précédents sont rétablis.</p>
         <div id="network-error" class="notice error" role="alert" hidden></div>
         <div id="network-pending" class="notice" role="status" hidden><strong>Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
-        <label class="network-label" for="network-interface">Interface physique</label><select id="network-interface"></select>
+        <label class="network-label" for="network-interface">Interface réseau</label><select id="network-interface"></select>
         <p id="network-summary" class="network-summary muted"></p>
         <p id="network-reason" class="hint"></p>
         <form id="network-form" class="network-form">
@@ -105,7 +105,7 @@
         </form>
       </section>
       <section id="wifi-panel" class="activity" aria-labelledby="wifi-title" hidden>
-        <div class="section-head"><div><p class="eyebrow">JEEDOM LUNA</p><h2 id="wifi-title">Connexion Wi-Fi</h2></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher les réseaux</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter le Wi-Fi</button></div></div>
+        <div class="section-head"><div><p class="eyebrow">RÉSEAU SANS FIL</p><h2 id="wifi-title">Connexion Wi-Fi</h2></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher les réseaux</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter le Wi-Fi</button></div></div>
         <p id="wifi-state" class="muted"></p><div id="wifi-networks" class="wifi-networks"></div>
         <form id="wifi-form" class="network-form">
           <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>

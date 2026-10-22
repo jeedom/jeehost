@@ -17,32 +17,7 @@ func (m *Manager) read(s string) string {
 	b, _ := os.ReadFile(m.path(s))
 	return strings.TrimSpace(strings.TrimRight(string(b), "\x00"))
 }
-func (m *Manager) Luna() bool {
-	// Vendor identity, not a hostname, architecture, or generic Rockchip model.
-	for _, p := range []string{"/proc/device-tree/model", "/sys/firmware/devicetree/base/model", "/etc/jeedom/board"} {
-		s := strings.ToLower(m.read(p))
-		if s == "jeedom luna" || s == "jeedom-luna" || s == "luna" {
-			return true
-		}
-	}
-	// Jeedom factory images carry /etc/jeedom.conf; only an explicit hardware key counts.
-	for _, line := range strings.Split(m.read("/etc/jeedom.conf"), "\n") {
-		k, v, ok := strings.Cut(line, "=")
-		if ok && strings.TrimSpace(k) == "hardware_name" && strings.EqualFold(strings.Trim(strings.TrimSpace(v), "\"'"), "luna") {
-			return true
-		}
-	}
-	// Factory Luna tools plus its physical six-LED driver identify images whose
-	// device-tree only contains the generic SoC name. No hostname fallback.
-	factory := true
-	for _, p := range []string{"/usr/bin/batterySwitch", "/usr/bin/jeedomLTE", "/sys/class/leds/led0/rgb_value", "/sys/class/leds/led5/rgb_value"} {
-		if _, err := os.Stat(m.path(p)); err != nil {
-			factory = false
-		}
-	}
-	return factory
-}
-func (m *Manager) physical(name string) bool {
+func (m *Manager) supportedInterface(name string) bool {
 	if !interfacePattern.MatchString(name) || name == "lo" {
 		return false
 	}
@@ -54,6 +29,16 @@ func (m *Manager) physical(name string) bool {
 	}
 	return true
 }
+
+// Modern drivers can expose phy80211 without the legacy wireless directory.
+func (m *Manager) wireless(name string) bool {
+	for _, entry := range []string{"wireless", "phy80211"} {
+		if _, err := os.Stat(m.path("/sys/class/net/" + name + "/" + entry)); err == nil {
+			return true
+		}
+	}
+	return false
+}
 func (m *Manager) nm(ctx context.Context, args ...string) (string, error) {
 	return m.Run(ctx, "nmcli", append([]string{"--wait", "15", "--terse", "--escape", "no"}, args...)...)
 }
@@ -62,8 +47,12 @@ func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, erro
 }
 func (m *Manager) managed(ctx context.Context, name string) Interface {
 	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, Mode: "unknown"}
-	_, err := os.Stat(m.path("/sys/class/net/" + name + "/wireless"))
-	i.Wireless = err == nil
+	i.Wireless = m.wireless(name)
+	if i.Wireless {
+		if radio, e := filepath.EvalSymlinks(m.path("/sys/class/net/" + name + "/phy80211")); e == nil {
+			i.Radio = filepath.Base(radio)
+		}
+	}
 	if nic, err := net.InterfaceByName(name); err == nil {
 		i.Up = nic.Flags&net.FlagUp != 0
 		addresses, _ := nic.Addrs()
@@ -176,9 +165,6 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 			i.Gateway = rr[0].Gateway
 		}
 	}
-	if i.Wireless && !m.Luna() {
-		i.Reason = "La gestion Wi-Fi est réservée aux Luna reconnues."
-	}
 	return i
 }
 func parseEnvironment(data string) map[string]string {
@@ -201,14 +187,14 @@ func nonemptyLines(s string) []string {
 	return r
 }
 func (m *Manager) Inspect(ctx context.Context) Report {
-	report := Report{Luna: m.Luna(), Interfaces: []Interface{}, Scans: m.Scans()}
+	report := Report{Interfaces: []Interface{}, Scans: m.Scans()}
 	entries, err := os.ReadDir(m.path("/sys/class/net"))
 	if err != nil {
 		report.Error = "Interfaces de l'hôte indisponibles"
 		return report
 	}
 	for _, e := range entries {
-		if m.physical(e.Name()) {
+		if m.supportedInterface(e.Name()) {
 			report.Interfaces = append(report.Interfaces, m.managed(ctx, e.Name()))
 		}
 	}
@@ -223,11 +209,8 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	return report
 }
 func (m *Manager) Scan(ctx context.Context, name string) ([]AccessPoint, error) {
-	if !m.Luna() {
-		return nil, errors.New("Wi-Fi disponible uniquement sur une Luna reconnue")
-	}
-	if !m.physical(name) {
-		return nil, errors.New("interface physique introuvable")
+	if !m.supportedInterface(name) {
+		return nil, errors.New("interface réseau prise en charge introuvable")
 	}
 	i := m.managed(ctx, name)
 	if !i.Wireless || i.Manager != "NetworkManager" || i.Reason != "" {
@@ -377,14 +360,11 @@ func ifupRange(data, name string) (start, end, count int) {
 // CheckTarget provides immediate read-only feedback before starting a task.
 // The manager repeats its checks under the common operation lock before writes.
 func (m *Manager) CheckTarget(r Request) error {
-	if !m.physical(r.Interface) {
-		return errors.New("interface physique absente ou rattachée à un bridge/bond")
+	if !m.supportedInterface(r.Interface) {
+		return errors.New("interface réseau absente ou rattachée à un bridge/bond")
 	}
 	if r.Action != "" {
-		if !m.Luna() {
-			return errors.New("Wi-Fi disponible uniquement sur une Luna reconnue")
-		}
-		if _, e := os.Stat(m.path("/sys/class/net/" + r.Interface + "/wireless")); e != nil {
+		if !m.wireless(r.Interface) {
 			return errors.New("choisissez une interface Wi-Fi")
 		}
 	}

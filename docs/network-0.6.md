@@ -67,14 +67,19 @@ interrompre temporairement la connexion IPv6 pendant la reconfiguration.
 Avec NetworkManager, les anciens profils restent disponibles ; les profils de
 candidats annulés sont supprimés. Aucun nettoyage global de profils n’est fait.
 
-## Wi-Fi Luna
+## Wi-Fi
 
-Le panneau Wi-Fi apparaît uniquement pour une interface Wi-Fi d’une Luna
-reconnue. L’identification utilise un modèle/marqueur matériel explicite, ou
-l’ensemble des outils d’usine `batterySwitch`, `jeedomLTE` et des pilotes RGB
-`led0`/`led5`. Un nom de machine contenant Luna, ARM64 ou `wlan0` ne suffit pas.
-Une image dont les marqueurs d’usine ont disparu n’est pas reconnue implicitement.
-NetworkManager et la radio Wi-Fi doivent être disponibles sur l’hôte.
+Depuis la 0.6.1, le panneau Wi-Fi apparaît dès qu’une interface Wi-Fi prise en
+charge est sélectionnée, sur tous les hôtes. Aucun modèle ou marqueur Luna
+n’est requis. NetworkManager et la radio Wi-Fi doivent être disponibles sur
+l’hôte ; Jeego n’installe pas un autre gestionnaire implicitement.
+
+Le sélecteur indique la radio `phy` lorsqu’elle est disponible. Plusieurs
+interfaces, par exemple `wlan0` et `wlan1`, peuvent partager `phy0` : ce sont
+alors deux interfaces logiques de la même radio. Jeego les conserve toutes
+deux dans le sélecteur et indique le partage, sans les présenter comme deux
+cartes physiques. Les interfaces Docker et les membres de bridge/bond
+restent exclus.
 
 Rechercher les réseaux, sélectionner le SSID, saisir la clé masquée et connecter.
 Les réseaux ouverts, WPA/WPA2 personnel et WPA3 personnel sont pris en charge
@@ -108,11 +113,11 @@ profils ; NetworkManager peut reconnecter les profils au prochain démarrage.
 Tests automatisés : validation IPv4/masques, confirmations depuis la nouvelle
 IP et depuis la CLI, timeouts/échecs, reprise après interruption, verrou commun,
 retour incomplet conservé et retenté, protections des fichiers et profils,
-conservation IPv6, détection Luna, absence de secrets dans les lectures/erreurs,
+conservation IPv6, Wi-Fi indépendant du modèle, radios partagées, absence de secrets dans les lectures/erreurs,
 scan/SSID et parcours Chromium ordinateur/mobile. Les commandes système sont
 simulées ; ces tests ne qualifient pas le matériel.
 
 La recette réseau réelle sur Debian 11/12/13, amd64/arm64, pour chacun des trois
-gestionnaires, ainsi que la recette Wi-Fi sur Luna et les coupures électriques
+gestionnaires, ainsi que la recette Wi-Fi sur les différents matériels et les coupures électriques
 restent à réaliser. La publication sur le canal normal permet les essais ;
 ce jalon 0.x ne vaut pas qualification de la future 1.0.

@@ -152,6 +152,7 @@ func usable(ip netip.Addr) bool {
 }
 
 type Interface struct {
+	Radio     string   `json:"radio,omitempty"`
 	Name      string   `json:"name"`
 	Wireless  bool     `json:"wireless"`
 	Up        bool     `json:"up"`
@@ -204,7 +205,6 @@ func (p Pending) Public() *Change {
 }
 
 type Report struct {
-	Luna       bool                     `json:"luna"`
 	Interfaces []Interface              `json:"interfaces"`
 	Scans      map[string][]AccessPoint `json:"scans,omitempty"`
 	Pending    *Change                  `json:"pending,omitempty"`

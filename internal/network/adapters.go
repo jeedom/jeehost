@@ -14,15 +14,15 @@ import (
 )
 
 func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(context.Context) error, error) {
-	if !m.physical(r.Interface) {
-		return nil, nil, errors.New("choisissez une interface physique sans bridge ni bond")
+	if !m.supportedInterface(r.Interface) {
+		return nil, nil, errors.New("choisissez une interface réseau prise en charge sans bridge ni bond")
 	}
 	i := m.managed(ctx, r.Interface)
 	if i.Reason != "" {
 		return nil, nil, errors.New(i.Reason)
 	}
-	if r.Action != "" && (!m.Luna() || !i.Wireless || i.Manager != "NetworkManager") {
-		return nil, nil, errors.New("Wi-Fi réservé aux interfaces NetworkManager d'une Luna reconnue")
+	if r.Action != "" && (!i.Wireless || i.Manager != "NetworkManager") {
+		return nil, nil, errors.New("interface Wi-Fi gérée par NetworkManager requise")
 	}
 	id, err := newID()
 	if err != nil {

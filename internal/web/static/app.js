@@ -353,7 +353,7 @@ async function refreshHistory() {
 const views = {
   accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
   hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
-  reseau: ['Le réseau de votre box.', 'Adresse IP, connexion et Wi-Fi Luna.'],
+  reseau: ['Le réseau de votre box.', 'Adresse IP et connexion Wi-Fi.'],
   historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
 };
 function selectTab(name, focus = false) {
@@ -457,13 +457,13 @@ function networkPreview() {
   el('network-preview').textContent = fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : 'L’adresse sera attribuée par votre serveur DHCP.';
 }
 function renderNetwork(s) {
-  networkReport = s.network || {interfaces:[],luna:false};
+  networkReport = s.network || {interfaces:[]};
   networkPending = networkReport.pending || null;
   const interfaces = networkReport.interfaces || [];
   const select = el('network-interface');
   if (Array.from(select.options).map(o => o.value).join(',') !== interfaces.map(i => i.name).join(',')) {
     const previous = select.value; select.replaceChildren();
-    for (const i of interfaces) { const option = document.createElement('option'); option.value = i.name; option.textContent = i.name + (i.wireless ? ' · Wi-Fi' : ' · Ethernet'); select.append(option); }
+    for (const i of interfaces) { const option = document.createElement('option'); option.value = i.name; option.textContent = i.name + (i.wireless ? ' · Wi-Fi' + (i.radio ? ' (' + i.radio + ')' : '') : ' · Ethernet'); select.append(option); }
     if (interfaces.some(i => i.name === previous)) select.value = previous;
   }
   if (networkSelection !== select.value) updateNetworkFields();
@@ -472,10 +472,11 @@ function renderNetwork(s) {
   const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending;
   for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
-  el('network-summary').textContent = i ? [i.manager || 'Gestionnaire inconnu', i.mode === 'static' ? 'IP fixe' : i.mode === 'dhcp' ? 'DHCP' : 'Mode indéterminé', (i.addresses || []).join(' · '), i.gateway ? 'Passerelle : ' + i.gateway : '', i.dns?.length ? 'DNS : ' + i.dns.join(', ') : ''].filter(Boolean).join(' — ') : 'Aucune interface physique disponible.';
+  el('network-summary').textContent = i ? [i.manager || 'Gestionnaire inconnu', i.mode === 'static' ? 'IP fixe' : i.mode === 'dhcp' ? 'DHCP' : 'Mode indéterminé', (i.addresses || []).join(' · '), i.gateway ? 'Passerelle : ' + i.gateway : '', i.dns?.length ? 'DNS : ' + i.dns.join(', ') : ''].filter(Boolean).join(' — ') : 'Aucune interface réseau prise en charge disponible.';
   el('network-reason').textContent = networkReport.error || i?.reason || '';
-  el('wifi-panel').hidden = !networkReport.luna || !i?.wireless;
-  el('wifi-state').textContent = i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (i.signal ? ' · Signal ' + i.signal + ' %' : '') : 'Wi-Fi déconnecté';
+  if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) el('network-summary').textContent += ' — Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'; }
+  el('wifi-panel').hidden = !i?.wireless;
+  el('wifi-state').textContent = i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (i.signal ? ' · Signal ' + i.signal + ' %' : '') : 'Wi-Fi déconnecté';
   for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager';
   el('wifi-networks').replaceChildren();
   for (const ap of networkReport.scans?.[i?.name] || []) {
