@@ -1,0 +1,135 @@
+name: CI and Linux binaries
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  checks-build:
+    name: Tests and build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Formatting
+        run: test -z "$(gofmt -l cmd internal)"
+      - name: Vet
+        run: go vet ./...
+      - name: Tests with race detector
+        run: go test -race -count=1 -timeout=90s ./...
+      - name: Build static Linux archive and checksum
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            export JEEGO_VERSION="${REF_NAME#v}"
+          else
+            export JEEGO_VERSION="0.1.0-dev+$(git rev-parse --short=12 HEAD)"
+          fi
+          bash scripts/build.sh "$ARCH"
+      - name: Check built executable
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p /tmp/jeego-smoke
+          tar -xzf "dist/jeego_linux_${ARCH}.tar.gz" -C /tmp/jeego-smoke
+          /tmp/jeego-smoke/jeego --version
+          /tmp/jeego-smoke/jeego --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jeego-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  debian-systemd:
+    name: Debian ${{ matrix.debian }} / ${{ matrix.arch }} / systemd
+    needs: checks-build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: ['11', '12', '13']
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jeego-linux-${{ matrix.arch }}
+          path: dist
+      - name: Systemd smoke tests without Docker Engine inside the guest
+        env:
+          DEBIAN_VERSION: ${{ matrix.debian }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker build --build-arg DEBIAN_VERSION="$DEBIAN_VERSION" -t jeego-systemd .github/tests
+          mkdir -p /tmp/jeego-smoke
+          tar -xzf "dist/jeego_linux_${ARCH}.tar.gz" -C /tmp/jeego-smoke
+          docker run -d --name jeego-systemd --privileged --cgroupns=private \
+            --tmpfs /run --tmpfs /run/lock jeego-systemd
+          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service --no-pager -n 120 || true; docker rm -f jeego-systemd' EXIT
+          docker cp /tmp/jeego-smoke/jeego jeego-systemd:/opt/jeego
+          docker cp .github/tests/systemd-smoke.sh jeego-systemd:/opt/systemd-smoke.sh
+          docker exec jeego-systemd bash /opt/systemd-smoke.sh
+
+  release:
+    name: Draft release assets
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [checks-build, debian-systemd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jeego-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Prepare draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cat dist/SHA256SUMS-* > dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft --prerelease \
+              --title "Jeego $RELEASE_TAG" --notes 'Version de développement. Voir les instructions et limites dans README.md et docs/installation.md.'
+          fi
+          gh release upload "$RELEASE_TAG" dist/jeego_linux_*.tar.gz dist/SHA256SUMS --clobber

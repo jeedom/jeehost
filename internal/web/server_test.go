@@ -1,0 +1,118 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+func TestRequestBoundaryAndIndependentTask(t *testing.T) {
+	d := t.TempDir()
+	m := tasks.New(filepath.Join(d, "s"), filepath.Join(d, "r"))
+	serviceCtx, cancelService := context.WithCancel(context.Background())
+	defer cancelService()
+	workStarted := make(chan struct{})
+	finish := make(chan struct{})
+	h, err := New(Options{Context: serviceCtx, Tasks: m, Snapshot: func() Status { return Status{Config: config.Default()} }, Diagnostic: func(ctx context.Context, p *tasks.Progress) error { close(workStarted); <-finish; return ctx.Err() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://127.0.0.1:81"+path, strings.NewReader(body))
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	w := call("GET", "/api/v1/session", "", nil)
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &session); err != nil || session.Token == "" {
+		t.Fatal("token missing", err)
+	}
+	for _, test := range []struct {
+		name, method, path, body string
+		headers                  map[string]string
+		code                     int
+	}{
+		{"csrf", "POST", "/api/v1/tasks/diagnostic", "{}", nil, 403},
+		{"foreign origin", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Origin": "http://evil.example", "X-Jeego-CSRF": session.Token}, 403},
+		{"foreign fetch", "GET", "/api/v1/status", "", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		{"get mutation", "GET", "/api/v1/tasks/diagnostic", "", nil, 404},
+		{"unknown input", "POST", "/api/v1/tasks/diagnostic", `{"command":"rm"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
+		{"extra json", "POST", "/api/v1/tasks/diagnostic", "{} {}", map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
+		{"missing content type", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"X-Jeego-CSRF": session.Token}, 415},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := call(test.method, test.path, test.body, test.headers)
+			if w.Code != test.code {
+				t.Fatalf("got %d want %d: %s", w.Code, test.code, w.Body)
+			}
+		})
+	}
+	r := httptest.NewRequest("GET", "http://attacker.example/api/v1/session", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Fatal("DNS rebinding host accepted")
+	}
+	r = httptest.NewRequest("POST", "http://127.0.0.1:81/api/v1/tasks/diagnostic", strings.NewReader("{}"))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Jeego-CSRF", session.Token)
+	r.Header.Set("Origin", "http://127.0.0.1:81")
+	requestCtx, cancelRequest := context.WithCancel(context.Background())
+	r = r.WithContext(requestCtx)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	<-workStarted
+	cancelRequest()
+	w = call("POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token})
+	if w.Code != 409 {
+		t.Fatal("double submission accepted", w.Code)
+	}
+	close(finish)
+	m.Wait()
+	list, err := m.List()
+	if err != nil || len(list) != 1 || list[0].Status != "succeeded" {
+		t.Fatalf("browser canceled durable task: %+v %v", list, err)
+	}
+	for _, path := range []string{"/", "/app.js", "/style.css", "/api/v1/status", "/api/v1/health"} {
+		w = call("GET", path, "", nil)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") == "" {
+			t.Fatal(path, w.Code)
+		}
+	}
+}
+
+func TestObservationRejectsPersistentActions(t *testing.T) {
+	h, err := New(Options{Context: context.Background(), Snapshot: func() Status { return Status{Observation: true} }, Tasks: tasks.New(t.TempDir(), t.TempDir())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "http://localhost/api/v1/session", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var session map[string]string
+	json.Unmarshal(w.Body.Bytes(), &session)
+	r = httptest.NewRequest("POST", "http://localhost/api/v1/tasks/diagnostic", strings.NewReader("{}"))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Jeego-CSRF", session["csrf_token"])
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+}

@@ -1,0 +1,187 @@
+// Package tasks persists the lifecycle of operations before executing them.
+package tasks
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/lock"
+)
+
+type Task struct {
+	SchemaVersion int        `json:"schema_version"`
+	ID            string     `json:"id"`
+	Kind          string     `json:"kind"`
+	Status        string     `json:"status"`
+	StartedAt     time.Time  `json:"started_at"`
+	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+	Step          string     `json:"step"`
+	Logs          []string   `json:"logs"`
+	Error         string     `json:"error,omitempty"`
+}
+
+type Manager struct {
+	Dir      string
+	LockPath string
+	wg       sync.WaitGroup
+}
+
+type Progress struct {
+	task Task
+	path string
+}
+type Work func(context.Context, *Progress) error
+
+func New(stateDir, runtimeDir string) *Manager {
+	return &Manager{Dir: filepath.Join(stateDir, "tasks"), LockPath: filepath.Join(runtimeDir, "operation.lock")}
+}
+
+func valid(t Task) bool {
+	b, err := hex.DecodeString(t.ID)
+	return err == nil && len(b) == 16 && t.SchemaVersion == 1 && t.Kind != "" && !t.StartedAt.IsZero() && (t.Status == "running" || t.Status == "succeeded" || t.Status == "failed" || t.Status == "interrupted")
+}
+
+// List reports corrupt records rather than replacing them with empty state.
+func (m *Manager) List() ([]Task, error) {
+	entries, err := os.ReadDir(m.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []Task{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	result := []Task{}
+	var problems []error
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		var t Task
+		if err := atomicfile.ReadJSON(filepath.Join(m.Dir, e.Name()), &t); err != nil || !valid(t) || e.Name() != t.ID+".json" {
+			problems = append(problems, fmt.Errorf("historique invalide : %s", e.Name()))
+			continue
+		}
+		result = append(result, t)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].StartedAt.After(result[j].StartedAt) })
+	return result, errors.Join(problems...)
+}
+
+func (m *Manager) Recover() error {
+	l, err := lock.Acquire(m.LockPath)
+	if errors.Is(err, lock.ErrBusy) {
+		return nil
+	} // Another CLI process owns its live task.
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	items, err := m.List()
+	if err != nil {
+		return err
+	}
+	for _, t := range items {
+		if t.Status != "running" {
+			continue
+		}
+		now := time.Now().UTC()
+		t.Status, t.Error, t.FinishedAt = "interrupted", "Opération interrompue. Aucun nouvel essai automatique ; consulter les étapes avant de relancer.", &now
+		if err := atomicfile.WriteJSON(filepath.Join(m.Dir, t.ID+".json"), t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Progress) Step(message string) error {
+	if len(message) > 512 {
+		message = message[:512]
+	}
+	p.task.Step = message
+	p.task.Logs = append(p.task.Logs, time.Now().UTC().Format(time.RFC3339)+" "+message)
+	if len(p.task.Logs) > 100 {
+		p.task.Logs = p.task.Logs[len(p.task.Logs)-100:]
+	}
+	return atomicfile.WriteJSON(p.path, p.task)
+}
+
+func (m *Manager) prepare(kind string) (*Progress, *lock.Lock, error) {
+	l, err := lock.Acquire(m.LockPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	items, err := m.List()
+	if err != nil {
+		l.Close()
+		return nil, nil, err
+	}
+	// A previous process may have died after service startup. Do not hide it.
+	for _, t := range items {
+		if t.Status == "running" {
+			l.Close()
+			return nil, nil, errors.New("opération interrompue détectée ; redémarrez Jeego pour réconcilier l'historique")
+		}
+	}
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		l.Close()
+		return nil, nil, err
+	}
+	t := Task{SchemaVersion: 1, ID: hex.EncodeToString(id), Kind: kind, Status: "running", StartedAt: time.Now().UTC(), Step: "Préparation", Logs: []string{}}
+	p := &Progress{task: t, path: filepath.Join(m.Dir, t.ID+".json")}
+	if err := atomicfile.WriteJSON(p.path, t); err != nil {
+		l.Close()
+		return nil, nil, err
+	}
+	return p, l, nil
+}
+
+func (p *Progress) execute(ctx context.Context, work Work) (result Task, resultErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			resultErr = errors.New("erreur interne pendant l'opération")
+		}
+		now := time.Now().UTC()
+		p.task.FinishedAt = &now
+		p.task.Status = "succeeded"
+		if resultErr != nil {
+			p.task.Status, p.task.Error = "failed", resultErr.Error()
+		}
+		resultErr = errors.Join(resultErr, atomicfile.WriteJSON(p.path, p.task))
+		result = p.task
+	}()
+	resultErr = work(ctx, p)
+	return
+}
+
+func (m *Manager) Run(ctx context.Context, kind string, work Work) (Task, error) {
+	p, l, err := m.prepare(kind)
+	if err != nil {
+		return Task{}, err
+	}
+	defer l.Close()
+	return p.execute(ctx, work)
+}
+
+// Start uses the service context, never the browser request's context.
+func (m *Manager) Start(ctx context.Context, kind string, work Work) (Task, error) {
+	p, l, err := m.prepare(kind)
+	if err != nil {
+		return Task{}, err
+	}
+	initial := p.task
+	m.wg.Add(1)
+	go func() { defer m.wg.Done(); defer l.Close(); _, _ = p.execute(ctx, work) }()
+	return initial, nil
+}
+
+func (m *Manager) Wait() { m.wg.Wait() }

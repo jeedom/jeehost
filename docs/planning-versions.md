@@ -4,8 +4,9 @@ Version du document : **1.0** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
-Toutes les versions ci-dessous sont **à développer** ; aucun tag ni aucune
-release ne sont créés par ce document.
+Le socle du jalon `0.1.0` est implémenté ; sa qualification sur hôtes réels reste
+à terminer. Les jalons suivants sont à développer. Aucun tag ni aucune release
+publique ne sont créés par ce document.
 
 ## 1. Ordre de livraison
 
@@ -15,7 +16,7 @@ notamment pour Debian 11 et arm64.
 
 | Ordre | Version | Objectif principal | Dépendance | Statut |
 | --- | --- | --- | --- | --- |
-| 1 | `0.1.0` | Binaire, service, configuration et interface autonome. | Aucune. | À faire |
+| 1 | `0.1.0` | Binaire, service, configuration et interface autonome. | Aucune. | Implémenté — qualification sur hôtes réels à compléter |
 | 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | À faire |
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | À faire |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | À faire |
@@ -31,6 +32,10 @@ Internet défini dans le cahier des charges.
 ## 2. Contenu et validation par jalon
 
 ### 0.1.0 — Socle Go et gestionnaire autonome
+
+Implémentation initiale : **22 octobre 2026**. Binaires et contrôles automatisés
+dans GitHub Actions ; détails et limites dans le [guide d'installation](installation.md).
+La validation reboot sur hôtes Debian réels n'est pas encore consignée.
 
 **Livrables**
 
@@ -206,3 +211,4 @@ décision explicite et une mise à jour du cahier des charges.
 - Les dates et l'état des jalons sont mis à jour à mesure des livraisons effectives.
 - Le développement de chaque version, la création de tags et la publication de
   binaires constituent des travaux distincts de cette rédaction documentaire.
+

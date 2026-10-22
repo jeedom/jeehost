@@ -14,11 +14,30 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**État du dépôt : spécifications initiales.** Les commandes et fonctionnalités
-décrites sont à développer ; aucun exécutable n'est encore fourni par ce dépôt.
+**État du dépôt : première implémentation du jalon `0.1.0`.** Le gestionnaire
+autonome, le service systemd, la configuration, l'interface et les diagnostics
+sont disponibles. L'installation Docker/Jeedom commence au jalon `0.2.0`.
+`install full` et les commandes de gestion de Jeedom ne sont donc pas encore
+disponibles ; elles renvoient une erreur explicite.
+
+## Essayer la première version
+
+Les [exécutions GitHub Actions](https://github.com/jeedom/jeego/actions)
+fournissent les archives Linux **amd64 (x64)** et **arm64**, avec sommes SHA-256.
+
+```bash
+# Après vérification de la somme et extraction de l'archive :
+sudo ./jeego install service
+sudo jeego status
+```
+
+Ouvrir `http://IP-DE-LA-MACHINE:81`.
+Voir le [guide d'installation](docs/installation.md) pour les téléchargements,
+les paramètres, les tests et les limites de cette version de développement.
 
 ## Documentation
 
+- [Installation et exploitation de 0.1.0](docs/installation.md).
 - [Cahier des charges](docs/cahier-des-charges.md) : périmètre, comportements,
   architecture et critères de recette de la V1.
 - [Planning des versions](docs/planning-versions.md) : livraisons de `0.1.0`
@@ -44,3 +63,4 @@ un réseau local maîtrisé, sans exposition Internet.
 Le support de Debian 11 demande une validation particulière de la version Docker
 et ne prolonge pas le support de sécurité de cette distribution. Voir le
 [cahier des charges](docs/cahier-des-charges.md#3-plateformes-et-prerequis).
+

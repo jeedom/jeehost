@@ -1,0 +1,185 @@
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+//go:embed static/*
+var assets embed.FS
+
+type Status struct {
+	Version      string        `json:"version"`
+	Commit       string        `json:"commit"`
+	StartedAt    time.Time     `json:"started_at"`
+	Host         host.Info     `json:"host"`
+	Config       config.Config `json:"config"`
+	ConfigSource string        `json:"config_source"`
+	Observation  bool          `json:"observation"`
+	Warnings     []string      `json:"warnings"`
+	Jeedom       string        `json:"jeedom"`
+	Tasks        []tasks.Task  `json:"tasks"`
+}
+
+type Options struct {
+	Context    context.Context
+	Snapshot   func() Status
+	Tasks      *tasks.Manager
+	Diagnostic tasks.Work
+}
+
+type API struct {
+	options  Options
+	token    string
+	hostname string
+}
+
+func New(options Options) (http.Handler, error) {
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return nil, err
+	}
+	name, _ := os.Hostname()
+	a := &API{options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /api/v1/session", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"csrf_token": a.token}) })
+	mux.HandleFunc("GET /api/v1/status", a.status)
+	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
+		items, err := a.options.Tasks.List()
+		if err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		reply(w, 200, items)
+	})
+	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })
+	static, _ := fs.Sub(assets, "static")
+	files := http.FileServer(http.FS(static))
+	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/style.css" {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
+	return a.guard(mux), nil
+}
+
+func reply(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(value)
+}
+func fail(w http.ResponseWriter, code int, message string) {
+	reply(w, code, map[string]string{"error": message})
+}
+
+func (a *API) allowedHost(value string) bool {
+	h := value
+	if name, _, err := net.SplitHostPort(value); err == nil {
+		h = name
+	}
+	h = strings.ToLower(strings.Trim(h, "[]"))
+	return net.ParseIP(h) != nil || h == "localhost" || (a.hostname != "" && (h == a.hostname || h == a.hostname+".local"))
+}
+
+// This single boundary is where authentication/authorization will be added.
+// Origin + per-process token protect writes; Host validation limits DNS rebinding.
+func (a *API) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		if !a.allowedHost(r.Host) {
+			fail(w, 403, "Utilisez l'adresse IP de la machine ou son nom local.")
+			return
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			fail(w, 403, "Requête provenant d'un autre site refusée")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			scheme := "http"
+			if r.TLS != nil {
+				scheme = "https"
+			}
+			if err != nil || u.Scheme != scheme || u.Host != r.Host || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+				fail(w, 403, "Origine refusée")
+				return
+			}
+		}
+		if r.Method != "GET" && r.Method != "HEAD" {
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Jeego-CSRF")), []byte(a.token)) != 1 {
+				fail(w, 403, "Jeton de protection absent ou expiré ; rechargez la page")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) status(w http.ResponseWriter, r *http.Request) {
+	s := a.options.Snapshot()
+	items, err := a.options.Tasks.List()
+	s.Tasks = items
+	if err != nil {
+		s.Warnings = append(append([]string{}, s.Warnings...), err.Error())
+		s.Observation = true
+	}
+	if len(s.Tasks) > 100 {
+		s.Tasks = s.Tasks[:100]
+	}
+	reply(w, 200, s)
+}
+
+func (a *API) diagnostic(w http.ResponseWriter, r *http.Request) {
+	if a.options.Snapshot().Observation {
+		fail(w, 409, "Observation seule : corrigez la configuration ou l'état avant une opération")
+		return
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		fail(w, 415, "Content-Type application/json requis")
+		return
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	d.DisallowUnknownFields()
+	var body struct{}
+	if d.Decode(&body) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+		fail(w, 400, "Corps JSON invalide ; objet vide attendu")
+		return
+	}
+	t, err := a.options.Tasks.Start(a.options.Context, "diagnostic", a.options.Diagnostic)
+	if errors.Is(err, lock.ErrBusy) {
+		fail(w, 409, err.Error())
+		return
+	}
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	w.Header().Set("Location", "/api/v1/tasks")
+	reply(w, 202, t)
+}

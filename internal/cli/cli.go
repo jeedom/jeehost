@@ -1,0 +1,155 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"path/filepath"
+	"time"
+
+	"github.com/jeedom/jeego/internal/app"
+	"github.com/jeedom/jeego/internal/buildinfo"
+	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+const Help = `Jeego — gestionnaire Jeedom sous Docker (Linux amd64/arm64)
+
+Usage :
+  jeego --help
+  jeego --version
+  jeego install service [--address 0.0.0.0] [--port 81]
+  jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
+  jeego status [--runtime-dir CHEMIN]
+  jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
+
+0.1.0 : service, configuration, interface et diagnostics autonomes.
+install full / gestion Jeedom : à partir de 0.2.0 ; supervision : 0.3.0 ;
+maintenance : 0.4.0 ; reset : 0.5.0.
+Installation du service réservée à Debian 11/12/13 avec systemd et root.
+Interface sans authentification : réseau local maîtrisé uniquement.
+Les chemins personnalisés sont destinés au développement et doivent rester
+identiques pour toutes les commandes d'une même installation.
+`
+
+func flags(name string, stderr io.Writer) (*flag.FlagSet, *app.Paths) {
+	f := flag.NewFlagSet(name, flag.ContinueOnError)
+	f.SetOutput(stderr)
+	p := app.DefaultPaths()
+	f.StringVar(&p.Config, "config", p.Config, "fichier de configuration")
+	f.StringVar(&p.StateDir, "state-dir", p.StateDir, "répertoire de l'état persistant")
+	f.StringVar(&p.RuntimeDir, "runtime-dir", p.RuntimeDir, "répertoire des verrous et du socket local")
+	return f, &p
+}
+
+func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprint(out, Help)
+		return nil
+	}
+	switch args[0] {
+	case "--help", "-h", "help":
+		fmt.Fprint(out, Help)
+		return nil
+	case "--version", "version":
+		fmt.Fprintf(out, "jeego %s (%s, %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
+		return nil
+	case "run", "status", "diagnostic":
+		f, p := flags(args[0], stderr)
+		if err := f.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if f.NArg() != 0 {
+			return errors.New("arguments inattendus")
+		}
+		switch args[0] {
+		case "run":
+			return app.Run(ctx, *p, slog.New(slog.NewTextHandler(stderr, nil)))
+		case "status":
+			return status(ctx, p.RuntimeDir, out)
+		case "diagnostic":
+			loaded := config.Load(p.Config)
+			if loaded.Observation {
+				return errors.New("configuration invalide : observation seule ; corrigez-la avant un diagnostic persistant")
+			}
+			m := tasks.New(p.StateDir, p.RuntimeDir)
+			if err := m.Recover(); err != nil {
+				return err
+			}
+			t, err := m.Run(ctx, "diagnostic", app.Diagnostic(p.StateDir))
+			if t.ID != "" {
+				_ = json.NewEncoder(out).Encode(t)
+			}
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(out, "Diagnostic terminé.")
+			return nil
+		}
+	case "install":
+		if len(args) < 2 {
+			return errors.New("usage : jeego install service")
+		}
+		if args[1] != "service" {
+			return errors.New("seul install service est disponible en 0.1.0 ; install full est prévu en 0.2.0")
+		}
+		f := flag.NewFlagSet("install service", flag.ContinueOnError)
+		f.SetOutput(stderr)
+		c := config.Default()
+		f.StringVar(&c.Web.Address, "address", c.Web.Address, "adresse IP d'écoute initiale")
+		f.IntVar(&c.Web.Port, "port", c.Web.Port, "port initial de l'interface")
+		if err := f.Parse(args[2:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if f.NArg() != 0 {
+			return errors.New("arguments inattendus")
+		}
+		if err := service.CheckInstall(); err != nil {
+			return err
+		}
+		if _, err := service.DefaultInstaller().Install(ctx, c); err != nil {
+			return err
+		}
+		active, err := config.Read(config.DefaultPath)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Service Jeego installé, activé au démarrage et actif.\nInterface : http://%s (remplacez l'adresse générique par l'IP de la machine).\nLa configuration existante est conservée.\n", active.Address())
+		return nil
+	default:
+		return fmt.Errorf("commande inconnue %q ; consultez jeego --help", args[0])
+	}
+	return nil
+}
+
+func status(ctx context.Context, runtimeDir string, out io.Writer) error {
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(runtimeDir, "control.sock"))
+	}}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/status", nil)
+	r, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("service Jeego inaccessible ; vérifiez son état, vos droits et le répertoire runtime : %w", err)
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return fmt.Errorf("statut HTTP %d", r.StatusCode)
+	}
+	_, err = io.Copy(out, io.LimitReader(r.Body, 1<<20))
+	return err
+}

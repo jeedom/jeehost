@@ -1,0 +1,184 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/jeedom/jeego/internal/buildinfo"
+	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeego/internal/web"
+)
+
+type Paths struct {
+	Config     string
+	StateDir   string
+	RuntimeDir string
+}
+
+func DefaultPaths() Paths {
+	return Paths{config.DefaultPath, config.DefaultStateDir, config.DefaultRuntimeDir}
+}
+
+func Diagnostic(stateDir string) tasks.Work {
+	return func(ctx context.Context, p *tasks.Progress) error {
+		if err := p.Step("État persistant accessible ; relevé du système"); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		h := host.Inspect(ctx, stateDir)
+		for _, line := range []string{fmt.Sprintf("Système : %s (%s)", h.Distribution, h.Architecture), fmt.Sprintf("Espace disponible : %.1f Gio", float64(h.FreeBytes)/(1<<30)), "Docker : " + h.Docker.Detail, "Diagnostic terminé ; aucune modification de Docker ou Jeedom"} {
+			if err := p.Step(line); err != nil {
+				return err
+			}
+		}
+		return ctx.Err()
+	}
+}
+
+func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
+	l, err := lock.Acquire(filepath.Join(paths.RuntimeDir, "service.lock"))
+	if err != nil {
+		return fmt.Errorf("une seule instance du service est autorisée : %w", err)
+	}
+	defer l.Close()
+	loaded := config.Load(paths.Config)
+	m := tasks.New(paths.StateDir, paths.RuntimeDir)
+	if err := os.MkdirAll(paths.StateDir, 0700); err != nil {
+		loaded.Observation = true
+		loaded.Warnings = append(loaded.Warnings, "État persistant inaccessible : "+err.Error())
+	}
+	if err := m.Recover(); err != nil {
+		loaded.Observation = true
+		loaded.Warnings = append(loaded.Warnings, "Historique non réconcilié : "+err.Error())
+	}
+	listener, loaded, err := config.Listen(paths.Config, loaded)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	interval, err := service.WatchdogInterval()
+	if err != nil {
+		return err
+	}
+	for _, warning := range loaded.Warnings {
+		logger.Warn(warning)
+	}
+	serviceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var mu sync.RWMutex
+	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Gestion de l'instance prévue en 0.2.0"}
+	snapshot := func() web.Status { mu.RLock(); defer mu.RUnlock(); return status }
+	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir)})
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	// A root-only local socket makes CLI status independent of web port edits.
+	socketPath := filepath.Join(paths.RuntimeDir, "control.sock")
+	if info, e := os.Lstat(socketPath); e == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return errors.New("le chemin control.sock existe et n'est pas un socket ; conservé")
+		}
+		if err := os.Remove(socketPath); err != nil {
+			return err
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	control, err := net.Listen("unix", socketPath)
+	if err != nil {
+		return err
+	}
+	defer control.Close()
+	if err := os.Chmod(socketPath, 0600); err != nil {
+		return err
+	}
+	controlServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
+	errorsCh := make(chan error, 2)
+	go func() { errorsCh <- server.Serve(listener) }()
+	go func() { errorsCh <- controlServer.Serve(control) }()
+	defer func() {
+		cancel()
+		_ = service.Notify("STOPPING=1")
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stopCancel()
+		_ = server.Shutdown(stopCtx)
+		_ = controlServer.Shutdown(stopCtx)
+		m.Wait()
+	}()
+	probeAddress := listener.Addr().(*net.TCPAddr)
+	probeIP := probeAddress.IP
+	if probeIP.IsUnspecified() {
+		if probeIP.To4() != nil {
+			probeIP = net.ParseIP("127.0.0.1")
+		} else {
+			probeIP = net.ParseIP("::1")
+		}
+	}
+	probeURL := "http://" + net.JoinHostPort(probeIP.String(), fmt.Sprint(probeAddress.Port)) + "/api/v1/status"
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 3 * time.Second, Transport: transport}
+	probe := func(ctx context.Context) error {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
+		r, e := client.Do(req)
+		if e != nil {
+			return e
+		}
+		defer r.Body.Close()
+		_, e = io.Copy(io.Discard, io.LimitReader(r.Body, 1024))
+		if r.StatusCode != http.StatusOK {
+			return fmt.Errorf("contrôle HTTP : %d", r.StatusCode)
+		}
+		return e
+	}
+	observe := func(ctx context.Context) error {
+		h := host.Inspect(ctx, paths.StateDir)
+		mu.Lock()
+		status.Host = h
+		mu.Unlock()
+		return ctx.Err()
+	}
+	if err := service.Cycle(serviceCtx, observe, probe, func(string) error { return nil }); err != nil {
+		return fmt.Errorf("démarrage : %w", err)
+	}
+	if err := service.Notify("READY=1\nSTATUS=Interface disponible ; observation de l'hôte active"); err != nil {
+		return err
+	}
+	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.Address(), "observation", loaded.Observation)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-errorsCh:
+			if !errors.Is(err, http.ErrServerClosed) {
+				return err
+			}
+			return nil
+		case <-ticker.C:
+			if err := service.Cycle(serviceCtx, observe, probe, service.Notify); err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				logger.Error("Contrôle de vie en échec ; watchdog non alimenté", "error", err)
+			}
+		}
+	}
+}

@@ -1,0 +1,110 @@
+package tasks
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/lock"
+)
+
+func manager(t *testing.T) *Manager {
+	t.Helper()
+	root := t.TempDir()
+	return New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+}
+
+func TestExclusiveDurableTaskAndRecovery(t *testing.T) {
+	m := manager(t)
+	other := &Manager{Dir: m.Dir, LockPath: m.LockPath}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	task, err := m.Start(context.Background(), "diagnostic", func(ctx context.Context, p *Progress) error { close(entered); <-release; return p.Step("Terminé") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	if task.Status != "running" {
+		t.Fatal(task)
+	}
+	if _, err := other.Run(context.Background(), "other", nil); !errors.Is(err, lock.ErrBusy) {
+		t.Fatalf("concurrent task accepted: %v", err)
+	}
+	if err := other.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := m.List()
+	if len(list) != 1 || list[0].Status != "running" {
+		t.Fatal("live task recovered")
+	}
+	close(release)
+	m.Wait()
+	list, err = m.List()
+	if err != nil || list[0].Status != "succeeded" || list[0].FinishedAt == nil {
+		t.Fatalf("not durable: %+v %v", list, err)
+	}
+	stale := list[0]
+	stale.Status = "running"
+	stale.FinishedAt = nil
+	if err := atomicfile.WriteJSON(filepath.Join(m.Dir, stale.ID+".json"), stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = m.List()
+	if list[0].Status != "interrupted" || list[0].FinishedAt == nil {
+		t.Fatal("stale operation not marked interrupted")
+	}
+}
+
+func TestCorruptHistoryBlocksNewOperationsWithoutOverwrite(t *testing.T) {
+	m := manager(t)
+	if err := os.MkdirAll(m.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(m.Dir, "broken.json")
+	broken := `{"schema_version":1}`
+	if err := os.WriteFile(p, []byte(broken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Recover(); err == nil {
+		t.Fatal("bad history ignored")
+	}
+	if _, err := m.Run(context.Background(), "diagnostic", func(context.Context, *Progress) error { return nil }); err == nil {
+		t.Fatal("operation accepted")
+	}
+	b, _ := os.ReadFile(p)
+	if string(b) != broken {
+		t.Fatal("history overwritten")
+	}
+}
+
+func TestBoundedLogsFailuresAndPanicsReleaseLock(t *testing.T) {
+	m := manager(t)
+	task, err := m.Run(context.Background(), "diagnostic", func(ctx context.Context, p *Progress) error {
+		for range 105 {
+			if err := p.Step(strings.Repeat("x", 1000)); err != nil {
+				return err
+			}
+		}
+		return errors.New("failure")
+	})
+	if err == nil || task.Status != "failed" || len(task.Logs) != 100 || len(task.Step) != 512 {
+		t.Fatalf("unexpected: %+v %v", task, err)
+	}
+	_, err = m.Run(context.Background(), "panic", func(context.Context, *Progress) error { panic("secret") })
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatal("panic not sanitized")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := m.Run(ctx, "next", func(context.Context, *Progress) error { return nil }); err != nil {
+		t.Fatal("lock not released", err)
+	}
+}
