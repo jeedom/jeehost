@@ -20,6 +20,7 @@ type WorkerRequest struct {
 	SchemaVersion int        `json:"schema_version"`
 	ID            string     `json:"id"`
 	Version       string     `json:"version"`
+	Channel       Channel    `json:"channel,omitempty"`
 	StartedAt     time.Time  `json:"started_at"`
 	FinishedAt    *time.Time `json:"finished_at,omitempty"`
 	Status        string     `json:"status"`
@@ -27,6 +28,7 @@ type WorkerRequest struct {
 }
 
 type WebStatus struct {
+	Channel   Channel        `json:"channel"`
 	Enabled   bool           `json:"enabled"`
 	Reason    string         `json:"reason,omitempty"`
 	State     string         `json:"state"`
@@ -44,7 +46,7 @@ type WorkerLauncher interface {
 type WebController struct {
 	Tasks        *tasks.Manager
 	Launcher     WorkerLauncher
-	CheckVersion func(context.Context) (Result, error)
+	CheckVersion func(context.Context, Channel) (Result, error)
 	ReceiptPath  string
 	Reason       string
 	mu           sync.Mutex
@@ -53,12 +55,12 @@ type WebController struct {
 
 func NewWebController(m *tasks.Manager, reason string) *WebController {
 	return &WebController{Tasks: m, Launcher: DetachedSystemd{}, ReceiptPath: filepath.Join(filepath.Dir(m.Dir), "self-update-worker.json"), Reason: reason,
-		CheckVersion: func(ctx context.Context) (Result, error) {
+		CheckVersion: func(ctx context.Context, channel Channel) (Result, error) {
 			token, err := ReadTokenFile(TokenPath)
 			if err != nil {
 				return Result{}, err
 			}
-			return Default(token).Check(ctx)
+			return Default(token, channel).Check(ctx)
 		}, state: WebStatus{State: "idle"}}
 }
 
@@ -68,7 +70,7 @@ func readRequest(path string) (WorkerRequest, error) {
 		return r, err
 	}
 	b, err := hex.DecodeString(r.ID)
-	if _, e := parseVersion(r.Version); e != nil || err != nil || len(b) != 16 || r.SchemaVersion != 1 || r.StartedAt.IsZero() ||
+	if _, e := parseVersion(r.Version); e != nil || r.Channel.Validate() != nil || err != nil || len(b) != 16 || r.SchemaVersion != 1 || r.StartedAt.IsZero() ||
 		!((r.Status == "starting" || r.Status == "running") && r.FinishedAt == nil || (r.Status == "succeeded" || r.Status == "failed") && r.FinishedAt != nil) {
 		return r, errors.New("état du processus de mise à jour invalide ; fichier conservé")
 	}
@@ -81,6 +83,13 @@ func (c *WebController) Status() WebStatus {
 	c.mu.Unlock()
 	s.Enabled = c.Reason == ""
 	s.Reason = c.Reason
+	channel, err := ReadChannel(filepath.Dir(c.Tasks.Dir))
+	if err != nil {
+		s.Enabled, s.Reason = false, err.Error()
+	} else if s.Channel != channel {
+		// A CLI change invalidates the UI's cached release immediately.
+		s = WebStatus{Enabled: s.Enabled, Reason: s.Reason, State: "idle", Channel: channel}
+	}
 	r, err := readRequest(c.ReceiptPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return s
@@ -107,7 +116,7 @@ func (c *WebController) Status() WebStatus {
 }
 
 // Checks are asynchronous and use the service lifetime, not the browser's request.
-func (c *WebController) Check(ctx context.Context) error {
+func (c *WebController) Check(ctx context.Context, channel Channel) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.Reason != "" {
@@ -116,15 +125,30 @@ func (c *WebController) Check(ctx context.Context) error {
 	if c.state.State == "checking" {
 		return lock.ErrBusy
 	}
-	c.state = WebStatus{State: "checking"}
+	current, err := ReadChannel(filepath.Dir(c.Tasks.Dir))
+	if err != nil {
+		return err
+	}
+	if channel == "" {
+		channel = current
+	}
+	if err := channel.Validate(); err != nil {
+		return err
+	}
+	if channel != current {
+		if err := SaveChannel(filepath.Dir(c.Tasks.Dir), filepath.Dir(c.Tasks.LockPath), channel); err != nil {
+			return err
+		}
+	}
+	c.state = WebStatus{State: "checking", Channel: channel}
 	go func() {
 		checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		result, err := c.CheckVersion(checkCtx)
+		result, err := c.CheckVersion(checkCtx, channel)
 		now := time.Now().UTC()
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.state = WebStatus{State: "current", Result: result, CheckedAt: &now}
+		c.state = WebStatus{State: "current", Channel: channel, Result: result, CheckedAt: &now}
 		if err != nil {
 			c.state.State = "error"
 			c.state.Error = err.Error()
@@ -135,7 +159,7 @@ func (c *WebController) Check(ctx context.Context) error {
 	return nil
 }
 
-func (c *WebController) Start(ctx context.Context, version string) (WorkerRequest, error) {
+func (c *WebController) Start(ctx context.Context, version string, channel Channel) (WorkerRequest, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.Reason != "" {
@@ -144,7 +168,17 @@ func (c *WebController) Start(ctx context.Context, version string) (WorkerReques
 	if _, err := parseVersion(version); err != nil {
 		return WorkerRequest{}, errors.New("version demandée invalide")
 	}
-	if c.state.State != "available" || c.state.Result.Latest != version || c.state.CheckedAt == nil || time.Since(*c.state.CheckedAt) > 15*time.Minute {
+	current, err := ReadChannel(filepath.Dir(c.Tasks.Dir))
+	if err != nil {
+		return WorkerRequest{}, err
+	}
+	if channel == "" {
+		channel = current
+	}
+	if err := channel.Validate(); err != nil {
+		return WorkerRequest{}, err
+	}
+	if channel != current || c.state.Channel != channel || c.state.State != "available" || c.state.Result.Latest != version || c.state.CheckedAt == nil || time.Since(*c.state.CheckedAt) > 15*time.Minute {
 		return WorkerRequest{}, errors.New("vérifiez les mises à jour avant de lancer l'installation")
 	}
 	launchLock, err := lock.Acquire(filepath.Join(filepath.Dir(c.Tasks.LockPath), "self-update-launch.lock"))
@@ -164,6 +198,11 @@ func (c *WebController) Start(ctx context.Context, version string) (WorkerReques
 	op, err := lock.Acquire(c.Tasks.LockPath)
 	if err != nil {
 		return WorkerRequest{}, err
+	}
+	current, err = ReadChannel(filepath.Dir(c.Tasks.Dir))
+	if err != nil || current != channel {
+		op.Close()
+		return WorkerRequest{}, errors.New("le canal a changé ; vérifiez à nouveau les mises à jour")
 	}
 	items, err := c.Tasks.List()
 	if err != nil {
@@ -185,7 +224,7 @@ func (c *WebController) Start(ctx context.Context, version string) (WorkerReques
 		op.Close()
 		return WorkerRequest{}, err
 	}
-	r := WorkerRequest{SchemaVersion: 1, ID: hex.EncodeToString(id), Version: version, StartedAt: time.Now().UTC(), Status: "starting"}
+	r := WorkerRequest{SchemaVersion: 1, ID: hex.EncodeToString(id), Version: version, Channel: channel, StartedAt: time.Now().UTC(), Status: "starting"}
 	if err := atomicfile.WriteJSON(c.ReceiptPath, r); err != nil {
 		op.Close()
 		return WorkerRequest{}, err
@@ -210,20 +249,19 @@ func (c *WebController) Start(ctx context.Context, version string) (WorkerReques
 // RunWorker is executed in a separate systemd unit so restarting jeego.service
 // cannot kill the updater or its rollback. Tokens never enter the unit arguments.
 func RunWorker(ctx context.Context, id, version string) error {
-	u := Default("")
-	return runWorker(ctx, filepath.Join(config.DefaultStateDir, "self-update-worker.json"), id, version, func(ctx context.Context) error {
+	return runWorker(ctx, filepath.Join(config.DefaultStateDir, "self-update-worker.json"), id, version, func(ctx context.Context, channel Channel) error {
 		token, err := ReadTokenFile(TokenPath)
 		if err != nil {
 			return err
 		}
-		u.Source = NewGitHub(token)
+		u := Default(token, channel)
 		u.ExpectedVersion = version
 		_, err = u.Run(ctx)
 		return err
 	})
 }
 
-func runWorker(ctx context.Context, path, id, version string, work func(context.Context) error) (err error) {
+func runWorker(ctx context.Context, path, id, version string, work func(context.Context, Channel) error) (err error) {
 	if _, err := parseVersion(version); err != nil {
 		return errors.New("version du processus de mise à jour invalide")
 	}
@@ -251,7 +289,7 @@ func runWorker(ctx context.Context, path, id, version string, work func(context.
 	// A CLI action may have acquired the common lock just after launch preflight.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		err = work(ctx)
+		err = work(ctx, r.Channel.normalized())
 		if !errors.Is(err, lock.ErrBusy) || time.Now().After(deadline) {
 			return err
 		}

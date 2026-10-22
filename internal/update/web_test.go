@@ -39,14 +39,14 @@ func controller(t *testing.T) (*WebController, *fakeLauncher) {
 	l := &fakeLauncher{}
 	c := NewWebController(tasks.New(filepath.Join(d, "state"), filepath.Join(d, "run")), "")
 	c.Launcher = l
-	c.CheckVersion = func(context.Context) (Result, error) {
+	c.CheckVersion = func(context.Context, Channel) (Result, error) {
 		return Result{Current: "0.1.1", Latest: "0.1.2", Available: true}, nil
 	}
 	return c, l
 }
 func checked(t *testing.T, c *WebController) {
 	t.Helper()
-	if err := c.Check(context.Background()); err != nil {
+	if err := c.Check(context.Background(), Stable); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)
@@ -61,39 +61,39 @@ func checked(t *testing.T, c *WebController) {
 func TestWebUpdateCheckAndLaunchAreSerialized(t *testing.T) {
 	c, l := controller(t)
 	release := make(chan struct{})
-	c.CheckVersion = func(ctx context.Context) (Result, error) {
+	c.CheckVersion = func(ctx context.Context, channel Channel) (Result, error) {
 		<-release
 		return Result{Current: "0.1.1", Latest: "0.1.2", Available: true}, ctx.Err()
 	}
-	if err := c.Check(context.Background()); err != nil {
+	if err := c.Check(context.Background(), Stable); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Check(context.Background()); !errors.Is(err, lock.ErrBusy) {
+	if err := c.Check(context.Background(), Stable); !errors.Is(err, lock.ErrBusy) {
 		t.Fatal("parallel check accepted", err)
 	}
 	close(release)
 	for c.Status().State == "checking" {
 		time.Sleep(time.Millisecond)
 	}
-	if _, err := c.Start(context.Background(), "0.1.3"); err == nil {
+	if _, err := c.Start(context.Background(), "0.1.3", Stable); err == nil {
 		t.Fatal("unchecked version accepted")
 	}
 	op, err := lock.Acquire(c.Tasks.LockPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Start(context.Background(), "0.1.2"); !errors.Is(err, lock.ErrBusy) {
+	if _, err := c.Start(context.Background(), "0.1.2", Stable); !errors.Is(err, lock.ErrBusy) {
 		t.Fatal("CLI conflict accepted", err)
 	}
 	op.Close()
-	r, err := c.Start(context.Background(), "0.1.2")
+	r, err := c.Start(context.Background(), "0.1.2", Stable)
 	if err != nil || r.Status != "starting" || l.id != r.ID || l.version != "0.1.2" {
 		t.Fatal(r, err, l)
 	}
-	if _, err := c.Start(context.Background(), "0.1.2"); !errors.Is(err, lock.ErrBusy) || l.calls != 1 {
+	if _, err := c.Start(context.Background(), "0.1.2", Stable); !errors.Is(err, lock.ErrBusy) || l.calls != 1 {
 		t.Fatal("double click accepted", err, l.calls)
 	}
-	if err := runWorker(context.Background(), c.ReceiptPath, r.ID, r.Version, func(context.Context) error { return nil }); err != nil {
+	if err := runWorker(context.Background(), c.ReceiptPath, r.ID, r.Version, func(context.Context, Channel) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	s := c.Status()
@@ -106,7 +106,7 @@ func TestWebUpdateErrorsAndCorruptReceiptArePreserved(t *testing.T) {
 	c, l := controller(t)
 	checked(t, c)
 	l.err = errors.New("launch failed")
-	if _, err := c.Start(context.Background(), "0.1.2"); err == nil {
+	if _, err := c.Start(context.Background(), "0.1.2", Stable); err == nil {
 		t.Fatal("launch failure ignored")
 	}
 	if s := c.Status(); s.Worker == nil || s.Worker.Status != "failed" || s.Worker.Error != "launch failed" {
@@ -116,7 +116,7 @@ func TestWebUpdateErrorsAndCorruptReceiptArePreserved(t *testing.T) {
 	if err := os.WriteFile(c.ReceiptPath, broken, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Start(context.Background(), "0.1.2"); err == nil {
+	if _, err := c.Start(context.Background(), "0.1.2", Stable); err == nil {
 		t.Fatal("corrupt receipt overwritten")
 	}
 	got, _ := os.ReadFile(c.ReceiptPath)
@@ -127,22 +127,22 @@ func TestWebUpdateErrorsAndCorruptReceiptArePreserved(t *testing.T) {
 
 func TestCheckFailureAndWorkerFailureRemainVisible(t *testing.T) {
 	c, l := controller(t)
-	c.CheckVersion = func(context.Context) (Result, error) { return Result{}, errors.New("GitHub inaccessible") }
+	c.CheckVersion = func(context.Context, Channel) (Result, error) { return Result{}, errors.New("GitHub inaccessible") }
 	checked(t, c)
 	if c.Status().State != "error" || c.Status().Error != "GitHub inaccessible" {
 		t.Fatal(c.Status())
 	}
-	c.CheckVersion = func(context.Context) (Result, error) { return Result{Latest: "0.1.2", Available: true}, nil }
+	c.CheckVersion = func(context.Context, Channel) (Result, error) { return Result{Latest: "0.1.2", Available: true}, nil }
 	checked(t, c)
-	r, err := c.Start(context.Background(), "0.1.2")
+	r, err := c.Start(context.Background(), "0.1.2", Stable)
 	if err != nil {
 		t.Fatal(err)
 	}
 	called := false
-	if err := runWorker(context.Background(), c.ReceiptPath, "wrong", r.Version, func(context.Context) error { called = true; return nil }); err == nil || called {
+	if err := runWorker(context.Background(), c.ReceiptPath, "wrong", r.Version, func(context.Context, Channel) error { called = true; return nil }); err == nil || called {
 		t.Fatal("wrong worker accepted")
 	}
-	if err := runWorker(context.Background(), c.ReceiptPath, r.ID, r.Version, func(context.Context) error { return errors.New("download failed") }); err == nil {
+	if err := runWorker(context.Background(), c.ReceiptPath, r.ID, r.Version, func(context.Context, Channel) error { return errors.New("download failed") }); err == nil {
 		t.Fatal("worker failure hidden")
 	}
 	l.busy = false
@@ -158,7 +158,7 @@ func TestOrphanedWorkerIsReportedAndVersionChecksExpire(t *testing.T) {
 	old := time.Now().Add(-16 * time.Minute)
 	c.state.CheckedAt = &old
 	c.mu.Unlock()
-	if _, err := c.Start(context.Background(), "0.1.2"); err == nil {
+	if _, err := c.Start(context.Background(), "0.1.2", Stable); err == nil {
 		t.Fatal("stale check accepted")
 	}
 	r := WorkerRequest{SchemaVersion: 1, ID: strings.Repeat("a", 32), Version: "0.1.2", StartedAt: time.Now().Add(-time.Minute), Status: "running"}
@@ -202,5 +202,53 @@ func TestExpectedWebReleaseIsPinnedBeforeDownload(t *testing.T) {
 	}
 	if source.downloads != 0 || svc.restarts != 0 {
 		t.Fatal("download or mutation started before validation")
+	}
+}
+
+func TestWebBetaChannelPersistsAndWorkerKeepsCheckedChannel(t *testing.T) {
+	c, _ := controller(t)
+	c.CheckVersion = func(ctx context.Context, channel Channel) (Result, error) {
+		if channel != Beta {
+			t.Error("beta check used another channel", channel)
+		}
+		return Result{Current: "0.2.1", Latest: "0.3.0-beta.1", Available: true}, nil
+	}
+	if err := c.Check(context.Background(), Beta); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for c.Status().State == "checking" && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if s := c.Status(); s.Channel != Beta || s.State != "available" {
+		t.Fatal(s)
+	}
+	if _, err := c.Start(context.Background(), "0.3.0-beta.1", Stable); err == nil {
+		t.Fatal("stale tab with another channel accepted")
+	}
+	r, err := c.Start(context.Background(), "0.3.0-beta.1", Beta)
+	if err != nil || r.Channel != Beta {
+		t.Fatal(r, err)
+	}
+	restarted := NewWebController(c.Tasks, "")
+	if s := restarted.Status(); s.Channel != Beta || s.State != "idle" {
+		t.Fatal("channel not restored after restart", s)
+	}
+	if err := SaveChannel(filepath.Dir(c.Tasks.Dir), filepath.Dir(c.Tasks.LockPath), Stable); err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Status(); s.Channel != Stable || s.State != "idle" || s.Result.Available {
+		t.Fatal("CLI channel change did not invalidate check", s)
+	}
+	if _, err := c.Start(context.Background(), r.Version, Beta); err == nil {
+		t.Fatal("outdated channel check accepted")
+	}
+	if err := runWorker(context.Background(), c.ReceiptPath, r.ID, r.Version, func(ctx context.Context, channel Channel) error {
+		if channel != Beta {
+			t.Error("worker followed changed preference instead of confirmed release", channel)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

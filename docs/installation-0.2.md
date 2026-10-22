@@ -23,11 +23,13 @@ configurée sur l'hôte et ne reçoit ni commande arbitraire ni secret du naviga
 Les étapes et erreurs apparaissent dans **Activité**. Fermer la page n'arrête pas
 l'opération. La CLI attend sa fin et renvoie une erreur en cas d'échec.
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` installe la 0.2.0.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` installe la 0.2.1 sur le canal stable.
 Depuis 0.1.2, le parcours **Vérifier les mises à jour**, puis **Mettre à jour
 Jeego** est également disponible dans le web. La mise à jour du gestionnaire ne
 lance pas l'installation Docker/Jeedom ; celle-ci reste une action explicite.
-Les préversions sont exclues du canal normal. Utiliser une machine de test dédiée
+Depuis 0.2.1, le sélecteur web ou `--channel beta` permet d’inclure les préversions ;
+le canal stable reste le défaut. Le choix est mémorisé pour CLI et web, sans
+downgrade automatique au retour vers stable. Utiliser une machine de test dédiée
 pour compléter la qualification.
 
 ## Image et plateformes

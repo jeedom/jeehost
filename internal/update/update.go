@@ -53,8 +53,10 @@ type Result struct {
 	Restarted bool   `json:"restarted"`
 }
 
-func Default(token string) Updater {
-	return Updater{Source: NewGitHub(token), Service: Systemd{}, Target: BinaryPath, StateDir: config.DefaultStateDir, RuntimeDir: config.DefaultRuntimeDir, Arch: runtime.GOARCH, ReadVersion: BinaryVersion}
+func Default(token string, channel Channel) Updater {
+	source := NewGitHub(token)
+	source.Channel = channel
+	return Updater{Source: source, Service: Systemd{}, Target: BinaryPath, StateDir: config.DefaultStateDir, RuntimeDir: config.DefaultRuntimeDir, Arch: runtime.GOARCH, ReadVersion: BinaryVersion}
 }
 
 func (u Updater) resolve(ctx context.Context) (Result, Release, error) {

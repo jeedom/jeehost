@@ -34,8 +34,9 @@ type Release struct {
 }
 
 type GitHub struct {
-	token  string
-	client *http.Client
+	Channel Channel
+	token   string
+	client  *http.Client
 }
 
 func NewGitHub(token string) *GitHub {
@@ -121,6 +122,12 @@ func (g *GitHub) get(ctx context.Context, path, accept string) (*http.Response, 
 }
 
 func (g *GitHub) Latest(ctx context.Context) (Release, error) {
+	if err := g.Channel.Validate(); err != nil {
+		return Release{}, err
+	}
+	if g.Channel == Beta {
+		return g.latestIncludingPrereleases(ctx)
+	}
 	r, err := g.get(ctx, "/releases/latest", "application/vnd.github+json")
 	if err != nil {
 		return Release{}, err
@@ -142,6 +149,47 @@ func (g *GitHub) Latest(ctx context.Context) (Release, error) {
 		return release, errors.New("la dernière release doit être publiée et sans marqueur de préversion")
 	}
 	return release, nil
+}
+
+// GitHub lists releases by creation date, not semantic version. Scan every
+// page so an older branch's newly published release cannot hide a newer beta.
+func (g *GitHub) latestIncludingPrereleases(ctx context.Context) (Release, error) {
+	var latest Release
+	for page := 1; page <= 10; page++ {
+		r, err := g.get(ctx, "/releases?per_page=100&page="+strconv.Itoa(page), "application/vnd.github+json")
+		if err != nil {
+			return Release{}, err
+		}
+		b, err := io.ReadAll(io.LimitReader(r.Body, (4<<20)+1))
+		r.Body.Close()
+		if err != nil || len(b) > 4<<20 {
+			return Release{}, errors.New("métadonnées GitHub illisibles ou trop volumineuses")
+		}
+		var releases []Release
+		if json.Unmarshal(b, &releases) != nil {
+			return Release{}, errors.New("liste de releases GitHub invalide")
+		}
+		for _, release := range releases {
+			if release.Draft || !strings.HasPrefix(release.Tag, "v") {
+				continue
+			}
+			v := strings.TrimPrefix(release.Tag, "v")
+			if _, err := parseVersion(v); err != nil {
+				continue
+			}
+			order, _ := compare(v, strings.TrimPrefix(latest.Tag, "v"))
+			if latest.Tag == "" || order > 0 {
+				latest = release
+			}
+		}
+		if len(releases) < 100 {
+			if latest.Tag == "" {
+				return Release{}, errors.New("aucune release stable ou bêta publiée avec un tag vX.Y.Z valide")
+			}
+			return latest, nil
+		}
+	}
+	return Release{}, errors.New("trop de releases GitHub pour déterminer la dernière version")
 }
 
 func asset(release Release, name string, limit int64) (Asset, error) {

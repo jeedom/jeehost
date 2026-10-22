@@ -3,8 +3,8 @@
 Le service autonome, l’interface et la mise à jour CLI/web sont disponibles
 depuis la série 0.1.x. La release normale 0.2.0 ajoute l’installation complète
 Docker/Jeedom : voir le [guide 0.2](installation-0.2.md), notamment la limite de
-l’image ARM64. `jeego update` et le parcours web proposent la 0.2.0 ; les bêtas
-restent exclues de ce canal.
+l’image ARM64. La 0.2.1 ajoute le choix du canal stable ou bêta dans la CLI et
+l’interface web. Le canal stable reste sélectionné par défaut.
 
 ## Télécharger ou construire
 
@@ -99,6 +99,7 @@ un Docker absent n'est pas un échec du gestionnaire.
 | `/etc/jeego/config.json` | Configuration versionnée, permissions 0600. |
 | `/etc/jeego/config.json.last-good` | Dernière configuration ayant permis une écoute valide. |
 | `/etc/jeego/github-token` | Token facultatif pour un dépôt privé, fichier protégé en 0600. |
+| `/var/lib/jeego/update-channel.json` | Canal stable/beta partagé entre CLI et web, écrit atomiquement. |
 | `/var/lib/jeego/self-update-worker.json` | État durable de la mise à jour lancée depuis le web. |
 | `/etc/jeego/jeedom.json` | Configuration du déploiement Docker/Jeedom (0.2). |
 | `/etc/jeego/registry-auth.json` | Identifiants facultatifs du registre, fichier privé 0600 (0.2). |
@@ -209,12 +210,28 @@ sudo jeego update --check
 sudo jeego update
 ```
 
-`--check` lit uniquement la version installée et la dernière release publiée.
+`--check` vérifie les versions sans installer de binaire. Depuis **0.2.1**,
+l’option `--channel stable|beta` mémorise également le canal pour les prochaines
+commandes et pour le web :
+
+```bash
+sudo jeego update --check --channel beta
+sudo jeego update
+sudo jeego update --check --channel stable
+```
+
+Sans `--channel`, le choix mémorisé est repris ; sans préférence enregistrée,
+**stable** est utilisé. `stable` utilise la dernière release normale GitHub ;
+`beta` sélectionne la version sémantique la plus récente parmi les releases
+stables et préversions publiées (`beta`, `rc`, etc.), en ignorant les brouillons
+et les tags invalides. Il ne s’agit pas d’installer le contenu brut d’une branche.
+Revenir à `stable` ne réinstalle pas une version plus ancienne : une bêta déjà
+installée est conservée jusqu’à une stable plus récente.
+
 `update` utilise le même verrou que les autres opérations, télécharge l'archive
 correspondant à l'architecture réelle, vérifie SHA-256, l'en-tête ELF et la
-version annoncée par le binaire, puis le remplace atomiquement. Il suit la
-dernière release normale de `jeedom/jeego`, en ignorant les brouillons et les
-préversions (`beta`, `rc`). Il ne fait jamais de downgrade automatique.
+version annoncée par le binaire, puis le remplace atomiquement depuis une
+release de `jeedom/jeego` du canal choisi. Il ne fait jamais de downgrade automatique.
 
 Le service est redémarré s'il était actif, puis sa version est vérifiée via son
 socket privé. Un service arrêté reste arrêté. En cas d'échec du nouveau service,
@@ -239,6 +256,13 @@ une première fois à `0.1.1`, télécharger la release puis exécuter
 `sudo ./jeego install service`. Les mises à jour suivantes utilisent `jeego update`.
 
 ### Depuis l’interface web (0.1.2 et suivantes)
+
+Depuis **0.2.1**, le sélecteur **Canal de mise à jour** propose **Stable** et
+**Bêta — préversions incluses**. Changer de canal mémorise le choix et lance une
+vérification, sans installer de binaire. La même préférence est utilisée par la
+CLI. Une nouvelle vérification est nécessaire si le canal change avant de
+confirmer une installation. Le processus indépendant conserve le canal et la
+version confirmés pendant son travail.
 
 Dans **Mise à jour de Jeego**, cliquer sur **Vérifier les mises à jour**, puis sur
 **Mettre à jour Jeego** si une version est proposée. La vérification seule ne
@@ -320,7 +344,7 @@ Le workflow télécharge et vérifie les artefacts, prépare un brouillon, ajout
 les trois fichiers, puis le rend visible en une dernière étape. Un tag existant
 qui ne correspond pas au commit testé bloque la publication. Les tags `v*`
 doivent correspondre à `VERSION` et passent les mêmes vérifications. Un suffixe
-de préversion publie une prerelease, que `jeego update` ignore.
+de préversion publie une prerelease, proposée uniquement sur le canal `beta`.
 
 La CI nécessite seulement `GITHUB_TOKEN` avec `contents: write` dans le job de
 publication ; aucun token personnel n'est nécessaire pour créer les Releases.

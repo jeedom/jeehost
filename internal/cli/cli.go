@@ -33,7 +33,10 @@ Usage :
   jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego status [--runtime-dir CHEMIN]
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
-  jeego update [--check] [--token-file CHEMIN]
+  jeego update [--check] [--channel stable|beta] [--token-file CHEMIN]
+
+Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
+Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
 
 0.2.x : service, installation Docker/Jeedom, diagnostics et mise à jour de Jeego.
 Supervision : 0.3.0 ;
@@ -86,7 +89,10 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	case "update":
 		f := flag.NewFlagSet("update", flag.ContinueOnError)
 		f.SetOutput(stderr)
-		check := f.Bool("check", false, "vérifier la dernière release sans modifier l'installation")
+		check := f.Bool("check", false, "vérifier la dernière release sans installer de binaire")
+		channelName := f.String("channel", "", "canal mémorisé : stable ou beta (inclut les préversions)")
+		stateDir := f.String("state-dir", config.DefaultStateDir, "répertoire de l'état persistant")
+		runtimeDir := f.String("runtime-dir", config.DefaultRuntimeDir, "répertoire des verrous")
 		tokenPath := f.String("token-file", update.TokenPath, "fichier privé contenant un token GitHub Contents en lecture")
 		if err := f.Parse(args[1:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
@@ -97,6 +103,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if f.NArg() != 0 {
 			return errors.New("arguments inattendus")
 		}
+		if err := update.Channel(*channelName).Validate(); err != nil {
+			return err
+		}
 		if !*check {
 			if err := service.CheckInstall(); err != nil {
 				return err
@@ -105,11 +114,16 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if _, err := os.Stat("/etc/systemd/system/jeego.service"); err != nil && !*check {
 			return errors.New("installez d'abord le service avec jeego install service")
 		}
+		channel, err := selectUpdateChannel(*stateDir, *runtimeDir, *channelName)
+		if err != nil {
+			return err
+		}
 		token, err := update.ReadToken(*tokenPath)
 		if err != nil {
 			return err
 		}
-		u := update.Default(token)
+		u := update.Default(token, channel)
+		u.StateDir, u.RuntimeDir = *stateDir, *runtimeDir
 		if *check {
 			if _, err := os.Stat(update.BinaryPath); errors.Is(err, os.ErrNotExist) {
 				u.Target, err = os.Executable()
@@ -129,7 +143,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Version installée : %s\nDernière release : %s\n", result.Current, result.Latest)
+		fmt.Fprintf(out, "Canal : %s\nVersion installée : %s\nDernière release : %s\n", channel, result.Current, result.Latest)
 		if result.Updated {
 			fmt.Fprintln(out, "Mise à jour Jeego terminée.")
 		} else if result.Restarted {
@@ -249,6 +263,17 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return fmt.Errorf("commande inconnue %q ; consultez jeego --help", args[0])
 	}
 	return nil
+}
+
+func selectUpdateChannel(stateDir, runtimeDir, name string) (update.Channel, error) {
+	if name == "" {
+		return update.ReadChannel(stateDir)
+	}
+	channel := update.Channel(name)
+	if err := update.SaveChannel(stateDir, runtimeDir, channel); err != nil {
+		return "", err
+	}
+	return channel, nil
 }
 
 func status(ctx context.Context, runtimeDir string, out io.Writer) error {

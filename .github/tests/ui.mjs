@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';
 
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 let version = '0.1.1', state = 'idle', worker, offline = false, failCheck = false;
-let rootLoads = 0, installs = 0, checks = 0;
+let rootLoads = 0, installs = 0, checks = 0, channel = 'stable';
+const latest = () => channel === 'beta' ? '0.2.0-beta.2' : '0.1.2';
 const errors = [];
 let installationRunning = false, installationDone = false, fullInstalls = 0;
 const server = createServer(async (req, res) => {
@@ -22,15 +23,16 @@ const server = createServer(async (req, res) => {
     if (req.url === '/api/v1/update/check') {
       checks++;
       if (failCheck) {json({error:'Accès GitHub refusé'},409); return;}
-      state = 'checking'; setTimeout(() => {state = version === '0.1.1' ? 'available' : 'current';},300);
+      channel = JSON.parse(raw).channel; assert.ok(['stable','beta'].includes(channel));
+      state = 'checking'; setTimeout(() => {state = version === '0.1.1' || channel === 'beta' && version !== latest() ? 'available' : 'current';},300);
       json({status:'checking'},202); return;
     }
     if (req.url === '/api/v1/update') {
-      installs++; assert.equal(JSON.parse(raw).version,'0.1.2');
+      installs++; const target = latest(); assert.equal(JSON.parse(raw).version,target); assert.equal(JSON.parse(raw).channel,channel);
       worker = {id:'1234', status:'running', started_at:new Date().toISOString()};
       json(worker,202);
       setTimeout(() => {offline = true;},150);
-      setTimeout(() => {version = '0.1.2'; state = 'idle'; worker.status = 'succeeded'; offline = false;},4500);
+      setTimeout(() => {version = target; state = 'idle'; worker.status = 'succeeded'; offline = false;},4500);
       return;
     }
     json({},202); return;
@@ -41,7 +43,7 @@ const server = createServer(async (req, res) => {
       host:{name:'jeego-local',docker:{state:'absent',detail:'Docker absent'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,checked_at:new Date().toISOString()},
       tasks: installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:'Initialisation de Jeedom',logs:[]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
       installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},container_status:installationDone?'running':'not-installed',health:installationDone?'healthy':'',state:installationDone?{pinned_image:'ghcr.io/jeedom/core@sha256:1234'}:null},
-      self_update:{enabled:true,state,result:{latest:'0.1.2',available:state==='available'},worker}}); return;
+      self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
   }
   const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
   if (!files[req.url]) {res.writeHead(404); res.end(); return;}
@@ -71,6 +73,20 @@ try {
   await page.click('#update-check');
   await waitFor(() => document.getElementById('update-message').textContent.includes('Jeego est à jour'));
   assert.equal(checks,2,'new CSRF session used after restart');
+  assert.equal(await page.inputValue('#update-channel'),'stable');
+  await page.selectOption('#update-channel','beta');
+  await waitFor(() => document.getElementById('update-message').textContent.includes('0.2.0-beta.2 disponible'));
+  assert.equal(channel,'beta','beta preference is saved by server');
+  await page.reload();
+  await waitFor(() => document.getElementById('update-channel').value === 'beta' && !document.getElementById('update-install').disabled);
+  await page.screenshot({path:'/tmp/jeego-ui/beta.png',fullPage:true});
+  await page.click('#update-install');
+  await waitFor(() => document.getElementById('version').textContent === '0.2.0-beta.2');
+  assert.equal(await page.inputValue('#update-channel'),'beta','beta preference survives update restart');
+  assert.equal(installs,2,'beta is installed once');
+  await page.selectOption('#update-channel','stable');
+  await waitFor(() => document.getElementById('update-message').textContent.includes('Aucun downgrade'));
+  assert.equal(await page.isHidden('#update-install'),true,'return to stable does not offer an older release');
   failCheck = true;
   await page.click('#update-check');
   await waitFor(() => !document.getElementById('update-error').hidden);

@@ -41,7 +41,7 @@ func TestSystemdSelfUpdate(t *testing.T) {
 		sums := []byte(fmt.Sprintf("%x  %s\n", sum, name))
 		return &fakeSource{release: Release{Tag: "v" + version, Assets: []Asset{{ID: 1, Name: name, Size: int64(len(archive)), State: "uploaded"}, {ID: 2, Name: "SHA256SUMS", Size: int64(len(sums)), State: "uploaded"}}}, blobs: map[int64][]byte{1: archive, 2: sums}}
 	}
-	u := Default("")
+	u := Default("", Stable)
 	u.Source = makeSource(newVersion, archive)
 	result, err := u.Run(ctx)
 	if err != nil || !result.Updated || !result.Restarted {

@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version publiée : `0.2.0`, sur le canal normal de mise à jour.** Le socle autonome et les
+**Version publiée : `0.2.1`, sur le canal stable de mise à jour.** Le socle autonome et les
 mises à jour CLI/web sont disponibles depuis 0.1.x. Le jalon 0.2 ajoute
 l’installation Docker/Jeedom par `install full` et depuis le web.
 L’image par défaut `ghcr.io/jeedom/core:4.6.2` est actuellement publiée seulement
@@ -35,10 +35,23 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.2.0.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.2.1 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
-Les préversions restent exclues du canal normal de mise à jour.
+Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
+section **Mise à jour de Jeego**, ou utiliser la CLI :
+
+```bash
+sudo jeego update --check --channel beta  # Mémoriser le canal et vérifier
+sudo jeego update                       # Installer la version proposée
+sudo jeego update --channel stable      # Revenir aux releases stables
+```
+
+Le canal est partagé entre CLI et web et conservé après redémarrage. **Stable**
+est le choix par défaut. Le canal **beta** retient la version sémantique la plus
+récente parmi les releases stables et préversions publiées. Revenir au canal
+stable ne force pas de downgrade ; une bêta reste en place jusqu’à une release
+stable plus récente.
 
 Ouvrir `http://IP-DE-LA-MACHINE:81`. À partir de `0.1.2`, la section **Mise à jour
 de Jeego** permet de vérifier puis d’installer une nouvelle version, avec suivi

@@ -15,13 +15,20 @@ type fakeUpdates struct {
 	checks  int
 	version string
 	ctx     context.Context
+	channel update.Channel
 }
 
 func (f *fakeUpdates) Status() update.WebStatus {
 	return update.WebStatus{Enabled: true, State: "available", Result: update.Result{Latest: "0.1.2", Available: true}}
 }
-func (f *fakeUpdates) Check(ctx context.Context) error { f.checks++; f.ctx = ctx; return ctx.Err() }
-func (f *fakeUpdates) Start(ctx context.Context, version string) (update.WorkerRequest, error) {
+func (f *fakeUpdates) Check(ctx context.Context, channel update.Channel) error {
+	f.channel = channel
+	f.checks++
+	f.ctx = ctx
+	return ctx.Err()
+}
+func (f *fakeUpdates) Start(ctx context.Context, version string, channel update.Channel) (update.WorkerRequest, error) {
+	f.channel = channel
 	f.version = version
 	f.ctx = ctx
 	return update.WorkerRequest{ID: "request", Version: version, Status: "starting"}, ctx.Err()
@@ -56,13 +63,19 @@ func TestWebUpdateRoutesValidateInputAndSurviveBrowserCancellation(t *testing.T)
 	if w := call("POST", "/api/v1/update/check", "{}", true); w.Code != 202 || u.checks != 1 || u.ctx.Err() != nil {
 		t.Fatal("browser context cancelled check", w.Code)
 	}
+	if w := call("POST", "/api/v1/update/check", `{"channel":"beta"}`, true); w.Code != 202 || u.channel != update.Beta {
+		t.Fatal("beta check channel lost", w.Code, u.channel)
+	}
+	if w := call("POST", "/api/v1/update/check", `{"channel":"nightly"}`, true); w.Code != 400 || u.checks != 2 {
+		t.Fatal("unknown channel accepted", w.Code, u.checks)
+	}
 	if w := call("POST", "/api/v1/update", `{"version":"0.1.2","command":"bad"}`, true); w.Code != 400 {
 		t.Fatal("unknown arguments accepted", w.Code)
 	}
 	if w := call("GET", "/api/v1/update", "", true); w.Code != 404 {
 		t.Fatal("GET mutation accepted", w.Code)
 	}
-	if w := call("POST", "/api/v1/update", `{"version":"0.1.2"}`, true); w.Code != 202 || u.version != "0.1.2" {
+	if w := call("POST", "/api/v1/update", `{"version":"0.1.2","channel":"beta"}`, true); w.Code != 202 || u.version != "0.1.2" || u.channel != update.Beta {
 		t.Fatal("update not detached from request", w.Code, w.Body)
 	}
 	if w := call("GET", "/api/v1/status", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), `"self_update"`) {

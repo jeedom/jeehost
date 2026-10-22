@@ -5,7 +5,30 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/jeedom/jeego/internal/update"
 )
+
+func TestUpdateChannelIsSharedAndRemembered(t *testing.T) {
+	state, runtime := t.TempDir(), t.TempDir()
+	for _, tc := range []struct {
+		name string
+		want update.Channel
+	}{
+		{"", update.Stable}, {"beta", update.Beta}, {"", update.Beta}, {"stable", update.Stable}, {"", update.Stable},
+	} {
+		if got, err := selectUpdateChannel(state, runtime, tc.name); err != nil || got != tc.want {
+			t.Fatal(tc, got, err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	if err := Run(context.Background(), []string{"update", "--check", "--channel", "nightly"}, &out, &stderr); err == nil || !strings.Contains(err.Error(), "stable ou beta") {
+		t.Fatal("invalid CLI channel accepted", err)
+	}
+	if err := Run(context.Background(), []string{"update", "--help"}, &out, &stderr); err != nil || !strings.Contains(stderr.String(), "-channel") {
+		t.Fatal("channel flag missing from help", stderr.String(), err)
+	}
+}
 
 func TestCommandsAndUnimplementedActions(t *testing.T) {
 	for _, args := range [][]string{{}, {"--help"}, {"--version"}, {"run", "--help"}, {"install", "full", "--help"}} {
@@ -21,7 +44,7 @@ func TestCommandsAndUnimplementedActions(t *testing.T) {
 		}
 	}
 	var out, errout bytes.Buffer
-	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.Contains(out.String(), "0.2.0") {
+	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.Contains(out.String(), "0.2.1") {
 		t.Fatal(out.String(), err)
 	}
 }

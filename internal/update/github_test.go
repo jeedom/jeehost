@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +12,54 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestBetaSelectsHighestPublishedVersionAcrossPages(t *testing.T) {
+	g := NewGitHub("private-token")
+	g.Channel = Beta
+	calls := 0
+	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Path != "/repos/jeedom/jeego/releases" || r.URL.Query().Get("per_page") != "100" || r.Header.Get("Authorization") != "Bearer private-token" {
+			t.Fatal("wrong beta API request", r.URL)
+		}
+		releases := []Release{{Tag: "v0.3.0-beta.2", Prerelease: true}, {Tag: "v0.2.1"}, {Tag: "v99.0.0", Draft: true}, {Tag: "invalid"}}
+		if r.URL.Query().Get("page") == "1" {
+			for len(releases) < 100 {
+				releases = append(releases, Release{Tag: "v0.1.0"})
+			}
+		} else {
+			releases = []Release{{Tag: "v0.3.0-beta.10", Prerelease: true}, {Tag: "v0.3.0-beta.invalid!"}}
+		}
+		data, _ := json.Marshal(releases)
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(data))), Request: r}, nil
+	})
+	if release, err := g.Latest(context.Background()); err != nil || release.Tag != "v0.3.0-beta.10" || calls != 2 {
+		t.Fatal(release, calls, err)
+	}
+}
+
+func TestBetaAlsoAcceptsStableAndRejectsEmptyOrMalformedLists(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`[{"tag_name":"v0.3.0-beta.10","prerelease":true},{"tag_name":"v0.3.0"}]`, "v0.3.0"},
+		{`[{"tag_name":"v0.2.1"}]`, "v0.2.1"},
+		{`[]`, ""}, {`[{"tag_name":"v99.0.0","draft":true}]`, ""}, {`{}`, ""},
+	} {
+		g := NewGitHub("")
+		g.Channel = Beta
+		g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(tc.body)), Request: r}, nil
+		})
+		release, err := g.Latest(context.Background())
+		if tc.want == "" && err == nil || tc.want != "" && (err != nil || release.Tag != tc.want) {
+			t.Fatal(tc.body, release, err)
+		}
+	}
+	g := NewGitHub("")
+	g.Channel = "nightly"
+	if _, err := g.Latest(context.Background()); err == nil {
+		t.Fatal("unknown channel accepted")
+	}
+}
 
 type transport func(*http.Request) (*http.Response, error)
 

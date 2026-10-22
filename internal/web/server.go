@@ -54,8 +54,8 @@ type Options struct {
 
 type UpdateActions interface {
 	Status() update.WebStatus
-	Check(context.Context) error
-	Start(context.Context, string) (update.WorkerRequest, error)
+	Check(context.Context, update.Channel) error
+	Start(context.Context, string, update.Channel) (update.WorkerRequest, error)
 }
 
 type API struct {
@@ -214,11 +214,17 @@ func (a *API) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	if !a.updateAllowed(w) {
 		return
 	}
-	var body struct{}
+	var body struct {
+		Channel update.Channel `json:"channel"`
+	}
 	if !readBody(w, r, &body) {
 		return
 	}
-	if err := a.options.Updates.Check(a.options.Context); err != nil {
+	if err := body.Channel.Validate(); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if err := a.options.Updates.Check(a.options.Context, body.Channel); err != nil {
 		fail(w, 409, err.Error())
 		return
 	}
@@ -230,15 +236,20 @@ func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Version string `json:"version"`
+		Version string         `json:"version"`
+		Channel update.Channel `json:"channel"`
 	}
 	if !readBody(w, r, &body) {
+		return
+	}
+	if err := body.Channel.Validate(); err != nil {
+		fail(w, 400, err.Error())
 		return
 	}
 	// Starting the independent unit outlives a browser disconnection, but is bounded.
 	ctx, cancel := context.WithTimeout(a.options.Context, 6*time.Second)
 	defer cancel()
-	request, err := a.options.Updates.Start(ctx, body.Version)
+	request, err := a.options.Updates.Start(ctx, body.Version, body.Channel)
 	if err != nil {
 		fail(w, 409, err.Error())
 		return

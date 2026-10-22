@@ -165,6 +165,21 @@ func TestUpdateVerifiesAndReplacesBeforeRestart(t *testing.T) {
 	}
 }
 
+func TestReturnToStableKeepsNewerBetaAndOffersItsStableSuccessor(t *testing.T) {
+	u, source, svc := fixture(t)
+	u.ReadVersion = func(context.Context, string) (string, error) { return "0.3.0-beta.1", nil }
+	source.release.Tag = "v0.2.1"
+	r, err := u.Run(context.Background())
+	if err != nil || r.Available || r.Updated || source.downloads != 0 || svc.restarts != 0 {
+		t.Fatal("return to stable downgraded the installed beta", r, err)
+	}
+	source.release.Tag = "v0.3.0"
+	r, err = u.Check(context.Background())
+	if err != nil || !r.Available || r.Latest != "0.3.0" {
+		t.Fatal("stable successor of beta not offered", r, err)
+	}
+}
+
 func TestFailedVerificationNeverStopsServiceOrReplacesBinary(t *testing.T) {
 	u, source, svc := fixture(t)
 	source.blobs[2] = []byte("0000000000000000000000000000000000000000000000000000000000000000  jeego_linux_" + runtime.GOARCH + ".tar.gz\n")
