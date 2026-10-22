@@ -34,7 +34,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -220,7 +220,7 @@ async function refresh() {
     if (hostPowerPending) { el('power-message').textContent = hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'; }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -667,7 +667,8 @@ el('mosquitto-logs-refresh').addEventListener('click', async () => {
   finally { el('mosquitto-logs-refresh').disabled = false; }
 });
 
-Object.assign(kinds, {'host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
+Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
+let hostHostnameDirty = false;
 let clockSample = null;
 let hostTimeReport = null;
 let hostTimeChecked = -Infinity;
@@ -688,6 +689,16 @@ function renderHostControls(s) {
   if (hostPowerPending && hostPowerStarted && hostPowerStarted !== s.started_at) { hostPowerPending = ''; hostTimeChecked = -Infinity; }
   if (s.power) { hostPowerPending = s.power.action; hostPowerStarted = s.started_at; }
   const disabled = !csrf || s.observation || !s.host.systemd || operationBusy(s);
+  el('hostname-current').textContent = s.host.name || '—';
+  if (el('hostname-input').value === s.host.name) hostHostnameDirty = false;
+  if (!hostHostnameDirty) el('hostname-input').value = s.host.name || '';
+  el('hostname-input').disabled = disabled;
+  el('hostname-save').disabled = disabled || !hostHostnameDirty;
+  const hostnameTask = (s.tasks || []).find(t => t.kind === 'host-hostname-configure');
+  if (hostnameTask) {
+    el('hostname-message').textContent = hostnameTask.status === 'failed' ? '' : hostnameTask.step;
+    if (hostnameTask.status === 'failed') { el('hostname-error').textContent = hostnameTask.error; el('hostname-error').hidden = false; }
+  }
   for (const id of ['host-reboot','host-poweroff']) el(id).disabled = disabled;
   const report = hostTimeReport;
   for (const input of el('time-form').querySelectorAll('input,select,button')) input.disabled = disabled || !report || !!report.error;
@@ -725,6 +736,16 @@ async function refreshHostTime() {
     el('time-error').textContent = error.message; el('time-error').hidden = false;
   } finally { hostTimeLoading = false; if (hostStatus) renderHostControls(hostStatus); }
 }
+el('hostname-input').addEventListener('input', () => {
+  hostHostnameDirty = true;
+  if (hostStatus) renderHostControls(hostStatus);
+});
+el('hostname-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const hostname = el('hostname-input').value.trim().toLowerCase();
+  el('hostname-input').value = hostname;
+  await runAction('/api/v1/host/hostname', {hostname}, 'hostname-error');
+});
 for (const id of ['time-servers','time-zone']) el(id).addEventListener('input', () => { hostTimeDirty = true; });
 el('time-form').addEventListener('submit', async event => {
   event.preventDefault();

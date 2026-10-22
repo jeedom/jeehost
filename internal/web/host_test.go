@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -58,12 +59,18 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 		{"power", `{"action":"poweroff","confirm":true,"command":"x"}`, token, 400},
 		{"time", `{"timezone":"UTC","servers":["x\nNTP=bad"]}`, token, 400},
 		{"time/sync", `{"command":"x"}`, token, 400},
+		{"hostname", `{"hostname":"jeedom"}`, "", 403},
+		{"hostname", `{"hostname":"bad name"}`, token, 400},
+		{"hostname", `{"hostname":"jeedom","command":"x"}`, token, 400},
 	} {
 		if w := call(test.path, test.body, test.token); w.Code != test.code {
 			t.Fatal(test.path, w.Code, w.Body)
 		}
 	}
 	observation = true
+	if w = call("hostname", `{"hostname":"jeedom"}`, token); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
 	if w = call("power", `{"action":"reboot","confirm":true}`, token); w.Code != 409 {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -72,11 +79,17 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	<-entered
+	if w = call("hostname", `{"hostname":"jeedom"}`, token); w.Code != 409 {
+		t.Fatal("concurrent hostname change accepted", w.Code)
+	}
 	if w = call("time/sync", `{}`, token); w.Code != 409 {
 		t.Fatal("concurrent sync accepted", w.Code)
 	}
 	close(finish)
 	m.Wait()
+	if w = call("hostname", `{"hostname":"jeedom"}`, token); w.Code != 409 {
+		t.Fatal("hostname change allowed during pending reboot", w.Code)
+	}
 	if w = call("time/sync", `{}`, token); w.Code != 409 {
 		t.Fatal("work allowed during pending reboot", w.Code)
 	}
@@ -84,5 +97,79 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/status", nil))
 	if !strings.Contains(w.Body.String(), `"action":"reboot"`) {
 		t.Fatal(w.Body)
+	}
+}
+
+func TestHostnameTaskSurvivesBrowserCancellation(t *testing.T) {
+	root := t.TempDir()
+	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	if err := os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "etc/hosts")
+	if err := atomicfile.Write(path, []byte("127.0.0.1 localhost\n127.0.1.1 old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	control := &host.Controller{Root: root, Run: func(ctx context.Context, n string, args ...string) ([]byte, error) {
+		if ctx.Err() != nil {
+			t.Error("browser cancellation reached accepted task", ctx.Err())
+		}
+		if args[len(args)-1] == "status" {
+			return []byte("old\n"), nil
+		}
+		changed = n == "hostnamectl" && args[len(args)-1] == "jeedom-luna"
+		return nil, nil
+	}}
+	h, err := New(Options{Context: context.Background(), Tasks: m, Host: control, Snapshot: func() Status { return Status{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
+	var session map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := httptest.NewRequest("POST", "http://localhost/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom-luna"}`)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Jeego-CSRF", session["csrf_token"])
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	m.Wait()
+	items, err := m.List()
+	if err != nil || len(items) != 1 || items[0].Kind != "host-hostname-configure" || items[0].Status != "succeeded" || !changed {
+		t.Fatal("hostname task failed", items, err, changed)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "127.0.1.1\tjeedom-luna") {
+		t.Fatal("local resolution not updated", string(data))
+	}
+}
+
+func TestHostnameAccessIncludesCurrentAndStartupNames(t *testing.T) {
+	current, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &API{hostname: "previous-jeedom-name"}
+	for _, name := range []string{"previous-jeedom-name:81", "previous-jeedom-name.local:81", current + ":81", strings.ToUpper(current) + ".local:81", "127.0.0.1:81"} {
+		if !a.allowedHost(name) {
+			t.Fatal("local name rejected after rename", name)
+		}
+	}
+	if a.allowedHost("foreign.example:81") {
+		t.Fatal("foreign hostname accepted")
+	}
+	a.hostname = "jeedom.home.arpa"
+	for _, name := range []string{"jeedom.home.arpa:81", "jeedom:81", "jeedom.local:81"} {
+		if !a.allowedHost(name) {
+			t.Fatal("local alias of FQDN rejected", name)
+		}
 	}
 }

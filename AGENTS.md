@@ -77,7 +77,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
 | `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
-| `internal/web/host.go` | Routes d’arrêt/redémarrage de l’hôte, état de l’heure, configuration NTP/fuseau et synchronisation. |
+| `internal/web/host.go` | Routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
 | `internal/web/services.go` | Actions et journaux Mosquitto depuis l’interface humaine. |
@@ -105,6 +105,7 @@ changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
 | `internal/host/host_linux.go` | Observation de Debian, de l’architecture, de systemd, du disque et de l’accessibilité Docker. |
 | `internal/host/resources_linux.go` | Échantillonnage CPU/RAM de l’hôte à partir de `/proc`. |
 | `internal/host/control_linux.go` | Contrôleur injectable de commandes hôte ; arrêt/redémarrage normal programmé par systemd. |
+| `internal/host/hostname_linux.go` | Validation du hostname, application immédiate/persistante avec hostnamectl, mise à jour ciblée de `/etc/hosts` et restauration en cas d’échec. |
 | `internal/host/time_linux.go` | Validation des noms/IP NTP et fuseaux, détection timesyncd/chrony/ntpsec/ntp, configuration et confirmation d’une nouvelle synchronisation. |
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
@@ -158,7 +159,7 @@ ou le frontend.
 | Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
 | Ajouter un service associé | Implémentation dans `internal/deploy`, enregistrement dans `services.go`, puis interface web si nécessaire. L’API machine exploite le catalogue commun. |
 | Étendre l’API machine | `internal/integration/server.go`, ses tests et `docs/api.md`. Conserver les opérations métier partagées avec la CLI/web. |
-| Modifier NTP ou l’alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. |
+| Modifier hostname, NTP ou alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. Pour le hostname, préserver l’accès web via le nouveau nom dans `internal/web/server.go`. |
 | Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
 | Modifier sauvegardes/version Core | `internal/deploy/local_linux.go`, `internal/web/backups.go` et le rendu Accueil. |
 | Modifier la mise à jour de Jeego | `internal/update` ; ne pas confondre avec `internal/deploy/image.go`, qui remplace l’image de Jeedom. |
@@ -216,7 +217,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès et connexions actives. |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
-| `host-ui.mjs` | Heure de l’hôte, NTP/fuseau, erreurs de synchronisation et commandes d’alimentation. |
+| `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 
 Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.
 Ils nécessitent Node, Playwright et un navigateur Chromium ; fournir

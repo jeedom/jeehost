@@ -147,6 +147,26 @@ des opérations CLI/web et attend une prochaine tentative si celui-ci est occup�
 Les fichiers invalides ou étrangers sont conservés ; une erreur de purge est
 signalée dans le journal du service sans changer le résultat d'une opération.
 
+## Nom d’hôte
+
+Dans **Hôte → Nom d’hôte**, saisissez le nom de la machine puis choisissez
+**Enregistrer le nom**. Un nom court ou un nom DNS complet est accepté :
+lettres minuscules, chiffres, tirets et points, 64 caractères maximum. Les IP,
+espaces, caractères spéciaux et noms localhost sont refusés.
+
+Jeego applique le nom avec `hostnamectl`, immédiatement et pour les prochains
+démarrages. Il adapte uniquement les entrées `127.0.1.1` dans `/etc/hosts`, ou
+ajoute cette entrée si elle manque, en préservant les autres adresses, alias et
+commentaires. En cas d’échec de la commande, les noms précédents et le fichier
+hosts sont restaurés ; les éventuelles erreurs de restauration sont signalées.
+Le changement partage le verrou des opérations et son résultat est enregistré
+dans l’historique. La configuration est désactivée en observation seule.
+
+L’accès par IP reste utilisable. Pour un accès par nom, la résolution DNS ou mDNS
+du réseau doit correspondre au nouveau nom ; Jeego ne modifie pas le serveur DNS.
+Le serveur web accepte le nouveau nom sans redémarrer Jeego. Le nom utilisé au
+démarrage du service reste accepté jusqu’à son prochain redémarrage.
+
 ## Tâches, reprise et watchdog
 
 Les opérations partagent un verrou système entre CLI et web. Une seconde action

@@ -106,6 +106,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
 	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)
+	mux.HandleFunc("POST /api/v1/host/hostname", a.hostHostnameConfigure)
 	mux.HandleFunc("GET /api/v1/host/time", a.hostTime)
 	mux.HandleFunc("POST /api/v1/host/time", a.hostTimeConfigure)
 	mux.HandleFunc("POST /api/v1/host/time/sync", a.hostTimeSync)
@@ -141,7 +142,14 @@ func (a *API) allowedHost(value string) bool {
 		h = name
 	}
 	h = strings.ToLower(strings.Trim(h, "[]"))
-	return net.ParseIP(h) != nil || h == "localhost" || (a.hostname != "" && (h == a.hostname || h == a.hostname+".local"))
+	// Accept the new hostname immediately, while keeping the startup name
+	// usable for an existing browser session until Jeego is restarted.
+	current, _ := os.Hostname()
+	match := func(name string) bool {
+		short, _, _ := strings.Cut(name, ".")
+		return name != "" && (h == name || h == name+".local" || h == short || h == short+".local")
+	}
+	return net.ParseIP(h) != nil || h == "localhost" || match(a.hostname) || match(strings.ToLower(current))
 }
 
 // This single boundary is where authentication/authorization will be added.

@@ -55,6 +55,10 @@ L’historique est purgé automatiquement : conservation maximale de 30 jours,
 500 opérations terminées et 10 Mio, en supprimant les plus anciennes en premier.
 Les opérations en cours sont préservées.
 
+L’onglet **Hôte** permet également de modifier le hostname de la machine, avec
+application immédiate et conservation après reboot. L’entrée locale dans
+`/etc/hosts` est mise à jour en conservant les autres adresses et alias.
+
 ## API pour Jeedom
 
 L'API machine versionnée écoute sur `127.0.0.1:82`, séparément de l'interface.

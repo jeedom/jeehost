@@ -82,6 +82,16 @@
         <article><div class="card-head"><span class="symbol" aria-hidden="true">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
         <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
       </section>
+      <section class="activity" aria-labelledby="hostname-title">
+        <div class="section-head"><div><p class="eyebrow">IDENTITÉ DU SERVEUR</p><h2 id="hostname-title">Nom d’hôte</h2></div></div>
+        <p class="muted">Nom actuel : <strong id="hostname-current">—</strong></p>
+        <form id="hostname-form" class="network-form">
+          <div><label for="hostname-input">Nom de la machine</label><input id="hostname-input" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jeedom-luna" aria-describedby="hostname-hint" disabled><p id="hostname-hint" class="hint">Lettres minuscules, chiffres, tirets et points. 64 caractères maximum. Appliqué immédiatement et conservé après redémarrage.</p></div>
+          <div class="update-actions"><button id="hostname-save" type="submit" disabled>Enregistrer le nom</button></div>
+        </form>
+        <p class="hint">Si vous accédez à Jeego par son nom, utilisez ensuite le nouveau nom ou son adresse IP.</p>
+        <p id="hostname-message" class="hint" role="status"></p><div id="hostname-error" class="notice error" role="alert" hidden></div>
+      </section>
       <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><p class="eyebrow">RESSOURCES DU SERVEUR</p><h2 id="host-resources-title">Processeur et mémoire</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
         <div class="resource-card"><div class="resource-label"><span>Processeur de l’hôte</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM de l’hôte</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>

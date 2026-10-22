@@ -51,6 +51,31 @@ func (a *API) hostPower(w http.ResponseWriter, r *http.Request) {
 	}
 	a.startTask(w, "host-"+body.Action, a.options.Tasks.PowerWork(body.Action, a.options.Host.Power))
 }
+
+func (a *API) hostHostnameConfigure(w http.ResponseWriter, r *http.Request) {
+	if !a.hostAllowed(w, true) {
+		return
+	}
+	var body host.HostnameRequest
+	if !readBody(w, r, &body) {
+		return
+	}
+	if err := body.Validate(); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	a.startTask(w, "host-hostname-configure", func(ctx context.Context, p *tasks.Progress) error {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := p.Step("Configuration du nom d’hôte : " + body.Hostname); err != nil {
+			return err
+		}
+		if err := a.options.Host.ConfigureHostname(ctx, body); err != nil {
+			return err
+		}
+		return p.Step("Nom d’hôte enregistré et appliqué : " + body.Hostname)
+	})
+}
 func (a *API) hostTime(w http.ResponseWriter, r *http.Request) {
 	if !a.hostAllowed(w, false) {
 		return

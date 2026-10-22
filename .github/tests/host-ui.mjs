@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
-let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'];
+let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let now=Date.parse('2026-10-22T12:30:00Z');
 const server=createServer(async(req,res)=>{
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
@@ -12,13 +12,18 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/tasks'){json(tasks);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
+  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
  }
  if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){
   json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:'systemd-timesyncd.service',servers,enabled:true,synchronized:true,server:servers[0],error:timeError});return;
  }
  if(req.method==='POST'&&req.url.startsWith('/api/v1/host/')){
   assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
+  if(req.url==='/api/v1/host/hostname'){
+   if(body.hostname.includes(' ')){json({error:'Nom d’hôte invalide'},400);return;}
+   if(body.hostname==='blocked'){tasks=[{id:'hostname-failed',kind:'host-hostname-configure',status:'failed',step:'Configuration du nom',error:'Service hostname indisponible',logs:[],started_at:new Date().toISOString()}];}
+   else{hostname=body.hostname;tasks=[{id:'hostname-saved',kind:'host-hostname-configure',status:'succeeded',step:'Nom d’hôte enregistré et appliqué : '+hostname,logs:[],started_at:new Date().toISOString()}];}
+  }
   if(req.url==='/api/v1/host/time'){zone=body.timezone;servers=body.servers;tasks=[{id:'saved',kind:'host-time-configure',status:'succeeded',step:'Configuration enregistrée',logs:[],started_at:new Date().toISOString()}];}
   if(req.url==='/api/v1/host/time/sync'){tasks=[{id:'sync',kind:'host-time-sync',status:'failed',step:'Attente',error:'Serveur NTP inaccessible',logs:[],started_at:new Date().toISOString()}];}
   if(req.url==='/api/v1/host/power'){assert.equal(body.confirm,true);power={action:body.action,expires_at:new Date(Date.now()+120000).toISOString()};}
@@ -48,21 +53,48 @@ try{
  await page.click('#time-sync');
  await page.waitForFunction(()=>document.getElementById('time-error').textContent==='Serveur NTP inaccessible');
  assert.equal(await page.isVisible('#time-error'),true);
+ assert.equal(await page.inputValue('#hostname-input'),'jeedom-luna');
+ assert.equal(await page.isDisabled('#hostname-save'),true,'unchanged hostname cannot be submitted');
+ await page.fill('#hostname-input','Jeedom-Bureau');
+ await page.waitForTimeout(5500);
+ assert.equal(await page.inputValue('#hostname-input'),'Jeedom-Bureau','poll preserves unsaved hostname');
+ await page.click('#hostname-save');
+ await page.waitForFunction(()=>document.getElementById('hostname-current').textContent==='jeedom-bureau');
+ assert.deepEqual(actions.at(-1),['/api/v1/host/hostname',{hostname:'jeedom-bureau'}]);
+ assert.equal(await page.inputValue('#hostname-input'),'jeedom-bureau');
+ assert.equal(await page.textContent('#hostname'),'jeedom-bureau','machine card refreshes after rename');
+ await page.fill('#hostname-input','bad name');await page.click('#hostname-save');
+ await page.waitForFunction(()=>!document.getElementById('hostname-error').hidden&&document.getElementById('hostname-error').textContent==='Nom d’hôte invalide');
+ assert.equal(await page.inputValue('#hostname-input'),'bad name','failed validation preserves input');
+ assert.equal(await page.textContent('#hostname-current'),'jeedom-bureau');
+ await page.fill('#hostname-input','blocked');await page.click('#hostname-save');
+ await page.waitForFunction(()=>document.getElementById('hostname-error').textContent==='Service hostname indisponible');
+ await page.fill('#hostname-input','jeedom-atelier');await page.click('#hostname-save');
+ await page.waitForFunction(()=>document.getElementById('hostname-current').textContent==='jeedom-atelier');
+ assert.equal(await page.isVisible('#hostname-error'),false,'retry clears hostname failure');
+ tasks=[{id:'busy',kind:'diagnostic',status:'running',step:'Diagnostic',logs:[],started_at:new Date().toISOString()}];
+ await page.waitForFunction(()=>document.getElementById('hostname-input').disabled);
+ tasks=[];await page.waitForFunction(()=>!document.getElementById('hostname-input').disabled);
  await page.screenshot({path:'/tmp/jeego-ui/host-time-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'host fits mobile');
  await page.screenshot({path:'/tmp/jeego-ui/host-time-mobile.png',fullPage:true});
- page.once('dialog',d=>d.dismiss());await page.click('#host-reboot');assert.equal(actions.length,2,'cancelled confirmation sends nothing');
+ hostname='a'.repeat(63);await page.waitForFunction(()=>document.getElementById('hostname-current').textContent.length===63);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'long hostname fits mobile');
+ const beforePower=actions.length;
+ page.once('dialog',d=>d.dismiss());await page.click('#host-reboot');assert.equal(actions.length,beforePower,'cancelled confirmation sends nothing');
  page.once('dialog',d=>d.accept());await page.click('#host-reboot');
  await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Redémarrage de l’hôte programmé'));
  assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'reboot',confirm:true}]);
  assert.equal(await page.isDisabled('#time-save'),true,'pending reboot blocks time configuration');
+ assert.equal(await page.isDisabled('#hostname-input'),true,'pending reboot blocks hostname configuration');
  power=null;await page.waitForFunction(()=>!document.getElementById('host-reboot').disabled);
  observation=true;await page.waitForFunction(()=>document.getElementById('host-reboot').disabled);
  assert.equal(await page.isDisabled('#host-poweroff'),true);assert.equal(await page.isDisabled('#time-sync'),true);
+ assert.equal(await page.isDisabled('#hostname-input'),true,'observation blocks hostname configuration');
  observation=false;await page.waitForFunction(()=>!document.getElementById('host-poweroff').disabled);
  page.once('dialog',d=>d.accept());await page.click('#host-poweroff');
  await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Arrêt de l’hôte programmé'));
  assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'poweroff',confirm:true}]);
- assert.deepEqual(errors,[]);console.log('Host web: host clock/timezone, NTP edits, polling, sync failure, power confirmations, pending reboot, observation and mobile layout passed.');
+ assert.deepEqual(errors,[]);console.log('Host web: hostname edits, polling, validation/task failures, retry, concurrency, host clock/timezone, NTP edits, sync failure, power confirmations, pending reboot, observation and mobile layout passed.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
