@@ -158,11 +158,19 @@ L'arrêt volontaire reste possible avec `sudo systemctl stop jeego.service`.
 
 ## Validation et limites
 
-La CI exécute les tests Go et le détecteur de courses sur des runners natifs
-amd64 et arm64, puis construit les deux archives et leurs sommes SHA-256.
-Elle teste aussi l'installation du service dans des conteneurs Debian 11/12/13
-avec systemd, sans moteur Docker invité : copie fixe, réexécution, configuration
-corrompue, arrêt brutal, gel détecté par watchdog et arrêt explicite.
+La CI automatique exécute le formatage, `go vet`, les tests Go avec détecteur de
+courses, les tests de publication et le parcours web Chromium, puis construit
+les archives natives amd64/arm64 et leurs sommes SHA-256. Elle ne lance aucun
+déploiement complet pendant les itérations de développement.
+
+La suite de qualification complète est conservée dans le même workflow. Dans
+**Actions → CI and Linux binaries → Run workflow**, cocher **Validation complète**
+(`full_validation`, désactivé par défaut). Elle ajoute les six combinaisons
+Debian 11/12/13 et amd64/arm64 avec systemd, Docker et déploiement Jeedom.
+Elle teste aussi le service sans Docker : copie fixe, réexécution, configuration
+corrompue, arrêt brutal, gel détecté par watchdog et arrêt explicite. Les tests
+de mise à jour CLI/web et de retour arrière s'exécutent dans ces mêmes invités.
+La préparation des binaires de test est réservée à ce mode complet.
 Le conteneur de test Debian 11 utilise l'[archive Debian Security](https://archive.debian.org/debian-security/)
 pour ses anciens paquets ; cette adaptation de CI ne modifie aucun dépôt de l'hôte.
 
@@ -298,10 +306,15 @@ et [téléchargement des assets](https://docs.github.com/en/rest/releases/assets
 ## Publier une version
 
 Incrémenter `VERSION`, ajouter éventuellement `docs/releases/vX.Y.Z.md` puis
-pousser sur `main`. Après les tests Go, les builds natifs et les six essais Debian
-avec systemd, la CI crée le tag du commit testé et publie les deux archives avec
+pousser sur `main`. Après les tests du code et les builds natifs, la CI crée
+le tag du commit testé et publie les deux archives avec
 `SHA256SUMS`. Une release déjà publiée n'est jamais écrasée : un autre contenu
 nécessite un autre numéro de version.
+
+La matrice Debian complète est temporairement manuelle pendant le développement.
+Lorsqu'elle est demandée, sa réussite conditionne également la publication ; un
+échec ou une annulation ne sont pas ignorés. La réactiver dans le parcours
+automatique pour la qualification de fin de projet.
 
 Le workflow télécharge et vérifie les artefacts, prépare un brouillon, ajoute
 les trois fichiers, puis le rend visible en une dernière étape. Un tag existant
@@ -312,7 +325,8 @@ de préversion publie une prerelease, que `jeego update` ignore.
 La CI nécessite seulement `GITHUB_TOKEN` avec `contents: write` dans le job de
 publication ; aucun token personnel n'est nécessaire pour créer les Releases.
 Un test Chromium vérifie les boutons, la progression, la reconnexion, le
-rechargement et l’affichage mobile. La CI teste aussi le remplacement d'un vrai service actif et le retour au
+rechargement et l’affichage mobile. Le mode **Validation complète** teste aussi
+le remplacement d'un vrai service actif et le retour au
 binaire précédent face à un exécutable qui répond à `--version` mais refuse de
 démarrer, dans chaque conteneur Debian/architecture. Ces deux scénarios sont
 également exécutés depuis l’API web avec un véritable processus systemd

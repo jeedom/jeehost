@@ -48,6 +48,11 @@ les paramètres, les tests et les limites de cette version de développement.
 Un dépôt privé nécessite un token GitHub **Contents en lecture**. Une fois le
 dépôt public, la mise à jour fonctionne sans token. La CI publie une nouvelle
 release après validation de `main` quand le fichier `VERSION` est incrémenté.
+Pendant le développement, la CI automatique garde les tests du code, le parcours
+web et les builds x64/ARM64. La qualification complète Debian 11/12/13 avec
+systemd, Docker et Jeedom reste disponible manuellement : **Actions → CI and
+Linux binaries → Run workflow → Validation complète**. Elle est désactivée par
+défaut pour accélérer les itérations.
 
 ## Documentation
 
