@@ -72,6 +72,22 @@ func New(m *tasks.Manager, reason string) *Manager {
 			return c, nil
 		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second, Now: func() time.Time { return time.Now().UTC() }, StartDocker: startDocker, BootID: currentBootID}
 }
+
+// connectEngine negotiates before handing ownership to the caller. Failed
+// negotiations close the client here; successful callers must defer Close.
+func (m *Manager) connectEngine(ctx context.Context) (Engine, docker.Version, error) {
+	engine, err := m.Engine()
+	if err != nil {
+		return nil, docker.Version{}, err
+	}
+	version, err := engine.Negotiate(ctx)
+	if err != nil {
+		engine.Close()
+		return nil, docker.Version{}, err
+	}
+	return engine, version, nil
+}
+
 func checkSpace(path string) error {
 	var s syscall.Statfs_t
 	if e := syscall.Statfs(path, &s); e != nil {
@@ -132,15 +148,11 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if e = m.EnsureDocker(ctx, p.Step); e != nil {
 			return e
 		}
-		engine, e := m.Engine()
+		engine, version, e := m.connectEngine(ctx)
 		if e != nil {
 			return e
 		}
 		defer engine.Close()
-		version, e := engine.Negotiate(ctx)
-		if e != nil {
-			return e
-		}
 		if e = p.Step("Docker " + version.Version + " ; API négociée"); e != nil {
 			return e
 		}

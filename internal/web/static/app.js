@@ -29,17 +29,31 @@ async function post(path, body = {}) {
   csrf = (await request('/api/v1/session')).csrf_token;
   return request(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:JSON.stringify(body)});
 }
+function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy; }
+function operationBusy(s) { return actionPending() || (s.tasks || []).some(t => t.status === 'running'); }
+async function runAction(path, body, errorID) {
+  if (actionPending()) return;
+  postingAction = true;
+  for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
+  el(errorID).hidden = true;
+  let failure;
+  try { await post(path, body); }
+  catch (error) { failure = error; }
+  finally { postingAction = false; await refresh(); }
+  if (failure) { el(errorID).textContent = failure.message; el(errorID).hidden = false; }
+}
 function renderUpdate(s) {
   const u = s.self_update || {enabled:false, reason:'Mise à jour web indisponible sur cette version.'};
   const worker = u.worker;
   updateBusy = worker && ['starting','running'].includes(worker.status);
-  const operationBusy = updateBusy || postingUpdate || postingInstall || postingAction || (s.tasks || []).some(t => t.status === 'running');
+  const busy = operationBusy(s);
   if (!postingCheck) el('update-channel').value = u.channel || 'stable';
-  el('update-channel').disabled = !u.enabled || s.observation || operationBusy || postingCheck || u.state === 'checking';
-  el('update-check').disabled = !u.enabled || s.observation || operationBusy || postingCheck || u.state === 'checking';
+  el('update-channel').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
+  el('update-check').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
   el('update-check').textContent = u.state === 'checking' ? 'Vérification…' : 'Vérifier les mises à jour';
   el('update-install').hidden = u.state !== 'available' && !updateBusy && !postingUpdate;
-  el('update-install').disabled = !u.enabled || s.observation || operationBusy || postingCheck || u.state !== 'available';
+  el('update-install').disabled = !u.enabled || s.observation || busy || postingCheck || u.state !== 'available';
   el('update-install').textContent = updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeego';
   el('update-install').dataset.version = u.result?.latest || '';
   el('update-install').dataset.channel = u.channel || 'stable';
@@ -66,7 +80,7 @@ function renderInstallation(s) {
   el('core-version').title = i.core_version_error || '';
   if (activeTab === 'accueil' && Date.now() - backupsCheckedAt > 30000) refreshBackups();
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
-  const busy = postingInstall || postingUpdate || postingAction || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const busy = operationBusy(s);
   el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
   const ready = i.state?.phase === 'ready';
   el('install-full').textContent = running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom';
@@ -192,8 +206,8 @@ async function refresh() {
     networkOnline = true;
     renderNetwork(s);
     renderServices(s);
-    if (activeTab === 'historique') await refreshHistory();
-    el('diagnostic').disabled = !csrf || s.observation || updateBusy || postingUpdate || postingInstall || postingAction || (s.tasks || []).some(t => t.status === 'running');
+    if (activeTab === 'historique') await refreshHistory(s);
+    el('diagnostic').disabled = !csrf || s.observation || operationBusy(s);
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
@@ -219,16 +233,8 @@ el('install-full').addEventListener('click', async () => {
   catch (error) { el('install-error').textContent = error.message; el('install-error').hidden = false; }
   finally { postingInstall = false; await refresh(); }
 });
-async function instanceAction(action, mode) {
-  if (postingAction || postingInstall || postingUpdate || updateBusy) return;
-  postingAction = true;
-  for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
-  el('instance-error').hidden = true;
-  let failure;
-  try { await post('/api/v1/instance/'+action, mode ? {mode} : {}); }
-  catch (error) { failure = error; }
-  finally { postingAction = false; await refresh(); }
-  if (failure) { el('instance-error').textContent = failure.message; el('instance-error').hidden = false; }
+function instanceAction(action, mode) {
+  return runAction('/api/v1/instance/'+action, mode ? {mode} : {}, 'instance-error');
 }
 for (const action of ['start','stop','restart','retry']) el('instance-'+action).addEventListener('click', () => instanceAction(action));
 el('instance-mode').addEventListener('change', () => instanceAction('mode',el('instance-mode').value));
@@ -272,7 +278,7 @@ function renderMaintenance(s) {
   const pendingImage = state?.image_change;
   const pendingHost = state?.host_change;
   const pendingReset = state?.reset;
-  const busy = postingAction || postingInstall || postingUpdate || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const busy = operationBusy(s);
   const disabled = busy || s.observation || !s.installation?.enabled || !!pendingReset;
   const ready = state?.phase === 'ready';
   el('image-check').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
@@ -297,15 +303,9 @@ function renderMaintenance(s) {
   el('host-packages-details').hidden = !host?.packages?.length;
 }
 async function maintenanceAction(scope, action, force = false) {
-  if (postingAction || postingInstall || postingUpdate || updateBusy) return;
+  if (actionPending()) return;
   if (action === 'update' && !window.confirm(scope === 'image' ? 'Avez-vous une sauvegarde cohérente des fichiers Jeedom et de SQL ? Le conteneur sera recréé avec les mêmes volumes, sans retour arrière MariaDB automatique.' : 'Mettre à jour les paquets de la machine ? Docker et Jeedom peuvent être interrompus. Aucun redémarrage automatique de la machine.')) return;
-  postingAction = true;
-  for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update']) el(id).disabled = true;
-  let failure;
-  try { await post('/api/v1/' + scope + '/' + action, action === 'update' ? {confirm:true,force} : {}); }
-  catch (error) { failure = error; }
-  finally { postingAction = false; await refresh(); }
-  if (failure) { el(scope+'-error').textContent = failure.message; el(scope+'-error').hidden = false; }
+  return runAction('/api/v1/' + scope + '/' + action, action === 'update' ? {confirm:true,force} : {}, scope+'-error');
 }
 for (const scope of ['image','host']) for (const action of ['check','update']) el(scope+'-'+action).addEventListener('click', () => maintenanceAction(scope,action));
 el('image-force').addEventListener('click', () => maintenanceAction('image','update',true));
@@ -344,15 +344,19 @@ function renderHost(h) {
   meter('host-memory-meter', memoryPercent ? r.memory_percent : null);
   el('host-sampled-at').textContent = r?.sampled_at ? 'Dernière mesure : ' + date(r.sampled_at) : 'Mesure en cours…';
 }
-async function refreshHistory() {
+function renderHistory(tasks) {
+  renderTasks(tasks);
+  el('history-summary').textContent = tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations enregistrées' : ' opération enregistrée') + ' · les plus récentes en premier' : 'Aucune opération enregistrée';
+  el('history-error').hidden = true;
+}
+async function refreshHistory(status) {
   if (historyBusy) return;
+  if (status?.tasks_truncated === false) { renderHistory(status.tasks || []); return; }
   historyBusy = true;
   el('history-refresh').disabled = true;
   try {
     const tasks = await request('/api/v1/tasks');
-    renderTasks(tasks);
-    el('history-summary').textContent = tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations enregistrées' : ' opération enregistrée') + ' · les plus récentes en premier' : 'Aucune opération enregistrée';
-    el('history-error').hidden = true;
+    renderHistory(tasks);
   } catch (error) {
     el('history-error').textContent = 'Chargement de l’historique impossible : ' + error.message;
     el('history-error').hidden = false;
@@ -434,7 +438,7 @@ setInterval(refresh, 2500);
 function renderReset(s) {
   resetState = s.installation?.state || null;
   const pending = resetState?.reset;
-  const busy = postingAction || postingInstall || postingUpdate || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const busy = operationBusy(s);
   const disabled = !csrf || busy || s.observation || !s.installation?.enabled || resetState?.phase !== 'ready' || !!resetState?.image_change || !!resetState?.host_change || !!resetState?.pending_stop || ['unavailable','conflict'].includes(s.installation?.container_status) || (!pending && s.installation?.container_status === 'missing');
   el('reset-panel').hidden = !resetState;
   el('reset-open').disabled = disabled;
@@ -442,16 +446,8 @@ function renderReset(s) {
   el('reset-message').textContent = pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.';
   if (el('reset-dialog').open && (disabled || resetState?.id !== el('reset-form').dataset.instance)) el('reset-dialog').close();
 }
-async function submitReset(body) {
-  if (postingAction || postingInstall || postingUpdate || updateBusy) return;
-  postingAction = true;
-  el('reset-open').disabled = true;
-  el('reset-error').hidden = true;
-  let failure;
-  try { await post('/api/v1/reset', body); }
-  catch (error) { failure = error; }
-  finally { postingAction = false; await refresh(); }
-  if (failure) { el('reset-error').textContent = failure.message; el('reset-error').hidden = false; }
+function submitReset(body) {
+  return runAction('/api/v1/reset', body, 'reset-error');
 }
 el('reset-open').addEventListener('click', () => {
   if (!resetState || el('reset-open').disabled) return;
@@ -631,7 +627,7 @@ function renderServices(s) {
   pill('mosquitto-state', names[status] || status, status === 'running' ? '' : 'warn');
   el('mosquitto-image').textContent = broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0';
   el('mosquitto-config').textContent = broker?.config_ready ? 'Configuration MQTT Manager prête. Vous pouvez l’appliquer au broker.' : 'Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.';
-  const busy = s.observation || !s.installation?.enabled || postingAction || postingInstall || postingUpdate || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const busy = s.observation || !s.installation?.enabled || operationBusy(s);
   const blocked = busy || ['busy','unavailable','conflict'].includes(status);
   const present = broker?.installed && !['missing','not-installed'].includes(status);
   for (const action of ['install','start','stop','restart','update','recreate','remove']) {
@@ -648,16 +644,10 @@ function renderServices(s) {
   if (!present) { el('mosquitto-logs').hidden = true; el('mosquitto-logs').textContent = ''; }
 }
 async function mosquittoAction(action) {
-  if (postingAction || postingInstall || postingUpdate || updateBusy) return;
+  if (actionPending()) return;
   const messages = {remove:'Retirer le conteneur Mosquitto ? Les connexions MQTT seront interrompues. La configuration MQTT Manager et les données du broker sont conservées.',update:'Mettre à jour l’image Mosquitto ? Les connexions MQTT seront brièvement interrompues ; les données sont conservées.',recreate:'Recréer le conteneur Mosquitto avec la même image ? Les connexions MQTT seront interrompues ; les données sont conservées.'};
   if (messages[action] && !window.confirm(messages[action])) return;
-  postingAction = true;
-  for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
-  let failure;
-  try { await post('/api/v1/services/mosquitto/'+action, messages[action] ? {confirm:true} : {}); }
-  catch (error) { failure = error; }
-  finally { postingAction = false; await refresh(); }
-  if (failure) { el('mosquitto-error').textContent = failure.message; el('mosquitto-error').hidden = false; }
+  return runAction('/api/v1/services/mosquitto/'+action, messages[action] ? {confirm:true} : {}, 'mosquitto-error');
 }
 for (const action of ['install','start','stop','restart','update','recreate','remove']) el('mosquitto-'+action).addEventListener('click', () => mosquittoAction(action));
 el('mosquitto-logs-refresh').addEventListener('click', async () => {

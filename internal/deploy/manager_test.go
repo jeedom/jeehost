@@ -19,6 +19,48 @@ import (
 var testDigest = "sha256:" + strings.Repeat("a", 64)
 var testImageID = "sha256:" + strings.Repeat("b", 64)
 
+type trackedEngine struct {
+	Engine
+	closes int
+}
+
+func (e *trackedEngine) Close() { e.closes++ }
+
+func TestEngineConnectionOwnership(t *testing.T) {
+	failure := errors.New("Docker unavailable")
+	for _, scenario := range []string{"factory failure", "negotiation failure", "connected"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := &fakeEngine{}
+			engine := &trackedEngine{Engine: f}
+			m := &Manager{Engine: func() (Engine, error) {
+				if scenario == "factory failure" {
+					return nil, failure
+				}
+				return engine, nil
+			}}
+			if scenario == "negotiation failure" {
+				f.negotiateErr = failure
+			}
+			connected, version, err := m.connectEngine(context.Background())
+			if scenario == "connected" {
+				if err != nil || connected != engine || engine.closes != 0 || version.Version == "" {
+					t.Fatal(connected, version, err, engine.closes)
+				}
+				connected.Close()
+			} else if connected != nil || !errors.Is(err, failure) {
+				t.Fatal(connected, err)
+			}
+			wantCloses := 1
+			if scenario == "factory failure" {
+				wantCloses = 0
+			}
+			if engine.closes != wantCloses {
+				t.Fatalf("client closed %d times, want %d", engine.closes, wantCloses)
+			}
+		})
+	}
+}
+
 type fakeEngine struct {
 	afterVolumeCreate                func(string)
 	stopAfter                        func()

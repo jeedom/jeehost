@@ -58,14 +58,11 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 		if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil || s.Reset != nil {
 			return errors.New("installation incomplète ou maintenance en attente")
 		}
-		e, err := m.Engine()
+		e, _, err := m.connectEngine(ctx)
 		if err != nil {
 			return err
 		}
 		defer e.Close()
-		if _, err = e.Negotiate(ctx); err != nil {
-			return err
-		}
 		c, err := e.Container(ctx, ContainerName)
 		if err != nil {
 			return err
@@ -121,15 +118,11 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 		if s.Phase != "ready" || s.PendingStop || s.HostChange != nil || s.Reset != nil {
 			return errors.New("terminez l'installation, l'arrêt demandé ou la maintenance hôte avant de remplacer l'image")
 		}
-		e, err := m.Engine()
+		e, v, err := m.connectEngine(ctx)
 		if err != nil {
 			return err
 		}
 		defer e.Close()
-		v, err := e.Negotiate(ctx)
-		if err != nil {
-			return err
-		}
 		if v.Arch != m.Arch {
 			return errors.New("architecture Docker différente de Jeego")
 		}

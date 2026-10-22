@@ -81,14 +81,11 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 			return nil
 		}
 		if installed && s.HostChange == nil {
-			e, err := m.Engine()
+			e, _, err := m.connectEngine(ctx)
 			if err != nil {
 				return err
 			}
 			defer e.Close()
-			if _, err = e.Negotiate(ctx); err != nil {
-				return err
-			}
 			c, err := e.Container(ctx, ContainerName)
 			if err != nil {
 				return err
@@ -114,14 +111,11 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 			}
 		}
 		if installed {
-			e, err := m.Engine()
+			e, _, err := m.connectEngine(ctx)
 			if err != nil {
 				return err
 			}
 			defer e.Close()
-			if _, err = e.Negotiate(ctx); err != nil {
-				return err
-			}
 			c, err := e.Container(ctx, ContainerName)
 			if err != nil {
 				return err

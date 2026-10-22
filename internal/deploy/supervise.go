@@ -175,14 +175,11 @@ func (m *Manager) recoverWork() tasks.Work {
 		}
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(s.Settings.HealthTimeout)*time.Second+3*time.Minute)
 		defer cancel()
-		engine, err := m.Engine()
+		engine, _, err := m.connectEngine(ctx)
 		if err != nil {
 			return err
 		}
 		defer engine.Close()
-		if _, err = engine.Negotiate(ctx); err != nil {
-			return err
-		}
 		c, err := engine.Container(ctx, ContainerName)
 		if err != nil {
 			return err

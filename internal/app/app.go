@@ -154,7 +154,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			probeIP = net.ParseIP("::1")
 		}
 	}
-	probeURL := "http://" + net.JoinHostPort(probeIP.String(), fmt.Sprint(probeAddress.Port)) + "/api/v1/status"
+	probeURL := "http://" + net.JoinHostPort(probeIP.String(), fmt.Sprint(probeAddress.Port)) + "/api/v1/health"
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 3 * time.Second, Transport: transport}

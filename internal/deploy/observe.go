@@ -66,18 +66,13 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 	}()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	engine, e := m.Engine()
+	engine, _, e := m.connectEngine(ctx)
 	if e != nil {
 		r.ContainerStatus = "unavailable"
 		r.Error = e.Error()
 		return r
 	}
 	defer engine.Close()
-	if _, e = engine.Negotiate(ctx); e != nil {
-		r.ContainerStatus = "unavailable"
-		r.Error = e.Error()
-		return r
-	}
 	container, e := engine.Container(ctx, ContainerName)
 	if errors.Is(e, docker.ErrNotFound) {
 		r.ContainerStatus = "missing"

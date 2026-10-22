@@ -106,7 +106,7 @@ func New(socket string) *Client {
 	return &Client{HTTP: &http.Client{Transport: tr}, Base: "http://docker"}
 }
 func (c *Client) Close() { c.HTTP.CloseIdleConnections() }
-func (c *Client) do(ctx context.Context, method, path string, body any, stream bool) (*http.Response, error) {
+func (c *Client) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var input io.Reader
 	if body != nil {
 		b, e := json.Marshal(body)
@@ -143,7 +143,7 @@ func (c *Client) json(ctx context.Context, method, path string, body, dest any) 
 func (c *Client) jsonTimeout(ctx context.Context, method, path string, body, dest any, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	r, e := c.do(ctx, method, path, body, false)
+	r, e := c.do(ctx, method, path, body)
 	if e != nil {
 		return e
 	}
@@ -212,7 +212,7 @@ func (c *Client) Pull(ctx context.Context, ref, arch string, report func(string)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	r, e := c.do(ctx, "POST", c.API+"/images/create?"+url.Values{"fromImage": {ref}, "platform": {"linux/" + arch}}.Encode(), nil, true)
+	r, e := c.do(ctx, "POST", c.API+"/images/create?"+url.Values{"fromImage": {ref}, "platform": {"linux/" + arch}}.Encode(), nil)
 	if e != nil {
 		return e
 	}

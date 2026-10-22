@@ -25,13 +25,7 @@ func (a *API) mosquittoAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "confirmation de l’interruption du broker requise ; données conservées")
 		return
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, "mosquitto-"+action, a.options.Installation.MosquittoWork(action))
-	if err != nil {
-		fail(w, 409, err.Error())
-		return
-	}
-	w.Header().Set("Location", "/api/v1/tasks")
-	reply(w, 202, task)
+	a.startTask(w, "mosquitto-"+action, a.options.Installation.MosquittoWork(action))
 }
 
 func (a *API) mosquittoLogs(w http.ResponseWriter, r *http.Request) {

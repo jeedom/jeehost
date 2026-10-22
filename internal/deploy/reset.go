@@ -155,15 +155,11 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 		if request.Resume && s.Reset == nil {
 			return errors.New("aucun reset confirmé à reprendre")
 		}
-		e, err := m.Engine()
+		e, version, err := m.connectEngine(ctx)
 		if err != nil {
 			return err
 		}
 		defer e.Close()
-		version, err := e.Negotiate(ctx)
-		if err != nil {
-			return err
-		}
 		if version.Arch != m.Arch {
 			return errors.New("architecture Docker différente de Jeego")
 		}

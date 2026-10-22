@@ -127,14 +127,11 @@ func (m *Manager) bootDue(ctx context.Context) (due, pending bool, result error)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	e, err := m.Engine()
+	e, _, err := m.connectEngine(ctx)
 	if err != nil {
 		return false, true, nil
 	}
 	defer e.Close()
-	if _, err = e.Negotiate(ctx); err != nil {
-		return false, true, nil
-	}
 	c, err := e.Container(ctx, ContainerName)
 	if err != nil {
 		return false, true, err
@@ -186,14 +183,11 @@ func (m *Manager) bootWork() tasks.Work {
 		if err = p.Step(fmt.Sprintf("Démarrage après reboot de l'hôte ; budget de récupération conservé : %d/%d", s.Recovery.Attempts, MaxAttempts)); err != nil {
 			return err
 		}
-		e, err := m.Engine()
+		e, _, err := m.connectEngine(ctx)
 		if err != nil {
 			return err
 		}
 		defer e.Close()
-		if _, err = e.Negotiate(ctx); err != nil {
-			return err
-		}
 		c, err := e.Container(ctx, ContainerName)
 		if err != nil {
 			return err
