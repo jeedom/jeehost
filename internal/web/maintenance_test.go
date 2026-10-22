@@ -1,0 +1,89 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/provision"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.T) {
+	root := t.TempDir()
+	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	d := deploy.New(m, "")
+	d.StatePath = filepath.Join(root, "deployment.json")
+	os.MkdirAll(filepath.Join(root, "etc"), 0700)
+	os.WriteFile(filepath.Join(root, "etc/os-release"), []byte("ID=debian\nVERSION_ID=13\n"), 0600)
+	entered, finish := make(chan error, 1), make(chan struct{})
+	d.HostMaintenance = provision.Maintainer{Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if args[len(args)-1] == "update" {
+			entered <- ctx.Err()
+			<-finish
+		}
+		if name == "apt-cache" {
+			return []byte("release o=Debian,n=trixie"), nil
+		}
+		return nil, nil
+	}}
+	h, err := New(Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
+	var session map[string]string
+	json.Unmarshal(w.Body.Bytes(), &session)
+	call := func(method, path, body, token string) *httptest.ResponseRecorder {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := httptest.NewRequest(method, "http://localhost/api/v1/"+path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Jeego-CSRF", token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, scope := range []string{"image", "host"} {
+		if w = call("POST", scope+"/update", `{"confirm":true}`, ""); w.Code != 403 {
+			t.Fatal(w.Code)
+		}
+		if w = call("POST", scope+"/update", `{}`, session["csrf_token"]); w.Code != 400 {
+			t.Fatal(w.Code)
+		}
+		if w = call("POST", scope+"/check", `{"command":"rm"}`, session["csrf_token"]); w.Code != 400 {
+			t.Fatal(w.Code)
+		}
+		if w = call("POST", scope+"/shell", `{}`, session["csrf_token"]); w.Code != 400 {
+			t.Fatal(w.Code)
+		}
+		if w = call("GET", scope+"/update", `{}`, ""); w.Code != 404 {
+			t.Fatal(w.Code)
+		}
+	}
+	if w = call("POST", "host/update", `{"confirm":true,"force":true}`, session["csrf_token"]); w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+	if w = call("POST", "host/check", `{}`, session["csrf_token"]); w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if err = <-entered; err != nil {
+		t.Fatal("browser cancellation propagated", err)
+	}
+	w = call("POST", "image/check", `{}`, session["csrf_token"])
+	close(finish)
+	m.Wait()
+	if w.Code != 409 {
+		t.Fatal("concurrent maintenance allowed", w.Code)
+	}
+	items, err := m.List()
+	if err != nil || len(items) != 1 || items[0].Status != "succeeded" {
+		t.Fatal(items, err)
+	}
+}

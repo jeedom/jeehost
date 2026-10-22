@@ -49,3 +49,18 @@ func TestCommandsAndUnimplementedActions(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestMaintenanceCLIRequiresExplicitConfirmation(t *testing.T) {
+	for _, args := range [][]string{{"image"}, {"host", "invalid"}, {"image", "update"}, {"host", "update"}, {"host", "update", "--force", "--yes"}, {"image", "check", "--force"}} {
+		var out, stderr bytes.Buffer
+		if err := Run(context.Background(), args, &out, &stderr); err == nil {
+			t.Fatal("invalid maintenance command accepted", args)
+		}
+	}
+	for _, args := range [][]string{{"image", "check", "--help"}, {"image", "update", "--help"}, {"host", "check", "--help"}, {"host", "update", "--help"}} {
+		var out, stderr bytes.Buffer
+		if err := Run(context.Background(), args, &out, &stderr); err != nil {
+			t.Fatal(args, err)
+		}
+	}
+}

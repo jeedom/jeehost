@@ -1,0 +1,165 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/provision"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+type HostStatus struct {
+	Status         string                    `json:"status"`
+	Packages       []provision.PackageUpdate `json:"packages"`
+	CheckedAt      time.Time                 `json:"checked_at"`
+	RebootRequired bool                      `json:"reboot_required"`
+	Error          string                    `json:"error,omitempty"`
+}
+
+func (m *Manager) hostStatusPath() string {
+	return filepath.Join(filepath.Dir(m.StatePath), "host-check.json")
+}
+func (m *Manager) HostStatus() *HostStatus {
+	var r HostStatus
+	if atomicfile.ReadJSON(m.hostStatusPath(), &r) != nil {
+		return nil
+	}
+	return &r
+}
+
+func (m *Manager) HostWork(apply bool) tasks.Work {
+	return func(ctx context.Context, p *tasks.Progress) (result error) {
+		if m.Reason != "" {
+			return errors.New(m.Reason)
+		}
+		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		defer cancel()
+		host := m.HostMaintenance
+		if host.Run == nil {
+			host = provision.DefaultMaintainer()
+		}
+		r := HostStatus{Status: "unknown", Packages: []provision.PackageUpdate{}, CheckedAt: m.Now()}
+		defer func() {
+			if result != nil {
+				r.Status = "unknown"
+				r.Error = result.Error()
+			}
+			r.RebootRequired = host.RebootRequired()
+			result = errors.Join(result, atomicfile.WriteJSON(m.hostStatusPath(), r))
+		}()
+		s, err := LoadState(m.StatePath)
+		installed := !errors.Is(err, os.ErrNotExist)
+		if err != nil && installed {
+			return err
+		}
+		if installed && (s.Phase != "ready" || s.ImageChange != nil || s.PendingStop) {
+			return errors.New("terminez l'installation, l'arrêt ou le remplacement d'image avant la maintenance hôte")
+		}
+		packages, err := host.Check(ctx, p.Step)
+		if err != nil {
+			return err
+		}
+		r.Packages = packages
+		r.Status = "current"
+		if len(packages) > 0 {
+			r.Status = "available"
+		}
+		if err = p.Step(fmt.Sprintf("%d paquet(s) à mettre à jour dans la distribution actuelle", len(packages))); err != nil {
+			return err
+		}
+		for _, pkg := range packages {
+			if err = p.Step(pkg.Name + " → " + pkg.Version); err != nil {
+				return err
+			}
+		}
+		if !apply {
+			return nil
+		}
+		if installed && s.HostChange == nil {
+			e, err := m.Engine()
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			if _, err = e.Negotiate(ctx); err != nil {
+				return err
+			}
+			c, err := e.Container(ctx, ContainerName)
+			if err != nil {
+				return err
+			}
+			if err = m.validateContainer(c, s); err != nil {
+				return err
+			}
+			if err = m.checkStorage(ctx, e, s); err != nil {
+				return err
+			}
+			s.HostChange = &HostChange{Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: c.State.Running || (s.Mode == "auto" && s.Desired == "running")}
+			s.Mode = "maintenance"
+			if err = SaveState(m.StatePath, s); err != nil {
+				return err
+			}
+			if err = m.syncPolicy(ctx, e, c, s); err != nil {
+				return err
+			}
+		}
+		if len(packages) > 0 {
+			if err = host.Upgrade(ctx, p.Step); err != nil {
+				return err
+			}
+		}
+		if installed {
+			e, err := m.Engine()
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			if _, err = e.Negotiate(ctx); err != nil {
+				return err
+			}
+			c, err := e.Container(ctx, ContainerName)
+			if err != nil {
+				return err
+			}
+			if err = m.validateContainer(c, s); err != nil {
+				return err
+			}
+			if err = m.checkStorage(ctx, e, s); err != nil {
+				return err
+			}
+			if s.HostChange.WasRunning {
+				if !c.State.Running {
+					if err = m.CheckPort(); err != nil {
+						return err
+					}
+					if err = e.Start(ctx, c.ID); err != nil {
+						return err
+					}
+				}
+				if err = m.waitHealthy(ctx, e, s); err != nil {
+					return err
+				}
+			} else if c.State.Running {
+				if err = e.Stop(ctx, c.ID); err != nil {
+					return err
+				}
+			}
+			s.Mode, s.PreviousMode = s.HostChange.Mode, s.HostChange.PreviousMode
+			s.HostChange = nil
+			if err = SaveState(m.StatePath, s); err != nil {
+				return err
+			}
+			if err = m.syncPolicy(ctx, e, c, s); err != nil {
+				return err
+			}
+		}
+		r.Status = "updated"
+		r.Packages = []provision.PackageUpdate{}
+		return p.Step("Maintenance hôte terminée ; aucun redémarrage automatique de la machine. Les paquets retenus par APT restent inchangés.")
+	}
+}

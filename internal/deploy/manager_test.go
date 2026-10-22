@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,13 @@ var testDigest = "sha256:" + strings.Repeat("a", 64)
 var testImageID = "sha256:" + strings.Repeat("b", 64)
 
 type fakeEngine struct {
+	nextDigest, nextImageID          string
+	resolveErr, removeErr, createErr error
+	removes, platformCalls           int
+	createAfter                      func()
+	startAfter                       func()
+	afterRemove                      func()
+
 	arch                                                   string
 	volumes                                                map[string]docker.Volume
 	container                                              *docker.Container
@@ -47,6 +55,34 @@ func (f *fakeEngine) Resolve(context.Context, string) (docker.Distribution, erro
 	d.Platforms = []docker.Platform{{OS: "linux", Architecture: f.arch}}
 	return d, nil
 }
+func (f *fakeEngine) ResolvePlatform(_ context.Context, ref, arch string) (docker.Manifest, error) {
+	f.platformCalls++
+	if f.resolveErr != nil {
+		return docker.Manifest{}, f.resolveErr
+	}
+	if arch != f.arch {
+		return docker.Manifest{}, errors.New("missing platform")
+	}
+	digest, id := "sha256:"+strings.Repeat("d", 64), testImageID
+	if f.nextDigest != "" && (ref == DefaultImage || strings.HasSuffix(ref, "@"+f.nextDigest)) {
+		digest, id = f.nextDigest, f.nextImageID
+	}
+	return docker.Manifest{Digest: digest, ConfigDigest: id}, nil
+}
+func (f *fakeEngine) RemoveContainer(_ context.Context, id string) error {
+	if f.removeErr != nil {
+		return f.removeErr
+	}
+	if f.container == nil || f.container.ID != id || f.container.State.Running || f.container.State.Restarting {
+		return errors.New("unsafe remove")
+	}
+	f.removes++
+	f.container = nil
+	if f.afterRemove != nil {
+		f.afterRemove()
+	}
+	return nil
+}
 func (f *fakeEngine) Pull(_ context.Context, _, _ string, report func(string) error) error {
 	f.pulls++
 	if report != nil {
@@ -60,12 +96,15 @@ func (f *fakeEngine) Pull(_ context.Context, _, _ string, report func(string) er
 	f.pulled = true
 	return nil
 }
-func (f *fakeEngine) InspectImage(context.Context, string) (docker.Image, error) {
+func (f *fakeEngine) InspectImage(_ context.Context, ref string) (docker.Image, error) {
 	var d docker.Image
 	if !f.pulled {
 		return d, docker.ErrNotFound
 	}
 	d.ID = testImageID
+	if f.nextDigest != "" && strings.HasSuffix(ref, "@"+f.nextDigest) {
+		d.ID = f.nextImageID
+	}
 	d.Os = "linux"
 	d.Architecture = "amd64"
 	if !f.badHealth {
@@ -105,12 +144,22 @@ func (f *fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 	return r, nil
 }
 func (f *fakeEngine) CreateContainer(ctx context.Context, name string, c docker.Create) (string, error) {
+	if f.createErr != nil {
+		return "", f.createErr
+	}
 	f.creates++
-	d := docker.Container{ID: strings.Repeat("c", 64), Name: "/" + name, Image: testImageID, Config: c.ContainerConfig, HostConfig: c.HostConfig}
+	imageID := testImageID
+	if f.nextDigest != "" && strings.HasSuffix(c.Image, "@"+f.nextDigest) {
+		imageID = f.nextImageID
+	}
+	d := docker.Container{ID: fmt.Sprintf("%064x", f.creates), Name: "/" + name, Image: imageID, Config: c.ContainerConfig, HostConfig: c.HostConfig}
 	for _, v := range c.HostConfig.Mounts {
 		d.Mounts = append(d.Mounts, docker.Mount{Type: "volume", Name: v.Source, Destination: v.Target, RW: true})
 	}
 	f.container = &d
+	if f.createAfter != nil {
+		f.createAfter()
+	}
 	return d.ID, nil
 }
 func (f *fakeEngine) Start(context.Context, string) error {
@@ -123,6 +172,9 @@ func (f *fakeEngine) Start(context.Context, string) error {
 	f.container.State.Health.Status = "healthy"
 	if f.unhealthy {
 		f.container.State.Health.Status = "unhealthy"
+	}
+	if f.startAfter != nil {
+		f.startAfter()
 	}
 	return nil
 }

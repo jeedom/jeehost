@@ -281,6 +281,11 @@ func (c *Client) Start(ctx context.Context, id string) error {
 func (c *Client) Stop(ctx context.Context, id string) error {
 	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/stop?t=90", nil, nil, 100*time.Second)
 }
+
+// Never force removal, and never request removal of volumes.
+func (c *Client) RemoveContainer(ctx context.Context, id string) error {
+	return c.jsonTimeout(ctx, "DELETE", c.API+"/containers/"+url.PathEscape(id)+"?force=false&v=false", nil, nil, 90*time.Second)
+}
 func (c *Client) Restart(ctx context.Context, id string) error {
 	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/restart?t=90", nil, nil, 180*time.Second)
 }

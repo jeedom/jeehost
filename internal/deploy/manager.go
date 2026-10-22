@@ -23,6 +23,7 @@ type Engine interface {
 	Negotiate(context.Context) (docker.Version, error)
 	Info(context.Context) (docker.Info, error)
 	Resolve(context.Context, string) (docker.Distribution, error)
+	ResolvePlatform(context.Context, string, string) (docker.Manifest, error)
 	Pull(context.Context, string, string, func(string) error) error
 	InspectImage(context.Context, string) (docker.Image, error)
 	Volume(context.Context, string) (docker.Volume, error)
@@ -33,6 +34,7 @@ type Engine interface {
 	CreateContainer(context.Context, string, docker.Create) (string, error)
 	Start(context.Context, string) error
 	Stop(context.Context, string) error
+	RemoveContainer(context.Context, string) error
 	Restart(context.Context, string) error
 	SetRestartPolicy(context.Context, string, docker.RestartPolicy) error
 	Close()
@@ -48,6 +50,7 @@ type Manager struct {
 	PollInterval                          time.Duration
 	Now                                   func() time.Time
 	StartDocker                           func(context.Context) error
+	HostMaintenance                       provision.Maintainer
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
@@ -110,6 +113,9 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		fresh := errors.Is(e, os.ErrNotExist)
 		if e != nil && !fresh {
 			return e
+		}
+		if state.ImageChange != nil || state.HostChange != nil {
+			return errors.New("maintenance en attente ; reprenez d'abord l'opération image ou hôte")
 		}
 		if !fresh && (state.Settings.Image != settings.Image || state.Settings.Timezone != settings.Timezone || state.Settings.SchemaVersion != settings.SchemaVersion) {
 			return errors.New("configuration différente de l'installation enregistrée ; install full ne remplace pas une image ou un fuseau existant")

@@ -14,17 +14,17 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.3.2`, publiée sur le canal stable après validation de la CI.**
-L'installation Docker/Jeedom, les mises à jour CLI/web du gestionnaire et la
-supervision sont implémentées. La 0.3 ajoute les modes auto, manuel et
-maintenance, les commandes démarrer/arrêter/redémarrer et la récupération bornée.
-La 0.3.1 réorganise le panneau Jeedom et affiche ses consommations CPU et RAM.
-La 0.3.2 affiche la progression du téléchargement et de l'extraction de l'image
-dans le web et en CLI, avec pourcentages et volumes par couche.
-Le déploiement vérifie la présence d'une image compatible avec l'architecture ;
-la qualification matérielle et la matrice Debian/architecture restent à compléter.
-La maintenance système/image et le reset restent aux jalons 0.4 et 0.5.
-Voir le [guide de supervision 0.3](docs/supervision-0.3.md).
+**Version : `0.4.0`, publiée sur le canal stable après validation de la CI.**
+L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
+la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
+La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
+contrôlé de l'image avec ses volumes existants, la recréation forcée et les
+mises à jour APT séparées. Une opération interrompue est reprise explicitement
+sur son plan enregistré, sans retour automatique vers une ancienne MariaDB.
+La qualification matérielle et la matrice Debian/architecture restent à compléter.
+Le reset reste au jalon 0.5.
+Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
+[supervision 0.3](docs/supervision-0.3.md).
 
 ## Essayer Jeego
 
@@ -45,7 +45,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.3.2 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.4.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
@@ -77,8 +77,25 @@ systemd, Docker et Jeedom reste disponible manuellement : **Actions → CI and
 Linux binaries → Run workflow → Validation complète**. Elle est désactivée par
 défaut pour accélérer les itérations.
 
+## Maintenance de l'environnement
+
+```bash
+sudo jeego image check
+# Après sauvegarde cohérente des fichiers Jeedom et de SQL :
+sudo jeego image update --yes
+sudo jeego image update --force --yes  # Recréer même si le digest est inchangé
+
+sudo jeego host check
+sudo jeego host update --yes           # Interruption possible de Docker/Jeedom
+```
+
+Les mêmes opérations sont disponibles dans les panneaux **Image du conteneur**
+et **Paquets de l’hôte**. Aucun Core, plugin, volume ou version majeure de Debian
+n'est réinitialisé ou mis à jour par ces actions. Le reboot reste manuel.
+
 ## Documentation
 
+- [Maintenance de l'image et de l'hôte — 0.4](docs/maintenance-0.4.md).
 - [Supervision et pilotage — 0.3](docs/supervision-0.3.md).
 - [Installation complète — 0.2](docs/installation-0.2.md).
 - [Service, exploitation et mise à jour](docs/installation.md).

@@ -8,6 +8,9 @@ let version = '0.1.1', state = 'idle', worker, offline = false, failCheck = fals
 let rootLoads = 0, installs = 0, checks = 0, channel = 'stable';
 const latest = () => channel === 'beta' ? '0.2.0-beta.2' : '0.1.2';
 const errors = [];
+let imageUpdate, hostUpdate, maintenanceTask;
+const maintenanceCalls = [];
+
 let installationRunning = false, installationDone = false, fullInstalls = 0;
 let installationStep = 'Image : 2 couches détectées · 1 téléchargées · 0 extraites — Couche aaaaaaaaaaaa : Téléchargement : 50 % (10.0 Mio / 20.0 Mio)';
 let mode = 'auto', previousMode = '', desired = 'running', dockerAvailable = false;
@@ -20,6 +23,19 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST') {
     let raw = ''; for await (const part of req) raw += part;
     if (req.headers['x-jeego-csrf'] !== 'csrf-' + version) {json({error:'Protection expirée'},403); return;}
+    if (/^\/api\/v1\/(image|host)\//.test(req.url)) {
+      const [, , , scope, action] = req.url.split('/');
+      const body = JSON.parse(raw);
+      maintenanceCalls.push({scope, action, force:body.force || false});
+      if (action === 'update') assert.equal(body.confirm,true,'maintenance requires explicit confirmation');
+      maintenanceTask = {id:'maintenance-task',kind:scope+'-'+action,status:'running',started_at:new Date().toISOString(),step:'Maintenance en cours',logs:[]};
+      setTimeout(() => {
+        if (scope === 'image') imageUpdate = {status:action === 'check' ? 'available':'current',platform:'linux/amd64',available:'ghcr.io/jeedom/core@sha256:'+'f'.repeat(64),checked_at:new Date().toISOString()};
+        else hostUpdate = {status:action === 'check' ? 'available':'updated',packages:action === 'check' ? [{name:'docker-ce',version:'29.8.3'}]:[],reboot_required:action === 'update',checked_at:new Date().toISOString()};
+        maintenanceTask = null;
+      },500);
+      json({id:'maintenance-task',status:'running'},202); return;
+    }
     if (req.url.startsWith('/api/v1/instance/')) {
       const action = req.url.split('/').at(-1); actions.push(action); instanceBusy = true;
       const body = JSON.parse(raw);
@@ -61,7 +77,8 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/v1/status') {
     json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
       host:{name:'jeego-local',docker:{state:dockerAvailable?'available':'absent',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,checked_at:new Date().toISOString()},
-      tasks: instanceBusy ? [{id:'instance-task',kind:'jeedom-mode',status:'running',started_at:new Date().toISOString(),step:'Pilotage de Jeedom',logs:[]}] : installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:installationStep,logs:[installationStep]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
+      image_update:imageUpdate,host_update:hostUpdate,
+      tasks: maintenanceTask ? [maintenanceTask] : instanceBusy ? [{id:'instance-task',kind:'jeedom-mode',status:'running',started_at:new Date().toISOString(),step:'Pilotage de Jeedom',logs:[]}] : installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:installationStep,logs:[installationStep]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
       installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
       self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
   }
@@ -176,8 +193,38 @@ try {
   assert.equal(await page.isVisible('#install-image'),true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'long image digest fits mobile details');
   await page.screenshot({path:'/tmp/jeego-ui/mobile-details.png',fullPage:true});
+  await page.setViewportSize({width:1280,height:1100});
+  await waitFor(() => !document.getElementById('image-check').disabled);
+  await page.click('#image-check');
+  await waitFor(() => document.getElementById('image-message').textContent.includes('disponible') && !document.getElementById('image-update').disabled);
+  page.once('dialog', d => d.dismiss());
+  await page.click('#image-update');
+  assert.equal(maintenanceCalls.filter(x => x.action === 'update').length,0,'cancelling confirmation sends no update');
+  page.once('dialog', d => d.accept());
+  await page.click('#image-update');
+  await waitFor(() => document.getElementById('image-message').textContent.includes('Image à jour') && !document.getElementById('image-force').disabled);
+  assert.equal(maintenanceCalls.filter(x => x.scope === 'image' && x.action === 'update').length,1);
+  page.once('dialog', d => d.accept());
+  await page.click('#image-force');
+  await waitFor(() => !document.getElementById('image-force').disabled);
+  assert.equal(maintenanceCalls.at(-1).force,true);
+  await page.click('#host-check');
+  await waitFor(() => !document.getElementById('host-update').disabled);
+  await page.click('#host-packages-details summary');
+  assert.match(await page.textContent('#host-packages'),/docker-ce → 29.8.3/);
+  await page.screenshot({path:'/tmp/jeego-ui/maintenance-desktop.png',fullPage:true});
+  page.once('dialog', d => d.accept());
+  await page.click('#host-update');
+  await waitFor(() => document.getElementById('host-message').textContent.includes('Redémarrage de la machine requis'));
+  await page.setViewportSize({width:375,height:900});
+  await page.locator('[aria-labelledby="image-title"] summary').click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'maintenance digests fit mobile');
+  await page.screenshot({path:'/tmp/jeego-ui/maintenance-mobile.png',fullPage:true});
+  imageUpdate = {status:'unknown',error:'Registre inaccessible',checked_at:new Date().toISOString()};
+  await waitFor(() => document.getElementById('image-message').textContent.includes('Vérification impossible'));
+  assert.equal(await page.isEnabled('#image-update'),false,'registry failure is never shown as current');
   assert.deepEqual(errors,[]);
-  console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors, image download/extraction progress, supervision controls, CPU/RAM statistics and mobile layout passed.');
+  console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors, image download/extraction progress, supervision controls, CPU/RAM statistics, image/host maintenance, confirmations, registry errors and mobile layout passed.');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

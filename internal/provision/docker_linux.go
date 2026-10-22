@@ -32,7 +32,7 @@ type Installer struct {
 
 func Command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C", "NEEDRESTART_MODE=l")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

@@ -44,9 +44,22 @@
         <button id="install-full" disabled>Installer Docker et Jeedom</button>
       </div>
     </section>
+    <section class="activity" aria-labelledby="image-title">
+      <div class="section-head"><div><p class="eyebrow">ENVIRONNEMENT JEEDOM</p><h2 id="image-title">Image du conteneur</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></div>
+      <p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p>
+      <p class="hint">Avant de continuer, conservez une sauvegarde cohérente des fichiers Jeedom et de SQL hors de ces volumes. Aucun retour arrière automatique de MariaDB. Le Core et les dépendances des plugins ne sont pas mis à jour.</p>
+      <details><summary>Références de l’image</summary><dl><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl></details>
+      <div id="image-error" class="notice error" role="alert" hidden></div>
+    </section>
+    <section class="activity" aria-labelledby="host-title">
+      <div class="section-head"><div><p class="eyebrow">MACHINE DEBIAN</p><h2 id="host-title">Paquets de l’hôte</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher les paquets</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
+      <p id="host-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p><p class="hint">Docker et Jeedom peuvent être interrompus. La version majeure de Debian est conservée ; le redémarrage de la machine reste manuel.</p>
+      <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
+      <div id="host-error" class="notice error" role="alert" hidden></div>
+    </section>
     <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><p class="eyebrow">GESTIONNAIRE</p><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Vérifier les mises à jour</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite">Vérifiez si une nouvelle version du gestionnaire est disponible.</p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
     <section class="activity"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2>Activité</h2></div><button id="diagnostic" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Le diagnostic vérifie l'accès à l'état persistant et relève l'état de la machine, sans modifier Docker ni Jeedom.</p><div id="tasks" aria-live="polite"><p class="empty">Aucune opération pour le moment.</p></div></section>
-    <footer><span>Jeego · Développement 0.3.x</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Développement 0.4.x</span><span id="updated">Actualisation automatique</span></footer>
   </main>
 </body>
 </html>

@@ -85,19 +85,39 @@ func Repository(ref string) string {
 }
 
 type State struct {
-	SchemaVersion int        `json:"schema_version"`
-	ID            string     `json:"id"`
-	Settings      Settings   `json:"settings"`
-	Phase         string     `json:"phase"`
-	PinnedImage   string     `json:"pinned_image"`
-	ImageID       string     `json:"image_id,omitempty"`
-	ContainerID   string     `json:"container_id,omitempty"`
-	Mode          string     `json:"mode"`
-	Desired       string     `json:"desired"`
-	InstalledAt   *time.Time `json:"installed_at,omitempty"`
-	PreviousMode  string     `json:"previous_mode,omitempty"`
-	PendingStop   bool       `json:"pending_stop,omitempty"`
-	Recovery      Recovery   `json:"recovery"`
+	SchemaVersion int          `json:"schema_version"`
+	ID            string       `json:"id"`
+	Settings      Settings     `json:"settings"`
+	Phase         string       `json:"phase"`
+	PinnedImage   string       `json:"pinned_image"`
+	ImageID       string       `json:"image_id,omitempty"`
+	ContainerID   string       `json:"container_id,omitempty"`
+	Mode          string       `json:"mode"`
+	Desired       string       `json:"desired"`
+	InstalledAt   *time.Time   `json:"installed_at,omitempty"`
+	PreviousMode  string       `json:"previous_mode,omitempty"`
+	PendingStop   bool         `json:"pending_stop,omitempty"`
+	Recovery      Recovery     `json:"recovery"`
+	ImageChange   *ImageChange `json:"image_change,omitempty"`
+	HostChange    *HostChange  `json:"host_change,omitempty"`
+}
+
+type HostChange struct {
+	Mode         string `json:"mode"`
+	PreviousMode string `json:"previous_mode,omitempty"`
+	WasRunning   bool   `json:"was_running"`
+}
+
+// Kept with the old deployment until the replacement has passed its health check.
+// A failed or interrupted operation is resumed explicitly with the same target.
+type ImageChange struct {
+	Target       string `json:"target"`
+	ImageID      string `json:"image_id"`
+	ContainerID  string `json:"container_id,omitempty"`
+	Phase        string `json:"phase"`
+	Mode         string `json:"mode"`
+	PreviousMode string `json:"previous_mode,omitempty"`
+	WasRunning   bool   `json:"was_running"`
 }
 
 // Additive to schema 1: a 0.2 deployment starts with an empty recovery budget.
@@ -115,6 +135,17 @@ type Recovery struct {
 }
 
 func (s State) Validate() error {
+	if h := s.HostChange; h != nil {
+		if s.ImageChange != nil || s.Mode != "maintenance" || s.Phase != "ready" || (h.Mode != "auto" && h.Mode != "manual" && h.Mode != "maintenance") || (h.PreviousMode != "" && h.PreviousMode != "auto" && h.PreviousMode != "manual") {
+			return errors.New("plan de maintenance hôte invalide")
+		}
+	}
+	if change := s.ImageChange; change != nil {
+		ref, d, ok := strings.Cut(change.Target, "@")
+		if !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) || !digestPattern.MatchString(change.ImageID) || (change.Phase != "prepared" && change.Phase != "removing" && change.Phase != "creating" && change.Phase != "created" && change.Phase != "started") || (change.ContainerID != "" && !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(change.ContainerID)) || (change.Mode != "auto" && change.Mode != "manual" && change.Mode != "maintenance") || (change.PreviousMode != "" && change.PreviousMode != "auto" && change.PreviousMode != "manual") || s.Mode != "maintenance" || s.Phase != "ready" || ((change.Phase == "created" || change.Phase == "started") && change.ContainerID == "") {
+			return errors.New("plan de remplacement d'image invalide ; fichier conservé")
+		}
+	}
 	id, e := hex.DecodeString(s.ID)
 	if e != nil || len(id) != 16 || s.SchemaVersion != 1 || s.Settings.Validate() != nil {
 		return errors.New("état d'installation invalide ; fichier conservé")

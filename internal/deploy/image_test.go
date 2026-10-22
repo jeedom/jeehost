@@ -1,0 +1,239 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/lock"
+)
+
+func imageTask(m *Manager, force bool) error {
+	_, err := m.Tasks.Run(context.Background(), "image-update", m.ImageUpdateWork(force))
+	return err
+}
+func newRemote(f *fakeEngine) {
+	f.nextDigest = "sha256:" + strings.Repeat("e", 64)
+	f.nextImageID = "sha256:" + strings.Repeat("f", 64)
+}
+func TestImageCheckComparesPlatformNotIndexOrLocalImage(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	for _, scenario := range []string{"same", "new", "offline"} {
+		if scenario == "new" {
+			newRemote(f)
+		}
+		if scenario == "offline" {
+			f.resolveErr = errors.New("registry offline")
+		}
+		_, err := m.Tasks.Run(context.Background(), "image-check", m.ImageCheckWork())
+		r := m.ImageStatus()
+		if r == nil {
+			t.Fatal("no durable result")
+		}
+		want := map[string]string{"same": "current", "new": "available", "offline": "unknown"}[scenario]
+		if r.Status != want || (scenario == "offline") != (err != nil) {
+			t.Fatal(scenario, r, err)
+		}
+		if scenario == "same" && (r.Active == testDigest || r.Active == testImageID || !strings.HasSuffix(r.Active, strings.Repeat("d", 64))) {
+			t.Fatal("mixed digest kinds", r)
+		}
+	}
+	if f.stops != 0 || f.removes != 0 || f.pulls != 1 {
+		t.Fatal("check mutated Docker")
+	}
+}
+func TestImageUpdateDownloadsBeforeStoppingAndPreservesResources(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	newRemote(f)
+	before, _ := LoadState(m.StatePath)
+	volumes := map[string]docker.Volume{}
+	for k, v := range f.volumes {
+		volumes[k] = v
+	}
+	f.pullErr = errors.New("failed download")
+	if err := imageTask(m, false); err == nil {
+		t.Fatal("pull error hidden")
+	}
+	after, _ := LoadState(m.StatePath)
+	if !reflect.DeepEqual(before, after) || !f.container.State.Running || f.stops != 0 || f.removes != 0 {
+		t.Fatal("failed pull interrupted deployment")
+	}
+	f.pullErr = nil
+	if err := imageTask(m, false); err != nil {
+		t.Fatal(err)
+	}
+	after, err := LoadState(m.StatePath)
+	if err != nil || after.ImageChange != nil || after.Mode != before.Mode || after.Desired != before.Desired || after.ImageID != f.nextImageID || after.ContainerID == before.ContainerID || after.PinnedImage != Repository(DefaultImage)+"@"+f.nextDigest {
+		t.Fatal(after, err)
+	}
+	if !reflect.DeepEqual(volumes, f.volumes) || f.removes != 1 || f.creates != 2 || f.stops != 1 || !f.container.State.Running {
+		t.Fatal("storage or lifecycle changed", f)
+	}
+	if err = m.validateContainer(*f.container, after); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestImageForceAndStoppedModes(t *testing.T) {
+	for _, mode := range []string{"auto", "manual", "maintenance"} {
+		t.Run(mode, func(t *testing.T) {
+			m, f := fixture(t)
+			run(t, m)
+			if err := imageTask(m, false); err != nil {
+				t.Fatal(err)
+			}
+			if f.creates != 1 || f.stops != 0 {
+				t.Fatal("same digest recreated without force")
+			}
+			s, _ := LoadState(m.StatePath)
+			s.Mode = mode
+			s.Desired = "stopped"
+			f.container.State.Running = false
+			f.container.State.Status = "exited"
+			if err := SaveState(m.StatePath, s); err != nil {
+				t.Fatal(err)
+			}
+			if err := imageTask(m, true); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := LoadState(m.StatePath)
+			if after.Mode != mode || after.Desired != "stopped" || f.starts != 1 || f.container.State.Running || f.creates != 2 {
+				t.Fatal("voluntary stop ignored", after)
+			}
+		})
+	}
+}
+func TestFailedReplacementNeverDowngradesAndResumesSameTarget(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	newRemote(f)
+	old, _ := LoadState(m.StatePath)
+	f.startErr = errors.New("new image failed")
+	if err := imageTask(m, false); err == nil {
+		t.Fatal("failure hidden")
+	}
+	s, err := LoadState(m.StatePath)
+	if err != nil || s.Mode != "maintenance" || s.ImageChange == nil || s.PinnedImage != old.PinnedImage || f.container.Image != f.nextImageID || f.creates != 2 {
+		t.Fatal(s, err)
+	}
+	if _, err = m.Action(context.Background(), "start", ""); err == nil {
+		t.Fatal("action allowed during pending migration")
+	}
+	if err = m.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m.Tasks.Wait()
+	if f.creates != 2 || f.removes != 1 {
+		t.Fatal("automatic rollback")
+	}
+	report := m.Observe(context.Background())
+	if report.State.PinnedImage != old.PinnedImage || report.ContainerStatus == "conflict" {
+		t.Fatal("pending digest reported as committed", report)
+	}
+	// Registry can disappear or the mutable tag can move: resume uses local plan.
+	f.resolveErr = errors.New("registry offline")
+	f.startErr = nil
+	if err = imageTask(m, false); err != nil {
+		t.Fatal(err)
+	}
+	s, err = LoadState(m.StatePath)
+	if err != nil || s.ImageChange != nil || s.ImageID != f.nextImageID || f.creates != 2 || s.Mode != "auto" {
+		t.Fatal(s, err)
+	}
+}
+func TestImageResumeAfterRemoveAndCreate(t *testing.T) {
+	for _, phase := range []string{"remove", "create"} {
+		t.Run(phase, func(t *testing.T) {
+			m, f := fixture(t)
+			run(t, m)
+			newRemote(f)
+			if phase == "remove" {
+				f.afterRemove = func() { f.createErr = errors.New("interrupted before create") }
+			} else {
+				f.createAfter = func() { f.inspectErr = errors.New("interrupted after create") }
+			}
+			if err := imageTask(m, false); err == nil {
+				t.Fatal("failure hidden")
+			}
+			f.createErr = nil
+			f.inspectErr = nil
+			f.afterRemove = nil
+			f.createAfter = nil
+			f.resolveErr = errors.New("offline")
+			if err := imageTask(m, false); err != nil {
+				t.Fatal(err)
+			}
+			if f.creates != 2 || f.removes != 1 || len(f.volumes) != 2 {
+				t.Fatal("duplicate replacement", f)
+			}
+		})
+	}
+}
+func TestImageReplacementRejectsForeignSharedOrMissingResources(t *testing.T) {
+	for _, scenario := range []string{"foreign", "shared", "volume", "lock", "invalid-image", "stop"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, f := fixture(t)
+			run(t, m)
+			newRemote(f)
+			switch scenario {
+			case "foreign":
+				f.container.Config.Labels = map[string]string{}
+			case "shared":
+				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Name: SQLVolume}}}}
+			case "volume":
+				delete(f.volumes, HTMLVolume)
+			case "lock":
+				l, err := lock.Acquire(m.Tasks.LockPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer l.Close()
+			case "invalid-image":
+				f.badHealth = true
+			case "stop":
+				f.stopErr = errors.New("stop refused")
+			}
+			if err := imageTask(m, false); err == nil {
+				t.Fatal("unsafe replacement accepted")
+			}
+			if f.removes != 0 || f.creates != 1 {
+				t.Fatal("mutated protected resource")
+			}
+		})
+	}
+}
+
+func TestHealthFailureAfterNewImageStartedNeverRestoresOldMariaDB(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	newRemote(f)
+	before, _ := LoadState(m.StatePath)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.unhealthy = true
+	f.startAfter = cancel
+	if _, err := m.Tasks.Run(ctx, "image-update", m.ImageUpdateWork(false)); err == nil {
+		t.Fatal("unhealthy image accepted")
+	}
+	after, err := LoadState(m.StatePath)
+	if err != nil || after.PinnedImage != before.PinnedImage || after.ImageChange == nil || after.ImageChange.Phase != "started" || !f.container.State.Running || f.container.Image != f.nextImageID || f.creates != 2 || f.removes != 1 {
+		t.Fatal("unexpected rollback after new MariaDB started", after, err)
+	}
+}
+func TestImageUpdateRestoresAnAutoInstanceThatWasDown(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	newRemote(f)
+	f.container.State.Running = false
+	f.container.State.Status = "exited"
+	if err := imageTask(m, false); err != nil {
+		t.Fatal(err)
+	}
+	if !f.container.State.Running || f.starts != 2 {
+		t.Fatal("auto desired running was lost")
+	}
+}

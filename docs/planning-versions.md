@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.5** — 22 octobre 2026.
+Version du document : **1.6** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -9,7 +9,8 @@ Le socle du jalon `0.1.0` est implémenté ; sa qualification sur hôtes réels 
 Jeego ; `0.1.2` ajoute le parcours web. La `0.2.0` est publiée sur le canal
 normal pour permettre les essais de mise à jour ; sa qualification ARM64 et
 matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; sa qualification sur hôtes
-réels reste à compléter. Les jalons suivants restent à développer.
+réels reste à compléter. La 0.4 implémente la maintenance de l’image et de l’hôte ;
+sa qualification réelle reste à compléter. Les jalons suivants restent à développer.
 
 ## 1. Ordre de livraison
 
@@ -24,7 +25,7 @@ notamment pour Debian 11 et arm64.
 | 1 ter | `0.1.2` | Mise à jour depuis le web, suivi et reconnexion. | `0.1.1`. | Implémenté — publication conditionnée à la CI |
 | 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | Publiée sur le canal normal — image ARM64 et qualification matérielle en attente |
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | Implémenté — tests code/web, qualification réelle et mesures à compléter |
-| 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | À faire |
+| 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | À faire |
 | 6 | `0.6.0-beta.N` | Qualification complète et corrections de stabilisation. | `0.5.0`. | À faire |
 | 7 | `1.0.0-rc.N` | Candidat stable et validation finale. | Recette bêta complète. | À faire |
@@ -143,6 +144,11 @@ agressive. Jeego reste accessible pendant ces incidents.
 Exigence principale : `SUP-01`. Recette principale : `REC-06`, `REC-07`, `REC-08`.
 
 ### 0.4.0 — Maintenance de l'environnement système
+
+Implémentation le **22 octobre 2026**. Voir le [guide de maintenance](maintenance-0.4.md).
+Les tests automatisés couvrent les manifestes multiarchitecture, les protections
+des volumes, les interruptions, APT et les parcours web. La qualification réelle
+de MariaDB, des arrêts Docker et d’APT sur les six plateformes reste à consigner.
 
 **Livrables**
 

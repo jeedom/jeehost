@@ -102,6 +102,9 @@ func (m *Manager) ActionWork(action, mode string) tasks.Work {
 		if s.Phase != "ready" {
 			return errors.New("installation incomplète ; utilisez d'abord Vérifier / reprendre l'installation")
 		}
+		if s.ImageChange != nil || s.HostChange != nil {
+			return errors.New("maintenance en attente ; reprenez d'abord l'opération image ou hôte")
+		}
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(s.Settings.HealthTimeout)*time.Second+3*time.Minute)
 		defer cancel()
 		stopAttempted := false
