@@ -18,6 +18,7 @@ import (
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/integration"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/service"
@@ -75,6 +76,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	defer listener.Close()
+	apiListener, apiErr := net.Listen("tcp", loaded.Config.APIAddress())
+	if apiErr != nil {
+		loaded.Warnings = append(loaded.Warnings, "API locale indisponible : "+apiErr.Error())
+	} else {
+		defer apiListener.Close()
+	}
 	interval, err := service.WatchdogInterval()
 	if err != nil {
 		return err
@@ -103,6 +110,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installationReason = "Jeego utilise le port 80 réservé à Jeedom ; configurez un autre port pour Jeego."
 	}
 	installation := deploy.New(m, installationReason)
+	installation.APIURL = loaded.Config.APIURL()
 	if loaded.Observation {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
@@ -112,6 +120,23 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	apiHandler := integration.New(integration.Options{
+		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services,
+		Snapshot: func() integration.Snapshot {
+			s := snapshot()
+			return integration.Snapshot{Version: s.Version, Commit: s.Commit, StartedAt: s.StartedAt, Observation: s.Observation, Host: s.Host, Jeedom: s.Installation, Services: s.Services}
+		},
+		WriteAllowed: func() error {
+			if report := snapshot().Installation; !report.Enabled {
+				return errors.New("Gestion des services indisponible : " + report.Reason)
+			}
+			if u := updates.Status(); u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+				return lock.ErrBusy
+			}
+			return nil
+		},
+	})
+	apiServer := &http.Server{Handler: apiHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	// A root-only local socket makes CLI status independent of web port edits.
 	socketPath := filepath.Join(paths.RuntimeDir, "control.sock")
 	if info, e := os.Lstat(socketPath); e == nil {
@@ -133,9 +158,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	controlServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
-	errorsCh := make(chan error, 2)
+	errorsCh := make(chan error, 3)
 	go func() { errorsCh <- server.Serve(listener) }()
 	go func() { errorsCh <- controlServer.Serve(control) }()
+	if apiListener != nil {
+		go func() { errorsCh <- apiServer.Serve(apiListener) }()
+	}
 	defer func() {
 		cancel()
 		_ = service.Notify("STOPPING=1")
@@ -143,6 +171,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		defer stopCancel()
 		_ = server.Shutdown(stopCtx)
 		_ = controlServer.Shutdown(stopCtx)
+		_ = apiServer.Shutdown(stopCtx)
 		m.Wait()
 	}()
 	probeAddress := listener.Addr().(*net.TCPAddr)
@@ -199,7 +228,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
-		services := []deploy.ServiceStatus{installation.MosquittoStatus(ctx)}
+		services := installation.ObserveServices(ctx)
 		mu.Lock()
 		status.Installation = deployment
 		status.Services = services

@@ -26,6 +26,10 @@ func (m *Manager) Tick(ctx context.Context) error {
 	if m.Reason != "" {
 		return nil
 	}
+	// Renew cloned installation credentials before ordinary boot/recovery work.
+	if pending, err := m.rotateAPIOnBoot(ctx); pending || err != nil {
+		return err
+	}
 	bootPending := false
 	task, err := m.Tasks.StartWhen(ctx, "jeedom-boot", func() (bool, error) {
 		due, pending, err := m.bootDue(ctx)

@@ -77,3 +77,18 @@ func TestResetCLIRequiresTypedConfirmation(t *testing.T) {
 		t.Fatal("reset help incomplete", err, stderr.String())
 	}
 }
+
+func TestAPICommandsRequireConfirmation(t *testing.T) {
+	for _, args := range [][]string{{"api"}, {"api", "unknown"}, {"api", "enable"}, {"api", "rotate"}, {"api", "rotate", "unexpected", "--yes"}} {
+		var out, stderr bytes.Buffer
+		if err := Run(context.Background(), args, &out, &stderr); err == nil {
+			t.Fatal("invalid API command accepted", args)
+		}
+	}
+	for _, action := range []string{"enable", "rotate"} {
+		var out, stderr bytes.Buffer
+		if err := Run(context.Background(), []string{"api", action, "--help"}, &out, &stderr); err != nil || !strings.Contains(stderr.String(), "-yes") {
+			t.Fatal("API command help unavailable", err)
+		}
+	}
+}

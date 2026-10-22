@@ -43,6 +43,19 @@ distinctement de l’image Docker. Voir le [guide sauvegardes et Core](docs/back
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
 [supervision 0.3](docs/supervision-0.3.md).
 
+## API pour Jeedom (développement)
+
+L'API machine versionnée écoute sur `127.0.0.1:82`, séparément de l'interface.
+Une clé propre à l'installation est générée à la création du conteneur et
+injectée avec `JEEGO_API_URL` et `JEEGO_API_KEY`, sans secret dans l'image Docker.
+Les services connus peuvent être installés et pilotés par API, avec suivi des tâches.
+Pour un conteneur existant : `sudo jeego api enable --yes` ; pour révoquer la clé :
+`sudo jeego api rotate --yes`. Ces commandes recréent Jeedom sur la même image locale.
+Après un `install full` suivi du clonage du disque, chaque box renouvelle
+automatiquement sa clé au démarrage Linux : l'ancienne clé est immédiatement
+refusée, puis le conteneur est recréé avec la même image et les mêmes volumes.
+Un redémarrage du seul service Jeego conserve la clé. Voir le [contrat API et le cycle de vie des clés](docs/api.md).
+
 ## Essayer Jeego
 
 Les scripts [clean-old-install.sh](clean-old-install.sh),

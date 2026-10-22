@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ type MosquittoState struct {
 }
 
 type ServiceStatus struct {
+	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Status      string `json:"status"`
 	Image       string `json:"image"`
@@ -259,8 +261,7 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 }
 
 func ValidateServiceAction(action string) error {
-	switch action {
-	case "install", "start", "stop", "restart", "recreate", "update", "remove":
+	if slices.Contains(mosquittoActions, action) {
 		return nil
 	}
 	return errors.New("action de service inconnue")

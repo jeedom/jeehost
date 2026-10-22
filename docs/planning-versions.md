@@ -38,7 +38,9 @@ notamment pour Debian 11 et arm64.
 | 8 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.7.0` et recette bêta complète. | À faire |
 | 9 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
 
-L'API destinée à Jeedom et l'authentification restent postérieures à la V1.
+Sur demande du 22 octobre, le socle de l'API locale pour Jeedom est anticipé :
+clé par installation, listener loopback, catalogue des services et tâches.
+Voir le [contrat API](api.md). L'authentification de l'interface web reste postérieure à la V1.
 La V1 stable conserve donc le cadre d'usage local maîtrisé et sans exposition
 Internet défini dans le cahier des charges.
 
@@ -356,7 +358,7 @@ d'exploitation au périmètre.
 | --- | --- | --- |
 | `1.0.x` | Corrections, robustesse et compatibilité dans la matrice annoncée. | Préserver données, configuration et contrats existants. |
 | `1.1.0` | Couche de sécurité : initialisation de l'accès, authentification, sessions et protection des opérations sensibles. | Concevoir l'accès web et les futurs droits API ; qualifier avant tout élargissement d'exposition. |
-| `1.2.0` | API documentée pour Jeedom : informations hôte/Docker/instance, santé, image et progression des tâches. | S'appuyer sur l'authentification et préciser les droits d'accès. |
+| `1.2.0` | Extensions de l'API Jeedom au-delà du socle local déjà implémenté : nouveaux droits et opérations. | S'appuyer sur l'authentification et préciser les droits d'accès. |
 | À planifier | Outils de diagnostic supplémentaires. | Définir le besoin après retour d'exploitation de la V1. |
 
 Les mises à jour du Core et la gestion des dépendances de plugins restent

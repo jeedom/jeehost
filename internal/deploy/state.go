@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeedom/jeego/internal/apikey"
 	"github.com/jeedom/jeego/internal/atomicfile"
 )
 
@@ -86,22 +87,23 @@ func Repository(ref string) string {
 }
 
 type State struct {
-	SchemaVersion int          `json:"schema_version"`
-	ID            string       `json:"id"`
-	Settings      Settings     `json:"settings"`
-	Phase         string       `json:"phase"`
-	PinnedImage   string       `json:"pinned_image"`
-	ImageID       string       `json:"image_id,omitempty"`
-	ContainerID   string       `json:"container_id,omitempty"`
-	Mode          string       `json:"mode"`
-	Desired       string       `json:"desired"`
-	InstalledAt   *time.Time   `json:"installed_at,omitempty"`
-	PreviousMode  string       `json:"previous_mode,omitempty"`
-	PendingStop   bool         `json:"pending_stop,omitempty"`
-	Recovery      Recovery     `json:"recovery"`
-	ImageChange   *ImageChange `json:"image_change,omitempty"`
-	HostChange    *HostChange  `json:"host_change,omitempty"`
-	Reset         *ResetPlan   `json:"reset,omitempty"`
+	APIKeyGeneration string       `json:"api_key_generation,omitempty"`
+	SchemaVersion    int          `json:"schema_version"`
+	ID               string       `json:"id"`
+	Settings         Settings     `json:"settings"`
+	Phase            string       `json:"phase"`
+	PinnedImage      string       `json:"pinned_image"`
+	ImageID          string       `json:"image_id,omitempty"`
+	ContainerID      string       `json:"container_id,omitempty"`
+	Mode             string       `json:"mode"`
+	Desired          string       `json:"desired"`
+	InstalledAt      *time.Time   `json:"installed_at,omitempty"`
+	PreviousMode     string       `json:"previous_mode,omitempty"`
+	PendingStop      bool         `json:"pending_stop,omitempty"`
+	Recovery         Recovery     `json:"recovery"`
+	ImageChange      *ImageChange `json:"image_change,omitempty"`
+	HostChange       *HostChange  `json:"host_change,omitempty"`
+	Reset            *ResetPlan   `json:"reset,omitempty"`
 }
 
 type HostChange struct {
@@ -113,13 +115,15 @@ type HostChange struct {
 // Kept with the old deployment until the replacement has passed its health check.
 // A failed or interrupted operation is resumed explicitly with the same target.
 type ImageChange struct {
-	Target       string `json:"target"`
-	ImageID      string `json:"image_id"`
-	ContainerID  string `json:"container_id,omitempty"`
-	Phase        string `json:"phase"`
-	Mode         string `json:"mode"`
-	PreviousMode string `json:"previous_mode,omitempty"`
-	WasRunning   bool   `json:"was_running"`
+	APIBootRotation  bool   `json:"api_boot_rotation,omitempty"`
+	APIKeyGeneration string `json:"api_key_generation,omitempty"`
+	Target           string `json:"target"`
+	ImageID          string `json:"image_id"`
+	ContainerID      string `json:"container_id,omitempty"`
+	Phase            string `json:"phase"`
+	Mode             string `json:"mode"`
+	PreviousMode     string `json:"previous_mode,omitempty"`
+	WasRunning       bool   `json:"was_running"`
 }
 
 // Additive to schema 1: a 0.2 deployment starts with an empty recovery budget.
@@ -137,6 +141,9 @@ type Recovery struct {
 }
 
 func (s State) Validate() error {
+	if !apikey.ValidGeneration(s.APIKeyGeneration) || (s.ImageChange != nil && !apikey.ValidGeneration(s.ImageChange.APIKeyGeneration)) {
+		return errors.New("génération de clé API invalide")
+	}
 	if s.Reset != nil {
 		if err := s.validateReset(); err != nil {
 			return err
