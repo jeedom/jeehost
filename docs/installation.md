@@ -1,27 +1,42 @@
-# Jeego 0.1.0 — Installation et exploitation
+# Jeego 0.1.1 — Installation et exploitation
 
 Cette première version de développement fournit le **gestionnaire autonome** :
 CLI, service systemd, interface web en français, configuration et diagnostics
-persistants. Elle ne déploie pas encore Jeedom. `install full` est prévu en 0.2.0,
+persistants, avec mise à jour du binaire Jeego depuis GitHub Releases. Elle ne
+déploie pas encore Jeedom. `install full` est prévu en 0.2.0,
 la supervision en 0.3.0, la maintenance en 0.4.0 et le reset en 0.5.0.
 
 ## Télécharger ou construire
 
-Les exécutions réussies de [GitHub Actions](https://github.com/jeedom/jeego/actions)
-fournissent deux artefacts : `jeego-linux-amd64` (x64) et `jeego-linux-arm64`.
-Chacun contient une archive et sa somme SHA-256. Les artefacts des branches sont
-conservés 14 jours. Aucune release stable n'est annoncée à ce stade.
+Les [GitHub Releases](https://github.com/jeedom/jeego/releases/latest) fournissent
+`jeego_linux_amd64.tar.gz` (x64), `jeego_linux_arm64.tar.gz` et `SHA256SUMS`.
+Les releases `0.x` restent des versions de développement ; leur publication ne
+constitue pas une annonce de la stable `1.0.0`.
+
+Tant que le dépôt est privé, le téléchargement nécessite un compte autorisé ou
+un token GitHub. Exemple avec [GitHub CLI](https://cli.github.com/), après sa
+connexion au compte disposant de l'accès au dépôt :
+
+```bash
+gh release download --repo jeedom/jeego \
+  --pattern jeego_linux_amd64.tar.gz --pattern SHA256SUMS
+```
 
 Choisir **amd64** pour une machine x86-64 (`uname -m` : `x86_64`), ou **arm64**
 pour un système ARM 64 bits (`aarch64`). ARM 32 bits n'est pas pris en charge.
-Après extraction du ZIP d'artefact GitHub :
+Après téléchargement de l'archive et de `SHA256SUMS` :
 
 ```bash
 # Exemple x64 ; remplacer amd64 par arm64 sur ARM 64 bits.
-sha256sum -c SHA256SUMS-amd64
+sha256sum --ignore-missing -c SHA256SUMS
 tar -xzf jeego_linux_amd64.tar.gz
 ./jeego --version
 ```
+
+Les [exécutions GitHub Actions](https://github.com/jeedom/jeego/actions) conservent
+également les artefacts de build pendant 14 jours, pour les branches en cours
+de développement. Leur somme par architecture s'appelle `SHA256SUMS-amd64`
+ou `SHA256SUMS-arm64`.
 
 Pour compiler depuis les sources : Go **1.26 minimum**, compilateur stable
 récent recommandé. Aucune dépendance Go externe, aucun Node.js ni CDN requis.
@@ -79,9 +94,11 @@ un Docker absent n'est pas un échec du gestionnaire.
 | Chemin | Usage |
 | --- | --- |
 | `/usr/local/bin/jeego` | Binaire autonome installé. |
+| `/usr/local/bin/jeego.previous` | Binaire précédent conservé lors d'une mise à jour. |
 | `/etc/systemd/system/jeego.service` | Unité systemd embarquée dans le binaire. |
 | `/etc/jeego/config.json` | Configuration versionnée, permissions 0600. |
 | `/etc/jeego/config.json.last-good` | Dernière configuration ayant permis une écoute valide. |
+| `/etc/jeego/github-token` | Token facultatif pour un dépôt privé, fichier protégé en 0600. |
 | `/var/lib/jeego/tasks/*.json` | Historique durable des opérations, permissions 0600. |
 | `/run/jeego/` | Verrous interprocessus et socket de contrôle privé. |
 
@@ -122,7 +139,7 @@ pendant une opération reçoit une erreur explicite (HTTP 409 dans le web).
 Fermer le navigateur laisse la tâche du service se terminer. Chaque opération
 enregistre son identifiant, son type, ses dates, son étape et son résultat. Son
 journal est borné à 100 lignes de 512 octets ; le web affiche les 100 opérations
-les plus récentes. Les anciens fichiers de tâches ne sont pas purgés en 0.1.0.
+les plus récentes. Les anciens fichiers de tâches ne sont pas purgés en 0.1.x.
 
 Après interruption, une tâche trouvée en cours sans verrou actif est marquée
 « interrompue », sans réexécution automatique. Les reprises métier arriveront
@@ -170,7 +187,91 @@ Unix sont requis. Les tests ne désactivent ces scénarios que si
 `JEEGO_TEST_NO_UNIX=1` est explicitement demandé dans un environnement de
 développement qui les interdit ; cette variable n'est jamais définie en CI.
 
-Les tags `v*` déclenchent les mêmes vérifications et préparent une **release de
-développement en brouillon** contenant les deux archives et `SHA256SUMS`.
-La publication du brouillon reste une action distincte. Aucun tag n'est créé
-automatiquement par un push sur `main`.
+## Mettre à jour Jeego
+
+Depuis un Jeego `0.1.1` ou ultérieur installé en service :
+
+```bash
+sudo jeego update --check
+sudo jeego update
+```
+
+`--check` lit uniquement la version installée et la dernière release publiée.
+`update` utilise le même verrou que les autres opérations, télécharge l'archive
+correspondant à l'architecture réelle, vérifie SHA-256, l'en-tête ELF et la
+version annoncée par le binaire, puis le remplace atomiquement. Il suit la
+dernière release normale de `jeedom/jeego`, en ignorant les brouillons et les
+préversions (`beta`, `rc`). Il ne fait jamais de downgrade automatique.
+
+Le service est redémarré s'il était actif, puis sa version est vérifiée via son
+socket privé. Un service arrêté reste arrêté. En cas d'échec du nouveau service,
+le binaire précédent est restauré et son redémarrage est tenté, avec une erreur
+explicite et un historique consultable. La configuration et les données sont
+conservées ; aucun changement de Docker ou de Jeedom n'est exécuté.
+
+Un échec de réseau, de téléchargement ou de validation laisse le binaire et le
+service en place. Les sommes SHA-256 garantissent l'intégrité du téléchargement ;
+la confiance repose sur le dépôt GitHub et ses droits de publication, sans
+signature indépendante supplémentaire.
+
+En cas de coupure brutale pendant le remplacement, le chemin installé contient
+soit l'ancien binaire complet, soit le nouveau, et la sauvegarde `.previous`
+reste disponible. Si le remplacement est terminé mais que l'ancien service
+tourne encore, relancer `jeego update` termine le redémarrage en vérifiant la
+sauvegarde. Une tâche interrompue est conservée dans l'historique. Il n'existe
+pas de téléchargement automatique périodique ni de mise à jour sans commande.
+
+Le binaire initial `0.1.0` ne contient pas encore cette commande. Pour passer
+une première fois à `0.1.1`, télécharger la release puis exécuter
+`sudo ./jeego install service`. Les mises à jour suivantes utilisent `jeego update`.
+
+### Dépôt privé ou public
+
+Un dépôt privé fonctionne avec un token GitHub finement limité au dépôt
+`jeedom/jeego`, permission **Contents: Read-only** (et accès accordé par
+l'organisation si nécessaire). Le token n'est jamais inclus dans le binaire.
+
+Pour le conserver sur l'hôte, créer un fichier privé puis le remplir dans un
+éditeur, afin de ne pas placer le secret dans l'historique shell :
+
+```bash
+sudo install -m 0600 /dev/null /etc/jeego/github-token
+sudo nano /etc/jeego/github-token
+sudo jeego update --check
+sudo jeego update
+```
+
+Le fichier contient uniquement le token sur une ligne. Une autre destination
+peut être donnée avec `--token-file CHEMIN`. La variable `JEEGO_GITHUB_TOKEN`
+est également prise en charge, en priorité sur le fichier ; tenir compte du
+filtrage des variables par `sudo`. Le token et les URL signées de téléchargement
+ne sont pas enregistrés dans les tâches, la configuration ou les erreurs.
+Le token n'est pas transmis au CDN lors d'une redirection GitHub.
+
+Un dépôt public et ses assets publics fonctionnent sans token : aucun changement
+du binaire n'est nécessaire si la visibilité du dépôt change. Un token ancien
+ou révoqué doit être retiré du fichier ou de l'environnement pour revenir au
+mode anonyme. Les appels sans token restent soumis aux limites de l'API GitHub.
+
+Références : [API Releases](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+et [téléchargement des assets](https://docs.github.com/en/rest/releases/assets#get-a-release-asset).
+
+## Publier une version
+
+Incrémenter `VERSION`, ajouter éventuellement `docs/releases/vX.Y.Z.md` puis
+pousser sur `main`. Après les tests Go, les builds natifs et les six essais Debian
+avec systemd, la CI crée le tag du commit testé et publie les deux archives avec
+`SHA256SUMS`. Une release déjà publiée n'est jamais écrasée : un autre contenu
+nécessite un autre numéro de version.
+
+Le workflow télécharge et vérifie les artefacts, prépare un brouillon, ajoute
+les trois fichiers, puis le rend visible en une dernière étape. Un tag existant
+qui ne correspond pas au commit testé bloque la publication. Les tags `v*`
+doivent correspondre à `VERSION` et passent les mêmes vérifications. Un suffixe
+de préversion publie une prerelease, que `jeego update` ignore.
+
+La CI nécessite seulement `GITHUB_TOKEN` avec `contents: write` dans le job de
+publication ; aucun token personnel n'est nécessaire pour créer les Releases.
+La CI teste aussi le remplacement d'un vrai service actif et le retour au
+binaire précédent face à un exécutable qui répond à `--version` mais refuse de
+démarrer, dans chaque conteneur Debian/architecture.

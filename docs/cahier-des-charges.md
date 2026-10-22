@@ -1,6 +1,6 @@
 # Jeego — Cahier des charges
 
-Version du document : **1.0** — 22 octobre 2026.
+Version du document : **1.1** — 22 octobre 2026.
 
 Statut : périmètre de la V1 validé dans les échanges du projet, à implémenter.
 Le [planning des versions](planning-versions.md) définit les étapes de livraison.
@@ -44,6 +44,7 @@ lorsque Jeedom ne fonctionne plus.
 | JOB-01 | Exécuter les opérations longues indépendamment de la connexion du navigateur. |
 | API-01 | Préparer une API interne versionnée et une future intégration depuis Jeedom. |
 | SEC-01 | Préparer l'ajout ultérieur de l'authentification, sans authentification en V1. |
+| SELF-01 | Distribuer les binaires dans GitHub Releases et mettre à jour Jeego explicitement avec `jeego update`, dès 0.1.1. |
 
 ### 2.1. Exclusions explicites
 
@@ -56,8 +57,9 @@ lorsque Jeedom ne fonctionne plus.
 - Pilotage de plusieurs instances Jeedom, de Kubernetes ou d'un Docker distant.
 - Migration majeure de Debian, par exemple de Debian 11 vers Debian 13.
 - Remplacement d'un système de sauvegarde ou orchestration générale de sauvegardes.
-- API publique destinée à Jeedom, authentification et mise à jour automatique du
-  binaire Jeego : évolutions ultérieures.
+- API publique destinée à Jeedom et authentification : évolutions ultérieures.
+- Mise à jour automatique sans commande explicite ; la mise à jour du binaire
+  via `jeego update` fait partie du périmètre depuis le jalon 0.1.1.
 
 Le remplacement de l'image met à jour les composants système du conteneur.
 Il conserve le code du Core présent dans le volume HTML et ne déclenche pas
@@ -133,6 +135,22 @@ de l'hôte ; leur compatibilité doit être vérifiée sur la matrice cible.
 
 La permanence du service couvre les pannes logicielles récupérables. Elle ne
 constitue pas une garantie de disponibilité d'une machine ou d'un disque en panne.
+
+### 4.2.1. Distribution et mise à jour du gestionnaire
+
+- GitHub Releases fournit les archives amd64/arm64 et `SHA256SUMS`, après CI.
+- `jeego update` télécharge la dernière release publiée sans marqueur de préversion,
+  vérifie son intégrité, sa plateforme et sa version, puis remplace le binaire
+  installé atomiquement en conservant une copie du précédent.
+- Redémarrer un service actif et vérifier sa version ; restaurer le précédent
+  en cas d'échec. Un service arrêté reste arrêté.
+- Conserver la configuration et l'historique, partager le verrou d'opération
+  avec la CLI et le web, et enregistrer les étapes de la mise à jour.
+- `jeego update --check` ne modifie pas l'installation. Aucun downgrade implicite.
+- Les dépôts privés utilisent un token GitHub Contents en lecture protégé,
+  sans inclusion du token dans les binaires ou les journaux ; un dépôt public
+  fonctionne sans token.
+- Une release publiée n'est pas écrasée ; `VERSION` pilote la publication en CI.
 
 ### 4.3. Paramètres
 
@@ -381,6 +399,7 @@ sur mobile et sur ordinateur.
 | Commande | Fonction attendue |
 | --- | --- |
 | `jeego --help`, `jeego --version` | Aide et version du binaire. |
+| `jeego update`, `jeego update --check` | Mettre à jour Jeego via GitHub Releases, ou vérifier sans modification. |
 | `jeego install service` | Installer et démarrer uniquement le gestionnaire. |
 | `jeego install full` | Installer le service, les prérequis, Docker et Jeedom. |
 | `jeego run` | Exécuter Jeego au premier plan, notamment depuis systemd. |

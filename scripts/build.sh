@@ -3,7 +3,7 @@ set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 arch="${1:-}"
 case "$arch" in amd64|arm64) ;; *) echo 'Usage: bash scripts/build.sh amd64|arm64' >&2; exit 2 ;; esac
-version="${JEEGO_VERSION:-0.1.0-dev}"
+version="${JEEGO_VERSION:-$(cat VERSION)}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?(\+[a-zA-Z0-9.-]+)?$ ]]; then
   echo 'Invalid JEEGO_VERSION' >&2; exit 2
 fi

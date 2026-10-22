@@ -21,7 +21,7 @@ func TestCommandsAndUnimplementedActions(t *testing.T) {
 		}
 	}
 	var out, errout bytes.Buffer
-	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.Contains(out.String(), "0.1.0") {
+	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.Contains(out.String(), "0.1.1") {
 		t.Fatal(out.String(), err)
 	}
 }

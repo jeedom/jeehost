@@ -1,0 +1,109 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (t transport) RoundTrip(r *http.Request) (*http.Response, error) { return t(r) }
+
+func TestPrivateAPIAndAssetRedirectNeverLeaksToken(t *testing.T) {
+	g := NewGitHub("private-token")
+	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "api.github.com":
+			if r.Header.Get("Authorization") != "Bearer private-token" {
+				t.Error("missing API token")
+			}
+			if strings.HasSuffix(r.URL.Path, "/latest") {
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"tag_name":"v0.1.1","draft":false,"prerelease":false}`)), Request: r}, nil
+			}
+			if r.Header.Get("Accept") != "application/octet-stream" {
+				t.Error("wrong asset accept header")
+			}
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": []string{"https://release-assets.githubusercontent.com/signed?secret=cdn-token"}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		case "release-assets.githubusercontent.com":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("repository token leaked to CDN")
+			}
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("asset")), Request: r}, nil
+		default:
+			t.Fatalf("unexpected host %s", r.URL.Host)
+			return nil, nil
+		}
+	})
+	if r, err := g.Latest(context.Background()); err != nil || r.Tag != "v0.1.1" {
+		t.Fatal(r, err)
+	}
+	var dest strings.Builder
+	if err := g.Download(context.Background(), Asset{ID: 1, Size: 5}, &dest, 1024); err != nil || dest.String() != "asset" {
+		t.Fatal(dest.String(), err)
+	}
+	req := &http.Request{URL: &url.URL{Scheme: "http", Host: "evil.example"}, Header: make(http.Header)}
+	if err := g.client.CheckRedirect(req, []*http.Request{{}}); err == nil {
+		t.Fatal("HTTP redirect accepted")
+	}
+}
+
+func TestGitHubErrorsHideSecretsAndExplainPrivateAccess(t *testing.T) {
+	g := NewGitHub("secret-token")
+	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		return nil, errors.New("https://signed.example/?secret=secret-token")
+	})
+	if _, err := g.Latest(context.Background()); err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Fatal("secret exposed", err)
+	}
+	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("secret-token")), Request: r}, nil
+	})
+	if _, err := g.Latest(context.Background()); err == nil || !strings.Contains(err.Error(), "privé") || strings.Contains(err.Error(), "secret-token") {
+		t.Fatal(err)
+	}
+}
+
+func TestRejectDraftAndPrerelease(t *testing.T) {
+	for _, body := range []string{`{"tag_name":"v0.1.1","draft":true}`, `{"tag_name":"v0.1.1","prerelease":true}`, `{"tag_name":"v0.1.1-beta.1"}`, `{"tag_name":"not-a-version"}`} {
+		g := NewGitHub("")
+		g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})
+		if _, err := g.Latest(context.Background()); err == nil {
+			t.Fatal("invalid release accepted", body)
+		}
+	}
+}
+
+func TestTokenFilePermissionsAndChecksums(t *testing.T) {
+	t.Setenv("JEEGO_GITHUB_TOKEN", "")
+	p := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(p, []byte("test-token\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := ReadToken(p); err != nil || token != "test-token" {
+		t.Fatal("private file not read", err)
+	}
+	if err := os.Chmod(p, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadToken(p); err == nil {
+		t.Fatal("readable token file accepted")
+	}
+	t.Setenv("JEEGO_GITHUB_TOKEN", "env-token")
+	if token, err := ReadToken(p); err != nil || token != "env-token" {
+		t.Fatal("environment token ignored", err)
+	}
+	for _, input := range []string{"", "bad  archive", strings.Repeat("a", 64) + "  archive\n" + strings.Repeat("b", 64) + "  archive\n"} {
+		if _, err := checksum(strings.NewReader(input), "archive"); err == nil {
+			t.Fatal("bad checksum list accepted")
+		}
+	}
+}

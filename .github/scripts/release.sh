@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+version="$(cat VERSION)"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+  echo 'Invalid release VERSION' >&2; exit 2
+fi
+tag="v$version"
+existing_draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+if [[ "$existing_draft" = false ]]; then
+  echo "$tag is already published; bump VERSION to publish another release."
+  exit 0
+fi
+
+cat dist/SHA256SUMS-amd64 dist/SHA256SUMS-arm64 >dist/SHA256SUMS
+(cd dist && sha256sum -c SHA256SUMS)
+test -s dist/jeego_linux_amd64.tar.gz
+test -s dist/jeego_linux_arm64.tar.gz
+
+# A tag created outside this workflow must identify the tested commit.
+tag_object="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | [.type,.sha] | @tsv' 2>/dev/null || true)"
+if [[ -n "$tag_object" ]]; then
+  read -r tag_type tag_commit <<<"$tag_object"
+  if [[ "$tag_type" = tag ]]; then
+    tag_commit="$(gh api "repos/$GH_REPO/git/tags/$tag_commit" --jq '.object.sha')"
+  fi
+  if [[ "$tag_commit" != "$RELEASE_COMMIT" ]]; then
+    echo 'Release tag does not match the tested commit; refusing publication.' >&2
+    exit 1
+  fi
+fi
+
+if [[ "$existing_draft" != true ]]; then
+  notes=(--generate-notes)
+  if [[ -f "docs/releases/$tag.md" ]]; then notes=(--notes-file "docs/releases/$tag.md"); fi
+  gh release create "$tag" --target "$RELEASE_COMMIT" --draft --title "Jeego $tag" "${notes[@]}"
+fi
+# Downloads remain invisible to the updater until both binaries and checksums exist.
+gh release upload "$tag" dist/jeego_linux_amd64.tar.gz dist/jeego_linux_arm64.tar.gz dist/SHA256SUMS --clobber
+if [[ "$version" = *-* ]]; then
+  gh release edit "$tag" --draft=false --prerelease --latest=false
+else
+  gh release edit "$tag" --draft=false --prerelease=false --latest
+fi

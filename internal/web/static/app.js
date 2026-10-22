@@ -3,7 +3,7 @@ const el = id => document.getElementById(id);
 let csrf = '';
 let refreshing = false;
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
-const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service' };
+const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'self-update': 'Mise à jour de Jeego' };
 const date = value => new Date(value).toLocaleString('fr-FR');
 function pill(id, text, level = '') { el(id).textContent = text; el(id).className = 'pill ' + level; }
 async function request(path, options) {

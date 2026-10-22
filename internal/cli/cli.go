@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeego/internal/update"
 )
 
 const Help = `Jeego — gestionnaire Jeedom sous Docker (Linux amd64/arm64)
@@ -29,8 +31,9 @@ Usage :
   jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego status [--runtime-dir CHEMIN]
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
+  jeego update [--check] [--token-file CHEMIN]
 
-0.1.0 : service, configuration, interface et diagnostics autonomes.
+0.1.x : service, configuration, interface, diagnostics et mise à jour de Jeego.
 install full / gestion Jeedom : à partir de 0.2.0 ; supervision : 0.3.0 ;
 maintenance : 0.4.0 ; reset : 0.5.0.
 Installation du service réservée à Debian 11/12/13 avec systemd et root.
@@ -60,6 +63,67 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	case "--version", "version":
 		fmt.Fprintf(out, "jeego %s (%s, %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
+		return nil
+	case "update":
+		f := flag.NewFlagSet("update", flag.ContinueOnError)
+		f.SetOutput(stderr)
+		check := f.Bool("check", false, "vérifier la dernière release sans modifier l'installation")
+		tokenPath := f.String("token-file", update.TokenPath, "fichier privé contenant un token GitHub Contents en lecture")
+		if err := f.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if f.NArg() != 0 {
+			return errors.New("arguments inattendus")
+		}
+		if !*check {
+			if err := service.CheckInstall(); err != nil {
+				return err
+			}
+		}
+		if _, err := os.Stat("/etc/systemd/system/jeego.service"); err != nil && !*check {
+			return errors.New("installez d'abord le service avec jeego install service")
+		}
+		token, err := update.ReadToken(*tokenPath)
+		if err != nil {
+			return err
+		}
+		u := update.Default(token)
+		if *check {
+			if _, err := os.Stat(update.BinaryPath); errors.Is(err, os.ErrNotExist) {
+				u.Target, err = os.Executable()
+				if err != nil {
+					return err
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		var result update.Result
+		if *check {
+			result, err = u.Check(ctx)
+		} else {
+			result, err = u.Run(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Version installée : %s\nDernière release : %s\n", result.Current, result.Latest)
+		if result.Updated {
+			fmt.Fprintln(out, "Mise à jour Jeego terminée.")
+		} else if result.Restarted {
+			fmt.Fprintln(out, "Binaire à jour ; service redémarré.")
+		} else if *check {
+			if result.Available {
+				fmt.Fprintln(out, "Mise à jour disponible ; lancez sudo jeego update pour l'installer.")
+			} else {
+				fmt.Fprintln(out, "Jeego est déjà à jour (aucun downgrade).")
+			}
+		} else {
+			fmt.Fprintln(out, "Jeego est déjà à jour (aucun downgrade).")
+		}
 		return nil
 	case "run", "status", "diagnostic":
 		f, p := flags(args[0], stderr)
@@ -101,7 +165,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			return errors.New("usage : jeego install service")
 		}
 		if args[1] != "service" {
-			return errors.New("seul install service est disponible en 0.1.0 ; install full est prévu en 0.2.0")
+			return errors.New("seul install service est disponible en 0.1.x ; install full est prévu en 0.2.0")
 		}
 		f := flag.NewFlagSet("install service", flag.ContinueOnError)
 		f.SetOutput(stderr)
