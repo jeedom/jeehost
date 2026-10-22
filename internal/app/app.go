@@ -199,8 +199,10 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
+		services := []deploy.ServiceStatus{installation.MosquittoStatus(ctx)}
 		mu.Lock()
 		status.Installation = deployment
+		status.Services = services
 		status.Host = h
 		status.Network = networkReport
 		mu.Unlock()

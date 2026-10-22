@@ -51,3 +51,24 @@ func TestServiceCommandsRequireCSRFAndHaveFixedScope(t *testing.T) {
 		t.Fatal("invalid requests launched a task", items, err)
 	}
 }
+
+// The service watchdog probes /status with a short deadline. A slow or absent
+// Docker engine must not turn that read-only HTTP probe into a failed watchdog.
+func TestStatusServesCachedServiceObservationWithoutCallingDocker(t *testing.T) {
+	root := t.TempDir()
+	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	d := deploy.New(m, "")
+	d.Engine = func() (deploy.Engine, error) { t.Fatal("status synchronously contacted Docker"); return nil, nil }
+	h, err := New(Options{Tasks: m, Installation: d, Snapshot: func() Status {
+		return Status{Services: []deploy.ServiceStatus{{Name: "Mosquitto", Status: "unavailable"}}}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/status", nil))
+	var result Status
+	if err = json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || len(result.Services) != 1 || result.Services[0].Status != "unavailable" {
+		t.Fatal(w.Code, w.Body, err)
+	}
+}

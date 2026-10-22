@@ -192,7 +192,6 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	if a.options.Installation != nil {
 		s.ImageUpdate = a.options.Installation.ImageStatus()
 		s.HostUpdate = a.options.Installation.HostStatus()
-		s.Services = []deploy.ServiceStatus{a.options.Installation.MosquittoStatus(r.Context())}
 	}
 	if a.options.Network != nil {
 		pending, e := a.options.Network.PendingStatus()
