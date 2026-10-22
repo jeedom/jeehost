@@ -24,7 +24,7 @@ func TestSystemdSelfUpdate(t *testing.T) {
 	if dir != "/opt/jeego-update-fixtures" {
 		t.Fatal("unexpected CI fixture path")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(dir, "jeego-old"), "install", "service")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -67,4 +67,7 @@ func TestSystemdSelfUpdate(t *testing.T) {
 	if disk, err := BinaryVersion(ctx, BinaryPath); err != nil || disk != newVersion {
 		t.Fatal("working binary not restored", disk, err)
 	}
+	t.Run("detached web update and rollback", func(t *testing.T) {
+		testSystemdWebUpdate(t, ctx, dir, newVersion, archive, pack(t, broken), makeSource)
+	})
 }

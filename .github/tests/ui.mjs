@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+
+const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+let version = '0.1.1', state = 'idle', worker, offline = false, failCheck = false;
+let rootLoads = 0, installs = 0, checks = 0;
+const errors = [];
+const server = createServer(async (req, res) => {
+  if (offline) { req.socket.destroy(); return; }
+  const json = (data, code = 200) => {res.writeHead(code, {'Content-Type':'application/json', 'Cache-Control':'no-store'}); res.end(JSON.stringify(data));};
+  if (req.method === 'POST') {
+    let raw = ''; for await (const part of req) raw += part;
+    if (req.headers['x-jeego-csrf'] !== 'csrf-' + version) {json({error:'Protection expirée'},403); return;}
+    if (req.url === '/api/v1/update/check') {
+      checks++;
+      if (failCheck) {json({error:'Accès GitHub refusé'},409); return;}
+      state = 'checking'; setTimeout(() => {state = version === '0.1.1' ? 'available' : 'current';},300);
+      json({status:'checking'},202); return;
+    }
+    if (req.url === '/api/v1/update') {
+      installs++; assert.equal(JSON.parse(raw).version,'0.1.2');
+      worker = {id:'1234', status:'running', started_at:new Date().toISOString()};
+      json(worker,202);
+      setTimeout(() => {offline = true;},150);
+      setTimeout(() => {version = '0.1.2'; state = 'idle'; worker.status = 'succeeded'; offline = false;},4500);
+      return;
+    }
+    json({},202); return;
+  }
+  if (req.url === '/api/v1/session') {json({csrf_token:'csrf-' + version}); return;}
+  if (req.url === '/api/v1/status') {
+    json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
+      host:{name:'jeego-local',docker:{state:'absent',detail:'Docker absent'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,checked_at:new Date().toISOString()},
+      tasks: worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
+      self_update:{enabled:true,state,result:{latest:'0.1.2',available:state==='available'},worker}}); return;
+  }
+  const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
+  if (!files[req.url]) {res.writeHead(404); res.end(); return;}
+  if (req.url === '/') rootLoads++;
+  res.writeHead(200, {'Content-Type':req.url.endsWith('.js') ? 'text/javascript' : req.url.endsWith('.css') ? 'text/css' : 'text/html','Cache-Control':'no-store'});
+  res.end(await readFile('internal/web/static/'+files[req.url]));
+});
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+try {
+  const page = await browser.newPage({viewport:{width:1280,height:1100}});
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  const waitFor = fn => page.waitForFunction(fn,undefined,{timeout:15000});
+  await waitFor(() => !document.getElementById('update-check').disabled);
+  await page.click('#update-check');
+  await waitFor(() => !document.getElementById('update-install').hidden && !document.getElementById('update-install').disabled);
+  assert.match(await page.textContent('#update-message'),/0\.1\.2 disponible/);
+  await page.screenshot({path:'/tmp/jeego-ui/available.png',fullPage:true});
+  await page.click('#update-install');
+  await waitFor(() => document.getElementById('update-step').textContent.includes('Reconnexion automatique'));
+  assert.equal(await page.isHidden('#error'),true);
+  await waitFor(() => document.getElementById('version').textContent === '0.1.2');
+  assert.ok(rootLoads >= 2,'page reload after version change');
+  assert.equal(installs,1,'update POST is never retried on reconnect');
+  assert.match(await page.textContent('#update-message'),/Opération terminée/);
+  await page.click('#update-check');
+  await waitFor(() => document.getElementById('update-message').textContent.includes('Jeego est à jour'));
+  assert.equal(checks,2,'new CSRF session used after restart');
+  failCheck = true;
+  await page.click('#update-check');
+  await waitFor(() => !document.getElementById('update-error').hidden);
+  assert.match(await page.textContent('#update-error'),/Accès GitHub refusé/);
+  assert.equal(await page.isEnabled('#update-check'),true);
+  await page.setViewportSize({width:375,height:900});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'no horizontal overflow on mobile');
+  await page.screenshot({path:'/tmp/jeego-ui/mobile.png',fullPage:true});
+  assert.deepEqual(errors,[]);
+  console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors and mobile layout passed.');
+} finally {
+  await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}

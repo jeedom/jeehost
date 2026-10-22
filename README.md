@@ -17,7 +17,7 @@ L'interface web est prévue sur le port **81**, configurable.
 **État du dépôt : série de développement `0.1.x`.** Le gestionnaire
 autonome, le service systemd, la configuration, l'interface et les diagnostics
 sont disponibles, ainsi que la distribution et la mise à jour de Jeego via GitHub
-Releases depuis `0.1.1`. L'installation Docker/Jeedom commence au jalon `0.2.0`.
+Releases depuis `0.1.1` et depuis l’interface web en `0.1.2`. L'installation Docker/Jeedom commence au jalon `0.2.0`.
 `install full` et les commandes de gestion de Jeedom ne sont donc pas encore
 disponibles ; elles renvoient une erreur explicite.
 
@@ -34,7 +34,9 @@ sudo jeego status
 sudo jeego update
 ```
 
-Ouvrir `http://IP-DE-LA-MACHINE:81`.
+Ouvrir `http://IP-DE-LA-MACHINE:81`. À partir de `0.1.2`, la section **Mise à jour
+de Jeego** permet de vérifier puis d’installer une nouvelle version, avec suivi
+et reconnexion automatique après redémarrage.
 Voir le [guide d'installation](docs/installation.md) pour les téléchargements,
 les paramètres, les tests et les limites de cette version de développement.
 Un dépôt privé nécessite un token GitHub **Contents en lecture**. Une fois le

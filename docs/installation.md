@@ -1,4 +1,4 @@
-# Jeego 0.1.1 — Installation et exploitation
+# Jeego 0.1.2 — Installation et exploitation
 
 Cette première version de développement fournit le **gestionnaire autonome** :
 CLI, service systemd, interface web en français, configuration et diagnostics
@@ -99,6 +99,7 @@ un Docker absent n'est pas un échec du gestionnaire.
 | `/etc/jeego/config.json` | Configuration versionnée, permissions 0600. |
 | `/etc/jeego/config.json.last-good` | Dernière configuration ayant permis une écoute valide. |
 | `/etc/jeego/github-token` | Token facultatif pour un dépôt privé, fichier protégé en 0600. |
+| `/var/lib/jeego/self-update-worker.json` | État durable de la mise à jour lancée depuis le web. |
 | `/var/lib/jeego/tasks/*.json` | Historique durable des opérations, permissions 0600. |
 | `/run/jeego/` | Verrous interprocessus et socket de contrôle privé. |
 
@@ -225,6 +226,40 @@ Le binaire initial `0.1.0` ne contient pas encore cette commande. Pour passer
 une première fois à `0.1.1`, télécharger la release puis exécuter
 `sudo ./jeego install service`. Les mises à jour suivantes utilisent `jeego update`.
 
+### Depuis l’interface web (0.1.2 et suivantes)
+
+Dans **Mise à jour de Jeego**, cliquer sur **Vérifier les mises à jour**, puis sur
+**Mettre à jour Jeego** si une version est proposée. La vérification seule ne
+modifie pas l’installation. L’interface affiche les étapes et le résultat dans
+l’activité. Les boutons restent désactivés pendant une opération.
+
+La mise à jour s’exécute dans l’unité systemd indépendante
+`jeego-self-update.service` : fermer le navigateur ou redémarrer le service
+principal n’interrompt pas son travail. Pendant le redémarrage, la page attend
+la reconnexion, puis se recharge automatiquement lorsque la nouvelle version
+répond. En cas d’échec du nouveau service, le processus tente de restaurer
+l’ancien binaire ; l’erreur reste consultable après reconnexion. Une requête
+perdue n’est jamais renvoyée automatiquement.
+
+Cette fonction nécessite l’installation standard en service, avec les chemins
+par défaut et `systemd-run`. Elle est désactivée en mode observation seule.
+Pour un dépôt privé, le web utilise uniquement **`/etc/jeego/github-token` en
+0600**, partagé avec le processus indépendant. La variable d’environnement
+et l’option `--token-file` restent propres à la CLI. Aucun secret n’est demandé
+ou affiché dans le navigateur. Sans accès à GitHub, la vérification explique
+l’erreur et l’installation reste en place.
+
+Depuis `0.1.1`, exécuter une première fois `sudo jeego update` pour obtenir
+`0.1.2` et ses boutons. Depuis `0.1.0`, télécharger une release et réinstaller
+le service comme indiqué ci-dessus. Les mises à jour suivantes peuvent se faire
+depuis le web.
+
+Pour consulter le processus de mise à jour :
+
+```bash
+sudo journalctl -u jeego-self-update.service -n 100 --no-pager
+```
+
 ### Dépôt privé ou public
 
 Un dépôt privé fonctionne avec un token GitHub finement limité au dépôt
@@ -272,6 +307,9 @@ de préversion publie une prerelease, que `jeego update` ignore.
 
 La CI nécessite seulement `GITHUB_TOKEN` avec `contents: write` dans le job de
 publication ; aucun token personnel n'est nécessaire pour créer les Releases.
-La CI teste aussi le remplacement d'un vrai service actif et le retour au
+Un test Chromium vérifie les boutons, la progression, la reconnexion, le
+rechargement et l’affichage mobile. La CI teste aussi le remplacement d'un vrai service actif et le retour au
 binaire précédent face à un exécutable qui répond à `--version` mais refuse de
-démarrer, dans chaque conteneur Debian/architecture.
+démarrer, dans chaque conteneur Debian/architecture. Ces deux scénarios sont
+également exécutés depuis l’API web avec un véritable processus systemd
+indépendant et une API de release TLS locale simulant un dépôt privé.

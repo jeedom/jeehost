@@ -2,6 +2,12 @@
 const el = id => document.getElementById(id);
 let csrf = '';
 let refreshing = false;
+let loadedVersion = '';
+let postingUpdate = false;
+let updateBusy = false;
+function pendingUpdate() { try { const p = JSON.parse(sessionStorage.getItem('jeego-update')); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
+function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
+function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'self-update': 'Mise à jour de Jeego' };
 const date = value => new Date(value).toLocaleString('fr-FR');
@@ -11,6 +17,37 @@ async function request(path, options) {
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || 'Requête impossible');
   return body;
+}
+async function post(path, body = {}) {
+  csrf = (await request('/api/v1/session')).csrf_token;
+  return request(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:JSON.stringify(body)});
+}
+function renderUpdate(s) {
+  const u = s.self_update || {enabled:false, reason:'Mise à jour web indisponible sur cette version.'};
+  const worker = u.worker;
+  updateBusy = worker && ['starting','running'].includes(worker.status);
+  const operationBusy = updateBusy || postingUpdate || (s.tasks || []).some(t => t.status === 'running');
+  el('update-check').disabled = !u.enabled || s.observation || operationBusy || u.state === 'checking';
+  el('update-check').textContent = u.state === 'checking' ? 'Vérification…' : 'Vérifier les mises à jour';
+  el('update-install').hidden = u.state !== 'available' && !updateBusy && !postingUpdate;
+  el('update-install').disabled = !u.enabled || s.observation || operationBusy || u.state !== 'available';
+  el('update-install').textContent = updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeego';
+  el('update-install').dataset.version = u.result?.latest || '';
+  let text = 'Version installée : ' + s.version + '. Vérifiez si une nouvelle version est disponible.';
+  if (!u.enabled) text = u.reason;
+  else if (u.state === 'checking') text = 'Recherche de la dernière version publiée…';
+  else if (u.state === 'available') text = 'Version ' + u.result.latest + ' disponible · version installée : ' + s.version + '.';
+  else if (u.state === 'current') text = 'Jeego est à jour · version installée : ' + s.version + '.';
+  else if (worker?.status === 'succeeded') text = 'Opération terminée · version installée : ' + s.version + '.';
+  el('update-message').textContent = text;
+  const error = u.error || (worker?.status === 'failed' ? worker.error : '');
+  el('update-error').textContent = error || ''; el('update-error').hidden = !error;
+  el('update-progress').hidden = !updateBusy && !postingUpdate;
+  if (updateBusy) {
+    rememberUpdate(worker.id);
+    const task = (s.tasks || []).find(t => t.kind === 'self-update' && new Date(t.started_at) >= new Date(worker.started_at));
+    el('update-step').textContent = task?.step || 'Préparation de la mise à jour…';
+  } else if (worker && ['succeeded','failed'].includes(worker.status)) forgetUpdate();
 }
 function renderTasks(tasks) {
   const container = el('tasks');
@@ -33,6 +70,8 @@ async function refresh() {
   refreshing = true;
   try {
     const s = await request('/api/v1/status');
+    if (loadedVersion && loadedVersion !== s.version) { window.location.reload(); return; }
+    loadedVersion = s.version;
     el('error').hidden = true;
     el('version').textContent = s.version;
     el('hostname').textContent = s.host.name || 'Machine locale';
@@ -52,18 +91,39 @@ async function refresh() {
     el('reboot').textContent = s.host.reboot_required ? 'Oui' : 'Non détecté';
     el('warnings').textContent = (s.warnings || []).join('\n'); el('warnings').hidden = !s.warnings?.length;
     renderTasks(s.tasks || []);
-    el('diagnostic').disabled = !csrf || s.observation || (s.tasks || []).some(t => t.status === 'running');
+    renderUpdate(s);
+    el('diagnostic').disabled = !csrf || s.observation || updateBusy || postingUpdate || (s.tasks || []).some(t => t.status === 'running');
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
-  } catch (error) { el('error').textContent = 'Connexion au gestionnaire impossible : ' + error.message; el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); el('diagnostic').disabled = true; }
+  } catch (error) {
+    const restarting = updateBusy || postingUpdate || pendingUpdate();
+    el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-install').disabled = true;
+    if (restarting) {
+      el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
+      el('update-progress').hidden = false; el('update-step').textContent = 'Gestionnaire en cours de redémarrage. Reconnexion automatique…';
+    } else { el('error').textContent = 'Connexion au gestionnaire impossible : ' + error.message; el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
+  }
   finally { refreshing = false; }
 }
 el('diagnostic').addEventListener('click', async () => {
   el('diagnostic').disabled = true;
   try {
-    csrf = (await request('/api/v1/session')).csrf_token;
-    await request('/api/v1/tasks/diagnostic', {method:'POST',headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf},body:'{}'});
+    await post('/api/v1/tasks/diagnostic');
     await refresh();
   } catch (error) { el('error').textContent = error.message; el('error').hidden = false; }
 });
+el('update-check').addEventListener('click', async () => {
+  el('update-check').disabled = true; el('update-error').hidden = true;
+  try { await post('/api/v1/update/check'); await refresh(); }
+  catch (error) { el('update-error').textContent = error.message; el('update-error').hidden = false; el('update-check').disabled = false; }
+});
+el('update-install').addEventListener('click', async () => {
+  const version = el('update-install').dataset.version;
+  if (!version || postingUpdate || updateBusy) return;
+  postingUpdate = true; el('update-install').disabled = true; el('update-check').disabled = true; el('diagnostic').disabled = true;
+  el('update-progress').hidden = false; el('update-step').textContent = 'Préparation de la mise à jour…';
+  try { const result = await post('/api/v1/update', {version}); rememberUpdate(result.id); }
+  catch (error) { el('update-error').textContent = error.message + ' Vérifiez l’état et l’historique avant de réessayer.'; el('update-error').hidden = false; }
+  finally { postingUpdate = false; await refresh(); }
+});
 (async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
-setInterval(refresh, 5000);
+setInterval(refresh, 2500);

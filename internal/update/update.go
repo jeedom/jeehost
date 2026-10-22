@@ -36,13 +36,14 @@ type Service interface {
 	Restart(context.Context) error
 }
 type Updater struct {
-	Source      Source
-	Service     Service
-	Target      string
-	StateDir    string
-	RuntimeDir  string
-	Arch        string
-	ReadVersion func(context.Context, string) (string, error)
+	Source          Source
+	Service         Service
+	Target          string
+	StateDir        string
+	RuntimeDir      string
+	Arch            string
+	ReadVersion     func(context.Context, string) (string, error)
+	ExpectedVersion string
 }
 type Result struct {
 	Current   string `json:"current"`
@@ -96,6 +97,9 @@ func (u Updater) Run(ctx context.Context) (Result, error) {
 		result, release, err = u.resolve(ctx)
 		if err != nil {
 			return err
+		}
+		if u.ExpectedVersion != "" && result.Latest != u.ExpectedVersion {
+			return errors.New("la dernière release a changé ; vérifiez à nouveau les mises à jour avant de confirmer")
 		}
 		order, err := compare(result.Current, result.Latest)
 		if err != nil {

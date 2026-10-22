@@ -44,7 +44,7 @@ lorsque Jeedom ne fonctionne plus.
 | JOB-01 | Exécuter les opérations longues indépendamment de la connexion du navigateur. |
 | API-01 | Préparer une API interne versionnée et une future intégration depuis Jeedom. |
 | SEC-01 | Préparer l'ajout ultérieur de l'authentification, sans authentification en V1. |
-| SELF-01 | Distribuer les binaires dans GitHub Releases et mettre à jour Jeego explicitement avec `jeego update`, dès 0.1.1. |
+| SELF-01 | Distribuer les binaires dans GitHub Releases et mettre à jour Jeego explicitement avec `jeego update` dès 0.1.1, et depuis le web dès 0.1.2. |
 
 ### 2.1. Exclusions explicites
 
@@ -147,6 +147,10 @@ constitue pas une garantie de disponibilité d'une machine ou d'un disque en pan
 - Conserver la configuration et l'historique, partager le verrou d'opération
   avec la CLI et le web, et enregistrer les étapes de la mise à jour.
 - `jeego update --check` ne modifie pas l'installation. Aucun downgrade implicite.
+- Le web propose la vérification puis l’installation explicite, avec suivi,
+  reconnexion et rechargement après redémarrage. Un processus systemd indépendant
+  poursuit l’opération et son éventuel retour arrière lorsque le service redémarre.
+  Le dépôt privé utilise le fichier de token protégé sur l’hôte.
 - Les dépôts privés utilisent un token GitHub Contents en lecture protégé,
   sans inclusion du token dans les binaires ou les journaux ; un dépôt public
   fonctionne sans token.

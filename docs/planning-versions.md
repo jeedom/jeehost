@@ -1,12 +1,12 @@
 # Jeego — Planning des versions
 
-Version du document : **1.1** — 22 octobre 2026.
+Version du document : **1.2** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
 Le socle du jalon `0.1.0` est implémenté ; sa qualification sur hôtes réels reste
 à terminer. Le complément `0.1.1` ajoute la distribution et la mise à jour de
-Jeego ; les jalons à partir de `0.2.0` restent à développer.
+Jeego ; `0.1.2` ajoute le parcours web. Les jalons à partir de `0.2.0` restent à développer.
 
 ## 1. Ordre de livraison
 
@@ -18,6 +18,7 @@ notamment pour Debian 11 et arm64.
 | --- | --- | --- | --- | --- |
 | 1 | `0.1.0` | Binaire, service, configuration et interface autonome. | Aucune. | Implémenté — qualification sur hôtes réels à compléter |
 | 1 bis | `0.1.1` | Releases GitHub et commande de mise à jour de Jeego. | `0.1.0`. | Implémenté — publication conditionnée à la CI |
+| 1 ter | `0.1.2` | Mise à jour depuis le web, suivi et reconnexion. | `0.1.1`. | Implémenté — publication conditionnée à la CI |
 | 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | À faire |
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | À faire |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | À faire |
@@ -71,6 +72,16 @@ et `SEC-01`. Recette principale : `REC-02`, `REC-05`, partie de `REC-18`.
   version réellement servie et restauration en cas d'échec du nouveau service.
 - Tests de concurrence, erreurs de téléchargement, intégrité, architecture,
   token/redirections et essais sur les six conteneurs Debian/systemd.
+
+### 0.1.2 — Mise à jour depuis le web
+
+- Vérification explicite et bouton d’installation de la dernière release normale.
+- Progression persistante, erreurs visibles et protection contre les doubles lancements.
+- Processus systemd indépendant pour survivre au redémarrage du gestionnaire et
+  permettre son retour arrière ; reconnexion et rechargement de la page.
+- Token du dépôt privé lu dans le fichier protégé de l’hôte, sans saisie dans le web.
+- Tests Chromium et parcours web avec service actif et rollback sur les six
+  conteneurs Debian/systemd ; bootstrap depuis 0.1.1 par `sudo jeego update`.
 
 ### 0.2.0 — Installation complète et déploiement
 

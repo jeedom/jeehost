@@ -64,6 +64,23 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	case "--version", "version":
 		fmt.Fprintf(out, "jeego %s (%s, %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
 		return nil
+	case "_update-worker":
+		f := flag.NewFlagSet("_update-worker", flag.ContinueOnError)
+		f.SetOutput(stderr)
+		id := f.String("request-id", "", "demande interne")
+		version := f.String("expected-version", "", "version validée dans le web")
+		if err := f.Parse(args[1:]); err != nil {
+			return err
+		}
+		if f.NArg() != 0 {
+			return errors.New("arguments inattendus")
+		}
+		if err := service.CheckInstall(); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		return update.RunWorker(ctx, *id, *version)
 	case "update":
 		f := flag.NewFlagSet("update", flag.ContinueOnError)
 		f.SetOutput(stderr)

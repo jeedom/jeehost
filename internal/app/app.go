@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeego/internal/update"
 	"github.com/jeedom/jeego/internal/web"
 )
 
@@ -83,7 +85,18 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	var mu sync.RWMutex
 	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Gestion de l'instance prévue en 0.2.0"}
 	snapshot := func() web.Status { mu.RLock(); defer mu.RUnlock(); return status }
-	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir)})
+	reason := ""
+	if paths != DefaultPaths() {
+		reason = "La mise à jour web nécessite l'installation standard du service."
+	} else if err := service.CheckInstall(); err != nil {
+		reason = err.Error()
+	} else if _, err := os.Stat("/etc/systemd/system/jeego.service"); err != nil {
+		reason = "Installez d'abord le service Jeego."
+	} else if _, err := exec.LookPath("systemd-run"); err != nil {
+		reason = "systemd-run est nécessaire pour la mise à jour web."
+	}
+	updates := update.NewWebController(m, reason)
+	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates})
 	if err != nil {
 		return err
 	}

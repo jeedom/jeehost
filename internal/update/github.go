@@ -60,6 +60,12 @@ func ReadToken(path string) (string, error) {
 		}
 		return value, nil
 	}
+	return ReadTokenFile(path)
+}
+
+// ReadTokenFile is used by the web and its detached worker. Both must use the
+// same credential source; a transient systemd service does not inherit the UI's environment.
+func ReadTokenFile(path string) (string, error) {
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if errors.Is(err, os.ErrNotExist) && path == TokenPath {
 		return "", nil

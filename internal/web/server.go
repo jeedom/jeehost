@@ -21,22 +21,24 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeego/internal/update"
 )
 
 //go:embed static/*
 var assets embed.FS
 
 type Status struct {
-	Version      string        `json:"version"`
-	Commit       string        `json:"commit"`
-	StartedAt    time.Time     `json:"started_at"`
-	Host         host.Info     `json:"host"`
-	Config       config.Config `json:"config"`
-	ConfigSource string        `json:"config_source"`
-	Observation  bool          `json:"observation"`
-	Warnings     []string      `json:"warnings"`
-	Jeedom       string        `json:"jeedom"`
-	Tasks        []tasks.Task  `json:"tasks"`
+	Version      string           `json:"version"`
+	Commit       string           `json:"commit"`
+	StartedAt    time.Time        `json:"started_at"`
+	Host         host.Info        `json:"host"`
+	Config       config.Config    `json:"config"`
+	ConfigSource string           `json:"config_source"`
+	Observation  bool             `json:"observation"`
+	Warnings     []string         `json:"warnings"`
+	Jeedom       string           `json:"jeedom"`
+	Tasks        []tasks.Task     `json:"tasks"`
+	SelfUpdate   update.WebStatus `json:"self_update"`
 }
 
 type Options struct {
@@ -44,6 +46,13 @@ type Options struct {
 	Snapshot   func() Status
 	Tasks      *tasks.Manager
 	Diagnostic tasks.Work
+	Updates    UpdateActions
+}
+
+type UpdateActions interface {
+	Status() update.WebStatus
+	Check(context.Context) error
+	Start(context.Context, string) (update.WorkerRequest, error)
 }
 
 type API struct {
@@ -72,6 +81,8 @@ func New(options Options) (http.Handler, error) {
 		reply(w, 200, items)
 	})
 	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
+	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
+	mux.HandleFunc("POST /api/v1/update", a.startUpdate)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })
 	static, _ := fs.Sub(assets, "static")
 	files := http.FileServer(http.FS(static))
@@ -152,7 +163,84 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	if len(s.Tasks) > 100 {
 		s.Tasks = s.Tasks[:100]
 	}
+	if a.options.Updates != nil {
+		s.SelfUpdate = a.options.Updates.Status()
+	}
 	reply(w, 200, s)
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, value any) bool {
+	if r.Header.Get("Content-Type") != "application/json" {
+		fail(w, 415, "Content-Type application/json requis")
+		return false
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	d.DisallowUnknownFields()
+	if d.Decode(value) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+		fail(w, 400, "Corps JSON invalide")
+		return false
+	}
+	return true
+}
+
+func (a *API) updateAllowed(w http.ResponseWriter) bool {
+	if a.options.Updates == nil {
+		fail(w, 409, "Mise à jour web indisponible sur cette installation")
+		return false
+	}
+	if a.options.Snapshot().Observation {
+		fail(w, 409, "Observation seule : corrigez la configuration ou l'état avant une opération")
+		return false
+	}
+	items, err := a.options.Tasks.List()
+	if err != nil {
+		fail(w, 409, err.Error())
+		return false
+	}
+	for _, t := range items {
+		if t.Status == "running" {
+			fail(w, 409, lock.ErrBusy.Error())
+			return false
+		}
+	}
+	return true
+}
+
+func (a *API) checkUpdate(w http.ResponseWriter, r *http.Request) {
+	if !a.updateAllowed(w) {
+		return
+	}
+	var body struct{}
+	if !readBody(w, r, &body) {
+		return
+	}
+	if err := a.options.Updates.Check(a.options.Context); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	reply(w, 202, map[string]string{"status": "checking"})
+}
+
+func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
+	if !a.updateAllowed(w) {
+		return
+	}
+	var body struct {
+		Version string `json:"version"`
+	}
+	if !readBody(w, r, &body) {
+		return
+	}
+	// Starting the independent unit outlives a browser disconnection, but is bounded.
+	ctx, cancel := context.WithTimeout(a.options.Context, 6*time.Second)
+	defer cancel()
+	request, err := a.options.Updates.Start(ctx, body.Version)
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	w.Header().Set("Location", "/api/v1/status")
+	reply(w, 202, request)
 }
 
 func (a *API) diagnostic(w http.ResponseWriter, r *http.Request) {

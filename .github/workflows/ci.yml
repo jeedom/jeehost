@@ -43,6 +43,19 @@ jobs:
         run: python3 .github/tests/test_release.py
       - name: Tests with race detector
         run: go test -race -count=1 -timeout=90s ./...
+      - name: Web update in Chromium
+        if: matrix.arch == 'amd64'
+        run: |
+          npm install --prefix /tmp/jeego-ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
+          export CHROME_PATH="$(command -v google-chrome)"
+          node .github/tests/ui.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.arch == 'amd64'
+        with:
+          name: jeego-web-screenshots
+          path: /tmp/jeego-ui/*.png
+          retention-days: 3
       - name: Build static Linux archive and checksum
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -121,7 +134,7 @@ jobs:
           tar -xzf "dist/jeego_linux_${ARCH}.tar.gz" -C /tmp/jeego-smoke
           docker run -d --name jeego-systemd --privileged --cgroupns=private \
             --tmpfs /run --tmpfs /run/lock jeego-systemd
-          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service --no-pager -n 120 || true; docker rm -f jeego-systemd' EXIT
+          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service -u jeego-self-update.service --no-pager -n 160 || true; docker rm -f jeego-systemd' EXIT
           docker cp /tmp/jeego-smoke/jeego jeego-systemd:/opt/jeego
           docker cp .github/tests/systemd-smoke.sh jeego-systemd:/opt/systemd-smoke.sh
           docker exec jeego-systemd bash /opt/systemd-smoke.sh
@@ -129,7 +142,7 @@ jobs:
           docker exec jeego-systemd chmod +x /opt/jeego-update-fixtures/jeego-old /opt/jeego-update-fixtures/jeego-broken /opt/jeego-update-fixtures/update-tests
           docker exec -e JEEGO_SYSTEMD_UPDATE_TEST=1 -e JEEGO_UPDATE_FIXTURES=/opt/jeego-update-fixtures \
             -e JEEGO_EXPECTED_VERSION="$(cat VERSION)" jeego-systemd \
-            /opt/jeego-update-fixtures/update-tests -test.run '^TestSystemdSelfUpdate$' -test.v -test.timeout 120s
+            /opt/jeego-update-fixtures/update-tests -test.run '^TestSystemdSelfUpdate$' -test.v -test.timeout 180s
 
   release:
     name: Publish GitHub release

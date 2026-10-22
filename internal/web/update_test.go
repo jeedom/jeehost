@@ -1,0 +1,71 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeego/internal/update"
+)
+
+type fakeUpdates struct {
+	checks  int
+	version string
+	ctx     context.Context
+}
+
+func (f *fakeUpdates) Status() update.WebStatus {
+	return update.WebStatus{Enabled: true, State: "available", Result: update.Result{Latest: "0.1.2", Available: true}}
+}
+func (f *fakeUpdates) Check(ctx context.Context) error { f.checks++; f.ctx = ctx; return ctx.Err() }
+func (f *fakeUpdates) Start(ctx context.Context, version string) (update.WorkerRequest, error) {
+	f.version = version
+	f.ctx = ctx
+	return update.WorkerRequest{ID: "request", Version: version, Status: "starting"}, ctx.Err()
+}
+
+func TestWebUpdateRoutesValidateInputAndSurviveBrowserCancellation(t *testing.T) {
+	m := tasks.New(t.TempDir(), t.TempDir())
+	u := &fakeUpdates{}
+	h, err := New(Options{Context: context.Background(), Snapshot: func() Status { return Status{} }, Tasks: m, Updates: u})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := httptest.NewRecorder()
+	h.ServeHTTP(session, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
+	var token map[string]string
+	json.Unmarshal(session.Body.Bytes(), &token)
+	call := func(method, path, body string, csrf bool) *httptest.ResponseRecorder {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		if csrf {
+			r.Header.Set("X-Jeego-CSRF", token["csrf_token"])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := call("POST", "/api/v1/update/check", "{}", false); w.Code != 403 {
+		t.Fatal("missing csrf accepted", w.Code)
+	}
+	if w := call("POST", "/api/v1/update/check", "{}", true); w.Code != 202 || u.checks != 1 || u.ctx.Err() != nil {
+		t.Fatal("browser context cancelled check", w.Code)
+	}
+	if w := call("POST", "/api/v1/update", `{"version":"0.1.2","command":"bad"}`, true); w.Code != 400 {
+		t.Fatal("unknown arguments accepted", w.Code)
+	}
+	if w := call("GET", "/api/v1/update", "", true); w.Code != 404 {
+		t.Fatal("GET mutation accepted", w.Code)
+	}
+	if w := call("POST", "/api/v1/update", `{"version":"0.1.2"}`, true); w.Code != 202 || u.version != "0.1.2" {
+		t.Fatal("update not detached from request", w.Code, w.Body)
+	}
+	if w := call("GET", "/api/v1/status", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), `"self_update"`) {
+		t.Fatal("update status missing", w.Code)
+	}
+}
