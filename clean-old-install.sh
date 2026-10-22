@@ -1,11 +1,12 @@
 #!/bin/bash
 # Purge d'une installation NATIVE sur une machine DEDIEE, Debian 11/12/13.
-# Version 2.1 - 2026-10-22. Aucune sauvegarde n'est creee.
+# Version 2.2 - 2026-10-22. Aucune sauvegarde n'est creee.
 # Sources : jeedom/core/master/install/install.sh et resources/install_nodejs.sh.
 # Limites : pas de remise a zero de Debian, pas d'effacement securise du disque,
 # pas de suppression des sauvegardes distantes ni d'une BDD distante.
 # Paquets limites a la pile de install/install.sh et install_nodejs.sh.
-# Aucun nettoyage global des dependances orphelines. Aucun paquet noyau cible.
+# Autoremove final des dependances orphelines, avec controle du plan APT.
+# Aucun paquet noyau cible.
 set -Eeuo pipefail
 export LC_ALL=C
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -33,8 +34,8 @@ Sans option : apercu uniquement, aucune modification de la machine.
 
 MACHINE DEDIEE UNIQUEMENT : tout /var/www et toutes les BDD MySQL/MariaDB
 locales sont supprimes, ainsi que PHP, Apache et Node.js.
-Seuls les paquets applicatifs de l'installateur sont cibles ; les autres
-paquets et les dependances orphelines ne sont pas nettoyes globalement.
+Les paquets applicatifs de l'installateur sont purges, puis apt-get autoremove
+retire les dependances orphelines. Les paquets systeme proteges sont conserves.
 Les fichiers de sauvegarde Jeedom reconnaissables sont recherches dans
 /root, /home, /srv, /opt, /var/backups, /tmp et /var/tmp, sans franchir
 les sous-montages. Ajouter explicitement tout emplacement personnalise.
@@ -179,7 +180,7 @@ cleanup() {
 
 main() {
     local p state essential priority path f u answer plan mounts pid args
-    local -a apt_args=() processes=() scan_roots=()
+    local -a apt_args=() plan_args=() processes=() scan_roots=()
     while (($#)); do
         case "$1" in
             --preview) MODE=preview ;;
@@ -295,16 +296,13 @@ main() {
     if ((${#PACKAGES[@]})); then
         mapfile -t PACKAGES < <(printf '%s\n' "${PACKAGES[@]}" | sort -u)
         apt_args=(-o APT::Get::AutomaticRemove=false purge "${PACKAGES[@]}")
+        plan_args=(-o APT::Get::AutomaticRemove=true purge "${PACKAGES[@]}")
     else
-        apt_args=()
+        plan_args=(autoremove)
     fi
     plan="$WORK/apt-plan"
     say "Debian $VERSION_ID - plan APT (aucune modification)"
-    if ((${#PACKAGES[@]})); then
-        apt-get -s "${apt_args[@]}" > "$plan" || { cat "$plan"; die "Simulation APT echouee."; }
-    else
-        printf 'Aucun paquet de la liste Jeedom a purger.\n' > "$plan"
-    fi
+    apt-get -s "${plan_args[@]}" > "$plan" || { cat "$plan"; die "Simulation APT echouee."; }
     cat "$plan"
     validate_plan "$plan"
     say 'Fichiers et dossiers qui seront supprimes, avec tout leur contenu :'
@@ -314,7 +312,7 @@ main() {
             check_delete_path "$path"
         fi
     done
-    say 'Autres actions : nettoyage cron, sudoers, fstab, rc.local, depots APT ; retrait de www-data de dialout/tty ; vidage du cache APT.'
+    say 'Autres actions : nettoyage cron, sudoers, fstab, rc.local, depots APT ; retrait de www-data de dialout/tty ; autoremove des dependances orphelines ; vidage du cache APT.'
     # Refuser le cas tmpfs personnalise/NFS plutot que perdre ses donnees ailleurs.
     [[ ! -L /tmp/jeedom ]] || die '/tmp/jeedom est un lien symbolique : traitement manuel requis.'
     if mountpoint -q /tmp/jeedom; then
@@ -334,7 +332,7 @@ main() {
         [[ $answer == SUPPRIMER-JEEDOM ]] || die 'Annule.'
     fi
     # Revalidation juste avant toute modification.
-    if ((${#PACKAGES[@]})); then apt-get -s "${apt_args[@]}" > "$plan"; fi
+    apt-get -s "${plan_args[@]}" > "$plan"
     validate_plan "$plan"
     if systemctl is-active --quiet cron.service; then
         CRON_WAS_ACTIVE=1
@@ -391,6 +389,11 @@ main() {
         rm -rf --one-file-system -- "$path"
     done
     systemctl daemon-reload
+    say 'Suppression des dependances orphelines (apt-get autoremove)...'
+    apt-get -s autoremove > "$plan"
+    cat "$plan"
+    validate_plan "$plan"
+    DEBIAN_FRONTEND=noninteractive apt-get -y autoremove
     apt-get clean
     # Si une regle sudoers restante est invalide, ne pas annoncer un succes.
     visudo -c

@@ -19,8 +19,9 @@ sudo bash clean-old-install.sh --purge --yes
 **La purge efface tout `/var/www`, les bases locales MySQL/MariaDB et les
 sauvegardes reconnues, sans créer de sauvegarde.** Elle retire les composants
 applicatifs de l'installation native, les services et les configurations
-associées. Elle protège les paquets système et n'effectue pas d'autoremove
-global. Elle ne désinstalle pas Docker ou Jeego et n'appelle aucune commande
+associées. Elle termine par `apt-get autoremove` pour retirer les dépendances orphelines.
+Le plan affiché inclut ce nettoyage ; il est contrôlé à nouveau après la purge
+pour protéger les paquets système. Elle ne désinstalle pas Docker ou Jeego et n'appelle aucune commande
 Docker. Un montage dans un dossier ciblé bloque la suppression de ce dossier.
 
 Les options répétables `--extra-path` et `--extra-package` permettent de couvrir
