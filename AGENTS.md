@@ -1,0 +1,275 @@
+# Guide de développement de Jeego
+
+Ce fichier s’applique à l’ensemble du dépôt. Le mettre à jour lorsqu’un fichier
+important change de place ou de responsabilité. Tous les chemins de code indiqués
+ci-dessous sont relatifs à la racine du dépôt.
+
+## Projet et architecture
+
+Jeego est le gestionnaire **de l’hôte Debian** qui installe et pilote Jeedom sous
+Docker, ses services associés et la configuration de la box. Ce dépôt contient
+un exécutable Go avec ses fichiers web embarqués, sans framework frontend ni
+étape de compilation JavaScript. La version de Go requise figure dans `go.mod`.
+Les cibles actuelles sont Debian 11/12/13 avec systemd, Linux amd64 et arm64.
+
+Le code de Jeedom, de son image Core et du plugin MQTT2 appartient à d’autres
+dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
+
+- `cmd/jeego` lance la CLI ; `internal/app` assemble le service et ses contrôleurs.
+- `internal/web` expose l’interface humaine ; `internal/integration` expose l’API machine.
+- Les opérations Jeedom/services sont dans `internal/deploy`. Les commandes hôte
+  et réseau sont dans `internal/host`, `internal/provision` et `internal/network`.
+- `internal/tasks`, `internal/lock` et `internal/atomicfile` fournissent le suivi,
+  l’exclusion entre processus et la persistance utilisés par ces opérations.
+
+## Points d’entrée, configuration et service
+
+| Fichier | Rôle |
+| --- | --- |
+| `cmd/jeego/main.go` | Entrée du binaire, gestion des signaux et transmission à la CLI. |
+| `internal/cli/cli.go` | Dispatch des commandes, aide, installation, lancement du service, état, contrôles et mise à jour de Jeego. |
+| `internal/cli/maintenance.go` | Commandes de maintenance de l’image Jeedom et des paquets hôte. |
+| `internal/cli/network.go` | Commandes IP et Wi-Fi, confirmation ou annulation d’un changement réseau. |
+| `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
+| `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
+| `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
+| `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
+| `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
+| `internal/service/jeego.service` | Unité systemd embarquée : utilisateur, répertoires, redémarrage et watchdog. |
+| `internal/service/notify_linux.go` | Notifications systemd et cycle de vie : le watchdog dépend de l’observation et d’un véritable contrôle HTTP. |
+| `internal/buildinfo/buildinfo.go` | Métadonnées version/commit/date injectées à la compilation par le script de build. |
+
+## Jeedom, Docker et services associés
+
+`internal/deploy/` porte les règles métier. `internal/docker/` est le client du
+moteur Docker et des registres ; éviter d’y placer des décisions propres à Jeedom.
+
+| Fichier | Rôle |
+| --- | --- |
+| `internal/deploy/state.go` | Réglages Jeedom, noms des ressources, structures et validation des états, identités et labels de propriété. |
+| `internal/deploy/manager.go` | Installation complète, prérequis, création des volumes et du conteneur, spécification Docker et vérification de l’installation. Définit l’interface `Engine` injectable dans les tests. |
+| `internal/deploy/observe.go` | Rapport d’installation, état du conteneur, ressources, version du Core et lecture des identifiants de registre. |
+| `internal/deploy/control.go` | Démarrer, arrêter, redémarrer, réessayer et changer le mode ; intention persistée, politique Docker, contrôle du stockage et attente de santé. |
+| `internal/deploy/supervise.go` | Décision de récupération automatique et tentatives bornées, confirmation des pannes, délais et suspension. |
+| `internal/deploy/boot_linux.go` | Détection d’un nouveau démarrage Linux et reprise distincte d’une récupération après panne. |
+| `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
+| `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
+| `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
+| `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
+| `internal/deploy/services.go` | Catalogue des services connus : identifiant, actions autorisées, observation, tâches et journaux. Point d’extension pour un nouveau type de service. |
+| `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
+| `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
+| `internal/deploy/api_boot.go` | Rotation automatique de clé après reboot, notamment pour les images disque clonées, avec reprise et budget de tentatives. |
+| `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
+| `internal/docker/registry.go` | Résolution des références et manifestes par plateforme. |
+| `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
+| `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
+| `internal/docker/logs.go` | Lecture bornée et décodage des journaux Docker. |
+| `internal/apikey/apikey.go` | Génération, persistance privée et comparaison de clé ; lien avec l’installation, la génération et le `boot_id`. |
+
+## Interface web et API machine
+
+Les deux serveurs utilisent `/api/v1` mais ont **des écouteurs et protections
+séparés**. Leurs routes ne sont pas interchangeables.
+
+| Fichier | Rôle |
+| --- | --- |
+| `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
+| `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
+| `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
+| `internal/web/host.go` | Routes d’arrêt/redémarrage de l’hôte, état de l’heure, configuration NTP/fuseau et synchronisation. |
+| `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
+| `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
+| `internal/web/services.go` | Actions et journaux Mosquitto depuis l’interface humaine. |
+| `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
+| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau et Historique ; formulaires et dialogues. |
+| `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
+| `internal/web/static/style.css` | Apparence commune, composants et adaptation mobile. |
+| `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
+| `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
+
+L’interface web écoute par défaut sur `0.0.0.0:81`. Elle n’a pas de connexion
+utilisateur ; Host/Origin/CSRF ne constituent pas une authentification. L’API
+machine écoute par défaut sur `127.0.0.1:82`, avec une clé distincte. Le réseau
+hôte du conteneur Jeedom lui permet de joindre cette boucle locale.
+
+Pour une modification d’interface, suivre ensemble le handler Go, les éléments
+HTML identifiés par leur `id` et leur utilisation dans `app.js`. Le contenu est
+embarqué avec `go:embed` : il faut reconstruire le binaire pour distribuer un
+changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
+
+## Hôte, NTP, réseau et installation Docker
+
+| Fichier | Rôle |
+| --- | --- |
+| `internal/host/host_linux.go` | Observation de Debian, de l’architecture, de systemd, du disque et de l’accessibilité Docker. |
+| `internal/host/resources_linux.go` | Échantillonnage CPU/RAM de l’hôte à partir de `/proc`. |
+| `internal/host/control_linux.go` | Contrôleur injectable de commandes hôte ; arrêt/redémarrage normal programmé par systemd. |
+| `internal/host/time_linux.go` | Validation des noms/IP NTP et fuseaux, détection timesyncd/chrony/ntpsec/ntp, configuration et confirmation d’une nouvelle synchronisation. |
+| `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
+| `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
+| `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; scan Wi-Fi et vérification de la cible. |
+| `internal/network/adapters.go` | Application et restauration spécifiques à NetworkManager, systemd-networkd et ifupdown. |
+| `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
+| `internal/network/link.go` | Connexions actives, informations de liaison, signal et débits Ethernet/Wi-Fi disponibles. |
+| `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
+| `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
+
+## Tâches, verrous et fichiers sur la box
+
+| Fichier de code | Rôle |
+| --- | --- |
+| `internal/tasks/tasks.go` | Cycle de vie persistant des tâches, progression, historique, reprise des tâches interrompues et verrou commun des mutations. |
+| `internal/tasks/power.go` | Demande d’arrêt/redémarrage et blocage temporaire des nouvelles opérations pendant son exécution programmée. |
+| `internal/lock/lock_linux.go` | Verrous `flock` partagés entre CLI, web et autres processus ; modes exclusif et lecture partagée. |
+| `internal/atomicfile/atomicfile.go` | Écritures atomiques durables et lecture stricte des petits fichiers JSON. |
+
+Les chemins suivants sont les valeurs de l’installation standard. Les tests et
+le mode développement peuvent utiliser d’autres répertoires.
+
+| Chemin sur l’hôte | Contenu / code responsable |
+| --- | --- |
+| `/etc/jeego/config.json` et `.last-good` | Écoutes web/API et dernière configuration valide ; `internal/config`. |
+| `/etc/jeego/jeedom.json` | Réglages de déploiement ; `internal/deploy/state.go`. |
+| `/etc/jeego/registry-auth.json` | Identifiants privés du registre Core ; `internal/deploy/observe.go`. |
+| `/etc/jeego/github-token` | Jeton facultatif de téléchargement des releases ; `internal/update/github.go`. |
+| `/var/lib/jeego/deployment.json` | État de l’installation et des opérations Jeedom en cours ; `internal/deploy`. |
+| `/var/lib/jeego/tasks/*.json` | Historique et progression ; `internal/tasks`. |
+| `/var/lib/jeego/api-key.json` | Secret API privé, mode 0600 ; `internal/apikey`. |
+| `/var/lib/jeego/api-boot.json`, `/var/lib/jeego/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
+| `/var/lib/jeego/mosquitto.json` | État et plan de remplacement Mosquitto ; `internal/deploy/mosquitto.go`. |
+| `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
+| `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
+| `/var/lib/jeego/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
+| `/run/jeego/service.lock`, `/run/jeego/operation.lock` | Unicité du service et exclusion des opérations. |
+| `/run/jeego/control.sock` | Accès local réservé à root, utilisé notamment par `jeego status` ; `internal/app` et `internal/cli`. |
+| `/run/jeego/host-power-pending.json` | Demande d’arrêt temporaire, effacée avec `/run` au reboot ; `internal/tasks/power.go`. |
+| `/var/run/docker.sock` | API du moteur local ; `internal/docker`. |
+
+Les noms des conteneurs et volumes gérés sont définis dans
+`internal/deploy/state.go` et `internal/deploy/mosquitto.go`, pas dans les routes
+ou le frontend.
+
+## Repères pour modifier une fonctionnalité
+
+| Besoin | Commencer par |
+| --- | --- |
+| Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
+| Ajouter un service associé | Implémentation dans `internal/deploy`, enregistrement dans `services.go`, puis interface web si nécessaire. L’API machine exploite le catalogue commun. |
+| Étendre l’API machine | `internal/integration/server.go`, ses tests et `docs/api.md`. Conserver les opérations métier partagées avec la CLI/web. |
+| Modifier NTP ou l’alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. |
+| Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
+| Modifier sauvegardes/version Core | `internal/deploy/local_linux.go`, `internal/web/backups.go` et le rendu Accueil. |
+| Modifier la mise à jour de Jeego | `internal/update` ; ne pas confondre avec `internal/deploy/image.go`, qui remplace l’image de Jeedom. |
+
+## Comportements à préserver
+
+- Faire passer les mutations par les tâches et le verrou commun ; conserver le
+  contexte du service pour une opération acceptée par HTTP. Une déconnexion du
+  navigateur ne doit pas l’annuler.
+- Préserver les validations d’identité, labels, volumes, montages et
+  consommateurs avant de modifier une ressource Docker. Un nom correspondant
+  seul ne suffit pas à prouver qu’une ressource appartient à Jeego.
+- Persister les plans nécessaires avant les mutations interrompables ; une
+  reprise doit conserver la cible choisie et les données déjà recréées.
+- Distinguer mode `auto`, arrêt volontaire, `manual` et `maintenance` ; ne pas
+  réactiver une récupération en contournant l’intention enregistrée.
+- Ne pas supprimer les fichiers de verrou : les processus doivent continuer à
+  partager le même inode. Utiliser les primitives existantes.
+- Conserver le retour réseau automatique sans confirmation sous 120 secondes,
+  y compris après interruption. Ne pas publier les secrets Wi-Fi de la transaction.
+- Garder les clés et identifiants hors des images Docker, états publics et journaux.
+  La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
+  confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
+- Un service ajouté au catalogue possède une image, des montages et des actions
+  définis côté Jeego. L’API n’accepte pas de spécification Docker ou commande
+  shell arbitraire fournie par le client.
+- Conserver les confirmations des opérations destructives et les verrous pendant
+  les téléchargements. Un reset efface aussi les sauvegardes locales du volume.
+- Réutiliser les points d’injection (`Engine`, `Runner`, chemins, horloge) pour
+  les tests ; ne pas exécuter de vraie commande d’arrêt, modification réseau ou
+  suppression de volumes pendant un test unitaire.
+
+## Tests et validation
+
+Les tests Go sont à côté du code dans les fichiers `*_test.go`. Les tests
+`systemd_integration_test.go` complètent les tests unitaires et nécessitent
+l’environnement et les variables prévus par la CI.
+
+Pour une modification de code, sélectionner les tests concernés puis les
+vérifications adaptées à son impact. Commandes communes depuis la racine :
+
+```bash
+gofmt -w cmd internal
+go vet ./...
+go test -race -count=1 -timeout=90s ./...
+python3 .github/tests/test_release.py
+python3 .github/tests/test_operational_scripts.py
+```
+
+Les parcours navigateur sont dans `.github/tests/` :
+
+| Script | Couverture |
+| --- | --- |
+| `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
+| `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès et connexions actives. |
+| `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
+| `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
+| `host-ui.mjs` | Heure de l’hôte, NTP/fuseau, erreurs de synchronisation et commandes d’alimentation. |
+
+Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.
+Ils nécessitent Node, Playwright et un navigateur Chromium ; fournir
+`PLAYWRIGHT_MODULE` (chemin du module Playwright) et `CHROME_PATH` (exécutable),
+puis lancer par exemple `node .github/tests/host-ui.mjs`.
+La préparation exacte des dépendances est dans `.github/workflows/ci.yml`.
+
+Les tests utilisant des sockets Unix ou systemd peuvent être bloqués dans un
+environnement restreint. Distinguer cette limitation d’un échec fonctionnel et
+indiquer les vérifications réellement effectuées. Les commandes système simulées
+et les parcours web ne remplacent pas une qualification sur box réelle.
+Pour un changement de documentation seul, vérifier les chemins et le diff.
+
+## Build, mises à jour et releases
+
+| Fichier | Rôle |
+| --- | --- |
+| `VERSION` | Version à publier ; source du script de build et de la CI. |
+| `scripts/build.sh` | Build statique Linux, injection version/commit/date, archives amd64/arm64 et sommes de contrôle dans `dist/`. |
+| `.github/workflows/ci.yml` | Tests, parcours navigateur, builds natifs amd64/arm64 et publication. La matrice Debian complète est déclenchée manuellement avec `full_validation`. |
+| `.github/scripts/release.sh` | Vérification des archives/checksums et de la cible du tag ; publication après dépôt des deux archives. Ne remplace pas une release déjà publiée. |
+| `internal/update/github.go` | Lecture des releases GitHub, jeton, téléchargement borné et checksums. |
+| `internal/update/version.go` | Analyse et comparaison des versions. |
+| `internal/update/channel.go` | Canal stable/bêta mémorisé et partagé entre CLI et web. |
+| `internal/update/update.go` | Installation du nouveau binaire, validation, redémarrage et restauration du précédent si nécessaire. |
+| `internal/update/web.go` | Contrôleur web et suivi persistant du worker détaché. |
+| `internal/update/detached_linux.go` | Lancement du worker dans une unité systemd indépendante de Jeego. |
+| `internal/update/systemd_linux.go` | Accès systemd au service Jeego et vérification de version. |
+| `docs/releases/v*.md` | Notes propres à chaque release, utilisées lors de la publication. |
+
+Build local : `bash scripts/build.sh amd64` ou `bash scripts/build.sh arm64`.
+Un simple `go build` conserve les valeurs de développement de `internal/buildinfo`.
+
+La publication sur `main` est automatique **après succès de la CI**, selon
+`VERSION`. Pour une nouvelle release demandée, mettre à jour `VERSION`, les notes
+correspondantes et les libellés de version concernés. Pour une correction de
+code ou de documentation sans demande de release, ne pas incrémenter la version
+systématiquement. Ne pas déplacer un tag déjà publié. Suivre la branche et le
+mode de livraison demandés par l’utilisateur.
+
+## Scripts d’installation et documentation
+
+| Chemin | Rôle |
+| --- | --- |
+| `install.sh` | Téléchargement de la release adaptée à l’architecture, vérification et installation du service. |
+| `luna-fix-docker.sh` | Préparation/correction des dépôts et du stockage Docker d’une Luna, notamment le problème d’overlay. |
+| `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
+| `README.md` | Présentation, capacités et premiers accès. |
+| `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |
+| `docs/api.md` | Contrat API machine, services et cycle de vie des clés. |
+| `docs/network-0.6.md`, `docs/maintenance-0.4.md`, `docs/reset-0.5.md` | Guides réseau, maintenance et reset. |
+| `docs/backups-0.7.md`, `docs/supervision-0.3.md` | Sauvegardes/Core et supervision. |
+| `docs/planning-versions.md`, `docs/cahier-des-charges.md` | Plan d’évolution et périmètre du projet ; vérifier leur actualité face au code. |
+| `docs/branding.md` | Origine et usage des ressources graphiques. |
+
+`dist/` et le binaire local `jeego` sont des sorties de compilation ignorées par
+Git. Ne pas les ajouter au dépôt.
