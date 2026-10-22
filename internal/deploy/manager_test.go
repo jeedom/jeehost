@@ -209,6 +209,7 @@ func fixture(t *testing.T) (*Manager, *fakeEngine) {
 	m := New(tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run")), "")
 	f := &fakeEngine{arch: "amd64", volumes: map[string]docker.Volume{}}
 	m.Arch = "amd64"
+	m.BootID = func() (string, error) { return testBootID, nil }
 	m.SettingsPath = filepath.Join(root, "etc", "jeedom.json")
 	m.StatePath = filepath.Join(root, "state", "deployment.json")
 	m.Engine = func() (Engine, error) { return f, nil }

@@ -51,6 +51,7 @@ type Manager struct {
 	Now                                   func() time.Time
 	StartDocker                           func(context.Context) error
 	HostMaintenance                       provision.Maintainer
+	BootID                                func() (string, error)
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
@@ -67,7 +68,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 			c := docker.New("/var/run/docker.sock")
 			c.Auth = auth
 			return c, nil
-		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second, Now: func() time.Time { return time.Now().UTC() }, StartDocker: startDocker}
+		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second, Now: func() time.Time { return time.Now().UTC() }, StartDocker: startDocker, BootID: currentBootID}
 }
 func checkSpace(path string) error {
 	var s syscall.Statfs_t
@@ -362,6 +363,9 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				}
 				state.Phase = "ready"
 				if e = SaveState(m.StatePath, state); e != nil {
+					return e
+				}
+				if e = m.seedBoot(state); e != nil {
 					return e
 				}
 				return p.Step("Jeedom sain ; installation terminée, données et digest enregistrés")

@@ -223,6 +223,10 @@ try {
   imageUpdate = {status:'unknown',error:'Registre inaccessible',checked_at:new Date().toISOString()};
   await waitFor(() => document.getElementById('image-message').textContent.includes('Vérification impossible'));
   assert.equal(await page.isEnabled('#image-update'),false,'registry failure is never shown as current');
+  maintenanceTask = {id:'boot-task',kind:'jeedom-boot',status:'running',started_at:new Date().toISOString(),step:'Démarrage après reboot de l’hôte ; budget de récupération conservé : 0/3',logs:[]};
+  await waitFor(() => document.getElementById('tasks').textContent.includes('Démarrage après reboot'));
+  assert.match(await page.textContent('#tasks'),/budget de récupération conservé : 0\/3/);
+  maintenanceTask = null;
   assert.deepEqual(errors,[]);
   console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors, image download/extraction progress, supervision controls, CPU/RAM statistics, image/host maintenance, confirmations, registry errors and mobile layout passed.');
 } finally {

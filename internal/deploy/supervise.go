@@ -26,7 +26,19 @@ func (m *Manager) Tick(ctx context.Context) error {
 	if m.Reason != "" {
 		return nil
 	}
-	_, err := m.Tasks.StartWhen(ctx, "jeedom-recover", func() (bool, error) { return m.recoveryDue(ctx) }, m.recoverWork())
+	bootPending := false
+	task, err := m.Tasks.StartWhen(ctx, "jeedom-boot", func() (bool, error) {
+		due, pending, err := m.bootDue(ctx)
+		bootPending = pending
+		return due, err
+	}, m.bootWork())
+	if errors.Is(err, lock.ErrBusy) {
+		return nil
+	}
+	if err != nil || task.ID != "" || bootPending {
+		return err
+	}
+	_, err = m.Tasks.StartWhen(ctx, "jeedom-recover", func() (bool, error) { return m.recoveryDue(ctx) }, m.recoverWork())
 	if errors.Is(err, lock.ErrBusy) {
 		return nil
 	}

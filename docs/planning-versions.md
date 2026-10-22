@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.7** — 22 octobre 2026.
+Version du document : **1.8** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -174,6 +174,10 @@ restent dans la distribution courante.
 
 Exigences principales : `IMG-01`, `IMG-02`, `HOST-01`, `DATA-01`, `JOB-01`.
 Recette principale : `REC-10`, `REC-11`, `REC-12`, `REC-17`.
+
+Le correctif **0.4.1** sépare le démarrage après reboot de l’hôte des récupérations
+après panne : une reprise unique par démarrage Linux, sans consommation du budget,
+avec préservation des modes, de l’arrêt volontaire et des suspensions existantes.
 
 ### 0.5.0 — Réinitialisation et reprise des opérations
 

@@ -28,7 +28,7 @@ démarrage ou un redémarrage, et renvoie une erreur en cas d'échec.
 
 | Mode | Politique de relance | Comportement |
 | --- | --- | --- |
-| Auto, souhaité démarré | Docker `on-failure:3`, puis récupération Jeego bornée | Reprise après panne confirmée, y compris conteneur arrêté au reboot. |
+| Auto, souhaité démarré | Docker `on-failure:3`, puis récupération Jeego bornée | Reprise au reboot sans consommer de tentative depuis 0.4.1 ; récupération bornée après panne confirmée. |
 | Auto, souhaité arrêté | Docker `no` | L'arrêt volontaire reste respecté après reboot. |
 | Manuel | Docker `no` | Observation et commandes explicites ; aucune récupération automatique. |
 | Maintenance | Docker `no` | Relances suspendues ; le mode précédent est mémorisé. |
@@ -98,6 +98,39 @@ sudo docker logs --tail 100 jeego-jeedom
 sudo docker inspect jeego-jeedom
 ```
 
+## Reprise après reboot — depuis 0.4.1
+
+Jeego utilise l’identifiant `/proc/sys/kernel/random/boot_id`, qui change lorsque
+l’hôte redémarre. Il conserve la dernière observation dans
+`/var/lib/jeego/boot.json`, séparément du déploiement. Le simple redémarrage du
+service Jeego ou du moteur Docker n’est pas considéré comme un reboot de l’hôte.
+
+Après un reboot reconnu, en **Auto** avec Jeedom **souhaité démarré**, Jeego attend
+le retour du moteur puis démarre le conteneur arrêté. Cette opération apparaît
+comme **Démarrage après reboot** dans l’activité. Elle attend la santé de Jeedom
+et **ne consomme aucune tentative de récupération**. Elle ne dépend pas du délai
+de grâce ou de l’espacement d’une récupération du démarrage précédent.
+
+Le droit à cette reprise est enregistré comme consommé avant l’appel Docker,
+une seule fois par démarrage de l’hôte. Si cette tentative échoue ou est
+interrompue, les observations suivantes utilisent la période de grâce puis la
+récupération ordinaire bornée. Un redémarrage de Jeego ne peut pas déclencher
+une boucle de reprises gratuites. Si Docker a déjà démarré le conteneur, Jeego
+l’observe et applique la grâce habituelle sans redémarrage supplémentaire.
+
+Les modes **Manuel** et **Maintenance**, l’arrêt volontaire, une maintenance
+image/hôte en attente et une récupération déjà suspendue restent respectés.
+Les vraies tentatives précédentes restent comptabilisées ; seul le fonctionnement
+sain observé pendant dix minutes réarme automatiquement le budget. Un reboot
+ne contourne donc pas une suspension consécutive à des pannes réelles.
+
+À la première observation après mise à jour depuis une version antérieure, Jeego
+initialise le repère du démarrage courant ; les reboots suivants sont reconnus.
+Une installation complète neuve enregistre ce repère avant de se terminer.
+Si l’identifiant Linux est inaccessible ou invalide, aucune reprise gratuite
+n’est autorisée : la récupération ordinaire reste applicable. Un fichier
+`boot.json` corrompu est conservé et signalé ; il n’autorise aucun démarrage.
+
 ## Temporisations et limitation
 
 | Paramètre initial | Valeur | Rôle |
@@ -161,7 +194,7 @@ déclenchement manuel, comme demandé pour les versions de développement.
 
 Les essais de reboot matériel, la mesure des seuils et la qualification d'un
 vrai Jeedom sur toutes les combinaisons Debian/architecture restent nécessaires.
-Les mises à jour d'image/hôte et le reset restent aux jalons 0.4 et 0.5.
+La maintenance image/hôte est disponible en 0.4 ; le reset reste au jalon 0.5.
 
 Références Docker : [politiques de redémarrage](https://docs.docker.com/engine/containers/start-containers-automatically/),
 [modification immédiate de la politique](https://docs.docker.com/reference/cli/docker/container/update/).
