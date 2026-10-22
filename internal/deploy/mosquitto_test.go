@@ -106,6 +106,7 @@ func setupBroker(t *testing.T) (*Manager, *brokerEngine, State) {
 	t.Helper()
 	base := t.TempDir()
 	m := New(tasks.New(filepath.Join(base, "state"), filepath.Join(base, "run")), "")
+	m.Arch = "amd64" // Match fakeEngine’s deterministic image/platform fixtures.
 	m.PollInterval = time.Millisecond
 	m.PrepareServiceData = func(string) error { return nil }
 	s := State{SchemaVersion: 1, ID: strings.Repeat("a", 32), Settings: DefaultSettings(), Phase: "ready", PinnedImage: Repository(DefaultImage) + "@" + testDigest, ImageID: testImageID, ContainerID: strings.Repeat("c", 64), Mode: "manual", Desired: "stopped"}
