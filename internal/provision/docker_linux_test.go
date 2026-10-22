@@ -91,6 +91,89 @@ func TestStoppedInstalledEngineIsStartedWithoutAPT(t *testing.T) {
 		t.Fatal(*calls)
 	}
 }
+
+func TestEmptyDockerStorageAllowsInstallation(t *testing.T) {
+	i, calls := setup(t, "13", "")
+	path := i.path("/var/lib/docker")
+	if e := os.MkdirAll(path, 0750); e != nil {
+		t.Fatal(e)
+	}
+	before, e := os.Stat(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = i.Ensure(context.Background(), func(string) error { return nil }); e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(strings.Join(*calls, "\n"), "docker-ce=") {
+		t.Fatal("Docker was not installed", *calls)
+	}
+	after, e := os.Stat(path)
+	if e != nil || !os.SameFile(before, after) || before.Mode() != after.Mode() {
+		t.Fatal("empty storage directory was replaced or changed", e)
+	}
+}
+
+func TestUnrecognizedDockerStorageIsPreserved(t *testing.T) {
+	for _, kind := range []string{"data", "hidden-data", "file", "symlink", "dangling-symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			i, calls := setup(t, "13", "")
+			path := i.path("/var/lib/docker")
+			if e := os.MkdirAll(filepath.Dir(path), 0755); e != nil {
+				t.Fatal(e)
+			}
+			dataPath := path
+			switch kind {
+			case "data", "hidden-data":
+				if e := os.Mkdir(path, 0700); e != nil {
+					t.Fatal(e)
+				}
+				dataPath = filepath.Join(path, "engine-id")
+				if kind == "hidden-data" {
+					dataPath = filepath.Join(path, ".residual")
+				}
+			case "symlink", "dangling-symlink":
+				target := i.path("/old-docker")
+				if kind == "symlink" {
+					if e := os.Mkdir(target, 0700); e != nil {
+						t.Fatal(e)
+					}
+				}
+				if e := os.Symlink(target, path); e != nil {
+					t.Fatal(e)
+				}
+				dataPath = ""
+			}
+			if dataPath != "" {
+				if e := os.WriteFile(dataPath, []byte("existing data"), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			before, e := os.Lstat(path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			e = i.Ensure(context.Background(), func(string) error { return nil })
+			if e == nil || !strings.Contains(e.Error(), path) || !strings.Contains(e.Error(), "Docker explicitement") {
+				t.Fatal("missing actionable storage error", e)
+			}
+			if len(*calls) != 1 || !strings.HasPrefix((*calls)[0], "dpkg-query ") {
+				t.Fatal("host modified despite existing storage", *calls)
+			}
+			after, e := os.Lstat(path)
+			if e != nil || !os.SameFile(before, after) {
+				t.Fatal("storage path was replaced", e)
+			}
+			if dataPath != "" {
+				b, e := os.ReadFile(dataPath)
+				if e != nil || string(b) != "existing data" {
+					t.Fatal("existing data modified", e)
+				}
+			}
+		})
+	}
+}
+
 func TestForeignRepositoryAndInvalidKeyAreNotOverwritten(t *testing.T) {
 	i, calls := setup(t, "13", "")
 	path := i.path("/etc/apt/sources.list.d/docker.list")

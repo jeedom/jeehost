@@ -136,9 +136,7 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 			return fmt.Errorf("paquet %s déjà présent sans moteur Docker accessible ; préparez Docker explicitement, aucun paquet n'a été supprimé", name)
 		}
 	}
-	if _, e = os.Stat(i.path("/var/lib/docker")); e == nil {
-		return errors.New("stockage Docker existant sans moteur reconnu ; installation automatique refusée")
-	} else if !errors.Is(e, os.ErrNotExist) {
+	if e = checkDockerStorage(i.path("/var/lib/docker")); e != nil {
 		return e
 	}
 	// Refuse a second, conflicting Docker repository; never edit a foreign source.
@@ -214,6 +212,30 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 	}
 	return i.Connect(ctx)
 }
+
+// An empty directory contains no Docker state to adopt or migrate. Keep refusing
+// residual data and unusual paths when no installed engine has been recognized.
+func checkDockerStorage(path string) error {
+	info, e := os.Lstat(path)
+	if errors.Is(e, os.ErrNotExist) {
+		return nil
+	}
+	if e != nil {
+		return fmt.Errorf("inspection du stockage Docker impossible : %w", e)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s n'est pas un dossier normal ; préparez Docker explicitement avant de relancer Jeego, aucun fichier modifié", path)
+	}
+	entries, e := os.ReadDir(path)
+	if e != nil {
+		return fmt.Errorf("lecture du stockage Docker impossible : %w", e)
+	}
+	if len(entries) > 0 {
+		return fmt.Errorf("%s contient des données Docker sans moteur reconnu ; installez ou restaurez Docker explicitement avant de relancer Jeego, aucune donnée supprimée", path)
+	}
+	return nil
+}
+
 func writeOwned(path string, data []byte) error {
 	previous, e := os.ReadFile(path)
 	if e == nil && !bytes.Equal(previous, data) {
