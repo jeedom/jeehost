@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.8.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.9.0`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -50,6 +50,16 @@ services nécessitent au moins un serveur. Les sources additionnelles configuré
 par DHCP ou par des fichiers inclus restent gérées par le service NTP.
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
 [supervision 0.3](docs/supervision-0.3.md).
+
+La 0.9 distingue dans **Hôte** l’espace des images et des volumes Docker,
+avec analyse à la demande et nettoyage confirmé des anciennes images des dépôts
+gérés par Jeego. Les conteneurs arrêtés, images réservées, ressources étrangères
+et volumes sont préservés. Une liste de nettoyage modifiée exige une nouvelle
+confirmation. L’espace récupérable affiché exclut les couches partagées.
+Sur **Accueil** et **Services**, choisissez un tag (par exemple `4.6.2` ou `2.0.22`)
+ou un digest de registre `sha256:…` pour installer/remplacer l’image Jeedom ou
+Mosquitto dans leur dépôt actuel. La référence reste enregistrée pour les mises
+à jour suivantes ; une opération interrompue reprend le même digest.
 
 L’historique est purgé automatiquement : conservation maximale de 30 jours,
 500 opérations terminées et 10 Mio, en supprimant les plus anciennes en premier.

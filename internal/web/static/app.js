@@ -11,16 +11,21 @@ let updateBusy = false;
 let activeTab = 'accueil';
 let historyBusy = false;
 let resetState = null;
+let storageReport = null;
+let storageLoading = false;
+let storageLoaded = false;
+let storageTask = '';
+let storageStatus = null;
 function pendingUpdate() { try { const p = JSON.parse(sessionStorage.getItem('jeego-update')); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
 function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
-Object.assign(kinds, {'image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
+Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const date = value => new Date(value).toLocaleString('fr-FR');
 function pill(id, text, level = '') { el(id).textContent = text; el(id).className = 'pill ' + level; }
 async function request(path, options) {
-  const response = await fetch(path, { cache: 'no-store', ...options, signal: AbortSignal.timeout(8000) });
+  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || 'Requête impossible');
   return body;
@@ -34,7 +39,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -42,6 +47,7 @@ async function runAction(path, body, errorID) {
   catch (error) { failure = error; }
   finally { postingAction = false; await refresh(); }
   if (failure) { el(errorID).textContent = failure.message; el(errorID).hidden = false; }
+  return !failure;
 }
 function renderUpdate(s) {
   const u = s.self_update || {enabled:false, reason:'Mise à jour web indisponible sur cette version.'};
@@ -207,6 +213,7 @@ async function refresh() {
     networkOnline = true;
     renderNetwork(s);
     renderServices(s);
+    renderStorage(s);
     if (activeTab === 'historique') await refreshHistory(s);
     el('diagnostic').disabled = !csrf || s.observation || operationBusy(s);
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
@@ -220,7 +227,7 @@ async function refresh() {
     if (hostPowerPending) { el('power-message').textContent = hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'; }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -234,7 +241,7 @@ el('install-full').addEventListener('click', async () => {
   if (postingInstall || postingUpdate || updateBusy) return;
   postingInstall = true; el('install-full').disabled = true; el('diagnostic').disabled = true; el('update-check').disabled = true;
   el('install-error').hidden = true;
-  try { await post('/api/v1/install/full'); }
+  try { await post('/api/v1/install/full', resetState ? {} : {version:el('image-version').value.trim()}); }
   catch (error) { el('install-error').textContent = error.message; el('install-error').hidden = false; }
   finally { postingInstall = false; await refresh(); }
 });
@@ -286,6 +293,12 @@ function renderMaintenance(s) {
   const busy = operationBusy(s);
   const disabled = busy || s.observation || !s.installation?.enabled || !!pendingReset;
   const ready = state?.phase === 'ready';
+  const reference = state?.settings?.image || s.installation?.settings?.image || '';
+  el('image-reference').textContent = reference || 'Image par défaut';
+  el('image-repository').textContent = reference.split('@')[0].replace(/:[^/:]+$/, '') || 'ghcr.io/jeedom/core';
+  el('image-version').disabled = disabled || !!pendingImage || !!pendingHost || (!!state && !ready);
+  el('image-select').disabled = disabled || !ready || !!pendingImage || !!pendingHost || !el('image-version').value.trim();
+  el('image-select').hidden = !ready;
   el('image-check').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
   el('image-update').disabled = disabled || !ready || !!pendingHost || (!pendingImage && image?.status !== 'available');
   el('image-force').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
@@ -313,6 +326,14 @@ async function maintenanceAction(scope, action, force = false) {
   return runAction('/api/v1/' + scope + '/' + action, action === 'update' ? {confirm:true,force} : {}, scope+'-error');
 }
 for (const scope of ['image','host']) for (const action of ['check','update']) el(scope+'-'+action).addEventListener('click', () => maintenanceAction(scope,action));
+el('image-version').addEventListener('input', () => { if (hostStatus) renderMaintenance(hostStatus); });
+el('image-version-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const version = el('image-version').value.trim();
+  if (!version || actionPending() || el('image-select').disabled) return;
+  if (!window.confirm('Installer l’image Jeedom ' + version + ' ? Le conteneur sera remplacé avec les mêmes volumes. Conservez une sauvegarde cohérente HTML et SQL ; aucun retour arrière MariaDB automatique.')) return;
+  if (await runAction('/api/v1/image/update', {confirm:true,version}, 'image-error')) el('image-version').value = '';
+});
 el('image-force').addEventListener('click', () => maintenanceAction('image','update',true));
 
 function renderOperation(tasks) {
@@ -632,6 +653,8 @@ function renderServices(s) {
   const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',missing:'Conteneur absent',busy:'Opération en cours',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage en cours'};
   pill('mosquitto-state', names[status] || status, status === 'running' ? '' : 'warn');
   el('mosquitto-image').textContent = broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0';
+  el('mosquitto-reference').textContent = broker?.pending_image || broker?.image || 'docker.io/library/eclipse-mosquitto:2.0';
+  el('mosquitto-version').disabled = s.observation || operationBusy(s) || !s.installation?.enabled || !!broker?.pending_image || ['unavailable','conflict'].includes(status);
   el('mosquitto-config').textContent = broker?.config_ready ? 'Configuration MQTT Manager prête. Vous pouvez l’appliquer au broker.' : 'Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.';
   const busy = s.observation || !s.installation?.enabled || operationBusy(s);
   const blocked = busy || ['busy','unavailable','conflict'].includes(status);
@@ -653,7 +676,9 @@ async function mosquittoAction(action) {
   if (actionPending()) return;
   const messages = {remove:'Retirer le conteneur Mosquitto ? Les connexions MQTT seront interrompues. La configuration MQTT Manager et les données du broker sont conservées.',update:'Mettre à jour l’image Mosquitto ? Les connexions MQTT seront brièvement interrompues ; les données sont conservées.',recreate:'Recréer le conteneur Mosquitto avec la même image ? Les connexions MQTT seront interrompues ; les données sont conservées.'};
   if (messages[action] && !window.confirm(messages[action])) return;
-  return runAction('/api/v1/services/mosquitto/'+action, messages[action] ? {confirm:true} : {}, 'mosquitto-error');
+  const body = messages[action] ? {confirm:true} : {};
+  if (['install','update'].includes(action) && !el('mosquitto-version').disabled && el('mosquitto-version').value.trim()) body.version = el('mosquitto-version').value.trim();
+  if (await runAction('/api/v1/services/mosquitto/'+action, body, 'mosquitto-error') && body.version) el('mosquitto-version').value = '';
 }
 for (const action of ['install','start','stop','restart','update','recreate','remove']) el('mosquitto-'+action).addEventListener('click', () => mosquittoAction(action));
 el('mosquitto-logs-refresh').addEventListener('click', async () => {
@@ -760,3 +785,52 @@ for (const action of ['reboot','poweroff']) el('host-'+action).addEventListener(
   await runAction('/api/v1/host/power', {action,confirm:true}, 'power-error');
 });
 setInterval(tickHostClock,1000);
+
+function renderStorage(s) {
+  storageStatus = s;
+  const task = (s.tasks || []).find(t => t.kind === 'images-clean');
+  if (task && task.status !== 'running' && task.id !== storageTask) {
+    storageTask = task.id; storageLoaded = false; storageReport = null;
+  }
+  const blocked = s.observation || !s.installation?.enabled || operationBusy(s);
+  el('storage-refresh').disabled = storageLoading || operationBusy(s);
+  el('storage-clean').disabled = blocked || storageLoading || !storageReport?.candidates?.length;
+  el('storage-message').textContent = storageLoading ? 'Analyse du stockage Docker…' : task?.step || 'Analyse à l’ouverture de cet onglet, puis à la demande.';
+  if (task?.error) { el('storage-error').textContent = task.error; el('storage-error').hidden = false; }
+  if (activeTab === 'hote' && !storageLoaded && !storageLoading && !operationBusy(s)) refreshStorage();
+}
+async function refreshStorage() {
+  if (storageLoading) return;
+  storageLoading = true; storageLoaded = true; storageReport = null;
+  el('storage-error').hidden = true;
+  if (storageStatus) renderStorage(storageStatus);
+  try {
+    const report = await request('/api/v1/storage', {signal:AbortSignal.timeout(65000)});
+    storageReport = report;
+    el('storage-images').textContent = report.images_bytes >= 0 ? memorySize(report.images_bytes) : 'Non disponible';
+    el('storage-volumes').textContent = memorySize(report.volumes_bytes) + (report.volumes_complete ? '' : ' (mesure partielle)');
+    el('storage-unused').textContent = report.candidates.length + ' image(s)' + (typeof report.reclaimable_bytes === 'number' ? ' · ' + memorySize(report.reclaimable_bytes) + ' hors couches partagées' : ' · espace récupérable non estimé');
+    el('storage-list').replaceChildren();
+    for (const image of report.candidates) {
+      const li = document.createElement('li');
+      li.textContent = image.references.join(', ') + ' · ' + memorySize(image.size_bytes) + ' · ' + image.id;
+      el('storage-list').append(li);
+    }
+    el('storage-candidates').hidden = !report.candidates.length;
+  } catch (error) {
+    for (const id of ['storage-images','storage-volumes','storage-unused']) el(id).textContent = 'Non disponible';
+    el('storage-list').replaceChildren(); el('storage-candidates').hidden = true;
+    el('storage-error').textContent = error.message; el('storage-error').hidden = false;
+  } finally {
+    storageLoading = false;
+    if (storageStatus) renderStorage(storageStatus);
+  }
+}
+el('storage-refresh').addEventListener('click', refreshStorage);
+el('storage-clean').addEventListener('click', async () => {
+  if (actionPending() || !storageReport?.candidates.length || el('storage-clean').disabled) return;
+  const report = storageReport;
+  const list = report.candidates.map(image => image.references.join(', ')).join('\n');
+  if (!window.confirm('Supprimer ces ' + report.candidates.length + ' anciennes images inutilisées ?\n\n' + list + '\n\nLes volumes et les images actives ou réservées sont conservés.')) return;
+  await runAction('/api/v1/storage/clean-images', {confirm:true,revision:report.revision}, 'storage-error');
+});

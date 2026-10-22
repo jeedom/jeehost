@@ -16,7 +16,8 @@ func (a *API) mosquittoAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Confirm bool `json:"confirm"`
+		Confirm bool   `json:"confirm"`
+		Version string `json:"version"`
 	}
 	if !readBody(w, r, &body) {
 		return
@@ -25,7 +26,7 @@ func (a *API) mosquittoAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "confirmation de l’interruption du broker requise ; données conservées")
 		return
 	}
-	a.startTask(w, "mosquitto-"+action, a.options.Installation.MosquittoWork(action))
+	a.startTask(w, "mosquitto-"+action, a.options.Installation.MosquittoVersionWork(action, body.Version))
 }
 
 func (a *API) mosquittoLogs(w http.ResponseWriter, r *http.Request) {

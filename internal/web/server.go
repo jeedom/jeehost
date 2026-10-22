@@ -104,6 +104,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/wifi/scan", a.wifiScan)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
+	mux.HandleFunc("GET /api/v1/storage", a.storage)
+	mux.HandleFunc("POST /api/v1/storage/clean-images", a.cleanImages)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
 	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)
 	mux.HandleFunc("POST /api/v1/host/hostname", a.hostHostnameConfigure)
@@ -310,11 +312,13 @@ func (a *API) installFull(w http.ResponseWriter, r *http.Request) {
 	if !a.installationAllowed(w) {
 		return
 	}
-	var body struct{}
+	var body struct {
+		Version string `json:"version"`
+	}
 	if !readBody(w, r, &body) {
 		return
 	}
-	a.startTask(w, "install-full", a.options.Installation.Work(nil))
+	a.startTask(w, "install-full", a.options.Installation.InstallVersionWork(body.Version))
 }
 
 func (a *API) installationAllowed(w http.ResponseWriter) bool {

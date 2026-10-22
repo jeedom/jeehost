@@ -17,10 +17,15 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 		return
 	}
 	var body struct {
-		Confirm bool `json:"confirm"`
-		Force   bool `json:"force"`
+		Confirm bool   `json:"confirm"`
+		Force   bool   `json:"force"`
+		Version string `json:"version"`
 	}
 	if !readBody(w, r, &body) {
+		return
+	}
+	if body.Version != "" && (scope != "image" || action != "update" || body.Force) {
+		fail(w, 400, "choix de version réservé au remplacement de l’image")
 		return
 	}
 	if body.Force && (scope != "image" || action != "update") {
@@ -36,6 +41,9 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 		work = a.options.Installation.ImageCheckWork()
 		if action == "update" {
 			work = a.options.Installation.ImageUpdateWork(body.Force)
+			if body.Version != "" {
+				work = a.options.Installation.ImageVersionWork(body.Version)
+			}
 		}
 	} else {
 		work = a.options.Installation.HostWork(action == "update")

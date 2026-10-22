@@ -276,3 +276,9 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 #hostname-current,#hostname-message { overflow-wrap: anywhere; }
 .time-fields>div { min-width: 0; }
 @media (max-width: 650px) { .time-fields { grid-template-columns: 1fr; gap: 0; } }
+
+.image-version-form { margin: 18px 0; }
+.image-version-form input { width: 100%; min-width: 0; }
+.image-version-form .hint { overflow-wrap: anywhere; }
+.storage-image-list { padding-left: 20px; overflow-wrap: anywhere; }
+.storage-image-list li { margin: 12px 0; }

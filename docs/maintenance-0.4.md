@@ -149,3 +149,45 @@ les transitions réelles de MariaDB, les mises à jour Docker via APT et les ess
 matériels. La matrice complète reste au jalon 0.6. Les fichiers d'état 0.3 sont
 lus sans migration destructive ; les plans ajoutés n'existent que pendant une
 maintenance et ne doivent pas être supprimés manuellement pour la contourner.
+
+## Stockage et versions d’image (depuis 0.9)
+
+Dans **Hôte → Images et volumes**, l’analyse affiche séparément le total des
+couches d’images Docker (sans double comptage des couches partagées) et le total
+des volumes. Le calcul se fait à l’ouverture de l’onglet puis à la demande,
+indépendamment du rafraîchissement de l’état. Docker peut signaler une mesure
+partielle pour certains volumes ; les bind mounts, journaux, caches de build et
+le reste du système ne font pas partie de ces deux totaux.
+
+Le nettoyage propose les images inutilisées des dépôts actuellement gérés par
+Jeego. Il conserve les images des conteneurs actifs **ou arrêtés**, celles de
+l’installation enregistrée et les cibles des opérations interrompues, les images
+sans dépôt identifiable et celles ayant une référence dans un dépôt étranger.
+Docker Hub peut présenter les références sans le préfixe `docker.io/library` ;
+Jeego reconnaît ces équivalences. Les volumes ne sont jamais supprimés.
+
+La liste est présentée avant confirmation puis recalculée sous le verrou commun.
+Si elle change, l’opération est refusée et il faut actualiser/confirmer à nouveau.
+Les suppressions utilisent des IDs précis, sans `force` ni nettoyage des parents.
+Docker peut refuser une image devenue utilisée ou possédant plusieurs tags ;
+l’opération s’arrête et l’historique conserve les suppressions déjà effectuées.
+Le gain estimé ne compte que les couches propres des images ; les couches
+partagées éventuellement libérées peuvent augmenter le gain réel.
+
+Dans **Accueil → Image du conteneur**, saisissez un tag ou digest de registre
+`sha256:` suivi de 64 caractères hexadécimaux. Avant la première installation,
+le bouton d’installation utilise ce choix. Ensuite, **Appliquer cette version**
+remplace le conteneur en conservant ses volumes, son mode et son état souhaité.
+Le dépôt reste celui configuré pour Jeedom. Si la référence désigne déjà le même
+manifeste actif, elle est enregistrée sans interruption du conteneur.
+
+Dans **Services**, le champ équivalent s’applique à l’installation ou la mise à
+jour de Mosquitto. Une saisie vide conserve la référence suivie. Un digest épingle
+une version ; un tag peut évoluer sur le registre. Dans les deux cas, la cible
+résolue est persistée avant remplacement et conservée lors d’une reprise.
+Un digest de manifeste multiarchitecture est accepté et résolu pour l’hôte ;
+un ID d’image local Docker ne désigne pas nécessairement un manifeste du registre.
+
+Le choix concerne l’image du conteneur. Les fichiers Core présents dans le volume
+HTML restent régis par leur propre procédure de mise à jour Jeedom. Choisir une
+ancienne image ne réalise pas un retour arrière de MariaDB ou du Core persistant.

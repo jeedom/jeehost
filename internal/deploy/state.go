@@ -115,6 +115,7 @@ type HostChange struct {
 // Kept with the old deployment until the replacement has passed its health check.
 // A failed or interrupted operation is resumed explicitly with the same target.
 type ImageChange struct {
+	Reference        string `json:"reference,omitempty"`
 	APIBootRotation  bool   `json:"api_boot_rotation,omitempty"`
 	APIKeyGeneration string `json:"api_key_generation,omitempty"`
 	Target           string `json:"target"`
@@ -155,6 +156,11 @@ func (s State) Validate() error {
 		}
 	}
 	if change := s.ImageChange; change != nil {
+		if change.Reference != "" {
+			if ref, err := ImageReference(s.Settings.Image, change.Reference); err != nil || ref != change.Reference {
+				return errors.New("référence du remplacement invalide")
+			}
+		}
 		ref, d, ok := strings.Cut(change.Target, "@")
 		if !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) || !digestPattern.MatchString(change.ImageID) || (change.Phase != "prepared" && change.Phase != "removing" && change.Phase != "creating" && change.Phase != "created" && change.Phase != "started") || (change.ContainerID != "" && !containerIDPattern.MatchString(change.ContainerID)) || (change.Mode != "auto" && change.Mode != "manual" && change.Mode != "maintenance") || (change.PreviousMode != "" && change.PreviousMode != "auto" && change.PreviousMode != "manual") || s.Mode != "maintenance" || s.Phase != "ready" || ((change.Phase == "created" || change.Phase == "started") && change.ContainerID == "") {
 			return errors.New("plan de remplacement d'image invalide ; fichier conservé")

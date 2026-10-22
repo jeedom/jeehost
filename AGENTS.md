@@ -52,6 +52,8 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/control.go` | Démarrer, arrêter, redémarrer, réessayer et changer le mode ; intention persistée, politique Docker, contrôle du stockage et attente de santé. |
 | `internal/deploy/supervise.go` | Décision de récupération automatique et tentatives bornées, confirmation des pannes, délais et suspension. |
 | `internal/deploy/boot_linux.go` | Détection d’un nouveau démarrage Linux et reprise distincte d’une récupération après panne. |
+| `internal/deploy/version.go` | Sélection d’un tag ou digest dans le dépôt configuré ; première installation et remplacement. |
+| `internal/deploy/storage.go` | Mesure Docker images/volumes, protection des images actives et plans persistés, aperçu révisé et nettoyage confirmé sans volumes. |
 | `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
@@ -63,6 +65,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
 | `internal/docker/registry.go` | Résolution des références et manifestes par plateforme. |
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
+| `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
 | `internal/docker/logs.go` | Lecture bornée et décodage des journaux Docker. |
 | `internal/apikey/apikey.go` | Génération, persistance privée et comparaison de clé ; lien avec l’installation, la génération et le `boot_id`. |
@@ -76,6 +79,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | --- | --- |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
+| `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
 | `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
 | `internal/web/host.go` | Routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
@@ -183,6 +187,7 @@ ou le frontend.
 - Garder les clés et identifiants hors des images Docker, états publics et journaux.
   La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
   confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
+- La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un état ou un plan de remplacement. Il ne supprime jamais de volume et ne force pas Docker.
 - Un service ajouté au catalogue possède une image, des montages et des actions
   définis côté Jeego. L’API n’accepte pas de spécification Docker ou commande
   shell arbitraire fournie par le client.
@@ -216,6 +221,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
 | `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès et connexions actives. |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
+| `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
 | `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 

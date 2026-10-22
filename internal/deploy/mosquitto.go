@@ -26,14 +26,16 @@ const mqttData = "/var/www/html/plugins/mqtt2/data"
 const mqttCertificates = "/var/www/html/plugins/mqtt2/core/config"
 const mqttConfigHeader = "# MQTT2 broker managed by Jeego\n"
 
-// Only this known service is supported. No image, mount, command or container
-// name is accepted from a browser or a Jeedom plugin.
+// The service owns its repository, mounts, command and container name.
+// Clients may select a tag or registry digest within that repository.
 type MosquittoChange struct {
+	Reference   string `json:"reference,omitempty"`
 	PinnedImage string `json:"pinned_image"`
 	ImageID     string `json:"image_id"`
 }
 
 type MosquittoState struct {
+	Reference     string           `json:"reference,omitempty"`
 	DataReady     bool             `json:"data_ready"`
 	Replacement   *MosquittoChange `json:"replacement,omitempty"`
 	SchemaVersion int              `json:"schema_version"`
@@ -46,14 +48,15 @@ type MosquittoState struct {
 }
 
 type ServiceStatus struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Status      string `json:"status"`
-	Image       string `json:"image"`
-	PinnedImage string `json:"pinned_image,omitempty"`
-	Installed   bool   `json:"installed"`
-	ConfigReady bool   `json:"config_ready"`
-	Error       string `json:"error,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Image        string `json:"image"`
+	PinnedImage  string `json:"pinned_image,omitempty"`
+	PendingImage string `json:"pending_image,omitempty"`
+	Installed    bool   `json:"installed"`
+	ConfigReady  bool   `json:"config_ready"`
+	Error        string `json:"error,omitempty"`
 }
 
 func (m *Manager) mosquittoPath() string {
@@ -64,7 +67,19 @@ func (m *Manager) loadMosquitto() (MosquittoState, error) {
 	if err := atomicfile.ReadJSON(m.mosquittoPath(), &s); err != nil {
 		return s, err
 	}
+	if s.Reference == "" {
+		s.Reference = MosquittoImage
+	}
+	if ref, err := ImageReference(MosquittoImage, s.Reference); err != nil || ref != s.Reference {
+		return s, errors.New("référence Mosquitto invalide")
+	}
 	if change := s.Replacement; change != nil {
+		if change.Reference == "" {
+			change.Reference = s.Reference
+		}
+		if ref, err := ImageReference(MosquittoImage, change.Reference); err != nil || ref != change.Reference {
+			return s, errors.New("référence du remplacement Mosquitto invalide")
+		}
 		ref, digest, ok := strings.Cut(change.PinnedImage, "@")
 		if !ok || ref != Repository(MosquittoImage) || !digestPattern.MatchString(digest) || !digestPattern.MatchString(change.ImageID) {
 			return s, errors.New("remplacement Mosquitto invalide")
@@ -240,7 +255,10 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 		}
 		return r
 	}
-	r.Installed, r.PinnedImage = true, s.PinnedImage
+	r.Installed, r.PinnedImage, r.Image = true, s.PinnedImage, s.Reference
+	if s.Replacement != nil {
+		r.PendingImage = s.Replacement.Reference
+	}
 	if errors.Is(containerErr, docker.ErrNotFound) {
 		r.Status = "missing"
 		return r
@@ -268,6 +286,10 @@ func ValidateServiceAction(action string) error {
 }
 
 func (m *Manager) MosquittoWork(action string) tasks.Work {
+	return m.MosquittoVersionWork(action, "")
+}
+
+func (m *Manager) MosquittoVersionWork(action, version string) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
 		if err := ValidateServiceAction(action); err != nil {
 			return err
@@ -286,6 +308,20 @@ func (m *Manager) MosquittoWork(action string) tasks.Work {
 		fresh := errors.Is(err, os.ErrNotExist)
 		if err != nil && !fresh {
 			return err
+		}
+		if version != "" && action != "install" && action != "update" {
+			return errors.New("le choix de version est réservé à l’installation et à la mise à jour")
+		}
+		currentReference := s.Reference
+		if fresh {
+			currentReference = MosquittoImage
+		}
+		reference, err := ImageReference(currentReference, version)
+		if err != nil {
+			return err
+		}
+		if s.Replacement != nil && version != "" && reference != s.Replacement.Reference {
+			return errors.New("remplacement Mosquitto en attente : reprenez la cible enregistrée")
 		}
 		c, lookup := e.Container(ctx, MosquittoName)
 		if lookup != nil && !errors.Is(lookup, docker.ErrNotFound) {
@@ -340,7 +376,7 @@ func (m *Manager) MosquittoWork(action string) tasks.Work {
 			if err != nil {
 				return err
 			}
-			s = MosquittoState{SchemaVersion: 1, ID: id}
+			s = MosquittoState{SchemaVersion: 1, ID: id, Reference: reference}
 		}
 		// Pull and persist the target before stopping the existing broker. An
 		// interrupted replacement retains its chosen image and existing data.
@@ -348,7 +384,7 @@ func (m *Manager) MosquittoWork(action string) tasks.Work {
 			if err = p.Step("Téléchargement de l’image Mosquitto pour linux/" + m.Arch); err != nil {
 				return err
 			}
-			manifest, err := e.ResolvePlatform(ctx, MosquittoImage, m.Arch)
+			manifest, err := e.ResolvePlatform(ctx, reference, m.Arch)
 			if err != nil {
 				return err
 			}
@@ -363,13 +399,13 @@ func (m *Manager) MosquittoWork(action string) tasks.Work {
 			if err != nil {
 				return err
 			}
-			if image.Os != "linux" || image.Architecture != m.Arch || !digestPattern.MatchString(image.ID) {
+			if image.Os != "linux" || image.Architecture != m.Arch || !manifest.MatchesImageID(image.ID) {
 				return errors.New("image Mosquitto incompatible")
 			}
 			if fresh {
 				s.PinnedImage, s.ImageID = target, image.ID
 			} else {
-				s.Replacement = &MosquittoChange{PinnedImage: target, ImageID: image.ID}
+				s.Replacement = &MosquittoChange{Reference: reference, PinnedImage: target, ImageID: image.ID}
 				if err = atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
 					return err
 				}
@@ -388,7 +424,7 @@ func (m *Manager) MosquittoWork(action string) tasks.Work {
 				}
 				lookup = docker.ErrNotFound
 			}
-			s.PinnedImage, s.ImageID, s.ContainerID = s.Replacement.PinnedImage, s.Replacement.ImageID, ""
+			s.Reference, s.PinnedImage, s.ImageID, s.ContainerID = s.Replacement.Reference, s.Replacement.PinnedImage, s.Replacement.ImageID, ""
 			s.Replacement = nil
 		}
 

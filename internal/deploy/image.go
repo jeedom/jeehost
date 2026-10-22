@@ -101,6 +101,9 @@ func replacementState(s State) State {
 		s.ImageID = change.ImageID
 		s.ContainerID = change.ContainerID
 		s.APIKeyGeneration = change.APIKeyGeneration
+		if change.Reference != "" {
+			s.Settings.Image = change.Reference
+		}
 	}
 	return s
 }
@@ -115,7 +118,10 @@ func (m *Manager) RecreateAPIWork(rotate bool) tasks.Work {
 	return m.replaceImageWork(replacementOptions{force: true, local: true, rotate: rotate})
 }
 
-type replacementOptions struct{ force, local, rotate, boot bool }
+type replacementOptions struct {
+	force, local, rotate, boot bool
+	version                    string
+}
 
 func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) (result error) {
@@ -130,6 +136,19 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		if s.Phase != "ready" || s.PendingStop || s.HostChange != nil || s.Reset != nil {
 			return errors.New("terminez l'installation, l'arrêt demandé ou la maintenance hôte avant de remplacer l'image")
+		}
+		reference, err := ImageReference(s.Settings.Image, options.version)
+		if err != nil {
+			return err
+		}
+		if s.ImageChange != nil && options.version != "" {
+			chosen := s.ImageChange.Reference
+			if chosen == "" {
+				chosen = s.Settings.Image
+			}
+			if reference != chosen {
+				return errors.New("remplacement en attente : reprenez la cible enregistrée")
+			}
 		}
 		e, v, err := m.connectEngine(ctx)
 		if err != nil {
@@ -161,7 +180,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			}
 			target, imageID := s.PinnedImage, s.ImageID
 			if !options.local {
-				remote, err := e.ResolvePlatform(ctx, s.Settings.Image, m.Arch)
+				remote, err := e.ResolvePlatform(ctx, reference, m.Arch)
 				if err != nil {
 					return err
 				}
@@ -177,10 +196,22 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 						return errors.New("identité du manifeste actif incohérente")
 					}
 					if active.Digest == remote.Digest {
-						return p.Step("Image déjà à jour ; aucune recréation (utilisez --force pour la demander)")
+						if reference != s.Settings.Image {
+							s.Settings.Image = reference
+							if err = atomicfile.WriteJSON(m.SettingsPath, s.Settings); err != nil {
+								return err
+							}
+							if err = SaveState(m.StatePath, s); err != nil {
+								return err
+							}
+							if err = os.Remove(m.imageStatusPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+								return err
+							}
+						}
+						return p.Step("Image déjà à jour ; référence enregistrée sans recréation")
 					}
 				}
-				target = Repository(s.Settings.Image) + "@" + remote.Digest
+				target = Repository(reference) + "@" + remote.Digest
 				info, err := e.Info(ctx)
 				if err != nil {
 					return err
@@ -225,7 +256,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if options.boot {
 				wasRunning = c.State.Running || bootEligible(s)
 			}
-			s.ImageChange = &ImageChange{Target: target, ImageID: imageID, Phase: "prepared", Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: wasRunning, APIKeyGeneration: generation, APIBootRotation: options.boot}
+			s.ImageChange = &ImageChange{Reference: reference, Target: target, ImageID: imageID, Phase: "prepared", Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: wasRunning, APIKeyGeneration: generation, APIBootRotation: options.boot}
 			s.Mode = "maintenance"
 			if err = SaveState(m.StatePath, s); err != nil {
 				return err
@@ -374,6 +405,9 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if change.WasRunning {
 				candidate.Recovery.GraceUntil = m.Now().Add(time.Duration(s.Settings.HealthTimeout) * time.Second)
 			}
+		}
+		if err = atomicfile.WriteJSON(m.SettingsPath, candidate.Settings); err != nil {
+			return err
 		}
 		if err = SaveState(m.StatePath, candidate); err != nil {
 			return err

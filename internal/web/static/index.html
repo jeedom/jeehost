@@ -63,6 +63,10 @@
     </section>
     <section class="activity" aria-labelledby="image-title">
       <div class="section-head"><div><p class="eyebrow">ENVIRONNEMENT JEEDOM</p><h2 id="image-title">Image du conteneur</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></div>
+      <form id="image-version-form" class="network-form image-version-form">
+        <div><label for="image-version">Tag ou digest SHA-256 à installer</label><input id="image-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="4.6.2 ou sha256:…" aria-describedby="image-version-hint" disabled><p id="image-version-hint" class="hint">Dépôt : <span id="image-repository" class="image-reference">…</span>. Laissez vide pour suivre la référence configurée : <span id="image-reference" class="image-reference">…</span>. Le digest doit être celui du registre.</p></div>
+        <div class="update-actions"><button id="image-select" type="submit" disabled>Appliquer cette version</button></div>
+      </form>
       <p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p>
       <p class="hint">Avant de continuer, conservez une sauvegarde cohérente des fichiers Jeedom et de SQL hors de ces volumes. Aucun retour arrière automatique de MariaDB. Le Core et les dépendances des plugins ne sont pas mis à jour.</p>
       <details><summary>Références de l’image</summary><dl><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl></details>
@@ -81,6 +85,14 @@
         <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><span class="pill" id="host-state">…</span></div><h2>Machine</h2><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
         <article><div class="card-head"><span class="symbol" aria-hidden="true">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
         <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
+      </section>
+      <section class="activity" aria-labelledby="storage-title">
+        <div class="section-head"><div><p class="eyebrow">ESPACE DOCKER</p><h2 id="storage-title">Images et volumes</h2></div><div class="update-actions"><button id="storage-refresh" class="secondary" disabled>Analyser le stockage</button><button id="storage-clean" class="secondary danger" disabled>Nettoyer les anciennes images</button></div></div>
+        <dl class="service-details"><div><dt>Images Docker</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes Docker</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Anciennes images Jeego inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div></dl>
+        <p class="hint">Total du moteur Docker. Les couches partagées des images sont comptées une seule fois. Le nettoyage concerne les anciennes images des dépôts gérés par Jeego ; les images utilisées, les cibles enregistrées et tous les volumes sont conservés.</p>
+        <p id="storage-message" class="muted" role="status">Analyse à l’ouverture de cet onglet, puis à la demande.</p>
+        <details id="storage-candidates" hidden><summary>Images proposées au nettoyage</summary><ul id="storage-list" class="storage-image-list"></ul></details>
+        <div id="storage-error" class="notice error" role="alert" hidden></div>
       </section>
       <section class="activity" aria-labelledby="hostname-title">
         <div class="section-head"><div><p class="eyebrow">IDENTITÉ DU SERVEUR</p><h2 id="hostname-title">Nom d’hôte</h2></div></div>
@@ -123,6 +135,7 @@
         <p class="muted">Un broker indépendant de Jeedom, avec la configuration et les liaisons gérées dans MQTT Manager.</p>
         <div class="service-setup"><strong>Configuration dans Jeedom</strong><p id="mosquitto-config" class="muted">Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.</p><p class="hint">Après une modification des identifiants ou d’une liaison entre Jeedom, préparez la configuration puis redémarrez Mosquitto ici pour l’appliquer.</p></div>
         <dl class="service-details"><div><dt>Image</dt><dd id="mosquitto-image" class="image-reference">eclipse-mosquitto:2.0</dd></div><div><dt>Configuration</dt><dd>Partagée avec MQTT Manager</dd></div><div><dt>Données</dt><dd>Conservées lors d’une recréation ou d’un retrait du conteneur</dd></div></dl>
+        <div class="network-form image-version-form"><div><label for="mosquitto-version">Tag ou digest SHA-256 à installer</label><input id="mosquitto-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="2.0.22 ou sha256:…" disabled><p class="hint">Dépôt : docker.io/library/eclipse-mosquitto. Référence suivie : <span id="mosquitto-reference" class="image-reference">2.0</span>. Laissez vide pour la conserver. Utilisez « Installer » ou « Mettre à jour l’image » pour appliquer votre choix.</p></div></div>
         <div class="instance-actions service-actions">
           <button id="mosquitto-install" disabled>Installer Mosquitto</button>
           <button id="mosquitto-start" hidden disabled>Démarrer</button>

@@ -1,0 +1,127 @@
+package deploy
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/lock"
+)
+
+type diskEngine struct {
+	*fakeEngine
+	usage   docker.DiskUsage
+	deleted []string
+}
+
+func (e *diskEngine) DiskUsage(context.Context) (docker.DiskUsage, error) { return e.usage, nil }
+func (e *diskEngine) RemoveImage(_ context.Context, id string) error {
+	e.deleted = append(e.deleted, id)
+	return nil
+}
+func diskID(char string) string { return "sha256:" + strings.Repeat(char, 64) }
+func diskImage(id, ref string) docker.DiskImage {
+	return docker.DiskImage{ID: diskID(id), RepoDigests: []string{ref + "@" + diskID(id)}, Size: 100, SharedSize: 30}
+}
+
+func TestStorageProtectsActivePendingSharedAndUnknownImages(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	core := Repository(DefaultImage)
+	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{LayersSize: 700, Images: []docker.DiskImage{
+		diskImage("1", core), diskImage("b", core), diskImage("3", core), diskImage("4", core), diskImage("5", core), diskImage("6", "foreign.io/image"), diskImage("7", core), diskImage("8", Repository(MosquittoImage)),
+	}}}
+	e.usage.Images[2].Containers = 1 // A stopped container still holds the image.
+	e.usage.Images[3].RepoTags = []string{"foreign.io/image:latest"}
+	e.usage.Images[4].RepoDigests = nil // Anonymous dangling images are not adopted.
+	f.others = append(f.others, docker.Container{ID: strings.Repeat("c", 64), Image: diskID("7")})
+	m.Engine = func() (Engine, error) { return e, nil }
+	r, err := m.Storage(context.Background())
+	if err != nil || len(r.Candidates) != 1 || r.Candidates[0].ID != diskID("1") || r.ImagesBytes != 700 || r.ReclaimableBytes == nil || *r.ReclaimableBytes != 70 {
+		t.Fatal(r, err)
+	}
+	// A missing container must not make its registered image disposable.
+	f.container = nil
+	r, err = m.Storage(context.Background())
+	if err != nil || len(r.Candidates) != 1 {
+		t.Fatal(r, err)
+	}
+	s, _ := LoadState(m.StatePath)
+	s.ImageChange = &ImageChange{Target: core + "@" + diskID("1"), ImageID: diskID("1"), Phase: "prepared", Mode: s.Mode}
+	s.Mode = "maintenance"
+	if err = SaveState(m.StatePath, s); err != nil {
+		t.Fatal(err)
+	}
+	r, err = m.Storage(context.Background())
+	if err != nil || len(r.Candidates) != 0 {
+		t.Fatal("pending target offered", r, err)
+	}
+}
+
+func TestCleanupRevalidatesConfirmationAndUsesCommonLock(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{Images: []docker.DiskImage{diskImage("1", Repository(DefaultImage))}}}
+	m.Engine = func() (Engine, error) { return e, nil }
+	r, err := m.Storage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.usage.Images[0].Containers = 1
+	if _, err = m.Tasks.Run(context.Background(), "images-clean", m.CleanImagesWork(r.Revision)); err == nil || len(e.deleted) != 0 {
+		t.Fatal("stale preview deleted images", err, e.deleted)
+	}
+	e.usage.Images[0].Containers = 0
+	l, err := lock.Acquire(m.Tasks.LockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Tasks.Run(context.Background(), "images-clean", m.CleanImagesWork(r.Revision)); err == nil {
+		t.Fatal("concurrent mutation allowed")
+	}
+	l.Close()
+	if _, err = m.Tasks.Run(context.Background(), "images-clean", m.CleanImagesWork(r.Revision)); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.deleted) != 1 || e.deleted[0] != diskID("1") || len(f.volumeRemoves) != 0 {
+		t.Fatal(e.deleted, f.volumeRemoves)
+	}
+}
+
+func TestStorageVolumeTotalsAndUnknownMeasurements(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	e := &diskEngine{fakeEngine: f}
+	e.usage.Volumes = []docker.DiskVolume{{Name: "one", UsageData: &struct{ Size int64 }{Size: 300}}, {Name: "unknown"}}
+	e.usage.Images = []docker.DiskImage{diskImage("1", Repository(DefaultImage))}
+	e.usage.Images[0].SharedSize = -1
+	m.Engine = func() (Engine, error) { return e, nil }
+	r, err := m.Storage(context.Background())
+	if err != nil || r.VolumesBytes != 300 || r.VolumesComplete || r.ReclaimableBytes != nil {
+		t.Fatal(r, err)
+	}
+}
+
+func TestDockerHubReferenceNormalizationAndPlannedImageProtection(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	s, _ := LoadState(m.StatePath)
+	s.Settings.Image = MosquittoImage
+	s.PinnedImage = Repository(MosquittoImage) + "@" + testDigest
+	s.Phase = "planned"
+	s.ImageID = ""
+	s.ContainerID = ""
+	if err := SaveState(m.StatePath, s); err != nil {
+		t.Fatal(err)
+	}
+	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{Images: []docker.DiskImage{
+		{ID: diskID("1"), RepoDigests: []string{"eclipse-mosquitto@" + testDigest}},
+		{ID: diskID("2"), RepoDigests: []string{"eclipse-mosquitto@" + diskID("2")}},
+	}}}
+	m.Engine = func() (Engine, error) { return e, nil }
+	r, err := m.Storage(context.Background())
+	if err != nil || len(r.Candidates) != 1 || r.Candidates[0].ID != diskID("2") {
+		t.Fatal(r, err)
+	}
+}

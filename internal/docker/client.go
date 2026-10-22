@@ -251,8 +251,9 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	// The list endpoint has a string State; inspect returns a State object.
 	// Decode only the identity and mounts needed to detect shared storage.
 	var summaries []struct {
-		ID     string `json:"Id"`
-		Mounts []Mount
+		ID      string `json:"Id"`
+		ImageID string `json:"ImageID"`
+		Mounts  []Mount
 	}
 	e := c.json(ctx, "GET", c.API+"/containers/json?all=true", nil, &summaries)
 	if e != nil {
@@ -260,7 +261,7 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	}
 	result := make([]Container, 0, len(summaries))
 	for _, s := range summaries {
-		result = append(result, Container{ID: s.ID, Mounts: s.Mounts})
+		result = append(result, Container{ID: s.ID, Image: s.ImageID, Mounts: s.Mounts})
 	}
 	return result, nil
 }
