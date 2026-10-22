@@ -16,7 +16,7 @@ function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
-Object.assign(kinds, {'image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
+Object.assign(kinds, {'image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const date = value => new Date(value).toLocaleString('fr-FR');
 function pill(id, text, level = '') { el(id).textContent = text; el(id).className = 'pill ' + level; }
 async function request(path, options) {
@@ -185,11 +185,15 @@ async function refresh() {
     renderMaintenance(s);
     renderReset(s);
     renderHost(s.host);
+    networkOnline = true;
+    renderNetwork(s);
     if (activeTab === 'historique') await refreshHistory();
     el('diagnostic').disabled = !csrf || s.observation || updateBusy || postingUpdate || postingInstall || postingAction || (s.tasks || []).some(t => t.status === 'running');
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
+    networkOnline = false;
+    if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     if (restarting) {
@@ -349,6 +353,7 @@ async function refreshHistory() {
 const views = {
   accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
   hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
+  reseau: ['Le réseau de votre box.', 'Adresse IP, connexion et Wi-Fi Luna.'],
   historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
 };
 function selectTab(name, focus = false) {
@@ -426,3 +431,112 @@ el('reset-form').addEventListener('submit', event => {
   el('reset-dialog').close();
   submitReset({confirm:'RESET',instance_id:instance});
 });
+
+let networkOnline = true;
+let networkReport = null;
+let networkPending = null;
+let networkBusy = false;
+let networkSelection = '';
+function networkURL(ip) { const url = new URL(window.location.href); url.hostname = ip; url.hash = 'reseau'; return url.href; }
+function selectedNetwork() { return networkReport?.interfaces?.find(i => i.name === el('network-interface').value); }
+function updateNetworkFields() {
+  const i = selectedNetwork();
+  if (!i) return;
+  el('network-mode').value = i.mode === 'static' ? 'static' : 'dhcp';
+  el('network-address').value = (i.addresses || []).find(a => !a.includes(':')) || '';
+  el('network-gateway').value = i.gateway || '';
+  el('network-dns').value = (i.dns || []).filter(v => !v.includes(':')).join(', ');
+  networkSelection = i.name;
+  networkPreview();
+}
+function networkPreview() {
+  const fixed = el('network-mode').value === 'static';
+  el('network-static').hidden = !fixed;
+  for (const id of ['network-address','network-gateway','network-dns']) el(id).required = fixed;
+  const ip = el('network-address').value.trim().split('/')[0];
+  el('network-preview').textContent = fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : 'L’adresse sera attribuée par votre serveur DHCP.';
+}
+function renderNetwork(s) {
+  networkReport = s.network || {interfaces:[],luna:false};
+  networkPending = networkReport.pending || null;
+  const interfaces = networkReport.interfaces || [];
+  const select = el('network-interface');
+  if (Array.from(select.options).map(o => o.value).join(',') !== interfaces.map(i => i.name).join(',')) {
+    const previous = select.value; select.replaceChildren();
+    for (const i of interfaces) { const option = document.createElement('option'); option.value = i.name; option.textContent = i.name + (i.wireless ? ' · Wi-Fi' : ' · Ethernet'); select.append(option); }
+    if (interfaces.some(i => i.name === previous)) select.value = previous;
+  }
+  if (networkSelection !== select.value) updateNetworkFields();
+  const i = selectedNetwork();
+  const busy = networkBusy || postingAction || postingUpdate || postingInstall || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
+  select.disabled = busy || !!networkPending;
+  for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
+  el('network-summary').textContent = i ? [i.manager || 'Gestionnaire inconnu', i.mode === 'static' ? 'IP fixe' : i.mode === 'dhcp' ? 'DHCP' : 'Mode indéterminé', (i.addresses || []).join(' · '), i.gateway ? 'Passerelle : ' + i.gateway : '', i.dns?.length ? 'DNS : ' + i.dns.join(', ') : ''].filter(Boolean).join(' — ') : 'Aucune interface physique disponible.';
+  el('network-reason').textContent = networkReport.error || i?.reason || '';
+  el('wifi-panel').hidden = !networkReport.luna || !i?.wireless;
+  el('wifi-state').textContent = i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (i.signal ? ' · Signal ' + i.signal + ' %' : '') : 'Wi-Fi déconnecté';
+  for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager';
+  el('wifi-networks').replaceChildren();
+  for (const ap of networkReport.scans?.[i?.name] || []) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
+    b.disabled = disabled || /802\.1X|EAP/.test(ap.security);
+    b.addEventListener('click', () => { el('wifi-ssid').value = ap.ssid; el('wifi-security').value = !ap.security || ap.security === '--' ? 'open' : /WPA3/.test(ap.security) && !/WPA2/.test(ap.security) ? 'sae' : 'wpa-psk'; wifiSecurity(); el('wifi-password').focus(); });
+    el('wifi-networks').append(b);
+  }
+  const latestNetworkTask = (s.tasks || []).find(t => t.kind.startsWith('network-'));
+  if (!networkPending && latestNetworkTask?.status === 'failed') { el('network-error').textContent = latestNetworkTask.error || 'Configuration réseau en échec ; consultez l’historique.'; el('network-error').hidden = false; }
+  renderNetworkPending();
+}
+function renderNetworkPending() {
+  const p = networkPending;
+  el('network-pending').hidden = !p;
+  if (!p) return;
+  const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
+  el('network-countdown').textContent = p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
+  const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
+  if (p.action === 'disconnect') el('network-countdown').textContent += ' Confirmez depuis Ethernet ou la CLI locale.';
+  const ip = p.action === 'disconnect' ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
+  el('network-link').hidden = !ip;
+  if (ip) { el('network-link').href = networkURL(ip); el('network-link').textContent = 'Ouvrir ' + networkURL(ip) + ' ↗'; }
+  el('network-confirm').disabled = p.phase !== 'waiting' || remaining === 0 || networkBusy || !networkOnline;
+  el('network-cancel').disabled = p.phase !== 'waiting' || networkBusy;
+}
+async function networkPost(path, body) {
+  if (networkBusy) return;
+  networkBusy = true; el('network-error').hidden = true;
+  let failure;
+  try { await post(path, body); }
+  catch (error) { failure = error; }
+  finally { networkBusy = false; await refresh(); }
+  if (failure) { el('network-error').textContent = failure.message; el('network-error').hidden = false; }
+}
+el('network-interface').addEventListener('change', () => { updateNetworkFields(); if (networkReport) renderNetwork({network:networkReport}); });
+for (const id of ['network-mode','network-address']) el(id).addEventListener('input', networkPreview);
+el('network-form').addEventListener('submit', event => {
+  event.preventDefault(); const mode = el('network-mode').value;
+  const body = {interface:el('network-interface').value,mode};
+  if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim(),dns:el('network-dns').value.split(',').map(v => v.trim()).filter(Boolean)});
+  if (!window.confirm('Appliquer cette configuration ? ' + el('network-preview').textContent + ' Confirmez ensuite le nouvel accès sous deux minutes.')) return;
+  networkPost('/api/v1/network/apply',body);
+});
+el('network-confirm').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/confirm',{id:networkPending.id}); });
+el('network-cancel').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/cancel',{id:networkPending.id}); });
+el('network-refresh').addEventListener('click', async () => {
+  el('network-refresh').disabled = true;
+  try { const report = await request('/api/v1/network/status'); renderNetwork({network:report}); }
+  catch (error) { el('network-error').textContent = error.message; el('network-error').hidden = false; }
+  finally { el('network-refresh').disabled = false; }
+});
+function wifiSecurity() { const open = el('wifi-security').value === 'open'; el('wifi-password').required = !open; el('wifi-password').hidden = open; if (open) el('wifi-password').value = ''; }
+el('wifi-security').addEventListener('change', wifiSecurity);
+el('wifi-scan').addEventListener('click', () => networkPost('/api/v1/wifi/scan',{interface:el('network-interface').value}));
+el('wifi-disconnect').addEventListener('click', () => { if (window.confirm('Déconnecter le Wi-Fi ? Confirmez ensuite depuis Ethernet ou la CLI locale.')) networkPost('/api/v1/network/apply',{interface:el('network-interface').value,action:'disconnect'}); });
+el('wifi-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!window.confirm('Changer de réseau Wi-Fi ? Confirmez ensuite l’accès depuis la nouvelle connexion sous deux minutes.')) return;
+  const body = {interface:el('network-interface').value,action:'connect',ssid:el('wifi-ssid').value,security:el('wifi-security').value,password:el('wifi-password').value};
+  el('wifi-password').value = '';
+  networkPost('/api/v1/network/apply',body);
+});
+setInterval(renderNetworkPending,1000);

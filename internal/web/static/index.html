@@ -17,6 +17,7 @@
     <nav class="tabs" role="tablist" aria-label="Navigation principale">
       <button id="tab-accueil" role="tab" aria-selected="true" aria-controls="panel-accueil" data-tab="accueil" tabindex="0"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m3 9 7-6 7 6M5 8v9h10V8M8 17v-6h4v6"/></svg>Accueil</button>
       <button id="tab-hote" role="tab" aria-selected="false" aria-controls="panel-hote" data-tab="hote" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
+      <button id="tab-reseau" role="tab" aria-selected="false" aria-controls="panel-reseau" data-tab="reseau" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><path d="M10 7v5M3 12h14M4 12v5m12-5v5"/></svg>Réseau</button>
       <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
     </nav>
     <section class="intro"><div><p class="eyebrow">GESTIONNAIRE JEEDOM</p><h1 id="view-title">Votre installation Jeedom.</h1><p id="view-description" class="subtitle">Pilotez votre instance et maintenez son environnement.</p></div><span class="pill" id="manager-state">Connexion…</span></section>
@@ -84,10 +85,38 @@
     </section>
       <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><p class="eyebrow">VÉRIFICATION</p><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Relève l’état de la machine et vérifie l’accès aux fichiers de Jeego. Retrouvez le résultat dans l’historique.</p></section>
     </div>
+    <div id="panel-reseau" role="tabpanel" aria-labelledby="tab-reseau" tabindex="0" hidden>
+      <section class="activity network-panel" aria-labelledby="network-title">
+        <div class="section-head"><div><p class="eyebrow">CONNEXION DE LA BOX</p><h2 id="network-title">Réseau de l’hôte</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
+        <p class="muted">Configurez la connexion de votre box. Chaque changement doit être confirmé sous deux minutes ; sans confirmation, les réglages précédents sont rétablis.</p>
+        <div id="network-error" class="notice error" role="alert" hidden></div>
+        <div id="network-pending" class="notice" role="status" hidden><strong>Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
+        <label class="network-label" for="network-interface">Interface physique</label><select id="network-interface"></select>
+        <p id="network-summary" class="network-summary muted"></p>
+        <p id="network-reason" class="hint"></p>
+        <form id="network-form" class="network-form">
+          <div><label for="network-mode">Configuration IPv4</label><select id="network-mode"><option value="dhcp">Automatique (DHCP)</option><option value="static">Adresse IP fixe</option></select></div>
+          <div id="network-static" class="network-fields" hidden>
+            <div><label for="network-address">Adresse IP / préfixe</label><input id="network-address" placeholder="192.168.1.20/24" autocomplete="off" spellcheck="false"></div>
+            <div><label for="network-gateway">Passerelle</label><input id="network-gateway" placeholder="192.168.1.1" autocomplete="off" spellcheck="false"></div>
+            <div><label for="network-dns">Serveurs DNS IPv4</label><input id="network-dns" placeholder="192.168.1.1, 1.1.1.1" autocomplete="off" spellcheck="false"></div>
+          </div>
+          <p id="network-preview" class="hint"></p><button id="network-apply" type="submit" disabled>Appliquer la configuration IP</button>
+        </form>
+      </section>
+      <section id="wifi-panel" class="activity" aria-labelledby="wifi-title" hidden>
+        <div class="section-head"><div><p class="eyebrow">JEEDOM LUNA</p><h2 id="wifi-title">Connexion Wi-Fi</h2></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher les réseaux</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter le Wi-Fi</button></div></div>
+        <p id="wifi-state" class="muted"></p><div id="wifi-networks" class="wifi-networks"></div>
+        <form id="wifi-form" class="network-form">
+          <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
+          <p class="hint">La connexion et les profils sont conservés sur la box. L’accès doit être confirmé depuis la nouvelle connexion. Ethernet reste disponible.</p><button id="wifi-connect" type="submit">Connecter au réseau</button>
+        </form>
+      </section>
+    </div>
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Développement 0.5.x</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Développement 0.6.x</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-losses">
     <form id="reset-form">

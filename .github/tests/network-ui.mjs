@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+let luna=false,pending=null,aps={},calls=[];
+const errors=[];
+const interfaces=()=>[{name:'eth0',up:true,wireless:false,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1']},{name:'wlan0',up:true,wireless:true,manager:'NetworkManager',mode:'dhcp',addresses:[],dns:[],reason:luna?'':'La gestion Wi-Fi est réservée aux Luna reconnues.'}];
+const network=()=>({luna,interfaces:interfaces(),pending,scans:aps});
+const server=createServer(async(req,res)=>{
+ const json=(data,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+ if(req.method==='POST'){
+  assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
+  if(req.url==='/api/v1/network/apply'){pending={id:'test-change',interface:body.interface,phase:'waiting',deadline:new Date(Date.now()+120000).toISOString(),expected_ip:body.address?.split('/')[0],action:body.action};}
+  if(req.url==='/api/v1/network/confirm'||req.url==='/api/v1/network/cancel'){assert.equal(body.id,'test-change');pending=null;}
+  if(req.url==='/api/v1/wifi/scan')aps.wlan0=[{ssid:'Maison <script>',signal:82,security:'WPA2'},{ssid:'Invités',signal:50,security:'--'}];
+  json({status:'accepted'},202);return;
+ }
+ if(req.url==='/api/v1/session'){json({csrf_token:'test'});return;}
+ if(req.url==='/api/v1/network/status'){json(network());return;}
+ if(req.url==='/api/v1/tasks'){json([]);return;}
+ if(req.url==='/api/v1/status'){json({version:'0.6.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:network(),tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
+ const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ if(!files[req.url]){res.writeHead(404);res.end();return;}
+ res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#reseau');
+ const wait=fn=>page.waitForFunction(fn,undefined,{timeout:10000});
+ await wait(()=>!document.getElementById('network-apply').disabled);
+ assert.equal(await page.isVisible('#wifi-panel'),false,'Wi-Fi hidden on generic hosts');
+ await page.selectOption('#network-mode','static');
+ await page.fill('#network-address','192.168.1.20/24');await page.fill('#network-gateway','192.168.1.1');await page.fill('#network-dns','192.168.1.1, 1.1.1.1');
+ assert.match(await page.textContent('#network-preview'),/192.168.1.20/);
+ page.once('dialog',d=>d.dismiss());await page.click('#network-apply');assert.equal(calls.length,0);
+ page.once('dialog',d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
+ assert.deepEqual(calls[0].body,{interface:'eth0',mode:'static',address:'192.168.1.20/24',gateway:'192.168.1.1',dns:['192.168.1.1','1.1.1.1']});
+ assert.match(await page.getAttribute('#network-link','href'),/192.168.1.20/);assert.equal(await page.isEnabled('#network-apply'),false);
+ await page.screenshot({path:'/tmp/jeego-ui/network-desktop.png',fullPage:true});
+ await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'/tmp/jeego-ui/network-mobile.png',fullPage:true});
+ await page.reload();await wait(()=>!document.getElementById('network-confirm').disabled);await page.click('#network-confirm');await wait(()=>document.getElementById('network-pending').hidden);
+ luna=true;await page.click('#network-refresh');await page.selectOption('#network-interface','wlan0');await wait(()=>!document.getElementById('wifi-panel').hidden);
+ await page.click('#wifi-scan');await wait(()=>document.getElementById('wifi-networks').textContent.includes('Maison <script>'));
+ assert.equal(await page.locator('#wifi-networks script').count(),0);
+ await page.locator('#wifi-networks button').first().click();assert.equal(await page.inputValue('#wifi-ssid'),'Maison <script>');
+ await page.fill('#wifi-password','S3cret wifi');page.once('dialog',d=>d.accept());await page.click('#wifi-connect');
+ await wait(()=>!document.getElementById('network-pending').hidden);assert.equal(await page.inputValue('#wifi-password'),'');assert.equal(calls.at(-1).body.password,'S3cret wifi');
+ assert.equal((await page.textContent('body')).includes('S3cret wifi'),false);
+ await page.screenshot({path:'/tmp/jeego-ui/wifi-mobile.png',fullPage:true});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.click('#network-cancel');await wait(()=>document.getElementById('network-pending').hidden);
+ assert.deepEqual(errors,[]);console.log('Network web: fixed IP, confirmation, cancellation, new URL, reload, Luna gating, Wi-Fi scan, SSID escaping, password clearing and mobile layout passed.');
+}finally{await browser.close();await new Promise(r=>server.close(r));}

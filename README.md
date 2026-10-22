@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.5.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.6.0`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -30,10 +30,11 @@ machine ; les mesures du conteneur Jeedom restent sur l’accueil.
 La 0.5 ajoute le reset confirmé de Jeedom, avec conservation du digest actif et
 reprise après interruption sans nouvel effacement des volumes déjà recréés.
 Voir le [guide de réinitialisation](docs/reset-0.5.md).
-La 0.6 prévoit la configuration IP DHCP/fixe avec
-masque, passerelle et DNS sur toutes les box prises en charge, ainsi que la gestion
-du Wi-Fi directement dans Jeego sur Luna. Ces fonctions réseau ne sont pas encore
-implémentées ; voir le [planning](docs/planning-versions.md).
+La 0.6 ajoute l’onglet **Réseau** : IPv4 DHCP/fixe avec passerelle et DNS,
+ainsi que le Wi-Fi sur les Luna reconnues. Les changements sont confirmés sous
+120 secondes ou rétablis automatiquement, y compris après interruption.
+NetworkManager, systemd-networkd et ifupdown sont intégrés avec des restrictions
+explicites ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
 La 0.7 prévoit le téléchargement des sauvegardes Jeedom locales existantes,
 si disponibles, ainsi que l'affichage de la version du Core réellement installé.
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
@@ -58,7 +59,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.5.0 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.6.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
@@ -109,6 +110,7 @@ n'est réinitialisé ou mis à jour par ces actions. Le reboot reste manuel.
 ## Documentation
 
 - [Maintenance de l'image et de l'hôte — 0.4](docs/maintenance-0.4.md).
+- [Configuration IP et Wi-Fi Luna — 0.6](docs/network-0.6.md).
 - [Réinitialisation et reprise — 0.5](docs/reset-0.5.md).
 - [Supervision et pilotage — 0.3](docs/supervision-0.3.md).
 - [Installation complète — 0.2](docs/installation-0.2.md).
@@ -138,4 +140,3 @@ un réseau local maîtrisé, sans exposition Internet.
 Le support de Debian 11 demande une validation particulière de la version Docker
 et ne prolonge pas le support de sécurité de cette distribution. Voir le
 [cahier des charges](docs/cahier-des-charges.md#3-plateformes-et-prerequis).
-

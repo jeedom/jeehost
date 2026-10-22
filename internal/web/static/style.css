@@ -215,3 +215,20 @@ dialog label { display: block; margin: 22px 0 8px; font-weight: 600; }
 dialog input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #b8c9c0; border-radius: 8px; font: inherit; }
 dialog .update-actions { margin-top: 22px; justify-content: flex-end; flex-wrap: wrap; }
 dialog button { border: 1px solid var(--line); background: var(--paper); color: var(--green); border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }
+
+.network-panel { margin-top: 0; }
+.network-label,.network-form label { display: block; margin: 16px 0 6px; font-size: 12px; font-weight: 600; }
+.network-form input,.network-form select,#network-interface { width: 100%; min-width: 0; border: 1px solid #cbd5bf; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); }
+#network-interface { max-width: 420px; }
+.network-summary { margin: 14px 0 6px; overflow-wrap: anywhere; }
+.network-form>div:first-child { max-width: 420px; }
+.network-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.network-form button { margin-top: 16px; }
+.network-form .hint { margin-top: 12px; }
+.network-form input:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+#network-pending p { margin: 8px 0 12px; }
+#network-pending .update-actions { justify-content: flex-start; margin-top: 12px; }
+.wifi-networks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.wifi-networks button { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+@media(max-width:640px) { .network-fields { grid-template-columns: 1fr; gap: 0; } }
+@media(max-width:420px) { .tabs button { font-size: 11px; padding: 10px 6px; gap: 5px; } .tabs svg { display: none; } }

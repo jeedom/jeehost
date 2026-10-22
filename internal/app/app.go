@@ -19,6 +19,7 @@ import (
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
@@ -105,7 +106,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if loaded.Observation {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
-	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation})
+	networkManager := network.New(m)
+	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager})
 	if err != nil {
 		return err
 	}
@@ -169,11 +171,16 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		return e
 	}
+	if err := networkManager.Recover(serviceCtx); err != nil && !errors.Is(err, lock.ErrBusy) {
+		logger.Error("Retour réseau en attente", "error", err)
+	}
 	if err := installation.ResumeReset(serviceCtx); err != nil && !errors.Is(err, lock.ErrBusy) {
 		logger.Error("Reprise du reset suspendue", "error", err)
 	}
 	var lastSupervision time.Time
 	var hostInspector host.Inspector
+	var lastNetwork time.Time
+	var networkReport network.Report
 	observe := func(ctx context.Context) error {
 		if time.Since(lastSupervision) >= deploy.ObservationInterval {
 			lastSupervision = time.Now()
@@ -181,11 +188,21 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 				logger.Error("Supervision suspendue pour ce relevé", "error", err)
 			}
 		}
+		if time.Since(lastNetwork) >= 15*time.Second {
+			lastNetwork = time.Now()
+			if err := networkManager.Recover(ctx); err != nil && !errors.Is(err, lock.ErrBusy) {
+				logger.Error("Retour réseau en attente", "error", err)
+			}
+			netCtx, netCancel := context.WithTimeout(ctx, 5*time.Second)
+			networkReport = networkManager.Inspect(netCtx)
+			netCancel()
+		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
 		mu.Lock()
 		status.Installation = deployment
 		status.Host = h
+		status.Network = networkReport
 		mu.Unlock()
 		return ctx.Err()
 	}

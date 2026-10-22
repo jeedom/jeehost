@@ -115,12 +115,13 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   const waitFor = fn => page.waitForFunction(fn,undefined,{timeout:15000});
   await waitFor(() => !document.getElementById('update-check').disabled);
-  assert.equal(await page.locator('[role="tab"]').count(),3);
+  assert.equal(await page.locator('[role="tab"]').count(),4);
   assert.equal(await page.isVisible('#panel-accueil'),true);
   assert.equal(await page.isVisible('#panel-hote'),false);
   await page.locator('.jeedom-logo').evaluate(img => img.decode());
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#94ca02');
   await page.click('#tab-hote');
+  await waitFor(() => !document.getElementById('panel-hote').hidden);
   await waitFor(() => document.getElementById('host-cpu').textContent === '27,5 %');
   assert.equal(await page.textContent('#host-memory'),'3 Gio');
   assert.match(await page.textContent('#host-memory-detail'),/8 Gio/);
@@ -134,14 +135,19 @@ try {
   hostMetricsUnavailable = false;
   await page.locator('#tab-hote').focus();
   await page.keyboard.press('ArrowRight');
+  await waitFor(() => !document.getElementById('panel-reseau').hidden);
+  await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-historique').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
   assert.match(await page.textContent('#history-summary'),/2 opération/);
   assert.match(await page.textContent('#tasks'),/Ancien résultat conservé/,'history uses full task endpoint, not only the status snapshot');
   await page.reload();
   await waitFor(() => document.getElementById('tab-historique').getAttribute('aria-selected') === 'true');
   await page.goBack();
+  await waitFor(() => document.getElementById('tab-reseau').getAttribute('aria-selected') === 'true');
+  await page.goBack();
   await waitFor(() => document.getElementById('tab-hote').getAttribute('aria-selected') === 'true');
   await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('panel-accueil').hidden);
   await page.click('#update-check');
   await waitFor(() => !document.getElementById('update-install').hidden && !document.getElementById('update-install').disabled);
   assert.match(await page.textContent('#update-message'),/0\.1\.2 disponible/);
@@ -181,6 +187,7 @@ try {
   await page.click('#operation-banner a');
   await waitFor(() => document.getElementById('tasks').textContent.includes('Téléchargement : 50 %'));
   await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('panel-accueil').hidden);
   assert.equal(await page.isEnabled('#update-check'),false,'installation blocks self-update');
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'download progress fits mobile');
@@ -231,9 +238,11 @@ try {
   await page.click('#instance-restart');
   await waitFor(() => !document.getElementById('docker-start').disabled);
   await page.click('#tab-hote');
+  await waitFor(() => !document.getElementById('panel-hote').hidden);
   await page.click('#docker-start');
   await waitFor(() => document.getElementById('docker-start').hidden);
   await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('panel-accueil').hidden);
   assert.deepEqual(actions,['mode','mode','mode','stop','start','mode','retry','restart','docker-start']);
   await page.screenshot({path:'/tmp/jeego-ui/supervision.png',fullPage:true});
   await page.locator('.install-panel').screenshot({path:'/tmp/jeego-ui/jeedom-031.png'});
@@ -260,6 +269,7 @@ try {
   await waitFor(() => !document.getElementById('image-force').disabled);
   assert.equal(maintenanceCalls.at(-1).force,true);
   await page.click('#tab-hote');
+  await waitFor(() => !document.getElementById('panel-hote').hidden);
   await page.click('#host-check');
   await waitFor(() => !document.getElementById('host-update').disabled);
   await page.click('#host-packages-details summary');
@@ -271,6 +281,7 @@ try {
   await page.setViewportSize({width:375,height:900});
   await page.screenshot({path:'/tmp/jeego-ui/host-mobile.png',fullPage:true});
   await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('panel-accueil').hidden);
   await page.locator('[aria-labelledby="image-title"] summary').click();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'maintenance digests fit mobile');
   await page.screenshot({path:'/tmp/jeego-ui/maintenance-mobile.png',fullPage:true});
@@ -287,6 +298,7 @@ try {
   assert.match(await page.textContent('#tasks'),/budget de récupération conservé : 0\/3/);
   maintenanceTask = null;
   await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('panel-accueil').hidden);
   await waitFor(() => !document.getElementById('reset-open').disabled);
   await page.click('#reset-open');
   assert.equal(await page.isVisible('#reset-dialog'),true);

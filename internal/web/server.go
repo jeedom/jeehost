@@ -21,6 +21,7 @@ import (
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
 )
@@ -29,6 +30,7 @@ import (
 var assets embed.FS
 
 type Status struct {
+	Network      network.Report      `json:"network"`
 	Version      string              `json:"version"`
 	Commit       string              `json:"commit"`
 	StartedAt    time.Time           `json:"started_at"`
@@ -52,6 +54,7 @@ type Options struct {
 	Diagnostic   tasks.Work
 	Updates      UpdateActions
 	Installation *deploy.Manager
+	Network      *network.Manager
 }
 
 type UpdateActions interface {
@@ -88,6 +91,11 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
 	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
 	mux.HandleFunc("POST /api/v1/reset", a.reset)
+	mux.HandleFunc("GET /api/v1/network/status", a.networkStatus)
+	mux.HandleFunc("POST /api/v1/network/apply", a.networkApply)
+	mux.HandleFunc("POST /api/v1/network/confirm", a.networkConfirm)
+	mux.HandleFunc("POST /api/v1/network/cancel", a.networkCancel)
+	mux.HandleFunc("POST /api/v1/wifi/scan", a.wifiScan)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
@@ -179,6 +187,14 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	if a.options.Installation != nil {
 		s.ImageUpdate = a.options.Installation.ImageStatus()
 		s.HostUpdate = a.options.Installation.HostStatus()
+	}
+	if a.options.Network != nil {
+		pending, e := a.options.Network.PendingStatus()
+		s.Network.Pending = pending
+		s.Network.Scans = a.options.Network.Scans()
+		if e != nil {
+			s.Network.Error = e.Error()
+		}
 	}
 	reply(w, 200, s)
 }

@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.10** — 22 octobre 2026.
+Version du document : **2.0** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -12,11 +12,11 @@ matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; 
 réels reste à compléter. La 0.4 implémente la maintenance de l’image et de l’hôte ;
 sa qualification réelle reste à compléter. La 0.5 implémente le reset confirmé et sa
 reprise ; sa qualification matérielle reste à compléter. Les jalons suivants restent à développer.
-La 0.6 intégrera la configuration IP directement dans Jeego sur toutes les
-box prises en charge, ainsi que la gestion du Wi-Fi sur les Luna, puis leur
-qualification réelle et la stabilisation de l'ensemble. La 0.7 ajoutera le
-téléchargement des sauvegardes Jeedom locales existantes et l'affichage de la
-version du Core réellement installé.
+La 0.6 implémente la configuration IPv4 et le Wi-Fi Luna avec retour automatique.
+Les adaptateurs ont des restrictions documentées ; leur qualification réelle et
+la stabilisation de l’ensemble restent à compléter.
+La 0.7 ajoutera le téléchargement des sauvegardes Jeedom locales existantes
+et l’affichage de la version du Core réellement installé.
 
 ## 1. Ordre de livraison
 
@@ -33,8 +33,8 @@ notamment pour Debian 11 et arm64.
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | Implémenté — tests code/web, qualification réelle et mesures à compléter |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | Implémenté — tests code/web, qualification matérielle à compléter |
-| 6 | `0.6.0-beta.N` | IP fixe/DHCP pour toutes les box, Wi-Fi Luna, qualification et stabilisation. | `0.5.0`. | À faire |
-| 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0-beta.N`. | À faire |
+| 6 | `0.6.0` | IP fixe/DHCP, Wi-Fi Luna, qualification et stabilisation. | `0.5.0`. | Implémenté — qualification réelle réseau et Luna à compléter |
+| 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0`. | À faire |
 | 8 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.7.0` et recette bêta complète. | À faire |
 | 9 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
 
@@ -211,9 +211,13 @@ de conteneurs n'écrit simultanément dans le même stockage MariaDB.
 Exigences principales : `RESET-01`, `JOB-01`, `DATA-01`.
 Recette principale : `REC-13`, `REC-14`, `REC-15`, `REC-16`.
 
-### 0.6.0-beta.N — Configuration IP, Wi-Fi Luna et stabilisation
+### 0.6.0 — Configuration IP, Wi-Fi Luna et stabilisation
 
-**Configuration IP sur toutes les box prises en charge — à développer**
+Implémentation le **22 octobre 2026**, publiée sur le canal normal après CI.
+Voir le [guide réseau](network-0.6.md) pour les restrictions des adaptateurs et
+les tests automatisés. La recette réelle ci-dessous reste à réaliser.
+
+**Configuration IP sur les box prises en charge — implémentée sous restrictions**
 
 - Panneau Réseau dans Jeego, disponible sur tous les hôtes Debian pris en charge,
   avec affichage des interfaces, du mode DHCP/fixe, des adresses, de la passerelle
@@ -234,9 +238,9 @@ Recette principale : `REC-13`, `REC-14`, `REC-15`, `REC-16`.
   est ambigu ou non pris en charge ; aucune écriture générique dans les fichiers
   réseau sans identification du gestionnaire qui les utilise.
 
-Périmètre détaillé : exigence `NET-01` du [cahier des charges](cahier-des-charges.md#104-configuration-ip-de-lhôte--prévue-pour-la-06).
+Périmètre détaillé : exigence `NET-01` du [cahier des charges](cahier-des-charges.md).
 
-**Gestion du Wi-Fi sur Luna — à développer**
+**Gestion du Wi-Fi sur Luna — implémentée, qualification matérielle à faire**
 
 - Détection fiable du modèle Luna ; panneau Wi-Fi visible uniquement sur Luna,
   sans activation sur les autres hôtes Debian.
@@ -257,7 +261,7 @@ Périmètre détaillé : exigence `NET-01` du [cahier des charges](cahier-des-ch
 - Secrets exclus des journaux, de l'historique des tâches et des réponses de
   lecture ; mutations coordonnées avec les autres opérations Jeego.
 
-Périmètre détaillé : exigence `WIFI-01` du [cahier des charges](cahier-des-charges.md#103-wi-fi-luna--prévu-pour-la-06).
+Périmètre détaillé : exigence `WIFI-01` du [cahier des charges](cahier-des-charges.md).
 
 **Qualification et stabilisation**
 
@@ -368,4 +372,3 @@ décision explicite et une mise à jour du cahier des charges.
 - Les dates et l'état des jalons sont mis à jour à mesure des livraisons effectives.
 - Le développement de chaque version, la création de tags et la publication de
   binaires constituent des travaux distincts de cette rédaction documentaire.
-

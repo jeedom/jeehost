@@ -57,6 +57,7 @@ jobs:
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           export CHROME_PATH="$(command -v google-chrome)"
           node .github/tests/ui.mjs
+          node .github/tests/network-ui.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.arch == 'amd64'
         with:

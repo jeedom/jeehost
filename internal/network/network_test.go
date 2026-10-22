@@ -1,0 +1,425 @@
+package network
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+const oldUUID = "11111111-1111-4111-8111-111111111111"
+
+func staticRequest() Request {
+	return Request{Interface: "eth0", Mode: "static", Address: "192.168.1.20/24", Gateway: "192.168.1.1", DNS: []string{"192.168.1.1", "1.1.1.1"}}
+}
+func writeFixture(t *testing.T, m *Manager, path, contents string) {
+	t.Helper()
+	if err := atomicfile.Write(m.path(path), []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type nmFake struct {
+	mu              sync.Mutex
+	calls           []string
+	candidate       bool
+	failUp          bool
+	failUndo        bool
+	assertUndoArmed func()
+}
+
+func (f *nmFake) run(_ context.Context, name string, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := strings.Join(args, " ")
+	f.calls = append(f.calls, name+" "+s)
+	switch {
+	case strings.Contains(s, "--get-values NAME connection show"):
+		if f.candidate {
+			for _, call := range f.calls {
+				parts := strings.Fields(call)
+				if strings.Contains(call, "connection clone") {
+					return parts[len(parts)-1], nil
+				}
+			}
+		}
+		return "", nil
+	case strings.Contains(s, "GENERAL.STATE"):
+		return "100 (connected)", nil
+	case strings.Contains(s, "GENERAL.CON-UUID"):
+		return oldUUID, nil
+	case strings.Contains(s, "GENERAL.DEVICES"):
+		return "eth0", nil
+	case strings.Contains(s, "ipv4.method"):
+		return "auto", nil
+	case strings.Contains(s, "ipv4.routes"), strings.Contains(s, "ipv4.routing-rules"):
+		return "", nil
+	case strings.Contains(s, "connection clone"):
+		if f.assertUndoArmed != nil {
+			f.assertUndoArmed()
+		}
+		f.candidate = true
+	case strings.Contains(s, "connection show id jeego-"):
+		if !f.candidate {
+			return "", errors.New("not found")
+		}
+	case strings.Contains(s, "connection up id jeego-"):
+		if f.failUp {
+			return "", errors.New("authentication failure with secret that must not be logged")
+		}
+	case strings.Contains(s, "connection up uuid "+oldUUID):
+		if f.failUndo {
+			return "", errors.New("offline")
+		}
+	case strings.Contains(s, "connection delete"):
+		f.candidate = false
+	case strings.Contains(s, "radio wifi"):
+		return "enabled", nil
+	}
+	return "", nil
+}
+func fixture(t *testing.T) (*Manager, *nmFake) {
+	t.Helper()
+	dir := t.TempDir()
+	m := New(tasks.New(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	m.Root = filepath.Join(dir, "host")
+	m.ApplyDelay = 0
+	m.Timeout = time.Second
+	if err := os.MkdirAll(m.path("/sys/class/net/eth0/device"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f := &nmFake{}
+	m.Run = f.run
+	return m, f
+}
+func waitPending(t *testing.T, m *Manager) *Change {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		p, e := m.PendingStatus()
+		if e != nil {
+			t.Fatal(e)
+		}
+		if p != nil && p.Phase == "waiting" {
+			return p
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("pending change not reached")
+	return nil
+}
+func TestValidationBeforeHostMutation(t *testing.T) {
+	valid := staticRequest()
+	valid.Address = "192.168.1.20"
+	valid.Mask = "255.255.255.0"
+	if err := valid.Validate(); err != nil || valid.Address != "192.168.1.20/24" {
+		t.Fatal(valid, err)
+	}
+	cases := []Request{}
+	for _, address := range []string{"192.168.1.0/24", "192.168.1.255/24", "127.0.0.2/24", "224.0.0.2/24", "192.168.1.20/32", "2001:db8::1/64"} {
+		r := staticRequest()
+		r.Address = address
+		cases = append(cases, r)
+	}
+	r := staticRequest()
+	r.Gateway = "192.168.2.1"
+	cases = append(cases, r)
+	r = staticRequest()
+	r.Gateway = "192.168.1.255"
+	cases = append(cases, r)
+	r = staticRequest()
+	r.Interface = "eth0;reboot"
+	cases = append(cases, r)
+	r = staticRequest()
+	r.DNS = []string{"bad"}
+	cases = append(cases, r)
+	r = staticRequest()
+	r.Address = "192.168.1.20"
+	r.Mask = "255.0.255.0"
+	cases = append(cases, r)
+	cases = append(cases, Request{Interface: "eth0", Mode: "dhcp", Gateway: "192.168.1.1"}, Request{Interface: "wlan0", Action: "connect", SSID: "wifi", Password: "tiny"})
+	for _, r := range cases {
+		m, f := fixture(t)
+		_, err := m.Tasks.Run(context.Background(), "network-change", m.Work(r))
+		if err == nil {
+			t.Errorf("accepted %+v", r)
+		}
+		if len(f.calls) > 0 {
+			t.Fatal("ran host commands for invalid parameters")
+		}
+	}
+}
+func TestConfirmedNetworkChangeAndLock(t *testing.T) {
+	m, f := fixture(t)
+	f.assertUndoArmed = func() {
+		var p Pending
+		if e := atomicfile.ReadJSON(m.pendingPath(), &p); e != nil || p.OldProfile != oldUUID || p.Phase != "applying" {
+			t.Error("undo not durable before clone", p, e)
+		}
+	}
+	if _, err := m.Tasks.Start(context.Background(), "network-change", m.Work(staticRequest())); err != nil {
+		t.Fatal(err)
+	}
+	p := waitPending(t, m)
+	if _, err := m.Tasks.Run(context.Background(), "host-update", func(context.Context, *tasks.Progress) error { t.Error("concurrent mutation"); return nil }); err == nil {
+		t.Fatal("operation lock not held")
+	}
+	if err := m.Confirm(p.ID, "192.168.1.10", false); err == nil {
+		t.Fatal("old address accepted")
+	}
+	if err := m.Confirm(p.ID, "192.168.1.20", false); err != nil {
+		t.Fatal(err)
+	}
+	m.Tasks.Wait()
+	state, e := m.PendingStatus()
+	if e != nil || state != nil {
+		t.Fatal(state, e)
+	}
+	items, _ := m.Tasks.List()
+	if items[0].Status != "succeeded" {
+		t.Fatal(items)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range f.calls {
+		if strings.Contains(s, "connection delete") || strings.Contains(s, "ipv6.") {
+			t.Fatal("original profile or IPv6 changed", s)
+		}
+	}
+}
+func TestTimeoutAndFailedApplicationRollback(t *testing.T) {
+	for _, failure := range []bool{false, true} {
+		t.Run(map[bool]string{false: "timeout", true: "apply-failure"}[failure], func(t *testing.T) {
+			m, f := fixture(t)
+			m.Timeout = 20 * time.Millisecond
+			f.failUp = failure
+			_, err := m.Tasks.Run(context.Background(), "network-change", m.Work(staticRequest()))
+			if err == nil || !strings.Contains(err.Error(), "rétablie") {
+				t.Fatal(err)
+			}
+			if strings.Contains(err.Error(), "secret") {
+				t.Fatal("secret in error")
+			}
+			if f.candidate {
+				t.Fatal("temporary profile remains")
+			}
+			if p, e := m.PendingStatus(); e != nil || p != nil {
+				t.Fatal(p, e)
+			}
+			joined := strings.Join(f.calls, "\n")
+			up := strings.Index(joined, "connection up uuid "+oldUUID)
+			del := strings.Index(joined, "connection delete id")
+			if up < 0 || del < up {
+				t.Fatal("old profile must reactivate before removing candidate", joined)
+			}
+		})
+	}
+}
+func TestRestartRollsBackUnconfirmedAndRetainsConfirmed(t *testing.T) {
+	for _, phase := range []string{"applying", "waiting", "rollback", "confirmed"} {
+		t.Run(phase, func(t *testing.T) {
+			m, f := fixture(t)
+			id, _ := newID()
+			p := &Pending{ID: id, Interface: "eth0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Hour), Phase: phase, OldProfile: oldUUID, Candidate: "jeego-" + id}
+			f.candidate = true
+			f.calls = append(f.calls, "connection clone uuid "+oldUUID+" "+p.Candidate)
+			if e := m.save(p); e != nil {
+				t.Fatal(e)
+			}
+			m2 := New(tasks.New(filepath.Dir(m.Tasks.Dir), filepath.Dir(m.Tasks.LockPath)))
+			m2.Root = m.Root
+			m2.Run = f.run
+			if e := m2.Recover(context.Background()); e != nil {
+				t.Fatal(e)
+			}
+			m2.Tasks.Wait()
+			if p, e := m2.PendingStatus(); e != nil || p != nil {
+				t.Fatal(p, e)
+			}
+			if phase == "confirmed" && !f.candidate {
+				t.Fatal("confirmed profile removed after restart")
+			}
+			if phase != "confirmed" && f.candidate {
+				t.Fatal("unconfirmed candidate retained")
+			}
+		})
+	}
+}
+func TestRollbackFailureBlocksOtherMutationsAndRetries(t *testing.T) {
+	m, f := fixture(t)
+	m.Timeout = time.Millisecond
+	f.failUndo = true
+	if _, e := m.Tasks.Run(context.Background(), "network-change", m.Work(staticRequest())); e == nil {
+		t.Fatal("rollback failure ignored")
+	}
+	p, e := m.PendingStatus()
+	if e != nil || p == nil || p.Phase != "rollback" {
+		t.Fatal(p, e)
+	}
+	if _, e = m.Tasks.Run(context.Background(), "jeedom-reset", func(context.Context, *tasks.Progress) error { t.Fatal("reset during pending undo"); return nil }); e == nil {
+		t.Fatal("pending undo not blocking")
+	}
+	f.failUndo = false
+	if e = m.Recover(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	m.Tasks.Wait()
+	if p, e = m.PendingStatus(); e != nil || p != nil {
+		t.Fatal(p, e)
+	}
+}
+func TestFileAdaptersPreserveOtherInterfaceAndIPv6(t *testing.T) {
+	r := staticRequest()
+	before := "# network\n[Match]\nName=eth0\n[Network]\nDHCP=yes\nAddress=2001:db8::2/64\nDNS=2001:4860:4860::8888\nIPv6AcceptRA=yes\n"
+	after, e := renderNetworkd(before, r)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, want := range []string{"DHCP=ipv6", "Address=2001:db8::2/64", "IPv6AcceptRA=yes", "DNS=2001:4860:4860::8888", "Address=192.168.1.20/24"} {
+		if !strings.Contains(after, want) {
+			t.Fatal(want, after)
+		}
+	}
+	dhcp, e := renderNetworkd(after, Request{Interface: "eth0", Mode: "dhcp"})
+	if e != nil || !strings.Contains(dhcp, "DHCP=yes") || strings.Contains(dhcp, "Address=192.") {
+		t.Fatal(dhcp, e)
+	}
+	for _, bad := range []string{strings.Replace(before, "Name=eth0", "Name=eth*", 1), before + "[Route]\nDestination=10.0.0.0/8\n", before + "[Network]\nDHCP=no\n"} {
+		if _, e := renderNetworkd(bad, r); e == nil {
+			t.Fatal("unsafe networkd accepted")
+		}
+	}
+	untouched := "iface eth0 inet6 auto\n    privext 2\n\nauto eth1\niface eth1 inet static\n    address 10.0.0.2/24\n"
+	before = "auto eth0\niface eth0 inet dhcp\n    # preserve comment\n\n" + untouched
+	after, e = renderIfup(before, r)
+	if e != nil || !strings.Contains(after, untouched) || !strings.Contains(after, "# preserve comment") {
+		t.Fatal(after, e)
+	}
+	if _, e = renderIfup(strings.Replace(before, "# preserve comment", "post-up ip route add 10.0.0.0/8 dev eth0", 1), r); e == nil {
+		t.Fatal("custom hook accepted")
+	}
+}
+func TestFileRollbackDoesNotOverwriteExternalChanges(t *testing.T) {
+	m, _ := fixture(t)
+	id, _ := newID()
+	p := &Pending{ID: id, Interface: "eth0", Manager: "systemd-networkd", Phase: "waiting", Deadline: time.Now().Add(time.Minute), File: "/etc/systemd/network/10-eth0.network", Before: []byte("before"), AfterHash: digest([]byte("after")), FileMode: 0600}
+	for _, current := range []string{"after", "third-party"} {
+		writeFixture(t, m, p.File, current)
+		if e := m.save(p); e != nil {
+			t.Fatal(e)
+		}
+		e := m.undo(context.Background(), p)
+		if current == "third-party" {
+			if e == nil || m.read(p.File) != current {
+				t.Fatal("external changes lost", e)
+			}
+		} else if e != nil || m.read(p.File) != "before" {
+			t.Fatal(e, m.read(p.File))
+		}
+	}
+}
+func TestWiFiSecretsAndLunaGating(t *testing.T) {
+	m, f := fixture(t)
+	if m.Luna() {
+		t.Fatal("generic host detected as Luna")
+	}
+	if _, e := m.Scan(context.Background(), "eth0"); e == nil || len(f.calls) > 0 {
+		t.Fatal("non-Luna scan executed", e)
+	}
+	writeFixture(t, m, "/etc/hostname", "JeedomLuna")
+	if m.Luna() {
+		t.Fatal("hostname is not hardware identity")
+	}
+	writeFixture(t, m, "/proc/device-tree/model", "Jeedom Luna\x00")
+	if !m.Luna() {
+		t.Fatal("Luna model not detected")
+	}
+	id, _ := newID()
+	p := &Pending{ID: id, Interface: "wlan0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Minute), Phase: "applying", Candidate: "jeego-" + id}
+	r := Request{Interface: "wlan0", Action: "connect", SSID: "a:b\\ c", Security: "wpa-psk", Password: "my secret\\word"}
+	if e := r.Validate(); e != nil {
+		t.Fatal(e)
+	}
+	key := wifiKeyfile(r, p)
+	if !strings.Contains(key, "psk=my\\ssecret\\\\word") || !strings.Contains(key, "ssid=97;58;98;92;32;99;") {
+		t.Fatal("keyfile escaping invalid", key)
+	}
+	b, _ := json.Marshal(p.Public())
+	if strings.Contains(string(b), "psk") || strings.Contains(string(b), r.Password) || strings.Contains(string(b), "before") {
+		t.Fatal("private undo exposed")
+	}
+	fields := splitTerse(`*:a\:b\\c:80:WPA2`)
+	if len(fields) != 4 || fields[1] != `a:b\c` {
+		t.Fatal(fields)
+	}
+}
+func TestPhysicalAndAmbiguousManagerRejected(t *testing.T) {
+	m, f := fixture(t)
+	if m.physical("docker0") || m.physical("../eth0") {
+		t.Fatal("virtual/invalid interface accepted")
+	}
+	writeFixture(t, m, "/etc/network/interfaces", "auto eth0\niface eth0 inet dhcp\n")
+	i := m.managed(context.Background(), "eth0")
+	if i.Reason == "" {
+		t.Fatal("ambiguous management accepted", i)
+	}
+	if _, e := m.Tasks.Run(context.Background(), "network-change", m.Work(staticRequest())); e == nil {
+		t.Fatal("ambiguous management mutated")
+	}
+	for _, s := range f.calls {
+		if strings.Contains(s, "connection clone") {
+			t.Fatal("cloned ambiguous interface")
+		}
+	}
+}
+
+func TestIfupdownRuntimeAndRollbackIncludeUnchangedIPv6(t *testing.T) {
+	m, _ := fixture(t)
+	before := "auto eth0\niface eth0 inet dhcp\n\niface eth0 inet6 static\n    address 2001:db8::2/64\n"
+	writeFixture(t, m, "/etc/network/interfaces", before)
+	after, e := renderIfup(before, staticRequest())
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := &Pending{Interface: "eth0", Manager: "ifupdown", File: "/etc/network/interfaces", Before: []byte(before), After: []byte(after), AfterHash: digest([]byte(after)), FileMode: 0600}
+	var configs []string
+	m.Run = func(_ context.Context, name string, args ...string) (string, error) {
+		if name == "ifdown" || name == "ifup" {
+			b, e := os.ReadFile(args[2])
+			if e != nil {
+				t.Fatal(e)
+			}
+			configs = append(configs, string(b))
+			if args[len(args)-1] != "eth0" {
+				t.Fatal("other interface targeted")
+			}
+		}
+		return "", nil
+	}
+	writeFixture(t, m, p.File, after)
+	if e = m.reload(context.Background(), p); e != nil {
+		t.Fatal(e)
+	}
+	if len(configs) != 2 || !strings.Contains(configs[0], "inet dhcp") || !strings.Contains(configs[1], "inet static") {
+		t.Fatal(configs)
+	}
+	if e = m.undo(context.Background(), p); e != nil {
+		t.Fatal(e)
+	}
+	if len(configs) != 4 || !strings.Contains(configs[2], "inet static") || !strings.Contains(configs[3], "inet dhcp") {
+		t.Fatal(configs)
+	}
+	for _, c := range configs {
+		if !strings.Contains(c, "address 2001:db8::2/64") {
+			t.Fatal("IPv6 not restored", c)
+		}
+	}
+}

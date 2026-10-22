@@ -38,6 +38,13 @@ Usage :
   jeego image check
   jeego image update [--force] --yes
   jeego reset --confirm RESET | --resume
+  jeego network status
+  jeego network set --interface eth0 --mode dhcp
+  jeego network set --interface eth0 --mode static --address 192.168.1.10/24 --gateway 192.168.1.1 --dns 192.168.1.1
+  jeego network confirm|cancel --id IDENTIFIANT
+  jeego wifi status|scan --interface wlan0
+  jeego wifi connect --interface wlan0 --ssid NOM --password-file CHEMIN
+  jeego wifi disconnect --interface wlan0
   jeego host check
   jeego host update --yes
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
@@ -46,7 +53,7 @@ Usage :
 Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
 Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
 
-0.5.x : installation, supervision, maintenance et reset de Jeedom.
+0.6.x : configuration IP de l’hôte et Wi-Fi Luna avec retour automatique.
 Avant image update : sauvegarde cohérente HTML/SQL, sans rollback SQL garanti.
 host update peut interrompre Docker/Jeedom ; aucun reboot automatique.
 Reset : effacement définitif HTML/SQL et sauvegardes locales, sans sauvegarde automatique.
@@ -72,6 +79,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "network", "wifi":
+		return networkCommand(ctx, args, out, stderr)
 	case "reset":
 		return reset(ctx, args[1:], out, stderr)
 	case "image", "host":

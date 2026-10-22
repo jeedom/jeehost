@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -144,6 +145,13 @@ func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progres
 	l, err := lock.Acquire(m.LockPath)
 	if err != nil {
 		return nil, nil, err
+	}
+	// An interrupted network transaction must be undone before any other mutation.
+	if !strings.HasPrefix(kind, "network-") {
+		if _, e := os.Lstat(filepath.Join(filepath.Dir(m.Dir), "network-pending.json")); !errors.Is(e, os.ErrNotExist) {
+			l.Close()
+			return nil, nil, errors.New("changement réseau en attente ; confirmez ou rétablissez le réseau avant une autre opération")
+		}
 	}
 	items, err := m.List()
 	if err != nil {
