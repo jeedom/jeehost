@@ -47,7 +47,8 @@ func New(stateDir, runtimeDir string) *Manager {
 
 func valid(t Task) bool {
 	b, err := hex.DecodeString(t.ID)
-	return err == nil && len(b) == 16 && t.SchemaVersion == 1 && t.Kind != "" && !t.StartedAt.IsZero() && (t.Status == "running" || t.Status == "succeeded" || t.Status == "failed" || t.Status == "interrupted")
+	return err == nil && len(b) == 16 && t.SchemaVersion == 1 && t.Kind != "" && !t.StartedAt.IsZero() && t.Logs != nil && len(t.Logs) <= 100 &&
+		((t.Status == "running" && t.FinishedAt == nil) || ((t.Status == "succeeded" || t.Status == "failed" || t.Status == "interrupted") && t.FinishedAt != nil))
 }
 
 // List reports corrupt records rather than replacing them with empty state.

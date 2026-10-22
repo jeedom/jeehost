@@ -85,6 +85,23 @@ func TestCorruptHistoryBlocksNewOperationsWithoutOverwrite(t *testing.T) {
 	}
 }
 
+func TestIncompleteTaskRecordIsRejected(t *testing.T) {
+	m := manager(t)
+	_, err := m.Run(context.Background(), "diagnostic", func(context.Context, *Progress) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _ := m.List()
+	record := items[0]
+	record.Logs = nil
+	if err := atomicfile.WriteJSON(filepath.Join(m.Dir, record.ID+".json"), record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.List(); err == nil {
+		t.Fatal("incomplete record accepted")
+	}
+}
+
 func TestBoundedLogsFailuresAndPanicsReleaseLock(t *testing.T) {
 	m := manager(t)
 	task, err := m.Run(context.Background(), "diagnostic", func(ctx context.Context, p *Progress) error {

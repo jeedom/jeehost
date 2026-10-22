@@ -155,6 +155,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return ctx.Err()
 	}
 	if err := service.Cycle(serviceCtx, observe, probe, func(string) error { return nil }); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return fmt.Errorf("démarrage : %w", err)
 	}
 	if err := service.Notify("READY=1\nSTATUS=Interface disponible ; observation de l'hôte active"); err != nil {
