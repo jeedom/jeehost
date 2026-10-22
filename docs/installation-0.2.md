@@ -74,10 +74,22 @@ politique de mise à jour de sécurité automatique. Debian 11 est hors du suppo
 courant documenté par Docker ; Jeego ne prolonge pas le support de l'hôte.
 Référence : [installation Docker sur Debian](https://docs.docker.com/engine/install/debian/).
 
-Un runtime concurrent, un stockage Docker résiduel sans moteur reconnu ou un
-dépôt Docker déjà configuré par un autre outil bloque l'installation automatique.
-Il faut alors préparer le moteur explicitement puis relancer Jeego. Aucun paquet
-n'est désinstallé, aucun dépôt étranger n'est réécrit et aucune migration Debian
+Un dossier `/var/lib/docker` existant mais vide ne bloque pas l'installation ;
+Jeego le conserve. En revanche, un stockage non vide sans moteur reconnu, un
+chemin qui est un fichier ou un lien symbolique, un runtime concurrent ou un dépôt
+Docker déjà configuré par un autre outil bloque l'installation automatique.
+Il faut alors préparer le moteur explicitement puis relancer Jeego. Pour vérifier
+si le dossier est vide et débloquer une ancienne version de Jeego :
+
+```bash
+sudo rmdir -- /var/lib/docker
+```
+
+`rmdir` refuse un dossier non vide et ne supprime donc aucune donnée Docker.
+S'il échoue, ne pas remplacer cette commande par une suppression récursive :
+examiner le stockage et restaurer le moteur correspondant avant de relancer.
+
+Aucun paquet n'est désinstallé, aucun dépôt étranger n'est réécrit et aucune migration Debian
 n'est effectuée. APT attend son verrou jusqu'à 60 secondes, sans supprimer de
 fichier de verrouillage. Après un échec APT, vérifier son diagnostic et la
 cohérence de dpkg avant de relancer.
