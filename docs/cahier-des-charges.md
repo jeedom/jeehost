@@ -169,7 +169,7 @@ constitue pas une garantie de disponibilité d'une machine ou d'un disque en pan
 | Fuseau horaire | Repris de l'hôte ou configuré explicitement. |
 | Délais et tentatives | Paramétrables avec valeurs par défaut bornées et documentées. |
 
-Le développement 0.2 choisit `ghcr.io/jeedom/core:4.6.2` et des versions Docker
+La version 0.2 choisit `ghcr.io/jeedom/core:4.6.2` et des versions Docker
 épinglées, détaillées dans le [guide 0.2](installation-0.2.md). L’image ARM64
 et la qualification sur hôtes réels restent des conditions de validation du jalon. Un tag de développement ne doit pas être choisi implicitement.
 Une modification du port doit être vérifiée avant son application ; en cas

@@ -14,13 +14,13 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**État du dépôt : développement `0.2.0-beta.1`.** Le socle autonome et les
+**Version publiée : `0.2.0`, sur le canal normal de mise à jour.** Le socle autonome et les
 mises à jour CLI/web sont disponibles depuis 0.1.x. Le jalon 0.2 ajoute
 l’installation Docker/Jeedom par `install full` et depuis le web.
 L’image par défaut `ghcr.io/jeedom/core:4.6.2` est actuellement publiée seulement
 en amd64 ; le déploiement ARM64 est bloqué proprement en attendant cette image.
 La supervision avancée, la maintenance et le reset restent aux jalons suivants.
-Voir le [guide de développement 0.2](docs/installation-0.2.md) avant un essai.
+Voir le [guide 0.2](docs/installation-0.2.md) avant un essai.
 
 ## Essayer Jeego
 
@@ -35,10 +35,10 @@ sudo jeego status
 sudo jeego update
 ```
 
-Pour tester la bêta, la télécharger explicitement dans les
-[Releases](https://github.com/jeedom/jeego/releases), puis lancer
-`sudo ./jeego install full`. La commande `jeego update` reste sur les releases
-normales et ne sélectionne pas les préversions.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.2.0.
+Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
+Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
+Les préversions restent exclues du canal normal de mise à jour.
 
 Ouvrir `http://IP-DE-LA-MACHINE:81`. À partir de `0.1.2`, la section **Mise à jour
 de Jeego** permet de vérifier puis d’installer une nouvelle version, avec suivi
@@ -51,7 +51,7 @@ release après validation de `main` quand le fichier `VERSION` est incrémenté.
 
 ## Documentation
 
-- [Installation complète — développement 0.2](docs/installation-0.2.md).
+- [Installation complète — 0.2](docs/installation-0.2.md).
 - [Service, exploitation et mise à jour](docs/installation.md).
 - [Cahier des charges](docs/cahier-des-charges.md) : périmètre, comportements,
   architecture et critères de recette de la V1.

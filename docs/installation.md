@@ -1,10 +1,10 @@
 # Jeego — Installation et exploitation
 
 Le service autonome, l’interface et la mise à jour CLI/web sont disponibles
-sur la série normale 0.1.x. Le développement 0.2 ajoute l’installation complète
+depuis la série 0.1.x. La release normale 0.2.0 ajoute l’installation complète
 Docker/Jeedom : voir le [guide 0.2](installation-0.2.md), notamment la limite de
-l’image ARM64. Les bêtas se téléchargent explicitement ; `jeego update` continue
-à suivre les releases normales.
+l’image ARM64. `jeego update` et le parcours web proposent la 0.2.0 ; les bêtas
+restent exclues de ce canal.
 
 ## Télécharger ou construire
 
@@ -169,13 +169,14 @@ pour ses anciens paquets ; cette adaptation de CI ne modifie aucun dépôt de l'
 Ces tests de conteneurs **ne qualifient pas un reboot matériel ou une VM complète**.
 Avant de déclarer le jalon entièrement qualifié, consigner les essais sur hôtes
 Debian réels, notamment reboot, disque plein et réseau local. La qualification
-de Docker, de l'image Jeedom, de l'USB et du Bluetooth appartient aux jalons
-suivants. Le statut « plateforme cible » signifie que le système correspond à
+de Docker et du déploiement Jeedom exercée en CI est détaillée dans le
+[guide 0.2](installation-0.2.md) ; l'image ARM64, l'USB et le Bluetooth restent
+à qualifier. Le statut « plateforme cible » signifie que le système correspond à
 la matrice prévue, sans promettre sa qualification complète.
 
 Le statut Docker est une observation en lecture seule via `/var/run/docker.sock`
 avec un délai de deux secondes. Une version accessible n'est pas déclarée
-compatible avec le futur déploiement avant sa qualification en 0.2.0.
+compatible avec l'installation sans les contrôles distincts de `install full`.
 
 Pour le développement, on peut utiliser des chemins distincts et un port non
 privilégié dans une configuration locale :
