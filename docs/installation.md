@@ -1,10 +1,10 @@
-# Jeego 0.1.2 — Installation et exploitation
+# Jeego — Installation et exploitation
 
-Cette première version de développement fournit le **gestionnaire autonome** :
-CLI, service systemd, interface web en français, configuration et diagnostics
-persistants, avec mise à jour du binaire Jeego depuis GitHub Releases. Elle ne
-déploie pas encore Jeedom. `install full` est prévu en 0.2.0,
-la supervision en 0.3.0, la maintenance en 0.4.0 et le reset en 0.5.0.
+Le service autonome, l’interface et la mise à jour CLI/web sont disponibles
+sur la série normale 0.1.x. Le développement 0.2 ajoute l’installation complète
+Docker/Jeedom : voir le [guide 0.2](installation-0.2.md), notamment la limite de
+l’image ARM64. Les bêtas se téléchargent explicitement ; `jeego update` continue
+à suivre les releases normales.
 
 ## Télécharger ou construire
 
@@ -100,6 +100,9 @@ un Docker absent n'est pas un échec du gestionnaire.
 | `/etc/jeego/config.json.last-good` | Dernière configuration ayant permis une écoute valide. |
 | `/etc/jeego/github-token` | Token facultatif pour un dépôt privé, fichier protégé en 0600. |
 | `/var/lib/jeego/self-update-worker.json` | État durable de la mise à jour lancée depuis le web. |
+| `/etc/jeego/jeedom.json` | Configuration du déploiement Docker/Jeedom (0.2). |
+| `/etc/jeego/registry-auth.json` | Identifiants facultatifs du registre, fichier privé 0600 (0.2). |
+| `/var/lib/jeego/deployment.json` | Plan et identité du déploiement, écrit atomiquement (0.2). |
 | `/var/lib/jeego/tasks/*.json` | Historique durable des opérations, permissions 0600. |
 | `/run/jeego/` | Verrous interprocessus et socket de contrôle privé. |
 

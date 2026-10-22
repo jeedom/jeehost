@@ -1,12 +1,12 @@
 # Jeego — Planning des versions
 
-Version du document : **1.2** — 22 octobre 2026.
+Version du document : **1.3** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
 Le socle du jalon `0.1.0` est implémenté ; sa qualification sur hôtes réels reste
 à terminer. Le complément `0.1.1` ajoute la distribution et la mise à jour de
-Jeego ; `0.1.2` ajoute le parcours web. Les jalons à partir de `0.2.0` restent à développer.
+Jeego ; `0.1.2` ajoute le parcours web. Le jalon `0.2.0` est en développement avec `0.2.0-beta.1` ; les suivants restent à développer.
 
 ## 1. Ordre de livraison
 
@@ -19,7 +19,7 @@ notamment pour Debian 11 et arm64.
 | 1 | `0.1.0` | Binaire, service, configuration et interface autonome. | Aucune. | Implémenté — qualification sur hôtes réels à compléter |
 | 1 bis | `0.1.1` | Releases GitHub et commande de mise à jour de Jeego. | `0.1.0`. | Implémenté — publication conditionnée à la CI |
 | 1 ter | `0.1.2` | Mise à jour depuis le web, suivi et reconnexion. | `0.1.1`. | Implémenté — publication conditionnée à la CI |
-| 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | À faire |
+| 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | En développement — bêta 1, image ARM64 et qualification matérielle en attente |
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | À faire |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | À faire |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | À faire |
@@ -84,6 +84,12 @@ et `SEC-01`. Recette principale : `REC-02`, `REC-05`, partie de `REC-18`.
   conteneurs Debian/systemd ; bootstrap depuis 0.1.1 par `sudo jeego update`.
 
 ### 0.2.0 — Installation complète et déploiement
+
+Développement commencé le **22 octobre 2026**, première préversion
+`0.2.0-beta.1`. CLI/web, préparation Docker, déploiement épinglé et reprise sont
+implémentés ; voir le [guide 0.2](installation-0.2.md). L'image publique 4.6.2
+ne publie pas encore ARM64. La bêta ne clôt donc pas le jalon : image ARM64,
+matériel et hôtes réels restent à qualifier avant la stable.
 
 **Livrables**
 

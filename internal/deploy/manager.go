@@ -1,0 +1,431 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/provision"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+type Engine interface {
+	Negotiate(context.Context) (docker.Version, error)
+	Info(context.Context) (docker.Info, error)
+	Resolve(context.Context, string) (docker.Distribution, error)
+	Pull(context.Context, string, string) error
+	InspectImage(context.Context, string) (docker.Image, error)
+	Volume(context.Context, string) (docker.Volume, error)
+	CreateVolume(context.Context, string, map[string]string) error
+	Container(context.Context, string) (docker.Container, error)
+	Containers(context.Context) ([]docker.Container, error)
+	CreateContainer(context.Context, string, docker.Create) (string, error)
+	Start(context.Context, string) error
+	Close()
+}
+type Manager struct {
+	Tasks                                 *tasks.Manager
+	SettingsPath, StatePath, Reason, Arch string
+	Engine                                func() (Engine, error)
+	EnsureDocker                          func(context.Context, func(string) error) error
+	CheckSpace                            func(string) error
+	CheckPort                             func() error
+	ExtraBinds                            []string
+	PollInterval                          time.Duration
+}
+
+func New(m *tasks.Manager, reason string) *Manager {
+	binds := []string{"/dev:/dev:rw"}
+	if _, e := os.Stat("/run/udev"); e == nil {
+		binds = append(binds, "/run/udev:/run/udev:ro")
+	}
+	return &Manager{Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+		Engine: func() (Engine, error) {
+			auth, e := RegistryAuth(RegistryAuthPath)
+			if e != nil {
+				return nil, e
+			}
+			c := docker.New("/var/run/docker.sock")
+			c.Auth = auth
+			return c, nil
+		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second}
+}
+func checkSpace(path string) error {
+	var s syscall.Statfs_t
+	if e := syscall.Statfs(path, &s); e != nil {
+		return e
+	}
+	if s.Bavail*uint64(s.Bsize) < 5<<30 {
+		return errors.New("au moins 5 Gio disponibles requis pour le premier déploiement")
+	}
+	return nil
+}
+func checkPort() error {
+	l, e := net.Listen("tcp", ":80")
+	if e != nil {
+		return errors.New("port HTTP 80 déjà occupé ; aucun service existant n'est arrêté")
+	}
+	return l.Close()
+}
+func (m *Manager) Run(ctx context.Context, requested *Settings) (tasks.Task, error) {
+	if e := m.Tasks.Recover(); e != nil {
+		return tasks.Task{}, e
+	}
+	return m.Tasks.Run(ctx, "install-full", m.Work(requested))
+}
+func (m *Manager) Work(requested *Settings) tasks.Work {
+	return func(ctx context.Context, p *tasks.Progress) error {
+		if m.Reason != "" {
+			return errors.New(m.Reason)
+		}
+		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		defer cancel()
+		settings, e := LoadSettings(m.SettingsPath)
+		if e != nil {
+			return fmt.Errorf("configuration Jeedom conservée : %w", e)
+		}
+		if requested != nil {
+			settings = *requested
+		}
+		if e = settings.Validate(); e != nil {
+			return e
+		}
+		state, e := LoadState(m.StatePath)
+		fresh := errors.Is(e, os.ErrNotExist)
+		if e != nil && !fresh {
+			return e
+		}
+		if !fresh && (state.Settings.Image != settings.Image || state.Settings.Timezone != settings.Timezone || state.Settings.SchemaVersion != settings.SchemaVersion) {
+			return errors.New("configuration différente de l'installation enregistrée ; install full ne remplace pas une image ou un fuseau existant")
+		}
+		if !fresh {
+			state.Settings.HealthTimeout = settings.HealthTimeout
+		}
+		if e = p.Step("Contrôle de l'hôte et du moteur Docker local"); e != nil {
+			return e
+		}
+		if e = m.EnsureDocker(ctx, p.Step); e != nil {
+			return e
+		}
+		engine, e := m.Engine()
+		if e != nil {
+			return e
+		}
+		defer engine.Close()
+		version, e := engine.Negotiate(ctx)
+		if e != nil {
+			return e
+		}
+		if e = p.Step("Docker " + version.Version + " ; API négociée"); e != nil {
+			return e
+		}
+		info, e := engine.Info(ctx)
+		if e != nil {
+			return e
+		}
+		if version.Arch != m.Arch {
+			return errors.New("architecture du moteur différente de l’hôte Jeego")
+		}
+		if info.OSType != "linux" {
+			return errors.New("moteur Docker Linux requis")
+		}
+		for _, option := range info.SecurityOptions {
+			if strings.Contains(option, "rootless") {
+				return errors.New("Docker rootless ne permet pas le contrat matériel prévu")
+			}
+		}
+		// A foreign resource with the reserved name blocks even the first pull.
+		container, containerErr := engine.Container(ctx, ContainerName)
+		if containerErr != nil && !errors.Is(containerErr, docker.ErrNotFound) {
+			return containerErr
+		}
+		if containerErr == nil && (fresh || !owned(container.Config.Labels, state.ID, "jeedom")) {
+			return conflict("conteneur", ContainerName)
+		}
+		for _, name := range []string{HTMLVolume, SQLVolume} {
+			v, e := engine.Volume(ctx, name)
+			if e != nil && !errors.Is(e, docker.ErrNotFound) {
+				return e
+			}
+			if e == nil && (fresh || !owned(v.Labels, state.ID, volumeRole(name))) {
+				return conflict("volume", name)
+			}
+		}
+		if fresh {
+			if e = m.CheckPort(); e != nil {
+				return e
+			}
+			if e = m.CheckSpace(info.DockerRootDir); e != nil {
+				return e
+			}
+			if e = p.Step("Résolution du manifeste pour linux/" + m.Arch); e != nil {
+				return e
+			}
+			manifest, e := engine.Resolve(ctx, settings.Image)
+			if e != nil {
+				return e
+			}
+			supported := false
+			for _, platform := range manifest.Platforms {
+				if platform.OS == "linux" && platform.Architecture == m.Arch {
+					supported = true
+				}
+			}
+			if !supported {
+				return fmt.Errorf("l'image %s ne publie pas linux/%s ; aucun volume Jeedom créé", settings.Image, m.Arch)
+			}
+			if !digestPattern.MatchString(manifest.Descriptor.Digest) {
+				return errors.New("digest de manifeste Docker invalide")
+			}
+			id, e := newID()
+			if e != nil {
+				return e
+			}
+			state = State{SchemaVersion: 1, ID: id, Settings: settings, Phase: "planned", PinnedImage: Repository(settings.Image) + "@" + manifest.Descriptor.Digest, Mode: "auto", Desired: "running"}
+			if e = atomicfile.WriteJSON(m.SettingsPath, settings); e != nil {
+				return e
+			}
+			if e = SaveState(m.StatePath, state); e != nil {
+				return e
+			}
+		}
+		image, e := engine.InspectImage(ctx, state.PinnedImage)
+		if errors.Is(e, docker.ErrNotFound) {
+			if state.Phase != "planned" {
+				return errors.New("image locale déployée manquante ; restauration explicite nécessaire")
+			}
+			if e = m.CheckSpace(info.DockerRootDir); e != nil {
+				return e
+			}
+			if e = p.Step("Téléchargement de l'image épinglée " + state.PinnedImage); e != nil {
+				return e
+			}
+			if e = engine.Pull(ctx, state.PinnedImage, m.Arch); e != nil {
+				return e
+			}
+			image, e = engine.InspectImage(ctx, state.PinnedImage)
+		}
+		if e != nil {
+			return e
+		}
+		if image.Os != "linux" || image.Architecture != m.Arch || !digestPattern.MatchString(image.ID) {
+			return errors.New("image locale incompatible avec la plateforme")
+		}
+		if len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+			return errors.New("l'image doit fournir un véritable HEALTHCHECK Jeedom")
+		}
+		if state.ImageID != "" && state.ImageID != image.ID {
+			return errors.New("identité de l'image locale différente du plan")
+		}
+		state.ImageID = image.ID
+		if e = SaveState(m.StatePath, state); e != nil {
+			return e
+		}
+		if e = p.Step("Vérification des deux volumes persistants et de leur propriétaire"); e != nil {
+			return e
+		}
+		for _, name := range []string{HTMLVolume, SQLVolume} {
+			volume, e := engine.Volume(ctx, name)
+			if errors.Is(e, docker.ErrNotFound) {
+				if state.Phase != "planned" {
+					return fmt.Errorf("volume %s manquant après préparation ; restaurez les données avant de continuer", name)
+				}
+				if e = engine.CreateVolume(ctx, name, labels(state.ID, volumeRole(name))); e != nil {
+					return e
+				}
+				volume, e = engine.Volume(ctx, name)
+			}
+			if e != nil {
+				return e
+			}
+			if !owned(volume.Labels, state.ID, volumeRole(name)) || volume.Driver != "local" || len(volume.Options) != 0 {
+				return conflict("volume", name)
+			}
+		}
+		// Refuse any other container, including a stopped one, referencing our SQL/HTML.
+		all, e := engine.Containers(ctx)
+		if e != nil {
+			return e
+		}
+		for _, other := range all {
+			if other.ID == container.ID && containerErr == nil {
+				continue
+			}
+			for _, mount := range other.Mounts {
+				if mount.Name == HTMLVolume || mount.Name == SQLVolume {
+					return errors.New("volumes Jeego déjà référencés par un autre conteneur ; démarrage refusé")
+				}
+			}
+		}
+		if state.Phase == "planned" {
+			state.Phase = "volumes-ready"
+			if e = SaveState(m.StatePath, state); e != nil {
+				return e
+			}
+		}
+		if errors.Is(containerErr, docker.ErrNotFound) {
+			if state.ContainerID != "" {
+				return errors.New("conteneur enregistré manquant ; aucune recréation automatique en 0.2")
+			}
+			if e = p.Step("Création du conteneur Jeedom avec réseau host et stockages persistants"); e != nil {
+				return e
+			}
+			id, e := engine.CreateContainer(ctx, ContainerName, m.spec(state))
+			if e != nil {
+				return e
+			}
+			if id == "" {
+				return errors.New("identifiant du conteneur créé absent")
+			}
+			container, e = engine.Container(ctx, ContainerName)
+			if e != nil {
+				return e
+			}
+			if container.ID != id {
+				return errors.New("identité du conteneur créé incohérente")
+			}
+		}
+		if e = m.validateContainer(container, state); e != nil {
+			return e
+		}
+		state.ContainerID = container.ID
+		if state.Phase != "ready" {
+			state.Phase = "created"
+		}
+		if e = SaveState(m.StatePath, state); e != nil {
+			return e
+		}
+		if state.Desired == "stopped" || state.Mode == "maintenance" {
+			return p.Step("Installation retrouvée ; état souhaité et mode conservés sans démarrage")
+		}
+		if !container.State.Running {
+			if e = m.CheckPort(); e != nil {
+				return e
+			}
+			if e = p.Step("Démarrage de Jeedom ; attente de l'initialisation HTML et MariaDB"); e != nil {
+				return e
+			}
+			if e = engine.Start(ctx, container.ID); e != nil {
+				return e
+			}
+		}
+		healthCtx, healthCancel := context.WithTimeout(ctx, time.Duration(settings.HealthTimeout)*time.Second)
+		defer healthCancel()
+		if e = p.Step("Attente du contrôle de santé Jeedom (délai maximal " + fmt.Sprint(settings.HealthTimeout) + " s)"); e != nil {
+			return e
+		}
+		for {
+			current, e := engine.Container(healthCtx, ContainerName)
+			if e != nil {
+				return e
+			}
+			if e = m.validateContainer(current, state); e != nil {
+				return e
+			}
+			if !current.State.Running {
+				return errors.New("Jeedom s'est arrêté pendant l'initialisation ; données conservées, consultez docker logs " + ContainerName)
+			}
+			switch current.State.Health.Status {
+			case "healthy":
+				now := time.Now().UTC()
+				if state.InstalledAt == nil {
+					state.InstalledAt = &now
+				}
+				state.Phase = "ready"
+				if e = SaveState(m.StatePath, state); e != nil {
+					return e
+				}
+				return p.Step("Jeedom sain ; installation terminée, données et digest enregistrés")
+			case "unhealthy":
+				return errors.New("contrôle de santé Jeedom en échec ; données conservées, consultez docker logs " + ContainerName)
+			case "starting":
+			default:
+				return errors.New("état de santé Jeedom absent ou inconnu")
+			}
+			select {
+			case <-healthCtx.Done():
+				return errors.New("Jeedom n'est pas devenu sain dans le délai prévu ; données conservées, relancez l'installation après diagnostic")
+			case <-time.After(m.PollInterval):
+			}
+		}
+	}
+}
+func volumeRole(name string) string {
+	if name == HTMLVolume {
+		return "html"
+	}
+	return "mysql"
+}
+func (m *Manager) spec(s State) docker.Create {
+	var c docker.Create
+	c.Image = s.PinnedImage
+	c.Env = []string{"TZ=" + s.Settings.Timezone}
+	c.Labels = labels(s.ID, "jeedom")
+	c.StopTimeout = 90
+	c.HostConfig.NetworkMode = "host"
+	c.HostConfig.Privileged = true
+	c.HostConfig.Binds = m.ExtraBinds
+	c.HostConfig.RestartPolicy.Name = "unless-stopped"
+	c.HostConfig.LogConfig.Type = "json-file"
+	c.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
+	for _, v := range []struct{ name, target string }{{HTMLVolume, "/var/www/html"}, {SQLVolume, "/var/lib/mysql"}} {
+		mount := docker.VolumeMount{Type: "volume", Source: v.name, Target: v.target}
+		mount.VolumeOptions.NoCopy = true
+		c.HostConfig.Mounts = append(c.HostConfig.Mounts, mount)
+	}
+	return c
+}
+func (m *Manager) validateContainer(c docker.Container, s State) error {
+	if !owned(c.Config.Labels, s.ID, "jeedom") || c.Name != "/"+ContainerName || c.Image != s.ImageID || c.Config.Image != s.PinnedImage || (s.ContainerID != "" && c.ID != s.ContainerID) {
+		return conflict("conteneur", ContainerName)
+	}
+	h := c.HostConfig
+	if h.NetworkMode != "host" || !h.Privileged || h.RestartPolicy.Name != "unless-stopped" || h.LogConfig.Type != "json-file" || h.LogConfig.Config["max-size"] != "10m" || h.LogConfig.Config["max-file"] != "3" || c.Config.StopTimeout != 90 {
+		return conflict("configuration du conteneur", ContainerName)
+	}
+	tz := false
+	for _, env := range c.Config.Env {
+		if strings.HasPrefix(env, "TZ=") {
+			tz = env == "TZ="+s.Settings.Timezone
+		}
+	}
+	if !tz {
+		return conflict("fuseau du conteneur", ContainerName)
+	}
+	found := map[string]bool{}
+	for _, mount := range c.Mounts {
+		if mount.Type == "volume" {
+			if !mount.RW || (mount.Name != HTMLVolume && mount.Name != SQLVolume) {
+				return conflict("stockage du conteneur", ContainerName)
+			}
+			target := "/var/lib/mysql"
+			if mount.Name == HTMLVolume {
+				target = "/var/www/html"
+			}
+			if mount.Destination != target {
+				return conflict("stockage du conteneur", ContainerName)
+			}
+			found[mount.Name] = true
+		}
+	}
+	if !found[HTMLVolume] || !found[SQLVolume] {
+		return conflict("stockage du conteneur", ContainerName)
+	}
+	actual, expected := slices.Clone(h.Binds), slices.Clone(m.ExtraBinds)
+	slices.Sort(actual)
+	slices.Sort(expected)
+	if !slices.Equal(actual, expected) {
+		return conflict("accès aux périphériques du conteneur", ContainerName)
+	}
+	return nil
+}

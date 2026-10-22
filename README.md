@@ -14,14 +14,15 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**État du dépôt : série de développement `0.1.x`.** Le gestionnaire
-autonome, le service systemd, la configuration, l'interface et les diagnostics
-sont disponibles, ainsi que la distribution et la mise à jour de Jeego via GitHub
-Releases depuis `0.1.1` et depuis l’interface web en `0.1.2`. L'installation Docker/Jeedom commence au jalon `0.2.0`.
-`install full` et les commandes de gestion de Jeedom ne sont donc pas encore
-disponibles ; elles renvoient une erreur explicite.
+**État du dépôt : développement `0.2.0-beta.1`.** Le socle autonome et les
+mises à jour CLI/web sont disponibles depuis 0.1.x. Le jalon 0.2 ajoute
+l’installation Docker/Jeedom par `install full` et depuis le web.
+L’image par défaut `ghcr.io/jeedom/core:4.6.2` est actuellement publiée seulement
+en amd64 ; le déploiement ARM64 est bloqué proprement en attendant cette image.
+La supervision avancée, la maintenance et le reset restent aux jalons suivants.
+Voir le [guide de développement 0.2](docs/installation-0.2.md) avant un essai.
 
-## Essayer la première version
+## Essayer Jeego
 
 Les [Releases](https://github.com/jeedom/jeego/releases/latest) fournissent les
 archives Linux **amd64 (x64)** et **arm64**, avec le fichier `SHA256SUMS`.
@@ -34,6 +35,11 @@ sudo jeego status
 sudo jeego update
 ```
 
+Pour tester la bêta, la télécharger explicitement dans les
+[Releases](https://github.com/jeedom/jeego/releases), puis lancer
+`sudo ./jeego install full`. La commande `jeego update` reste sur les releases
+normales et ne sélectionne pas les préversions.
+
 Ouvrir `http://IP-DE-LA-MACHINE:81`. À partir de `0.1.2`, la section **Mise à jour
 de Jeego** permet de vérifier puis d’installer une nouvelle version, avec suivi
 et reconnexion automatique après redémarrage.
@@ -45,7 +51,8 @@ release après validation de `main` quand le fichier `VERSION` est incrémenté.
 
 ## Documentation
 
-- [Installation, exploitation et mise à jour](docs/installation.md).
+- [Installation complète — développement 0.2](docs/installation-0.2.md).
+- [Service, exploitation et mise à jour](docs/installation.md).
 - [Cahier des charges](docs/cahier-des-charges.md) : périmètre, comportements,
   architecture et critères de recette de la V1.
 - [Planning des versions](docs/planning-versions.md) : livraisons de `0.1.0`

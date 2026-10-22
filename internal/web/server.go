@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -38,15 +39,17 @@ type Status struct {
 	Warnings     []string         `json:"warnings"`
 	Jeedom       string           `json:"jeedom"`
 	Tasks        []tasks.Task     `json:"tasks"`
+	Installation deploy.Report    `json:"installation"`
 	SelfUpdate   update.WebStatus `json:"self_update"`
 }
 
 type Options struct {
-	Context    context.Context
-	Snapshot   func() Status
-	Tasks      *tasks.Manager
-	Diagnostic tasks.Work
-	Updates    UpdateActions
+	Context      context.Context
+	Snapshot     func() Status
+	Tasks        *tasks.Manager
+	Diagnostic   tasks.Work
+	Updates      UpdateActions
+	Installation *deploy.Manager
 }
 
 type UpdateActions interface {
@@ -81,6 +84,7 @@ func New(options Options) (http.Handler, error) {
 		reply(w, 200, items)
 	})
 	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
+	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
 	mux.HandleFunc("POST /api/v1/update", a.startUpdate)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })
@@ -241,6 +245,37 @@ func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/api/v1/status")
 	reply(w, 202, request)
+}
+
+func (a *API) installFull(w http.ResponseWriter, r *http.Request) {
+	if a.options.Installation == nil {
+		fail(w, 409, "Installation complète indisponible")
+		return
+	}
+	snapshot := a.options.Snapshot()
+	if snapshot.Observation || !snapshot.Installation.Enabled {
+		fail(w, 409, "Installation indisponible : "+snapshot.Installation.Reason)
+		return
+	}
+	var body struct{}
+	if !readBody(w, r, &body) {
+		return
+	}
+	// A detached updater may be starting before it obtains the shared task lock.
+	if a.options.Updates != nil {
+		u := a.options.Updates.Status()
+		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+			fail(w, 409, lock.ErrBusy.Error())
+			return
+		}
+	}
+	task, err := a.options.Tasks.Start(a.options.Context, "install-full", a.options.Installation.Work(nil))
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	w.Header().Set("Location", "/api/v1/tasks")
+	reply(w, 202, task)
 }
 
 func (a *API) diagnostic(w http.ResponseWriter, r *http.Request) {

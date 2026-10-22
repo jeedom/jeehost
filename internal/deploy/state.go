@@ -1,0 +1,153 @@
+// Package deploy owns the installation of one local Jeedom instance.
+package deploy
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+)
+
+const SettingsPath = "/etc/jeego/jeedom.json"
+const RegistryAuthPath = "/etc/jeego/registry-auth.json"
+const ContainerName = "jeego-jeedom"
+const HTMLVolume = "jeego-jeedom-html"
+const SQLVolume = "jeego-jeedom-mysql"
+const DefaultImage = "ghcr.io/jeedom/core:4.6.2"
+
+var digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+var referencePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?/[a-z0-9][a-z0-9/_.-]*(?::[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$`)
+
+type Settings struct {
+	SchemaVersion int    `json:"schema_version"`
+	Image         string `json:"image"`
+	Timezone      string `json:"timezone"`
+	HealthTimeout int    `json:"health_timeout_seconds"`
+}
+
+func DefaultSettings() Settings {
+	tz := "UTC"
+	if b, e := os.ReadFile("/etc/timezone"); e == nil {
+		tz = strings.TrimSpace(string(b))
+	} else if path, e := filepath.EvalSymlinks("/etc/localtime"); e == nil {
+		if _, v, ok := strings.Cut(path, "/zoneinfo/"); ok {
+			tz = v
+		}
+	}
+	if _, e := time.LoadLocation(tz); e != nil {
+		tz = "UTC"
+	}
+	return Settings{1, DefaultImage, tz, 600}
+}
+func (s Settings) Validate() error {
+	if s.SchemaVersion != 1 || !referencePattern.MatchString(s.Image) || strings.Contains(s.Image, "..") || len(s.Image) > 512 {
+		return errors.New("image invalide : référence explicite registre/dépôt:tag ou @sha256 requise")
+	}
+	if s.Timezone == "" || strings.Contains(s.Timezone, "..") || strings.HasPrefix(s.Timezone, "/") {
+		return errors.New("fuseau horaire invalide")
+	}
+	if _, e := time.LoadLocation(s.Timezone); e != nil {
+		return errors.New("fuseau horaire IANA inconnu")
+	}
+	if s.HealthTimeout < 30 || s.HealthTimeout > 1800 {
+		return errors.New("délai de santé attendu entre 30 et 1800 secondes")
+	}
+	return nil
+}
+func LoadSettings(path string) (Settings, error) {
+	var s Settings
+	e := atomicfile.ReadJSON(path, &s)
+	if errors.Is(e, os.ErrNotExist) {
+		s = DefaultSettings()
+		e = nil
+	}
+	if e != nil {
+		return s, e
+	}
+	return s, s.Validate()
+}
+func Repository(ref string) string {
+	if p, _, ok := strings.Cut(ref, "@"); ok {
+		return p
+	}
+	i := strings.LastIndex(ref, ":")
+	if i > strings.LastIndex(ref, "/") {
+		return ref[:i]
+	}
+	return ref
+}
+
+type State struct {
+	SchemaVersion int        `json:"schema_version"`
+	ID            string     `json:"id"`
+	Settings      Settings   `json:"settings"`
+	Phase         string     `json:"phase"`
+	PinnedImage   string     `json:"pinned_image"`
+	ImageID       string     `json:"image_id,omitempty"`
+	ContainerID   string     `json:"container_id,omitempty"`
+	Mode          string     `json:"mode"`
+	Desired       string     `json:"desired"`
+	InstalledAt   *time.Time `json:"installed_at,omitempty"`
+}
+
+func (s State) Validate() error {
+	id, e := hex.DecodeString(s.ID)
+	if e != nil || len(id) != 16 || s.SchemaVersion != 1 || s.Settings.Validate() != nil {
+		return errors.New("état d'installation invalide ; fichier conservé")
+	}
+	validPhase := s.Phase == "planned" || s.Phase == "volumes-ready" || s.Phase == "created" || s.Phase == "ready"
+	ref, d, ok := strings.Cut(s.PinnedImage, "@")
+	if !validPhase || !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) {
+		return errors.New("plan d'installation ou digest invalide ; fichier conservé")
+	}
+	if s.ImageID != "" && !digestPattern.MatchString(s.ImageID) {
+		return errors.New("identifiant d'image invalide")
+	}
+	if (s.Phase != "planned" && s.ImageID == "") || ((s.Phase == "created" || s.Phase == "ready") && !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s.ContainerID)) {
+		return errors.New("identifiants de déploiement incomplets")
+	}
+	if (s.Mode != "auto" && s.Mode != "manual" && s.Mode != "maintenance") || (s.Desired != "running" && s.Desired != "stopped") {
+		return errors.New("mode ou état souhaité invalide")
+	}
+	return nil
+}
+func LoadState(path string) (State, error) {
+	var s State
+	e := atomicfile.ReadJSON(path, &s)
+	if e != nil {
+		return s, e
+	}
+	return s, s.Validate()
+}
+func SaveState(path string, s State) error {
+	if e := s.Validate(); e != nil {
+		return e
+	}
+	return atomicfile.WriteJSON(path, s)
+}
+func newID() (string, error) {
+	b := make([]byte, 16)
+	_, e := rand.Read(b)
+	return hex.EncodeToString(b), e
+}
+func labels(id, role string) map[string]string {
+	return map[string]string{"io.jeego.managed": "true", "io.jeego.instance": id, "io.jeego.role": role}
+}
+func owned(actual map[string]string, id, role string) bool {
+	for k, v := range labels(id, role) {
+		if actual[k] != v {
+			return false
+		}
+	}
+	return true
+}
+func conflict(kind, name string) error {
+	return fmt.Errorf("%s %s étranger ou modifié ; aucune adoption, suppression ou réinitialisation automatique", kind, name)
+}

@@ -80,10 +80,13 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p /tmp/jeego-update-fixtures
-          cp "dist/jeego_linux_${ARCH}.tar.gz" /tmp/jeego-update-fixtures/jeego-new.tar.gz
+          mkdir -p /tmp/jeego-update-new
+          CGO_ENABLED=0 go build -ldflags '-X github.com/jeedom/jeego/internal/buildinfo.Version=98.0.0' -o /tmp/jeego-update-new/jeego ./cmd/jeego
+          tar -czf /tmp/jeego-update-fixtures/jeego-new.tar.gz -C /tmp/jeego-update-new jeego
           CGO_ENABLED=0 go build -ldflags '-X github.com/jeedom/jeego/internal/buildinfo.Version=0.1.0' -o /tmp/jeego-update-fixtures/jeego-old ./cmd/jeego
           CGO_ENABLED=0 go build -o /tmp/jeego-update-fixtures/jeego-broken .github/tests/jeego-broken.go
           CGO_ENABLED=0 go test -c -o /tmp/jeego-update-fixtures/update-tests ./internal/update
+          CGO_ENABLED=0 go test -c -o /tmp/jeego-update-fixtures/deploy-tests ./internal/deploy
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jeego-linux-${{ matrix.arch }}
@@ -98,10 +101,10 @@ jobs:
           retention-days: 3
 
   debian-systemd:
-    name: Debian ${{ matrix.debian }} / ${{ matrix.arch }} / systemd
+    name: Debian ${{ matrix.debian }} / ${{ matrix.arch }} / systemd + Docker
     needs: checks-build
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -124,24 +127,31 @@ jobs:
         with:
           name: jeego-update-tests-${{ matrix.arch }}
           path: /tmp/jeego-update-fixtures
-      - name: Systemd smoke tests without Docker Engine inside the guest
+      - name: Service, Docker provisioning and Jeedom deployment
         env:
           DEBIAN_VERSION: ${{ matrix.debian }}
           ARCH: ${{ matrix.arch }}
         run: |
           docker build --build-arg DEBIAN_VERSION="$DEBIAN_VERSION" -t jeego-systemd .github/tests
+          docker build -t jeego-deploy-fixture:ci .github/tests/jeedom-fixture
+          mkdir -p /tmp/jeego-deploy-fixtures
+          docker save -o /tmp/jeego-deploy-fixtures/fixture.tar jeego-deploy-fixture:ci
           mkdir -p /tmp/jeego-smoke
           tar -xzf "dist/jeego_linux_${ARCH}.tar.gz" -C /tmp/jeego-smoke
           docker run -d --name jeego-systemd --privileged --cgroupns=private \
             --tmpfs /run --tmpfs /run/lock jeego-systemd
-          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service -u jeego-self-update.service --no-pager -n 160 || true; docker rm -f jeego-systemd' EXIT
+          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service -u jeego-self-update.service -u docker.service -u containerd.service --no-pager -n 160 || true; docker rm -f jeego-systemd' EXIT
           docker cp /tmp/jeego-smoke/jeego jeego-systemd:/opt/jeego
           docker cp .github/tests/systemd-smoke.sh jeego-systemd:/opt/systemd-smoke.sh
           docker exec jeego-systemd bash /opt/systemd-smoke.sh
           docker cp /tmp/jeego-update-fixtures jeego-systemd:/opt/jeego-update-fixtures
-          docker exec jeego-systemd chmod +x /opt/jeego-update-fixtures/jeego-old /opt/jeego-update-fixtures/jeego-broken /opt/jeego-update-fixtures/update-tests
+          docker exec jeego-systemd chmod +x /opt/jeego-update-fixtures/jeego-old /opt/jeego-update-fixtures/jeego-broken /opt/jeego-update-fixtures/update-tests /opt/jeego-update-fixtures/deploy-tests
+          docker cp /tmp/jeego-deploy-fixtures jeego-systemd:/opt/jeego-deploy-fixtures
+          docker exec jeego-systemd sh -c 'mkdir -p /etc/docker; printf "%s\n" '\''{"storage-driver":"vfs","features":{"containerd-snapshotter":false}}'\'' > /etc/docker/daemon.json'
+          docker exec -e JEEGO_SYSTEMD_DEPLOY_TEST=1 -e JEEGO_DEPLOY_FIXTURES=/opt/jeego-deploy-fixtures jeego-systemd \
+            /opt/jeego-update-fixtures/deploy-tests -test.run '^TestSystemdFullInstall$' -test.v -test.timeout 20m
           docker exec -e JEEGO_SYSTEMD_UPDATE_TEST=1 -e JEEGO_UPDATE_FIXTURES=/opt/jeego-update-fixtures \
-            -e JEEGO_EXPECTED_VERSION="$(cat VERSION)" jeego-systemd \
+            -e JEEGO_EXPECTED_VERSION=98.0.0 jeego-systemd \
             /opt/jeego-update-fixtures/update-tests -test.run '^TestSystemdSelfUpdate$' -test.v -test.timeout 180s
 
   release:

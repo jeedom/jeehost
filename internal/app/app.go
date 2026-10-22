@@ -16,6 +16,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/buildinfo"
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/service"
@@ -83,7 +84,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	serviceCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var mu sync.RWMutex
-	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Gestion de l'instance prévue en 0.2.0"}
+	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Installation Docker/Jeedom disponible ; supervision prévue en 0.3.0"}
 	snapshot := func() web.Status { mu.RLock(); defer mu.RUnlock(); return status }
 	reason := ""
 	if paths != DefaultPaths() {
@@ -96,7 +97,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		reason = "systemd-run est nécessaire pour la mise à jour web."
 	}
 	updates := update.NewWebController(m, reason)
-	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates})
+	installationReason := reason
+	if loaded.Config.Web.Port == 80 {
+		installationReason = "Jeego utilise le port 80 réservé à Jeedom ; configurez un autre port pour Jeego."
+	}
+	installation := deploy.New(m, installationReason)
+	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation})
 	if err != nil {
 		return err
 	}
@@ -162,7 +168,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 	observe := func(ctx context.Context) error {
 		h := host.Inspect(ctx, paths.StateDir)
+		deployment := installation.Observe(ctx)
 		mu.Lock()
+		status.Installation = deployment
 		status.Host = h
 		mu.Unlock()
 		return ctx.Err()

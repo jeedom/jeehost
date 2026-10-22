@@ -1,0 +1,301 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+var testDigest = "sha256:" + strings.Repeat("a", 64)
+var testImageID = "sha256:" + strings.Repeat("b", 64)
+
+type fakeEngine struct {
+	arch                                 string
+	volumes                              map[string]docker.Volume
+	container                            *docker.Container
+	others                               []docker.Container
+	resolveCalls, pulls, creates, starts int
+	pulled, badHealth, unhealthy         bool
+	pullErr, inspectErr                  error
+}
+
+func (f *fakeEngine) Close() {}
+func (f *fakeEngine) Negotiate(context.Context) (docker.Version, error) {
+	return docker.Version{Version: "29.8.2", Os: "linux", Arch: "amd64", APIVersion: "1.55"}, nil
+}
+func (f *fakeEngine) Info(context.Context) (docker.Info, error) {
+	return docker.Info{OSType: "linux", DockerRootDir: "/var/lib/docker"}, nil
+}
+func (f *fakeEngine) Resolve(context.Context, string) (docker.Distribution, error) {
+	f.resolveCalls++
+	var d docker.Distribution
+	d.Descriptor.Digest = testDigest
+	d.Platforms = []docker.Platform{{OS: "linux", Architecture: f.arch}}
+	return d, nil
+}
+func (f *fakeEngine) Pull(context.Context, string, string) error {
+	f.pulls++
+	if f.pullErr != nil {
+		return f.pullErr
+	}
+	f.pulled = true
+	return nil
+}
+func (f *fakeEngine) InspectImage(context.Context, string) (docker.Image, error) {
+	var d docker.Image
+	if !f.pulled {
+		return d, docker.ErrNotFound
+	}
+	d.ID = testImageID
+	d.Os = "linux"
+	d.Architecture = "amd64"
+	if !f.badHealth {
+		d.Config.Healthcheck.Test = []string{"CMD", "/usr/local/bin/jeedom-healthcheck"}
+	}
+	return d, nil
+}
+func (f *fakeEngine) Volume(ctx context.Context, name string) (docker.Volume, error) {
+	v, ok := f.volumes[name]
+	if !ok {
+		return v, docker.ErrNotFound
+	}
+	return v, nil
+}
+func (f *fakeEngine) CreateVolume(ctx context.Context, name string, labels map[string]string) error {
+	f.volumes[name] = docker.Volume{Name: name, Driver: "local", Labels: labels}
+	return nil
+}
+func (f *fakeEngine) Container(context.Context, string) (docker.Container, error) {
+	if f.inspectErr != nil {
+		return docker.Container{}, f.inspectErr
+	}
+	if f.container == nil {
+		return docker.Container{}, docker.ErrNotFound
+	}
+	return *f.container, nil
+}
+func (f *fakeEngine) Containers(context.Context) ([]docker.Container, error) {
+	r := append([]docker.Container{}, f.others...)
+	if f.container != nil {
+		r = append(r, *f.container)
+	}
+	return r, nil
+}
+func (f *fakeEngine) CreateContainer(ctx context.Context, name string, c docker.Create) (string, error) {
+	f.creates++
+	d := docker.Container{ID: strings.Repeat("c", 64), Name: "/" + name, Image: testImageID, Config: c.ContainerConfig, HostConfig: c.HostConfig}
+	for _, v := range c.HostConfig.Mounts {
+		d.Mounts = append(d.Mounts, docker.Mount{Type: "volume", Name: v.Source, Destination: v.Target, RW: true})
+	}
+	f.container = &d
+	return d.ID, nil
+}
+func (f *fakeEngine) Start(context.Context, string) error {
+	f.starts++
+	f.container.State.Running = true
+	f.container.State.Status = "running"
+	f.container.State.Health.Status = "healthy"
+	if f.unhealthy {
+		f.container.State.Health.Status = "unhealthy"
+	}
+	return nil
+}
+func fixture(t *testing.T) (*Manager, *fakeEngine) {
+	t.Helper()
+	root := t.TempDir()
+	m := New(tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run")), "")
+	f := &fakeEngine{arch: "amd64", volumes: map[string]docker.Volume{}}
+	m.Arch = "amd64"
+	m.SettingsPath = filepath.Join(root, "etc", "jeedom.json")
+	m.StatePath = filepath.Join(root, "state", "deployment.json")
+	m.Engine = func() (Engine, error) { return f, nil }
+	m.EnsureDocker = func(context.Context, func(string) error) error { return nil }
+	m.CheckSpace = func(string) error { return nil }
+	m.CheckPort = func() error { return nil }
+	m.ExtraBinds = []string{"/dev:/dev:rw"}
+	m.PollInterval = time.Millisecond
+	return m, f
+}
+func run(t *testing.T, m *Manager) {
+	t.Helper()
+	if _, e := m.Run(context.Background(), nil); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestInstallIsIdempotentAndUsesPinnedImage(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	state, e := LoadState(m.StatePath)
+	if e != nil || state.Phase != "ready" || state.InstalledAt == nil {
+		t.Fatal(state, e)
+	}
+	run(t, m)
+	if f.creates != 1 || f.starts != 1 || f.pulls != 1 || f.resolveCalls != 1 || len(f.volumes) != 2 {
+		t.Fatal(f)
+	}
+	if f.container.Config.Image != state.PinnedImage || f.container.HostConfig.RestartPolicy.Name != "unless-stopped" || f.container.Config.StopTimeout != 90 {
+		t.Fatal(f.container)
+	}
+	if report := m.Observe(context.Background()); report.Health != "healthy" || report.State.ID != state.ID {
+		t.Fatal(report)
+	}
+}
+func TestInterruptedPullResumesSamePlan(t *testing.T) {
+	m, f := fixture(t)
+	f.pullErr = errors.New("network down")
+	if _, e := m.Run(context.Background(), nil); e == nil {
+		t.Fatal("error hidden")
+	}
+	before, e := LoadState(m.StatePath)
+	if e != nil || before.Phase != "planned" || len(f.volumes) != 0 {
+		t.Fatal(before, e)
+	}
+	f.pullErr = nil
+	run(t, m)
+	after, _ := LoadState(m.StatePath)
+	if f.resolveCalls != 1 || after.ID != before.ID || after.PinnedImage != before.PinnedImage {
+		t.Fatal("plan changed on retry")
+	}
+}
+func TestForeignResourcesAndMissingPlatformDoNotCreateVolumes(t *testing.T) {
+	for _, scenario := range []string{"foreign-volume", "foreign-container", "missing-platform", "inspect-failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, f := fixture(t)
+			switch scenario {
+			case "foreign-volume":
+				f.volumes[HTMLVolume] = docker.Volume{Name: HTMLVolume}
+			case "foreign-container":
+				f.container = &docker.Container{ID: "foreign"}
+			case "missing-platform":
+				f.arch = "arm64"
+			case "inspect-failure":
+				f.inspectErr = errors.New("access denied")
+			}
+			if _, e := m.Run(context.Background(), nil); e == nil {
+				t.Fatal("unsafe install accepted")
+			}
+			if f.creates != 0 || f.pulls != 0 || f.starts != 0 {
+				t.Fatal(f)
+			}
+		})
+	}
+}
+func TestMissingStorageAndContainerAreNeverRecreatedAfterDeployment(t *testing.T) {
+	for _, scenario := range []string{"volume", "container", "changed-volume", "shared-volume", "changed-image", "bad-bind"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, f := fixture(t)
+			run(t, m)
+			initial := f.starts
+			switch scenario {
+			case "volume":
+				delete(f.volumes, SQLVolume)
+			case "container":
+				f.container = nil
+			case "changed-volume":
+				v := f.volumes[SQLVolume]
+				v.Options = map[string]string{"device": "/foreign"}
+				f.volumes[SQLVolume] = v
+			case "shared-volume":
+				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Type: "volume", Name: SQLVolume}}}}
+			case "changed-image":
+				f.container.Image = "sha256:" + strings.Repeat("d", 64)
+			case "bad-bind":
+				f.container.HostConfig.Binds = nil
+			}
+			if _, e := m.Run(context.Background(), nil); e == nil {
+				t.Fatal("unsafe resume accepted")
+			}
+			if f.creates != 1 || f.starts != initial {
+				t.Fatal("mutated deployment")
+			}
+		})
+	}
+}
+func TestHealthFailureAndConfigurationChangesPreserveResources(t *testing.T) {
+	m, f := fixture(t)
+	f.unhealthy = true
+	if _, e := m.Run(context.Background(), nil); e == nil {
+		t.Fatal("unhealthy accepted")
+	}
+	if len(f.volumes) != 2 || f.container == nil {
+		t.Fatal("data removed")
+	}
+	f.container.State.Health.Status = "healthy"
+	run(t, m)
+	changed := DefaultSettings()
+	changed.Image = "ghcr.io/jeedom/core:99.0.0"
+	if _, e := m.Run(context.Background(), &changed); e == nil {
+		t.Fatal("implicit update accepted")
+	}
+	f.container.State.Running = false
+	state, _ := LoadState(m.StatePath)
+	state.Desired = "stopped"
+	state.Mode = "manual"
+	if e := SaveState(m.StatePath, state); e != nil {
+		t.Fatal(e)
+	}
+	before := f.starts
+	run(t, m)
+	if f.starts != before {
+		t.Fatal("desired stop ignored")
+	}
+}
+func TestCorruptStateAndOperationLockBlockInstall(t *testing.T) {
+	m, f := fixture(t)
+	l, e := lock.Acquire(m.Tasks.LockPath)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = m.Run(context.Background(), nil); !errors.Is(e, lock.ErrBusy) {
+		t.Fatal(e)
+	}
+	l.Close()
+	if e = atomicfile.Write(m.StatePath, []byte("{broken"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = m.Run(context.Background(), nil); e == nil {
+		t.Fatal("corrupt state ignored")
+	}
+	if f.resolveCalls != 0 {
+		t.Fatal(f)
+	}
+	if m.Observe(context.Background()).Enabled {
+		t.Fatal("corrupt state enabled")
+	}
+	b, _ := os.ReadFile(m.StatePath)
+	if string(b) != "{broken" {
+		t.Fatal("state overwritten")
+	}
+}
+func TestSettingsAndRegistryCredentials(t *testing.T) {
+	s := DefaultSettings()
+	if e := s.Validate(); e != nil {
+		t.Fatal(e)
+	}
+	for _, ref := range []string{"latest", "https://ghcr.io/jeedom/core:4.6.2", "ghcr.io/jeedom/core", "ghcr.io/a:tag?secret", "x/y:tag\n"} {
+		s.Image = ref
+		if s.Validate() == nil {
+			t.Fatal(ref)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "auth")
+	if e := os.WriteFile(p, []byte(`{"username":"user","password":"secret","serveraddress":"ghcr.io"}`), 0644); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := RegistryAuth(p); e == nil {
+		t.Fatal("public credentials accepted")
+	}
+	os.Chmod(p, 0600)
+	if value, e := RegistryAuth(p); e != nil || value == "" {
+		t.Fatal(e)
+	}
+}

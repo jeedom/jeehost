@@ -7,12 +7,18 @@ const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE)
 let version = '0.1.1', state = 'idle', worker, offline = false, failCheck = false;
 let rootLoads = 0, installs = 0, checks = 0;
 const errors = [];
+let installationRunning = false, installationDone = false, fullInstalls = 0;
 const server = createServer(async (req, res) => {
   if (offline) { req.socket.destroy(); return; }
   const json = (data, code = 200) => {res.writeHead(code, {'Content-Type':'application/json', 'Cache-Control':'no-store'}); res.end(JSON.stringify(data));};
   if (req.method === 'POST') {
     let raw = ''; for await (const part of req) raw += part;
     if (req.headers['x-jeego-csrf'] !== 'csrf-' + version) {json({error:'Protection expirée'},403); return;}
+    if (req.url === '/api/v1/install/full') {
+      fullInstalls++; installationRunning = true;
+      setTimeout(() => {installationRunning = false; installationDone = true;},1500);
+      json({id:'install-task',status:'running'},202); return;
+    }
     if (req.url === '/api/v1/update/check') {
       checks++;
       if (failCheck) {json({error:'Accès GitHub refusé'},409); return;}
@@ -33,7 +39,8 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/v1/status') {
     json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
       host:{name:'jeego-local',docker:{state:'absent',detail:'Docker absent'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,checked_at:new Date().toISOString()},
-      tasks: worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
+      tasks: installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:'Initialisation de Jeedom',logs:[]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
+      installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},container_status:installationDone?'running':'not-installed',health:installationDone?'healthy':'',state:installationDone?{pinned_image:'ghcr.io/jeedom/core@sha256:1234'}:null},
       self_update:{enabled:true,state,result:{latest:'0.1.2',available:state==='available'},worker}}); return;
   }
   const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
@@ -69,6 +76,13 @@ try {
   await waitFor(() => !document.getElementById('update-error').hidden);
   assert.match(await page.textContent('#update-error'),/Accès GitHub refusé/);
   assert.equal(await page.isEnabled('#update-check'),true);
+  await page.click('#install-full');
+  await waitFor(() => document.getElementById('install-message').textContent.includes('Initialisation de Jeedom'));
+  assert.equal(await page.isEnabled('#update-check'),false,'installation blocks self-update');
+  await waitFor(() => !document.getElementById('jeedom-link').hidden);
+  assert.equal(fullInstalls,1);
+  assert.match(await page.textContent('#install-state'),/Jeedom disponible/);
+  assert.match(await page.getAttribute('#jeedom-link','href'),/^http:\/\/127\.0\.0\.1\/$/);
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'no horizontal overflow on mobile');
   await page.screenshot({path:'/tmp/jeego-ui/mobile.png',fullPage:true});

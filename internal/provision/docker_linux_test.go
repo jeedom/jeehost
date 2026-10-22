@@ -1,0 +1,125 @@
+package provision
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+)
+
+func setup(t *testing.T, release, packages string) (Installer, *[]string) {
+	t.Helper()
+	root := t.TempDir()
+	if e := atomicfile.Write(filepath.Join(root, "etc/os-release"), []byte("ID=debian\nVERSION_ID="+release+"\n"), 0644); e != nil {
+		t.Fatal(e)
+	}
+	connected := false
+	calls := []string{}
+	i := Installer{Root: root, FetchKey: func(context.Context) ([]byte, error) { return []byte("test-key"), nil }, Connect: func(context.Context) error {
+		if connected {
+			return nil
+		}
+		return errors.New("offline")
+	}}
+	i.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		switch name {
+		case "dpkg-query":
+			return []byte(packages), nil
+		case "gpg":
+			return []byte("fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:\n"), nil
+		case "systemctl":
+			connected = true
+		}
+		return nil, nil
+	}
+	return i, &calls
+}
+func TestInstallUsesCorrectSuiteAndPinnedVersionWithoutRemoval(t *testing.T) {
+	for _, release := range []string{"11", "12", "13"} {
+		t.Run(release, func(t *testing.T) {
+			i, calls := setup(t, release, "")
+			if e := i.Ensure(context.Background(), func(string) error { return nil }); e != nil {
+				t.Fatal(e)
+			}
+			suite, version, _ := EngineVersion(release)
+			b, e := os.ReadFile(i.path("/etc/apt/sources.list.d/jeego-docker.sources"))
+			if e != nil || !strings.Contains(string(b), "Suites: "+suite) {
+				t.Fatal(string(b), e)
+			}
+			joined := strings.Join(*calls, "\n")
+			if !strings.Contains(joined, "docker-ce="+version) || !strings.Contains(joined, "--no-remove") {
+				t.Fatal(joined)
+			}
+			for _, bad := range []string{"apt-get remove", "allow-downgrades", "get.docker.com"} {
+				if strings.Contains(joined, bad) {
+					t.Fatal(joined)
+				}
+			}
+		})
+	}
+}
+func TestExistingEngineIsReusedAndConflictingRuntimeIsPreserved(t *testing.T) {
+	i, calls := setup(t, "13", "")
+	i.Connect = func(context.Context) error { return nil }
+	if e := i.Ensure(context.Background(), func(string) error { return nil }); e != nil {
+		t.Fatal(e)
+	}
+	if len(*calls) != 1 || (*calls)[0] != "systemctl enable docker.service" {
+		t.Fatal(*calls)
+	}
+	for _, packages := range []string{"containerd\tinstalled\n", "podman-docker\tinstalled\n"} {
+		i, calls = setup(t, "13", packages)
+		if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
+			t.Fatal("conflict ignored")
+		}
+		if len(*calls) != 1 {
+			t.Fatal(*calls)
+		}
+	}
+}
+func TestStoppedInstalledEngineIsStartedWithoutAPT(t *testing.T) {
+	i, calls := setup(t, "12", "docker.io\tinstalled\n")
+	if e := i.Ensure(context.Background(), func(string) error { return nil }); e != nil {
+		t.Fatal(e)
+	}
+	if len(*calls) != 2 || !strings.Contains((*calls)[1], "enable --now") {
+		t.Fatal(*calls)
+	}
+}
+func TestForeignRepositoryAndInvalidKeyAreNotOverwritten(t *testing.T) {
+	i, calls := setup(t, "13", "")
+	path := i.path("/etc/apt/sources.list.d/docker.list")
+	original := []byte("deb https://download.docker.com/linux/debian bookworm stable\n")
+	if e := atomicfile.Write(path, original, 0644); e != nil {
+		t.Fatal(e)
+	}
+	if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
+		t.Fatal("foreign repository changed")
+	}
+	if len(*calls) != 1 {
+		t.Fatal(*calls)
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != string(original) {
+		t.Fatal("repository overwritten")
+	}
+	i, _ = setup(t, "13", "")
+	base := i.Run
+	i.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "gpg" {
+			return []byte("untrusted fingerprint"), nil
+		}
+		return base(ctx, name, args...)
+	}
+	if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
+		t.Fatal("invalid key accepted")
+	}
+	if _, e := os.Stat(i.path("/etc/apt/sources.list.d/jeego-docker.sources")); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal("source written before key verification")
+	}
+}

@@ -1,0 +1,268 @@
+// Package docker talks only to the local Docker Engine, with API negotiation.
+package docker
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var ErrNotFound = errors.New("ressource Docker introuvable")
+
+type Version struct{ Version, APIVersion, MinAPIVersion, Os, Arch string }
+type Platform struct{ OS, Architecture, Variant string }
+type Distribution struct {
+	Descriptor struct{ Digest, MediaType string }
+	Platforms  []Platform
+}
+type Image struct {
+	ID               string `json:"Id"`
+	Os, Architecture string
+	Config           struct{ Healthcheck struct{ Test []string } }
+}
+type Mount struct {
+	Type, Name, Source, Destination string
+	RW                              bool
+}
+type Volume struct {
+	Name, Driver    string
+	Labels, Options map[string]string
+}
+type HostConfig struct {
+	NetworkMode   string
+	Privileged    bool
+	Binds         []string
+	Mounts        []VolumeMount
+	RestartPolicy struct{ Name string }
+	LogConfig     struct {
+		Type   string
+		Config map[string]string
+	}
+}
+type VolumeMount struct {
+	Type, Source, Target string
+	ReadOnly             bool
+	VolumeOptions        struct{ NoCopy bool }
+}
+type ContainerConfig struct {
+	Image       string
+	Env         []string
+	Labels      map[string]string
+	StopTimeout int
+}
+type Container struct {
+	ID          string `json:"Id"`
+	Name, Image string
+	Config      ContainerConfig
+	HostConfig  HostConfig
+	Mounts      []Mount
+	State       struct {
+		Running  bool
+		Status   string
+		ExitCode int
+		Health   struct{ Status string }
+	}
+}
+type Create struct {
+	ContainerConfig
+	HostConfig HostConfig
+}
+type Info struct {
+	OSType, Architecture, DockerRootDir string
+	SecurityOptions                     []string
+}
+
+type Client struct {
+	HTTP            *http.Client
+	Base, API, Auth string
+}
+
+func New(socket string) *Client {
+	tr := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}
+	return &Client{HTTP: &http.Client{Transport: tr}, Base: "http://docker"}
+}
+func (c *Client) Close() { c.HTTP.CloseIdleConnections() }
+func (c *Client) do(ctx context.Context, method, path string, body any, stream bool) (*http.Response, error) {
+	var input io.Reader
+	if body != nil {
+		b, e := json.Marshal(body)
+		if e != nil {
+			return nil, e
+		}
+		input = bytes.NewReader(b)
+	}
+	req, e := http.NewRequestWithContext(ctx, method, c.Base+path, input)
+	if e != nil {
+		return nil, errors.New("requête Docker invalide")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.Auth != "" {
+		req.Header.Set("X-Registry-Auth", c.Auth)
+	}
+	response, e := c.HTTP.Do(req)
+	if e != nil {
+		return nil, errors.New("moteur Docker local inaccessible ou délai dépassé")
+	}
+	if response.StatusCode == 404 {
+		response.Body.Close()
+		return nil, ErrNotFound
+	}
+	if response.StatusCode >= 300 {
+		response.Body.Close()
+		return nil, fmt.Errorf("opération Docker refusée (HTTP %d) ; consultez le journal du moteur", response.StatusCode)
+	}
+	return response, nil
+}
+func (c *Client) json(ctx context.Context, method, path string, body, dest any) error {
+	return c.jsonTimeout(ctx, method, path, body, dest, 10*time.Second)
+}
+func (c *Client) jsonTimeout(ctx context.Context, method, path string, body, dest any, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	r, e := c.do(ctx, method, path, body, false)
+	if e != nil {
+		return e
+	}
+	defer r.Body.Close()
+	if dest == nil {
+		_, e = io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
+		return e
+	}
+	if e = json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(dest); e != nil {
+		return errors.New("réponse Docker invalide ou trop volumineuse")
+	}
+	return nil
+}
+func apiNumber(v string) (int, error) {
+	if !strings.HasPrefix(v, "1.") {
+		return 0, errors.New("API Docker non prise en charge")
+	}
+	return strconv.Atoi(strings.TrimPrefix(v, "1."))
+}
+func (c *Client) Negotiate(ctx context.Context) (Version, error) {
+	var v Version
+	if e := c.json(ctx, "GET", "/version", nil, &v); e != nil {
+		return v, e
+	}
+	max, e := apiNumber(v.APIVersion)
+	if e != nil {
+		return v, e
+	}
+	min := 0
+	if v.MinAPIVersion != "" {
+		min, e = apiNumber(v.MinAPIVersion)
+		if e != nil {
+			return v, e
+		}
+	}
+	if max > 47 {
+		max = 47
+	}
+	if max < 41 || max < min || v.Os != "linux" {
+		return v, errors.New("Docker incompatible : moteur Linux avec API 1.41 à 1.47 requise")
+	}
+	c.API = "/v1." + strconv.Itoa(max)
+	return v, nil
+}
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var d Info
+	e := c.json(ctx, "GET", c.API+"/info", nil, &d)
+	return d, e
+}
+func (c *Client) Resolve(ctx context.Context, ref string) (Distribution, error) {
+	var d Distribution
+	if e := c.registry(ref); e != nil {
+		return d, e
+	}
+	e := c.json(ctx, "GET", c.API+"/distribution/"+url.PathEscape(ref)+"/json", nil, &d)
+	return d, e
+}
+func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
+	var d Image
+	e := c.json(ctx, "GET", c.API+"/images/"+url.PathEscape(ref)+"/json", nil, &d)
+	return d, e
+}
+func (c *Client) Pull(ctx context.Context, ref, arch string) error {
+	if e := c.registry(ref); e != nil {
+		return e
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	r, e := c.do(ctx, "POST", c.API+"/images/create?"+url.Values{"fromImage": {ref}, "platform": {"linux/" + arch}}.Encode(), nil, true)
+	if e != nil {
+		return e
+	}
+	defer r.Body.Close()
+	// Docker reports registry failures inside an HTTP 200 progress stream.
+	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<20))
+	for {
+		var item struct {
+			Error       string
+			ErrorDetail struct{ Message string }
+		}
+		e = dec.Decode(&item)
+		if errors.Is(e, io.EOF) {
+			return nil
+		}
+		if e != nil {
+			return errors.New("téléchargement Docker interrompu ou réponse invalide")
+		}
+		if item.Error != "" || item.ErrorDetail.Message != "" {
+			return errors.New("téléchargement de l'image refusé ; vérifiez le registre et l'espace disque")
+		}
+	}
+}
+func (c *Client) Container(ctx context.Context, name string) (Container, error) {
+	var d Container
+	e := c.json(ctx, "GET", c.API+"/containers/"+url.PathEscape(name)+"/json", nil, &d)
+	return d, e
+}
+func (c *Client) Containers(ctx context.Context) ([]Container, error) {
+	var d []Container
+	e := c.json(ctx, "GET", c.API+"/containers/json?all=true", nil, &d)
+	return d, e
+}
+func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
+	var d Volume
+	e := c.json(ctx, "GET", c.API+"/volumes/"+url.PathEscape(name), nil, &d)
+	return d, e
+}
+func (c *Client) CreateVolume(ctx context.Context, name string, labels map[string]string) error {
+	return c.json(ctx, "POST", c.API+"/volumes/create", Volume{Name: name, Driver: "local", Labels: labels}, nil)
+}
+func (c *Client) CreateContainer(ctx context.Context, name string, spec Create) (string, error) {
+	var d struct {
+		ID string `json:"Id"`
+	}
+	e := c.jsonTimeout(ctx, "POST", c.API+"/containers/create?"+url.Values{"name": {name}}.Encode(), spec, &d, 5*time.Minute)
+	return d.ID, e
+}
+func (c *Client) Start(ctx context.Context, id string) error {
+	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/start", nil, nil, 90*time.Second)
+}
+
+func (c *Client) registry(ref string) error {
+	if c.Auth == "" {
+		return nil
+	}
+	b, e := base64.URLEncoding.DecodeString(c.Auth)
+	var auth struct {
+		Server string `json:"serveraddress"`
+	}
+	if e != nil || json.Unmarshal(b, &auth) != nil || auth.Server != strings.Split(ref, "/")[0] {
+		return errors.New("les identifiants configurés ne correspondent pas au registre de cette image")
+	}
+	return nil
+}

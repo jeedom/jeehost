@@ -17,6 +17,7 @@ import (
 	"github.com/jeedom/jeego/internal/app"
 	"github.com/jeedom/jeego/internal/buildinfo"
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
@@ -28,13 +29,14 @@ Usage :
   jeego --help
   jeego --version
   jeego install service [--address 0.0.0.0] [--port 81]
+  jeego install full [--image ghcr.io/jeedom/core:4.6.2] [--timezone Europe/Paris]
   jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego status [--runtime-dir CHEMIN]
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego update [--check] [--token-file CHEMIN]
 
-0.1.x : service, configuration, interface, diagnostics et mise à jour de Jeego.
-install full / gestion Jeedom : à partir de 0.2.0 ; supervision : 0.3.0 ;
+0.2.x : service, installation Docker/Jeedom, diagnostics et mise à jour de Jeego.
+Supervision : 0.3.0 ;
 maintenance : 0.4.0 ; reset : 0.5.0.
 Installation du service réservée à Debian 11/12/13 avec systemd et root.
 Interface sans authentification : réseau local maîtrisé uniquement.
@@ -179,14 +181,24 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 	case "install":
 		if len(args) < 2 {
-			return errors.New("usage : jeego install service")
+			return errors.New("usage : jeego install service|full")
 		}
-		if args[1] != "service" {
-			return errors.New("seul install service est disponible en 0.1.x ; install full est prévu en 0.2.0")
+		if args[1] != "service" && args[1] != "full" {
+			return errors.New("usage : jeego install service|full")
 		}
-		f := flag.NewFlagSet("install service", flag.ContinueOnError)
+		f := flag.NewFlagSet("install "+args[1], flag.ContinueOnError)
 		f.SetOutput(stderr)
 		c := config.Default()
+		var requested *deploy.Settings
+		if args[1] == "full" {
+			settings, e := deploy.LoadSettings(deploy.SettingsPath)
+			if e != nil {
+				return e
+			}
+			requested = &settings
+			f.StringVar(&requested.Image, "image", settings.Image, "image Jeedom avec tag ou digest explicite")
+			f.StringVar(&requested.Timezone, "timezone", settings.Timezone, "fuseau IANA du conteneur")
+		}
 		f.StringVar(&c.Web.Address, "address", c.Web.Address, "adresse IP d'écoute initiale")
 		f.IntVar(&c.Web.Port, "port", c.Web.Port, "port initial de l'interface")
 		if err := f.Parse(args[2:]); err != nil {
@@ -201,12 +213,35 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if err := service.CheckInstall(); err != nil {
 			return err
 		}
+		if requested != nil {
+			if err := requested.Validate(); err != nil {
+				return err
+			}
+			if c.Web.Port == 80 {
+				return errors.New("les ports de Jeego et Jeedom doivent être distincts")
+			}
+		}
 		if _, err := service.DefaultInstaller().Install(ctx, c); err != nil {
 			return err
 		}
 		active, err := config.Read(config.DefaultPath)
 		if err != nil {
 			return err
+		}
+		if requested != nil {
+			manager := deploy.New(tasks.New(config.DefaultStateDir, config.DefaultRuntimeDir), "")
+			t, e := manager.Run(ctx, requested)
+			if t.ID != "" {
+				_ = json.NewEncoder(out).Encode(t)
+			}
+			if e != nil {
+				return e
+			}
+			if manager.Observe(ctx).Health == "healthy" {
+				fmt.Fprintln(out, "Installation complète terminée ; Jeedom est disponible sur le port 80.")
+			} else {
+				fmt.Fprintln(out, "Installation vérifiée ; mode et état souhaité conservés.")
+			}
 		}
 		fmt.Fprintf(out, "Service Jeego installé, activé au démarrage et actif.\nInterface : http://%s (remplacez l'adresse générique par l'IP de la machine).\nLa configuration existante est conservée.\n", active.Address())
 		return nil

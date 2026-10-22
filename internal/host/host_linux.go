@@ -82,7 +82,7 @@ func ProbeDocker(ctx context.Context, socket string) Docker {
 	if r.StatusCode != http.StatusOK || json.NewDecoder(http.MaxBytesReader(nil, r.Body, 65536)).Decode(&v) != nil || v.Version == "" || v.APIVersion == "" {
 		return Docker{State: "error", Detail: "Réponse du moteur Docker non reconnue."}
 	}
-	return Docker{State: "available", Version: v.Version, APIVersion: v.APIVersion, Detail: "Moteur accessible ; compatibilité de déploiement à qualifier en 0.2.0."}
+	return Docker{State: "available", Version: v.Version, APIVersion: v.APIVersion, Detail: "Moteur local accessible ; sa compatibilité est vérifiée lors de l’installation."}
 }
 
 func Inspect(ctx context.Context, stateDir string) Info {

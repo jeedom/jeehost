@@ -1,0 +1,73 @@
+package docker
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func testClient(t *testing.T, h http.HandlerFunc) *Client {
+	t.Helper()
+	s := httptest.NewServer(h)
+	t.Cleanup(s.Close)
+	return &Client{HTTP: s.Client(), Base: s.URL}
+}
+func TestAPINegotiation(t *testing.T) {
+	for _, tc := range []struct{ max, min, want string }{{"1.55", "1.44", "/v1.47"}, {"1.41", "1.12", "/v1.41"}, {"1.40", "", ""}, {"1.55", "1.48", ""}, {"invalid", "", ""}} {
+		t.Run(tc.max+tc.min, func(t *testing.T) {
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": tc.max, "MinAPIVersion": tc.min, "Os": "linux"})
+			})
+			_, e := c.Negotiate(context.Background())
+			if (e != nil) != (tc.want == "") || c.API != tc.want {
+				t.Fatal(c.API, e)
+			}
+		})
+	}
+}
+func TestPullStreamErrorsAndSanitizedFailures(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Query().Get("platform") != "linux/arm64" {
+			t.Error(r.Method, r.URL)
+		}
+		_, _ = w.Write([]byte(`{"status":"Downloading"}` + "\n" + `{"error":"private-secret-signed-url"}` + "\n"))
+	})
+	e := c.Pull(context.Background(), "ghcr.io/jeedom/core@sha256:"+strings.Repeat("a", 64), "arm64")
+	if e == nil || strings.Contains(e.Error(), "private-secret") {
+		t.Fatal(e)
+	}
+}
+func TestInspectFailureNeverLooksLikeMissingResource(t *testing.T) {
+	for _, code := range []int{404, 403, 500} {
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte("secret from registry"))
+		})
+		_, e := c.Volume(context.Background(), "v")
+		if errors.Is(e, ErrNotFound) != (code == 404) || e == nil || strings.Contains(e.Error(), "secret") {
+			t.Fatal(code, e)
+		}
+	}
+}
+func TestRegistryCredentialsAreBoundToTheirRegistry(t *testing.T) {
+	calls := 0
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("X-Registry-Auth") == "" {
+			t.Error("auth missing")
+		}
+		_, _ = w.Write([]byte(`{"Descriptor":{"Digest":"sha256:a"},"Platforms":[]}`))
+	})
+	c.Auth = base64.URLEncoding.EncodeToString([]byte(`{"username":"user","password":"secret","serveraddress":"ghcr.io"}`))
+	if _, e := c.Resolve(context.Background(), "other.example/repo:tag"); e == nil || calls != 0 {
+		t.Fatal("credentials forwarded", e)
+	}
+	if _, e := c.Resolve(context.Background(), "ghcr.io/jeedom/core:4.6.2"); e != nil || calls != 1 {
+		t.Fatal(e)
+	}
+}
