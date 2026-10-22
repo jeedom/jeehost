@@ -24,8 +24,17 @@ Le plan affiché inclut ce nettoyage ; il est contrôlé à nouveau après la pu
 pour protéger les paquets système. Elle ne désinstalle pas Docker ou Jeego et n'appelle aucune commande
 Docker. Un montage dans un dossier ciblé bloque la suppression de ce dossier.
 
+La liste inclut aussi les compilateurs et bibliothèques de développement de
+l'hôte, Mosquitto, OpenVPN, Easy-RSA, `exim4-config`, `exim4-daemon-light`, SoX,
+ses paquets `libsox-fmt-*` et `libttspico-utils`. Les familles versionnées sont
+résolues à partir de l'inventaire local : aucun motif générique n'est transmis
+à APT. Les bibliothèques d'exécution et les composants réseau/matériels ne sont
+pas ciblés par cette extension.
+
 Les options répétables `--extra-path` et `--extra-package` permettent de couvrir
 une ancienne installation personnalisée ; le plan reste contrôlé avant purge.
+Un paquet absent est ignoré, y compris avec `--extra-package`. Les configurations
+résiduelles d'un paquet déjà désinstallé sont également purgées si elles existent.
 
 ## Préparer une Luna
 

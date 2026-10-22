@@ -49,6 +49,74 @@ target_package php8.2-mysql
             result = subprocess.run(['bash', '-c', 'source ./clean-old-install.sh; validate_plan "$1"', 'test', str(plan)], cwd=ROOT, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
 
+    def test_cleanup_targets_development_and_requested_host_services(self):
+        script = '''
+source ./clean-old-install.sh
+for package in autoconf automake autotools-dev binutils binutils-common \
+    binutils-aarch64-linux-gnu binutils-x86-64-linux-gnu gcc gcc-10 gcc-12 gcc-14 \
+    cpp cpp-10 cpp-12 cpp-14 make m4 cargo rustc rust-gdb libstd-rust-dev \
+    gdb libc6-dbg libc-devtools dpkg-dev fakeroot pkg-config libtool libtool-bin \
+    manpages-dev libc6-dev libc-dev-bin libcrypt-dev libgcc-10-dev libgcc-14-dev \
+    linux-libc-dev libcurl4-openssl-dev libexpat1-dev libffi-dev libjansson-dev \
+    libjson-c-dev libltdl-dev liblua5.1-0-dev libmosquitto-dev libpaho-mqtt-dev \
+    libncurses-dev libncurses5-dev libnsl-dev libtirpc-dev libreadline-dev \
+    libssl-dev zlib1g-dev python3-dev python3.9-dev python3.13-dev \
+    libpython3-dev libpython3.9-dev libpython3.13-dev mosquitto openvpn easy-rsa \
+    exim4-config exim4-daemon-light sox libsox-fmt-alsa libsox-fmt-base \
+    libsox-fmt-mp3 libttspico-utils; do
+    target_package "$package:arm64"
+done
+for package in gcc-10-base gcc-14-base libc6 libgcc-s1 libstdc++6 libssl1.1 \
+    python3 python3.9 docker-ce docker-ce-cli containerd.io network-manager \
+    wpasupplicant hostapd dnsmasq-base modemmanager ppp udev kmod; do
+    ! target_package "$package:arm64"
+done
+'''
+        subprocess.run(['bash', '-e', '-c', script], cwd=ROOT, check=True)
+
+    def test_cleanup_selects_present_packages_and_residual_configs_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / 'packages'
+            inventory.write_text(
+                'gcc-10:arm64|installed|no|optional\n'
+                'gcc-10-base:arm64|installed|no|optional\n'
+                'mosquitto|not-installed|no|optional\n'
+                'libsox-fmt-mp3:arm64|installed|no|optional\n'
+                'openvpn|config-files|no|optional\n'
+                'make|installed|no|required\n'
+                'docker-ce|installed|no|optional\n'
+                'old-plugin|installed|no|optional\n')
+            script = '''
+source ./clean-old-install.sh
+EXTRA_PACKAGES=(missing-package old-plugin)
+collect_packages "$1"
+[[ ${PACKAGES[*]} == 'gcc-10:arm64 libsox-fmt-mp3:arm64 openvpn old-plugin' ]]
+'''
+            subprocess.run(['bash', '-e', '-c', script, 'test', str(inventory)], cwd=ROOT, check=True)
+
+    def test_cleanup_with_no_targets_or_missing_extras_succeeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / 'packages'
+            inventory.write_text('mosquitto|not-installed|no|optional\n')
+            script = '''
+source ./clean-old-install.sh
+EXTRA_PACKAGES=(mosquitto absent-package)
+collect_packages "$1"
+[[ ${#PACKAGES[@]} == 0 ]]
+'''
+            subprocess.run(['bash', '-e', '-c', script, 'test', str(inventory)], cwd=ROOT, check=True)
+            inventory.write_text('')
+            subprocess.run(['bash', '-e', '-c', script, 'test', str(inventory)], cwd=ROOT, check=True)
+
+    def test_cleanup_still_rejects_a_protected_extra_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / 'packages'
+            inventory.write_text('openssh-server|installed|no|important\n')
+            script = 'source ./clean-old-install.sh; EXTRA_PACKAGES=(openssh-server); collect_packages "$1"'
+            result = subprocess.run(['bash', '-e', '-c', script, 'test', str(inventory)], cwd=ROOT, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Paquet protege : openssh-server', result.stderr)
+
     def test_list_sources_are_scoped_and_idempotent(self):
         original = ('deb [arch=arm64 signed-by=/key] https://deb.debian.org/debian bullseye main\n'
                     'deb https://security.debian.org/debian-security bullseye-security main\n'

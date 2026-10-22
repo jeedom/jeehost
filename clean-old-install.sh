@@ -1,10 +1,10 @@
 #!/bin/bash
 # Purge d'une installation NATIVE sur une machine DEDIEE, Debian 11/12/13.
-# Version 2.2 - 2026-10-22. Aucune sauvegarde n'est creee.
+# Version 2.3 - 2026-10-22. Aucune sauvegarde n'est creee.
 # Sources : jeedom/core/master/install/install.sh et resources/install_nodejs.sh.
 # Limites : pas de remise a zero de Debian, pas d'effacement securise du disque,
 # pas de suppression des sauvegardes distantes ni d'une BDD distante.
-# Paquets limites a la pile de install/install.sh et install_nodejs.sh.
+# Paquets de la pile native, outils de compilation et services de plugins.
 # Autoremove final des dependances orphelines, avec controle du plan APT.
 # Aucun paquet noyau cible.
 set -Eeuo pipefail
@@ -34,8 +34,10 @@ Sans option : apercu uniquement, aucune modification de la machine.
 
 MACHINE DEDIEE UNIQUEMENT : tout /var/www et toutes les BDD MySQL/MariaDB
 locales sont supprimes, ainsi que PHP, Apache et Node.js.
-Les paquets applicatifs de l'installateur sont purges, puis apt-get autoremove
-retire les dependances orphelines. Les paquets systeme proteges sont conserves.
+Les paquets applicatifs, outils de compilation, Mosquitto, OpenVPN, Easy-RSA,
+Exim et outils audio sont purges s'ils sont presents. Un paquet absent est ignore.
+Puis apt-get autoremove retire les dependances orphelines.
+Les paquets systeme proteges sont conserves.
 Les fichiers de sauvegarde Jeedom reconnaissables sont recherches dans
 /root, /home, /srv, /opt, /var/backups, /tmp et /var/tmp, sans franchir
 les sous-montages. Ajouter explicitement tout emplacement personnalise.
@@ -53,19 +55,51 @@ protected_name() {
     return 1
 }
 
-# Liste fixe tiree de l'installateur ; seuls les composants applicatifs sont
-# retires. Les outils systeme (APT, Python, SSH, cron, NTP, curl/wget, etc.) restent.
+# Liste explicite de la pile native et des outils devenus inutiles sur l'hote.
+# Les outils systeme (APT, Python, SSH, cron, NTP, curl/wget, etc.) restent.
 # Les familles PHP/MariaDB/Apache incluent leurs paquets concrets versionnes.
 target_package() {
     case "${1%%:*}" in
         apache2|apache2-bin|apache2-data|apache2-utils|libapache2-mod-php|libapache2-mod-php[0-9]*|php|php-json|php-mysql|php-curl|php-gd|php-imap|php-xml|php-opcache|php-soap|php-xmlrpc|php-common|php-dev|php-zip|php-ssh2|php-mbstring|php-ldap|php-yaml|php-snmp|php[0-9]*|mariadb-*|mysql-common|galera-[0-9]*|nodejs|nodejs-doc|npm|composer) return 0 ;;
         software-properties-common|unzip|locate|mlocate|plocate|telnet|inetutils-telnet|dos2unix|htop|iotop|vim|vim-runtime|iftop|smbclient|git|git-man|python-pip|python3-pip|ssl-cert|xvfb|cutycapt|xauth|at|libav-tools|espeak|espeak-data|mbrola|net-tools|nmap|ffmpeg|gettext|chromium|chromium-common|chromium-sandbox|librsync-dev|build-essential) return 0 ;;
+        # Ne pas confondre gcc-N (compilateur) avec gcc-N-base (execution).
+        autoconf|automake|autotools-dev|binutils|binutils-common|binutils-*-linux-gnu|gcc|gcc-[0-9]|gcc-[0-9][0-9]|cpp|cpp-[0-9]|cpp-[0-9][0-9]|make|m4|cargo|rustc|rust-gdb|libstd-rust-dev|gdb|libc6-dbg|libc-devtools|dpkg-dev|fakeroot|pkg-config|libtool|libtool-bin|manpages-dev) return 0 ;;
+        libc6-dev|libc-dev-bin|libcrypt-dev|libgcc-[0-9]*-dev|linux-libc-dev|libcurl4-openssl-dev|libexpat1-dev|libffi-dev|libjansson-dev|libjson-c-dev|libltdl-dev|liblua5.1-0-dev|libmosquitto-dev|libpaho-mqtt-dev|libncurses-dev|libncurses5-dev|libnsl-dev|libtirpc-dev|libreadline-dev|libssl-dev|zlib1g-dev|python3-dev|python3.[0-9]*-dev|libpython3-dev|libpython3.[0-9]*-dev) return 0 ;;
+        mosquitto|openvpn|easy-rsa|exim4-config|exim4-daemon-light|sox|libsox-fmt-*|libttspico-utils) return 0 ;;
     esac
     return 1
 }
 
 protected_package() {
     [[ $2 == yes || $3 == required || $3 == important ]] || protected_name "$1"
+}
+
+collect_packages() {
+    local p state essential priority
+    PACKAGES=(); KNOWN=(); PROTECTED=()
+    while IFS='|' read -r p state essential priority; do
+        [[ $state != not-installed ]] || continue
+        KNOWN["$p"]=1
+        KNOWN["${p%%:*}"]=1
+        if protected_package "$p" "$essential" "$priority"; then
+            PROTECTED["$p"]=1; PROTECTED["${p%%:*}"]=1
+        fi
+        if target_package "$p"; then
+            if [[ ${PROTECTED[$p]:-0} == 1 ]]; then
+                printf 'Conserve (composant systeme) : %s\n' "$p"
+            else
+                PACKAGES+=("$p")
+            fi
+        fi
+    done < "$1"
+    for p in "${EXTRA_PACKAGES[@]}"; do
+        if [[ ${KNOWN[$p]:-0} != 1 ]]; then
+            printf 'Ignore (paquet absent) : %s\n' "$p"
+            continue
+        fi
+        [[ ${PROTECTED[$p]:-0} != 1 ]] && ! protected_name "$p" || die "Paquet protege : $p"
+        PACKAGES+=("$p")
+    done
 }
 
 check_extra_path() {
@@ -179,7 +213,7 @@ cleanup() {
 }
 
 main() {
-    local p state essential priority path f u answer plan mounts pid args
+    local state path f u answer plan mounts pid args
     local -a apt_args=() plan_args=() processes=() scan_roots=()
     while (($#)); do
         case "$1" in
@@ -211,28 +245,7 @@ main() {
     trap cleanup EXIT
     trap 'printf "ERREUR ligne %s : purge incomplete.\n" "$LINENO" >&2' ERR
     dpkg-query -W -f='${binary:Package}|${db:Status-Status}|${Essential}|${Priority}\n' > "$WORK/packages"
-    while IFS='|' read -r p state essential priority; do
-        [[ $state != not-installed ]] || continue
-        KNOWN["$p"]=1
-        KNOWN["${p%%:*}"]=1
-        if protected_package "$p" "$essential" "$priority"; then
-            PROTECTED["$p"]=1; PROTECTED["${p%%:*}"]=1
-        fi
-    done < "$WORK/packages"
-    while IFS='|' read -r p state essential priority; do
-        if [[ $state != not-installed ]] && target_package "$p"; then
-            if [[ ${PROTECTED[$p]:-0} == 1 ]]; then
-                printf 'Conserve (composant systeme) : %s\n' "$p"
-            else
-                PACKAGES+=("$p")
-            fi
-        fi
-    done < "$WORK/packages"
-    for p in "${EXTRA_PACKAGES[@]}"; do
-        [[ ${KNOWN[$p]:-0} == 1 ]] || die "Paquet absent : $p"
-        [[ ${PROTECTED[$p]:-0} != 1 ]] && ! protected_name "$p" || die "Paquet protege : $p"
-        PACKAGES+=("$p")
-    done
+    collect_packages "$WORK/packages"
     PATHS=(/var/www /etc/jeedom /var/lib/jeedom /var/log/jeedom /opt/jeedom /srv/jeedom
         /tmp/jeedom /var/tmp/jeedom /etc/apache2 /var/lib/apache2 /var/log/apache2 /var/cache/apache2
         /etc/php /var/lib/php /var/log/php /etc/mysql /var/lib/mysql /var/lib/mysql-files /var/lib/mysql-keyring
