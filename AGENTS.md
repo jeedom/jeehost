@@ -120,6 +120,7 @@ changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
 | Fichier de code | Rôle |
 | --- | --- |
 | `internal/tasks/tasks.go` | Cycle de vie persistant des tâches, progression, historique, reprise des tâches interrompues et verrou commun des mutations. |
+| `internal/tasks/retention.go` | Purge des tâches terminées sous le verrou commun : 30 jours, 500 opérations et 10 Mio ; déclenchée au démarrage, après exécution et chaque heure par `internal/app`. |
 | `internal/tasks/power.go` | Demande d’arrêt/redémarrage et blocage temporaire des nouvelles opérations pendant son exécution programmée. |
 | `internal/lock/lock_linux.go` | Verrous `flock` partagés entre CLI, web et autres processus ; modes exclusif et lecture partagée. |
 | `internal/atomicfile/atomicfile.go` | Écritures atomiques durables et lecture stricte des petits fichiers JSON. |
@@ -134,7 +135,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/etc/jeego/registry-auth.json` | Identifiants privés du registre Core ; `internal/deploy/observe.go`. |
 | `/etc/jeego/github-token` | Jeton facultatif de téléchargement des releases ; `internal/update/github.go`. |
 | `/var/lib/jeego/deployment.json` | État de l’installation et des opérations Jeedom en cours ; `internal/deploy`. |
-| `/var/lib/jeego/tasks/*.json` | Historique et progression ; `internal/tasks`. |
+| `/var/lib/jeego/tasks/*.json` | Historique et progression ; `internal/tasks`, avec rétention automatique des tâches terminées. |
 | `/var/lib/jeego/api-key.json` | Secret API privé, mode 0600 ; `internal/apikey`. |
 | `/var/lib/jeego/api-boot.json`, `/var/lib/jeego/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
 | `/var/lib/jeego/mosquitto.json` | État et plan de remplacement Mosquitto ; `internal/deploy/mosquitto.go`. |

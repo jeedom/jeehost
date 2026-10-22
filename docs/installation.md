@@ -137,6 +137,16 @@ signalé et empêche de nouvelles opérations persistantes ; il n'est pas écras
 Le diagnostic permet de localiser le fichier concerné. Avant de l'écarter
 manuellement, en conserver une copie pour comprendre l'incident.
 
+L'historique des opérations terminées est purgé automatiquement au démarrage,
+après chaque opération et toutes les heures lorsque le service tourne. Jeego
+conserve au maximum **30 jours**, **500 opérations terminées** et **10 Mio** de
+fichiers d'historique ; les plus anciennes sont supprimées en premier dès qu'une
+limite est dépassée. L'âge est calculé depuis la fin de l'opération. Les tâches
+en cours restent conservées en plus de ces plafonds. La purge partage le verrou
+des opérations CLI/web et attend une prochaine tentative si celui-ci est occupé.
+Les fichiers invalides ou étrangers sont conservés ; une erreur de purge est
+signalée dans le journal du service sans changer le résultat d'une opération.
+
 ## Tâches, reprise et watchdog
 
 Les opérations partagent un verrou système entre CLI et web. Une seconde action

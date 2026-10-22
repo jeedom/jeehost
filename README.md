@@ -51,6 +51,10 @@ par DHCP ou par des fichiers inclus restent gérées par le service NTP.
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
 [supervision 0.3](docs/supervision-0.3.md).
 
+L’historique est purgé automatiquement : conservation maximale de 30 jours,
+500 opérations terminées et 10 Mio, en supprimant les plus anciennes en premier.
+Les opérations en cours sont préservées.
+
 ## API pour Jeedom
 
 L'API machine versionnée écoute sur `127.0.0.1:82`, séparément de l'interface.

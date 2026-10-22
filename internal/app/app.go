@@ -207,10 +207,19 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		logger.Error("Reprise du reset suspendue", "error", err)
 	}
 	var lastSupervision time.Time
+	lastHistoryCleanup := time.Now()
 	var hostInspector host.Inspector
 	var lastNetwork time.Time
 	var networkReport network.Report
 	observe := func(ctx context.Context) error {
+		if time.Since(lastHistoryCleanup) >= time.Hour {
+			if err := m.Prune(); !errors.Is(err, lock.ErrBusy) {
+				lastHistoryCleanup = time.Now()
+				if err != nil {
+					logger.Warn("Purge de l’historique incomplète", "error", err)
+				}
+			}
+		}
 		if time.Since(lastSupervision) >= deploy.ObservationInterval {
 			lastSupervision = time.Now()
 			if err := installation.Tick(ctx); err != nil {

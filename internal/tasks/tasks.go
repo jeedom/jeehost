@@ -71,7 +71,11 @@ func (m *Manager) List() ([]Task, error) {
 			continue
 		}
 		var t Task
-		if err := atomicfile.ReadJSON(filepath.Join(m.Dir, e.Name()), &t); err != nil || !valid(t) || e.Name() != t.ID+".json" {
+		err := atomicfile.ReadJSON(filepath.Join(m.Dir, e.Name()), &t)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // Retention may remove a completed task during a status read.
+		}
+		if err != nil || !valid(t) || e.Name() != t.ID+".json" {
 			problems = append(problems, fmt.Errorf("historique invalide : %s", e.Name()))
 			continue
 		}
@@ -104,6 +108,7 @@ func (m *Manager) Recover() error {
 			return err
 		}
 	}
+	m.pruneHistory(time.Now().UTC())
 	return nil
 }
 
@@ -193,7 +198,7 @@ func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progres
 	return p, l, nil
 }
 
-func (p *Progress) execute(ctx context.Context, work Work) (result Task, resultErr error) {
+func (m *Manager) execute(ctx context.Context, p *Progress, work Work) (result Task, resultErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			resultErr = errors.New("erreur interne pendant l'opération")
@@ -206,6 +211,7 @@ func (p *Progress) execute(ctx context.Context, work Work) (result Task, resultE
 		}
 		resultErr = errors.Join(resultErr, atomicfile.WriteJSON(p.path, p.task))
 		result = p.task
+		m.pruneHistory(now)
 	}()
 	resultErr = work(ctx, p)
 	return
@@ -217,7 +223,7 @@ func (m *Manager) Run(ctx context.Context, kind string, work Work) (Task, error)
 		return Task{}, err
 	}
 	defer l.Close()
-	return p.execute(ctx, work)
+	return m.execute(ctx, p, work)
 }
 
 // Start uses the service context, never the browser request's context.
@@ -237,7 +243,7 @@ func (m *Manager) StartWhen(ctx context.Context, kind string, condition func() (
 	}
 	initial := p.task
 	m.wg.Add(1)
-	go func() { defer m.wg.Done(); defer l.Close(); _, _ = p.execute(ctx, work) }()
+	go func() { defer m.wg.Done(); defer l.Close(); _, _ = m.execute(ctx, p, work) }()
 	return initial, nil
 }
 
