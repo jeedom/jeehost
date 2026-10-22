@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeedom/jeego/internal/buildinfo"
 	"github.com/jeedom/jeego/internal/update"
 )
 
@@ -44,7 +45,7 @@ func TestCommandsAndUnimplementedActions(t *testing.T) {
 		}
 	}
 	var out, errout bytes.Buffer
-	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.Contains(out.String(), "0.2.1") {
+	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.HasPrefix(out.String(), "jeego "+buildinfo.Version+" (") {
 		t.Fatal(out.String(), err)
 	}
 }
