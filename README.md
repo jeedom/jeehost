@@ -22,7 +22,10 @@ contrôlé de l'image avec ses volumes existants, la recréation forcée et les
 mises à jour APT séparées. Une opération interrompue est reprise explicitement
 sur son plan enregistré, sans retour automatique vers une ancienne MariaDB.
 La qualification matérielle et la matrice Debian/architecture restent à compléter.
-Le reset reste au jalon 0.5.
+Le reset reste au jalon 0.5. La 0.6 prévoit la configuration IP DHCP/fixe avec
+masque, passerelle et DNS sur toutes les box prises en charge, ainsi que la gestion
+du Wi-Fi directement dans Jeego sur Luna. Ces fonctions réseau ne sont pas encore
+implémentées ; voir le [planning](docs/planning-versions.md).
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
 [supervision 0.3](docs/supervision-0.3.md).
 

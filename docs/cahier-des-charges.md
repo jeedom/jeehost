@@ -1,6 +1,6 @@
 # Jeego — Cahier des charges
 
-Version du document : **1.1** — 22 octobre 2026.
+Version du document : **1.2** — 22 octobre 2026.
 
 Statut : périmètre de la V1 validé dans les échanges du projet, à implémenter.
 Le [planning des versions](planning-versions.md) définit les étapes de livraison.
@@ -40,6 +40,8 @@ lorsque Jeedom ne fonctionne plus.
 | IMG-01 | Détecter les mises à jour d'image par digest SHA-256. |
 | IMG-02 | Remplacer l'image sur demande, y compris forcer une recréation avec le même digest. |
 | HOST-01 | Proposer séparément la mise à jour des paquets de l'hôte Debian. |
+| WIFI-01 | Gérer le Wi-Fi directement depuis Jeego sur une Luna uniquement ; prévu pour la 0.6. |
+| NET-01 | Configurer l'IPv4 de l'hôte en DHCP ou IP fixe, avec masque, passerelle et DNS, sur toutes les box prises en charge ; prévu pour la 0.6. |
 | RESET-01 | Réinitialiser Jeedom pour repartir d'une installation vierge. |
 | JOB-01 | Exécuter les opérations longues indépendamment de la connexion du navigateur. |
 | API-01 | Préparer une API interne versionnée et une future intégration depuis Jeedom. |
@@ -390,9 +392,13 @@ Un échec d'initialisation conserve les diagnostics et laisse la gestion accessi
 - Instance : démarrer, arrêter, redémarrer et changer de mode.
 - Images : référence, digests, contrôle de mise à jour, mise à jour et recréation forcée.
 - Hôte : état système, mises à jour des paquets et redémarrage requis.
+- Réseau : sur toutes les box prises en charge, état des interfaces et passage
+  DHCP/IP fixe avec adresse, masque, passerelle et DNS ; prévu pour la 0.6.
 - Journaux : installation, maintenance, santé et récupération, sans secrets affichés.
 - Configuration : adresse/port web et paramètres d'exploitation.
 - Réinitialisation : action destructive identifiable et confirmation dédiée.
+- Wi-Fi : panneau réservé aux Luna, prévu pour la 0.6 ; état, scan et connexion
+  gérés sur l'hôte même lorsque Docker ou Jeedom est arrêté.
 
 Les étapes, l'état courant et les erreurs doivent rester compréhensibles sans
 connaissance de Docker. Une tâche continue après fermeture de la page et son
@@ -413,11 +419,92 @@ sur mobile et sur ordinateur.
 | `jeego image check` | Vérifier la disponibilité d'une nouvelle image. |
 | `jeego image update` | Appliquer une nouvelle image ; option de recréation forcée. |
 | `jeego reset` | Réinitialiser après confirmation explicite. |
+| `jeego network status` | Consulter les interfaces et leur configuration IP sur tous les hôtes pris en charge ; prévu pour la 0.6. |
+| `jeego network configure` | Choisir une interface et appliquer DHCP ou IPv4 fixe avec masque, passerelle et DNS ; prévu pour la 0.6. |
+| `jeego wifi status`, `jeego wifi scan` | Sur Luna uniquement, consulter l'état et rechercher les réseaux ; prévu pour la 0.6. |
+| `jeego wifi connect`, `jeego wifi disconnect` | Sur Luna uniquement, connecter/changer de réseau ou déconnecter le Wi-Fi ; prévu pour la 0.6. |
 
 Les options détaillées et les commandes de configuration seront précisées dans
 l'aide au fil des versions. Toutes les mutations doivent partager les mêmes
 verrous, règles et opérations que l'interface. La CLI renvoie un code de sortie
 non nul en cas d'échec et distingue « opération terminée » de « opération lancée ».
+
+### 10.3. Wi-Fi Luna — prévu pour la 0.6
+
+L'exigence `WIFI-01` ajoute la gestion du Wi-Fi directement à Jeego, qui
+s'exécute sur l'hôte Luna. Cette fonction est planifiée, pas encore disponible.
+
+- Détecter le modèle matériel Luna ; l'architecture ARM64 ou la seule présence
+  d'une interface `wlan0` ne suffit pas à activer ce périmètre.
+- Réserver le panneau web et les mutations Wi-Fi aux Luna reconnues. Les
+  commandes CLI renvoient un diagnostic explicite sur les autres hôtes.
+- Piloter le NetworkManager de l'hôte depuis Jeego, par son API D-Bus ou par
+  `nmcli` avec arguments séparés et délais bornés. Aucun partage D-Bus avec
+  le conteneur ni fonctionnement du plugin Luna ne doit être nécessaire.
+- Vérifier la présence du service et de l'interface Wi-Fi ; afficher la cause
+  d'indisponibilité sans modifier le gestionnaire réseau ou la liaison Ethernet
+  implicitement.
+- Afficher interface, état de connexion, SSID actif, signal et adresse IP ;
+  permettre le scan des réseaux, la connexion à un point d'accès existant,
+  le changement de réseau et la connexion/déconnexion de l'interface Wi-Fi.
+- Confier la persistance des profils et la reconnexion après reboot à
+  NetworkManager sur l'hôte. Préserver les profils existants et Ethernet ;
+  aucune suppression globale de profils ni désactivation réseau globale.
+- Garder ces fonctions utilisables lorsque Docker est absent ou arrêté ou que
+  Jeedom est indisponible ; une recréation du conteneur ou un reset Jeedom ne
+  modifie pas la connexion Wi-Fi de l'hôte.
+- Masquer la saisie du mot de passe dans le web et la CLI. Prévoir en CLI une
+  saisie interactive masquée ou un fichier protégé, sans mot de passe dans les
+  arguments du processus. Ne jamais exposer le secret dans les journaux,
+  l'historique des tâches, les erreurs ou les réponses de lecture.
+- Avant une modification susceptible de couper l'accès, conserver la
+  configuration précédente et armer un retour automatique avec un délai borné.
+  Confirmer l'accès à Jeego après application ; sans validation ou en cas
+  d'échec, rétablir la configuration précédente. La fermeture du navigateur ou
+  le redémarrage de Jeego ne doit pas annuler ce mécanisme.
+- Suivre l'opération dans les tâches Jeego, avec les mêmes verrous que les
+  autres mutations. Une perte d'accès temporaire ne vaut pas réussite ; afficher
+  le réseau et l'adresse permettant de retrouver l'interface à la reconnexion.
+
+Cette extension ne vaut pas compatibilité générale du plugin Luna en Docker ;
+ses autres fonctions matérielles ou de récupération restent à traiter séparément.
+
+### 10.4. Configuration IP de l'hôte — prévue pour la 0.6
+
+L'exigence `NET-01` s'applique à toutes les box et à tous les hôtes Debian
+pris en charge par Jeego, sans restriction au modèle Luna. Elle est planifiée,
+pas encore disponible.
+
+- Afficher les interfaces physiques, l'interface actuellement utilisée, les
+  adresses, le mode DHCP ou fixe, la passerelle et les DNS. Faire choisir
+  explicitement l'interface à modifier.
+- Permettre dans le web et la CLI le passage de DHCP à une IPv4 fixe et le
+  retour en DHCP. En mode fixe, renseigner adresse IPv4, masque ou préfixe
+  CIDR, passerelle et serveurs DNS ; valider syntaxe et cohérence avant toute
+  modification.
+- Détecter le gestionnaire qui contrôle l'interface : NetworkManager,
+  systemd-networkd ou ifupdown. Prévoir un adaptateur par gestionnaire et
+  documenter les combinaisons réellement qualifiées. Si la configuration
+  est ambiguë ou non prise en charge, la conserver et produire un diagnostic.
+  Ne pas installer ou activer un gestionnaire concurrent, ni migrer le
+  réseau implicitement.
+- Enregistrer les réglages persistants sur l'hôte, dans le format de son
+  gestionnaire réseau, pour survivre au reboot, à une recréation du conteneur
+  et au reset Jeedom. Cette fonction ne dépend ni de Docker ni de Jeedom.
+- Limiter les modifications à l'interface physique sélectionnée et aux routes/DNS
+  nécessaires ; préserver les autres interfaces, les réseaux virtuels Docker,
+  les profils existants et les réglages IPv6. La sélection d'un réseau Wi-Fi
+  reste réservée aux Luna dans le périmètre `WIFI-01`.
+- Présenter le changement et la future URL de Jeego avant application ; signaler
+  l'interruption attendue de l'accès à l'adresse actuelle.
+- Conserver la configuration précédente et armer un retour automatique avec un
+  délai borné avant application. L'utilisateur confirme le nouvel accès depuis
+  la nouvelle adresse ; en l'absence de validation ou en cas d'échec, rétablir
+  l'ancien réglage, y compris les routes et DNS. Ce mécanisme doit rester
+  effectif si le navigateur se ferme ou si Jeego redémarre.
+- Utiliser les tâches et verrous communs aux autres mutations, notamment Wi-Fi
+  et maintenance hôte. Conserver un résultat explicite à la reconnexion ;
+  une coupure HTTP ne doit pas être interprétée comme une réussite.
 
 ## 11. Architecture et robustesse
 
@@ -430,7 +517,8 @@ non nul en cas d'échec et distingue « opération terminée » de « opération
 - Enregistrer atomiquement configuration et état ; versionner leur format.
 - Empêcher plusieurs instances de Jeego de gérer simultanément les mêmes ressources.
 - N'autoriser qu'une opération de mutation à la fois : installation, démarrage,
-  arrêt, mise à jour d'image, maintenance hôte ou reset ; les lectures restent possibles.
+  arrêt, mise à jour d'image, maintenance hôte, modification réseau/Wi-Fi ou reset ;
+  les lectures restent possibles.
 - Enregistrer l'identifiant, les paramètres nécessaires, les étapes, les dates,
   le résultat et les erreurs de chaque opération longue.
 - À la reprise, confronter l'état enregistré à Docker et au système avant d'agir.
@@ -491,6 +579,11 @@ Les scénarios destructifs sont réalisés sur des machines et données de test.
 | REC-16 — Concurrence | Double clic, deux navigateurs ou CLI concurrente ne déclenchent pas deux mutations incompatibles. |
 | REC-17 — Hôte | Mise à jour dans la distribution actuelle, verrou APT respecté, besoin de reboot affiché et absence de migration majeure implicite. |
 | REC-18 — Erreurs et exposition | Port occupé, configuration invalide, disque plein et requête web externe produisent des erreurs maîtrisées, sans suppression de données ni fuite de secrets. |
+| REC-19 — Détection Luna | Le Wi-Fi Jeego est disponible uniquement sur une Luna reconnue ; aucun changement réseau sur un autre hôte. Les prérequis manquants sont diagnostiqués. |
+| REC-20 — Wi-Fi autonome | Sur une Luna réelle, scan, connexion/changement de réseau et connexion/déconnexion fonctionnent depuis le web et la CLI avec Docker/Jeedom arrêtés ; reconnexion après reboot, profils et Ethernet préservés, aucun secret exposé. |
+| REC-21 — Échec Wi-Fi | Mauvais mot de passe, réseau absent, perte d'accès, fermeture du navigateur et redémarrage de Jeego pendant la validation aboutissent à un état explicite et au retour à la configuration précédente en l'absence de validation. |
+| REC-22 — Configuration IP | Sur Luna et hôtes non Luna, web/CLI permettent DHCP → IPv4 fixe → DHCP avec masque, passerelle et DNS ; validation par gestionnaire réseau annoncé compatible, persistance après reboot, fonctionnement sans Docker/Jeedom et préservation des autres interfaces, des réseaux Docker et d'IPv6. |
+| REC-23 — Échec de changement IP | Paramètres invalides refusés avant application ; nouvelle URL affichée ; absence de confirmation, perte d'accès, fermeture du navigateur ou redémarrage de Jeego déclenchent le retour à l'ancienne configuration réseau, routes et DNS compris. |
 
 La vérification des dépendances de plugins et de leur réinstallation ne fait
 pas partie de cette recette. La qualification de l'image Jeedom elle-même reste
@@ -507,4 +600,6 @@ doivent être consignées lors du développement.
 - [Réseau host Docker](https://docs.docker.com/engine/network/drivers/host/).
 - [Digests et images multiplateformes](https://docs.docker.com/dhi/explore/security-concepts/digests/).
 - [Services systemd et watchdog](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html).
+- [NetworkManager et son API D-Bus](https://networkmanager.dev/docs/api/latest/NetworkManager.html).
+- [Commandes nmcli](https://networkmanager.dev/docs/api/latest/nmcli.html).
 

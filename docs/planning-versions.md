@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.6** — 22 octobre 2026.
+Version du document : **1.7** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -11,6 +11,9 @@ normal pour permettre les essais de mise à jour ; sa qualification ARM64 et
 matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; sa qualification sur hôtes
 réels reste à compléter. La 0.4 implémente la maintenance de l’image et de l’hôte ;
 sa qualification réelle reste à compléter. Les jalons suivants restent à développer.
+La 0.6 intégrera la configuration IP directement dans Jeego sur toutes les
+box prises en charge, ainsi que la gestion du Wi-Fi sur les Luna, puis leur
+qualification réelle et la stabilisation de l'ensemble.
 
 ## 1. Ordre de livraison
 
@@ -27,7 +30,7 @@ notamment pour Debian 11 et arm64.
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | Implémenté — tests code/web, qualification réelle et mesures à compléter |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | À faire |
-| 6 | `0.6.0-beta.N` | Qualification complète et corrections de stabilisation. | `0.5.0`. | À faire |
+| 6 | `0.6.0-beta.N` | IP fixe/DHCP pour toutes les box, Wi-Fi Luna, qualification et stabilisation. | `0.5.0`. | À faire |
 | 7 | `1.0.0-rc.N` | Candidat stable et validation finale. | Recette bêta complète. | À faire |
 | 8 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
 
@@ -195,9 +198,55 @@ de conteneurs n'écrit simultanément dans le même stockage MariaDB.
 Exigences principales : `RESET-01`, `JOB-01`, `DATA-01`.
 Recette principale : `REC-13`, `REC-14`, `REC-15`, `REC-16`.
 
-### 0.6.0-beta.N — Qualification et stabilisation
+### 0.6.0-beta.N — Configuration IP, Wi-Fi Luna et stabilisation
 
-**Livrables**
+**Configuration IP sur toutes les box prises en charge — à développer**
+
+- Panneau Réseau dans Jeego, disponible sur tous les hôtes Debian pris en charge,
+  avec affichage des interfaces, du mode DHCP/fixe, des adresses, de la passerelle
+  et des DNS ; sous-partie Wi-Fi réservée aux Luna.
+- Choix de l'interface physique et passage DHCP ↔ IPv4 fixe dans le web et la CLI :
+  adresse IP, masque ou préfixe CIDR, passerelle et serveurs DNS.
+- Validation des paramètres avant application, affichage de la nouvelle adresse
+  d'accès à Jeego et confirmation depuis cette adresse.
+- Détection du gestionnaire réseau actif et adaptation à NetworkManager,
+  systemd-networkd ou ifupdown, sans migration implicite de gestionnaire ni
+  modification des interfaces virtuelles Docker ou des autres interfaces.
+- Configuration persistante sur l'hôte après reboot, reset Jeedom ou recréation
+  du conteneur, avec conservation des réglages IPv6 existants.
+- Application indépendante du navigateur et de Docker/Jeedom, sauvegarde de
+  l'ancienne configuration et retour automatique en cas d'échec ou d'absence
+  de confirmation avant expiration du délai, y compris après redémarrage de Jeego.
+- Diagnostic clair et absence de modification si l'interface ou son gestionnaire
+  est ambigu ou non pris en charge ; aucune écriture générique dans les fichiers
+  réseau sans identification du gestionnaire qui les utilise.
+
+Périmètre détaillé : exigence `NET-01` du [cahier des charges](cahier-des-charges.md#104-configuration-ip-de-lhôte--prévue-pour-la-06).
+
+**Gestion du Wi-Fi sur Luna — à développer**
+
+- Détection fiable du modèle Luna ; panneau Wi-Fi visible uniquement sur Luna,
+  sans activation sur les autres hôtes Debian.
+- Pilotage de NetworkManager directement sur l'hôte par Jeego, indépendant
+  de Docker, de Jeedom et du plugin Luna ; aucun second gestionnaire réseau
+  dans le conteneur.
+- Affichage de l'interface Wi-Fi, de l'état, du SSID connecté, du signal et de
+  l'adresse IP ; recherche des réseaux à portée.
+- Connexion à un réseau existant, saisie masquée du mot de passe, changement de
+  réseau et connexion/déconnexion de l'interface Wi-Fi depuis le web et la CLI.
+- Profils conservés par NetworkManager sur l'hôte, reconnexion après reboot
+  et préservation de la liaison Ethernet et des profils réseau existants.
+- Vérification de NetworkManager et de l'interface Wi-Fi ; diagnostic explicite
+  si un prérequis manque, sans reconfigurer automatiquement tout le réseau.
+- Modification suivie indépendamment de la page, confirmation de l'accès après
+  application et retour automatique à la configuration précédente à expiration
+  du délai de validation ou en cas d'échec.
+- Secrets exclus des journaux, de l'historique des tâches et des réponses de
+  lecture ; mutations coordonnées avec les autres opérations Jeego.
+
+Périmètre détaillé : exigence `WIFI-01` du [cahier des charges](cahier-des-charges.md#103-wi-fi-luna--prévu-pour-la-06).
+
+**Qualification et stabilisation**
 
 - Matrice de recette remplie sur Debian 11/12/13 et amd64/arm64.
 - Versions Docker, référence d'image et matériels réellement testés consignés.
@@ -210,12 +259,32 @@ Recette principale : `REC-13`, `REC-14`, `REC-15`, `REC-16`.
 
 **Validation de sortie**
 
+Sur toutes les box prises en charge, les parcours DHCP → IP fixe → DHCP sont
+vérifiés en web et CLI pour chaque gestionnaire réseau annoncé compatible.
+L'adresse, le masque, la passerelle et les DNS persistent après reboot. Une
+configuration invalide est refusée avant application ; une perte d'accès ou une
+absence de confirmation rétablit la configuration précédente. Jeego affiche la
+nouvelle URL et reste utilisable sans Docker/Jeedom. Les interfaces Docker, les
+autres interfaces physiques et les réglages IPv6 existants sont préservés.
+
+Sur une Luna réelle, le scan, la connexion, le changement de réseau, la
+connexion/déconnexion et la persistance après reboot sont vérifiés, y compris
+Docker et Jeedom arrêtés. Un mauvais mot de passe, un réseau absent et la perte
+d'accès pendant une modification aboutissent à une erreur explicite et au retour
+à la configuration précédente. La fermeture du navigateur ou un redémarrage de
+Jeego ne laisse pas une modification non validée appliquée définitivement.
+Sur un hôte non Luna, aucune gestion Wi-Fi n'est proposée ou exécutée ; la
+configuration IP reste disponible pour ses interfaces physiques prises en charge.
+
 Tous les critères de recette applicables passent. Chaque limite matérielle ou
 restriction de plateforme est documentée ; aucune combinaison non testée n'est
 présentée comme qualifiée. Aucun défaut bloquant connu de perte de données,
 reprise, supervision ou suppression de ressources étrangères ne reste ouvert.
 
-Recette : `REC-01` à `REC-18`, dans le périmètre du cahier des charges.
+Exigences ajoutées : `NET-01` et `WIFI-01`. Recette : `REC-01` à `REC-23`, dans
+le périmètre du cahier des charges. La qualification Wi-Fi nécessite une Luna
+réelle ; les tests simulés ne suffisent pas. Les changements d'adresse IP et leur
+retour arrière nécessitent des essais réels par gestionnaire réseau pris en charge.
 
 ### 1.0.0-rc.N puis 1.0.0 — Première stable
 
