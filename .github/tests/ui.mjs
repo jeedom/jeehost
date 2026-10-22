@@ -20,6 +20,7 @@ const actions = [];
 let instanceBusy = false, metricsUnavailable = false, cpuPercent = 12.5;
 let recovery = {};
 let hostMetricsUnavailable = false;
+let historyMetadata = false, historyRequests = 0;
 const historyRecords = [
   {id:'past-install',kind:'install-full',status:'succeeded',started_at:'2026-10-21T09:00:00Z',step:'Installation terminée',logs:['Installation terminée']},
   {id:'past-diagnostic',kind:'diagnostic',status:'failed',started_at:'2026-10-20T09:00:00Z',step:'Diagnostic ancien',logs:['Diagnostic ancien'],error:'Ancien résultat conservé'}
@@ -92,12 +93,14 @@ const server = createServer(async (req, res) => {
     json({},202); return;
   }
   if (req.url === '/api/v1/session') {json({csrf_token:'csrf-' + version}); return;}
-  if (req.url === '/api/v1/tasks') {json([...liveTasks(), ...historyRecords]); return;}
+  if (req.url === '/api/v1/tasks') {historyRequests++; json([...liveTasks(), ...historyRecords]); return;}
   if (req.url === '/api/v1/status') {
+    const allTasks = [...liveTasks(), ...historyRecords];
     json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
       host:{name:'jeego-local',docker:{state:dockerAvailable?'available':'absent',version:dockerAvailable?'29.8.2':'',api_version:dockerAvailable?'1.47':'',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,total_bytes:64*1024**3,used_bytes:54*1024**3,storage_path:'/var/lib/jeego',resources:hostMetricsUnavailable?null:{cpu_percent:27.5,cpu_count:4,memory_bytes:3*1024**3,memory_total_bytes:8*1024**3,memory_percent:37.5,sampled_at:new Date().toISOString()},checked_at:new Date().toISOString()},
       image_update:imageUpdate,host_update:hostUpdate,
-      tasks: liveTasks(),
+      tasks: historyMetadata ? allTasks.slice(0,100) : liveTasks(),
+      tasks_truncated: historyMetadata ? allTasks.length > 100 : undefined,
       installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{id:instanceID,reset:resetPending,phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
       self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
   }
@@ -142,6 +145,18 @@ try {
   await waitFor(() => !document.getElementById('panel-historique').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
   assert.match(await page.textContent('#history-summary'),/2 opération/);
   assert.match(await page.textContent('#tasks'),/Ancien résultat conservé/,'history uses full task endpoint, not only the status snapshot');
+  historyMetadata = true;
+  historyRecords.push({id:'snapshot-history',kind:'diagnostic',status:'succeeded',started_at:'2026-10-19T09:00:00Z',step:'Snapshot initial',logs:['Snapshot initial']});
+  await waitFor(() => document.getElementById('history-summary').textContent.includes('3 opérations'));
+  const beforeRefresh = historyRequests;
+  historyRecords.at(-1).logs = ['Snapshot actualisé'];
+  await waitFor(() => document.getElementById('tasks').textContent.includes('Snapshot actualisé'));
+  assert.equal(historyRequests,beforeRefresh,'a complete status snapshot avoids a second history request');
+  for (let n=0;n<99;n++) historyRecords.push({id:'old-'+n,kind:'diagnostic',status:'succeeded',started_at:'2026-10-18T09:00:00Z',step:'Ancienne opération '+n,logs:['Ancienne opération '+n]});
+  await waitFor(() => document.getElementById('tasks').textContent.includes('Ancienne opération 98'));
+  assert.match(await page.textContent('#history-summary'),/102 opérations/);
+  assert.ok(historyRequests>beforeRefresh,'truncated status falls back to the complete history');
+  historyRecords.splice(2);
   await page.reload();
   await waitFor(() => document.getElementById('tab-historique').getAttribute('aria-selected') === 'true');
   await page.goBack();

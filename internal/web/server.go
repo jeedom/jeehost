@@ -30,22 +30,23 @@ import (
 var assets embed.FS
 
 type Status struct {
-	Network      network.Report         `json:"network"`
-	Version      string                 `json:"version"`
-	Commit       string                 `json:"commit"`
-	StartedAt    time.Time              `json:"started_at"`
-	Host         host.Info              `json:"host"`
-	Config       config.Config          `json:"config"`
-	ConfigSource string                 `json:"config_source"`
-	Observation  bool                   `json:"observation"`
-	Warnings     []string               `json:"warnings"`
-	Jeedom       string                 `json:"jeedom"`
-	Tasks        []tasks.Task           `json:"tasks"`
-	Installation deploy.Report          `json:"installation"`
-	SelfUpdate   update.WebStatus       `json:"self_update"`
-	ImageUpdate  *deploy.ImageStatus    `json:"image_update,omitempty"`
-	HostUpdate   *deploy.HostStatus     `json:"host_update,omitempty"`
-	Services     []deploy.ServiceStatus `json:"services,omitempty"`
+	Network        network.Report         `json:"network"`
+	Version        string                 `json:"version"`
+	Commit         string                 `json:"commit"`
+	StartedAt      time.Time              `json:"started_at"`
+	Host           host.Info              `json:"host"`
+	Config         config.Config          `json:"config"`
+	ConfigSource   string                 `json:"config_source"`
+	Observation    bool                   `json:"observation"`
+	Warnings       []string               `json:"warnings"`
+	Jeedom         string                 `json:"jeedom"`
+	TasksTruncated bool                   `json:"tasks_truncated"`
+	Tasks          []tasks.Task           `json:"tasks"`
+	Installation   deploy.Report          `json:"installation"`
+	SelfUpdate     update.WebStatus       `json:"self_update"`
+	ImageUpdate    *deploy.ImageStatus    `json:"image_update,omitempty"`
+	HostUpdate     *deploy.HostStatus     `json:"host_update,omitempty"`
+	Services       []deploy.ServiceStatus `json:"services,omitempty"`
 }
 
 type Options struct {
@@ -179,6 +180,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	s := a.options.Snapshot()
 	items, err := a.options.Tasks.List()
 	s.Tasks = items
+	s.TasksTruncated = err != nil || len(items) > 100
 	if err != nil {
 		s.Warnings = append(append([]string{}, s.Warnings...), err.Error())
 		s.Observation = true
@@ -297,13 +299,7 @@ func (a *API) installFull(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &body) {
 		return
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, "install-full", a.options.Installation.Work(nil))
-	if err != nil {
-		fail(w, 409, err.Error())
-		return
-	}
-	w.Header().Set("Location", "/api/v1/tasks")
-	reply(w, 202, task)
+	a.startTask(w, "install-full", a.options.Installation.Work(nil))
 }
 
 func (a *API) installationAllowed(w http.ResponseWriter) bool {
@@ -342,40 +338,5 @@ func (a *API) instanceAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, "jeedom-"+action, a.options.Installation.ActionWork(action, body.Mode))
-	if err != nil {
-		fail(w, 409, err.Error())
-		return
-	}
-	w.Header().Set("Location", "/api/v1/tasks")
-	reply(w, 202, task)
-}
-
-func (a *API) diagnostic(w http.ResponseWriter, r *http.Request) {
-	if a.options.Snapshot().Observation {
-		fail(w, 409, "Observation seule : corrigez la configuration ou l'état avant une opération")
-		return
-	}
-	if r.Header.Get("Content-Type") != "application/json" {
-		fail(w, 415, "Content-Type application/json requis")
-		return
-	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
-	d.DisallowUnknownFields()
-	var body struct{}
-	if d.Decode(&body) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
-		fail(w, 400, "Corps JSON invalide ; objet vide attendu")
-		return
-	}
-	t, err := a.options.Tasks.Start(a.options.Context, "diagnostic", a.options.Diagnostic)
-	if errors.Is(err, lock.ErrBusy) {
-		fail(w, 409, err.Error())
-		return
-	}
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
-	w.Header().Set("Location", "/api/v1/tasks")
-	reply(w, 202, t)
+	a.startTask(w, "jeedom-"+action, a.options.Installation.ActionWork(action, body.Mode))
 }

@@ -149,7 +149,7 @@ func (s State) Validate() error {
 	}
 	if change := s.ImageChange; change != nil {
 		ref, d, ok := strings.Cut(change.Target, "@")
-		if !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) || !digestPattern.MatchString(change.ImageID) || (change.Phase != "prepared" && change.Phase != "removing" && change.Phase != "creating" && change.Phase != "created" && change.Phase != "started") || (change.ContainerID != "" && !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(change.ContainerID)) || (change.Mode != "auto" && change.Mode != "manual" && change.Mode != "maintenance") || (change.PreviousMode != "" && change.PreviousMode != "auto" && change.PreviousMode != "manual") || s.Mode != "maintenance" || s.Phase != "ready" || ((change.Phase == "created" || change.Phase == "started") && change.ContainerID == "") {
+		if !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) || !digestPattern.MatchString(change.ImageID) || (change.Phase != "prepared" && change.Phase != "removing" && change.Phase != "creating" && change.Phase != "created" && change.Phase != "started") || (change.ContainerID != "" && !containerIDPattern.MatchString(change.ContainerID)) || (change.Mode != "auto" && change.Mode != "manual" && change.Mode != "maintenance") || (change.PreviousMode != "" && change.PreviousMode != "auto" && change.PreviousMode != "manual") || s.Mode != "maintenance" || s.Phase != "ready" || ((change.Phase == "created" || change.Phase == "started") && change.ContainerID == "") {
 			return errors.New("plan de remplacement d'image invalide ; fichier conservé")
 		}
 	}
@@ -165,7 +165,7 @@ func (s State) Validate() error {
 	if s.ImageID != "" && !digestPattern.MatchString(s.ImageID) {
 		return errors.New("identifiant d'image invalide")
 	}
-	if (s.Phase != "planned" && s.ImageID == "") || ((s.Phase == "created" || s.Phase == "ready") && !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s.ContainerID)) {
+	if (s.Phase != "planned" && s.ImageID == "") || ((s.Phase == "created" || s.Phase == "ready") && !containerIDPattern.MatchString(s.ContainerID)) {
 		return errors.New("identifiants de déploiement incomplets")
 	}
 	if (s.Mode != "auto" && s.Mode != "manual" && s.Mode != "maintenance") || (s.Desired != "running" && s.Desired != "stopped") {

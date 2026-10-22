@@ -74,7 +74,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 	linkState := parseEnvironment(m.read("/run/systemd/netif/links/" + m.read("/sys/class/net/"+name+"/ifindex")))
 	networkFile := linkState["NETWORK_FILE"]
 	ndManaged := networkFile != "" && linkState["SETUP_STATE"] != "unmanaged"
-	file, _, ifErr := m.ifupFile(name)
+	file, stanza, ifErr := m.ifupFile(name)
 	ifManaged := ifErr == nil && file != ""
 	count := 0
 	for _, v := range []bool{nmManaged, ndManaged, ifManaged} {
@@ -145,13 +145,9 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 	case ifManaged:
 		i.Manager = "ifupdown"
 		i.File = file
-		_, stanza, _ := m.ifupFile(name)
 		fields := strings.Fields(strings.Split(stanza, "\n")[0])
 		if len(fields) == 4 {
 			i.Mode = fields[3]
-			if i.Mode == "static" {
-				i.Mode = "static"
-			}
 		}
 		for _, line := range strings.Split(stanza, "\n") {
 			f := strings.Fields(line)

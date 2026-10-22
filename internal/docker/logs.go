@@ -14,7 +14,7 @@ import (
 func (c *Client) Logs(ctx context.Context, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	r, err := c.do(ctx, "GET", c.API+"/containers/"+url.PathEscape(id)+"/logs?stdout=true&stderr=true&tail=100&timestamps=true", nil, true)
+	r, err := c.do(ctx, "GET", c.API+"/containers/"+url.PathEscape(id)+"/logs?stdout=true&stderr=true&tail=100&timestamps=true", nil)
 	if err != nil {
 		return "", err
 	}

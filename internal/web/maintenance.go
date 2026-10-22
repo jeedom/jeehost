@@ -40,11 +40,5 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 	} else {
 		work = a.options.Installation.HostWork(action == "update")
 	}
-	t, err := a.options.Tasks.Start(a.options.Context, scope+"-"+action, work)
-	if err != nil {
-		fail(w, 409, err.Error())
-		return
-	}
-	w.Header().Set("Location", "/api/v1/tasks")
-	reply(w, 202, t)
+	a.startTask(w, scope+"-"+action, work)
 }

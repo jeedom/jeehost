@@ -68,14 +68,11 @@ func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	e, err := m.Engine()
+	e, _, err := m.connectEngine(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer e.Close()
-	if _, err = e.Negotiate(ctx); err != nil {
-		return nil, err
-	}
 	v, err := e.Volume(ctx, HTMLVolume)
 	if err != nil {
 		return nil, errors.New("volume des fichiers Jeedom inaccessible")

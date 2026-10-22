@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,5 +115,56 @@ func TestObservationRejectsPersistentActions(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 409 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestStatusIdentifiesIncompleteTaskSnapshots(t *testing.T) {
+	m := tasks.New(t.TempDir(), t.TempDir())
+	h, err := New(Options{Context: context.Background(), Tasks: m, Snapshot: func() Status { return Status{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readStatus := func() Status {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/status", nil))
+		var s Status
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &s) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return s
+	}
+	if s := readStatus(); len(s.Tasks) != 0 || s.TasksTruncated {
+		t.Fatal(s)
+	}
+	// Partial records must not masquerade as a complete, healthy history.
+	corrupt := filepath.Join(m.Dir, "corrupt.json")
+	if err := os.MkdirAll(m.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corrupt, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s := readStatus(); !s.TasksTruncated || !s.Observation || len(s.Warnings) == 0 {
+		t.Fatal(s)
+	}
+	if err := os.Remove(corrupt); err != nil {
+		t.Fatal(err)
+	}
+	for n := 1; n <= 101; n++ {
+		if _, err := m.Run(context.Background(), "diagnostic", func(context.Context, *tasks.Progress) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if n >= 100 {
+			if s := readStatus(); len(s.Tasks) != 100 || s.TasksTruncated != (n > 100) {
+				t.Fatalf("history of %d tasks: %+v", n, s)
+			}
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/tasks", nil))
+	var history []tasks.Task
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &history) != nil || len(history) != 101 {
+		t.Fatal("full history was truncated", w.Code, w.Body)
 	}
 }

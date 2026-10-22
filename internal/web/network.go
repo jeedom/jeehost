@@ -57,12 +57,7 @@ func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, "network-change", a.options.Network.Work(body))
-	if err != nil {
-		fail(w, 409, err.Error())
-		return
-	}
-	reply(w, 202, task)
+	a.startTask(w, "network-change", a.options.Network.Work(body))
 }
 func localAddress(r *http.Request) (string, bool) {
 	addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
@@ -123,7 +118,7 @@ func (a *API) wifiScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Scan is asynchronous under the common lock. Results are kept in memory only.
-	task, err := a.options.Tasks.Start(a.options.Context, "network-scan", func(ctx context.Context, p *tasks.Progress) error {
+	a.startTask(w, "network-scan", func(ctx context.Context, p *tasks.Progress) error {
 		aps, err := a.options.Network.Scan(ctx, body.Interface)
 		if err != nil {
 			return err
@@ -131,9 +126,4 @@ func (a *API) wifiScan(w http.ResponseWriter, r *http.Request) {
 		a.options.Network.SaveScan(body.Interface, aps)
 		return p.Step("Recherche des réseaux Wi-Fi terminée")
 	})
-	if err != nil {
-		fail(w, 409, err.Error())
-		return
-	}
-	reply(w, 202, task)
 }
