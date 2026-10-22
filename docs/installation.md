@@ -142,6 +142,8 @@ amd64 et arm64, puis construit les deux archives et leurs sommes SHA-256.
 Elle teste aussi l'installation du service dans des conteneurs Debian 11/12/13
 avec systemd, sans moteur Docker invité : copie fixe, réexécution, configuration
 corrompue, arrêt brutal, gel détecté par watchdog et arrêt explicite.
+Le conteneur de test Debian 11 utilise l'[archive Debian Security](https://archive.debian.org/debian-security/)
+pour ses anciens paquets ; cette adaptation de CI ne modifie aucun dépôt de l'hôte.
 
 Ces tests de conteneurs **ne qualifient pas un reboot matériel ou une VM complète**.
 Avant de déclarer le jalon entièrement qualifié, consigner les essais sur hôtes

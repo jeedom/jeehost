@@ -23,6 +23,12 @@ wait_new_pid() {
 
 # No Docker package, daemon or socket exists inside this guest.
 test ! -S /var/run/docker.sock
+# The runtime directory appears before the system manager's bus is ready.
+for attempt in $(seq 1 120); do
+  if systemctl show-environment >/dev/null 2>&1; then break; fi
+  sleep 0.5
+done
+systemctl show-environment >/dev/null
 chmod +x /opt/jeego
 /opt/jeego install service --address 127.0.0.1 --port 8181
 systemctl is-enabled --quiet jeego.service
