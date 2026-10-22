@@ -30,6 +30,10 @@ type Info struct {
 	Supported      bool      `json:"supported"`
 	Systemd        bool      `json:"systemd"`
 	FreeBytes      uint64    `json:"free_bytes"`
+	TotalBytes     uint64    `json:"total_bytes"`
+	UsedBytes      uint64    `json:"used_bytes"`
+	StoragePath    string    `json:"storage_path"`
+	Resources      Resources `json:"resources"`
 	RebootRequired bool      `json:"reboot_required"`
 	Docker         Docker    `json:"docker"`
 	CheckedAt      time.Time `json:"checked_at"`
@@ -86,6 +90,10 @@ func ProbeDocker(ctx context.Context, socket string) Docker {
 }
 
 func Inspect(ctx context.Context, stateDir string) Info {
+	return (&Inspector{}).Inspect(ctx, stateDir)
+}
+
+func (i *Inspector) Inspect(ctx context.Context, stateDir string) Info {
 	v, _ := OSRelease("/etc/os-release")
 	name, _ := os.Hostname()
 	_, systemdErr := os.Stat("/run/systemd/system")
@@ -94,5 +102,6 @@ func Inspect(ctx context.Context, stateDir string) Info {
 	_ = syscall.Statfs(stateDir, &stat)
 	return Info{Name: name, Distribution: v["PRETTY_NAME"], Release: v["VERSION_ID"], Architecture: runtime.GOARCH,
 		Supported: Supported(v["ID"], v["VERSION_ID"], runtime.GOARCH), Systemd: systemdErr == nil, FreeBytes: stat.Bavail * uint64(stat.Bsize),
+		TotalBytes: stat.Blocks * uint64(stat.Bsize), UsedBytes: (stat.Blocks - stat.Bfree) * uint64(stat.Bsize), StoragePath: stateDir, Resources: i.sample("/proc"),
 		RebootRequired: rebootErr == nil, Docker: ProbeDocker(ctx, "/var/run/docker.sock"), CheckedAt: time.Now().UTC()}
 }

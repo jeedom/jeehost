@@ -4,23 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jeego · Gestionnaire Jeedom</title>
+  <link rel="icon" type="image/png" href="/jeedom-symbol.png">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <main>
-    <header><a class="brand" href="/" aria-label="Jeego, accueil"><span class="mark">j</span>jeego<span class="version" id="version">…</span></a><span class="local">Réseau local</span></header>
-    <section class="intro"><div><p class="eyebrow">GESTIONNAIRE JEEDOM</p><h1>Votre installation Jeedom.</h1><p class="subtitle">État, ressources et supervision, au même endroit.</p></div><span class="pill" id="manager-state">Connexion…</span></section>
+    <header>
+      <a class="brand" href="#accueil" aria-label="Jeego, accueil"><img class="brand-symbol" src="/jeedom-symbol.png" width="40" height="40" alt=""><span class="brand-name">jeego</span><span class="version" id="version">…</span></a>
+      <div class="header-meta"><img class="jeedom-logo" src="/jeedom-logo.png" width="108" height="48" alt="Jeedom"><span class="local">Réseau local</span></div>
+    </header>
+    <nav class="tabs" role="tablist" aria-label="Navigation principale">
+      <button id="tab-accueil" role="tab" aria-selected="true" aria-controls="panel-accueil" data-tab="accueil" tabindex="0"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m3 9 7-6 7 6M5 8v9h10V8M8 17v-6h4v6"/></svg>Accueil</button>
+      <button id="tab-hote" role="tab" aria-selected="false" aria-controls="panel-hote" data-tab="hote" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
+      <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
+    </nav>
+    <section class="intro"><div><p class="eyebrow">GESTIONNAIRE JEEDOM</p><h1 id="view-title">Votre installation Jeedom.</h1><p id="view-description" class="subtitle">Pilotez votre instance et maintenez son environnement.</p></div><span class="pill" id="manager-state">Connexion…</span></section>
     <div id="error" class="notice error" role="alert" hidden></div>
     <div id="warnings" class="notice" role="status" hidden></div>
-    <section class="cards" aria-label="État de l'installation">
-      <article><div class="card-head"><span class="symbol">J</span><span class="pill" id="jeego-state">…</span></div><h2>Jeego</h2><p class="big" id="hostname">…</p><p id="uptime" class="muted">Lecture de l'état…</p><div class="divider"></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Configuration</dt><dd id="config-source">…</dd></div></dl></article>
-      <article><div class="card-head"><span class="symbol">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><p class="hint">L’installation complète vérifie le moteur existant ou prépare Docker s’il est absent.</p><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
-      <article><div class="card-head"><span class="symbol">H</span><span class="pill" id="host-state">…</span></div><h2>Machine</h2><p class="big" id="distribution">…</p><p id="architecture" class="muted">…</p><div class="divider"></div><dl><div><dt>Espace disponible</dt><dd id="disk">…</dd></div><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
-    </section>
+    <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#historique">Voir le suivi <span aria-hidden="true">↗</span></a></div>
+    <div id="panel-accueil" role="tabpanel" aria-labelledby="tab-accueil" tabindex="0">
+      <section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div><div><dt>Configuration</dt><dd id="config-source">…</dd></div></dl></section>
     <section class="activity install-panel" aria-labelledby="install-title">
       <div class="jeedom-head">
-        <div class="instance-heading"><span class="instance-mark" aria-hidden="true">J</span><div><p class="eyebrow">VOTRE INSTANCE</p><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
+        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><p class="eyebrow">VOTRE INSTANCE</p><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
         <a id="jeedom-link" class="button-link" href="#" hidden>Ouvrir Jeedom <span aria-hidden="true">↗</span></a>
       </div>
       <p id="install-message" class="muted install-message" aria-live="polite">Lecture de l’installation…</p>
@@ -51,14 +58,29 @@
       <details><summary>Références de l’image</summary><dl><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl></details>
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
+    <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><p class="eyebrow">GESTIONNAIRE</p><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Vérifier les mises à jour</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite">Vérifiez si une nouvelle version du gestionnaire est disponible.</p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
+    </div>
+    <div id="panel-hote" role="tabpanel" aria-labelledby="tab-hote" tabindex="0" hidden>
+      <section class="cards host-cards" aria-label="Informations du serveur">
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><span class="pill" id="host-state">…</span></div><h2>Machine</h2><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
+      </section>
+      <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><p class="eyebrow">RESSOURCES DU SERVEUR</p><h2 id="host-resources-title">Processeur et mémoire</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
+        <div class="resource-card"><div class="resource-label"><span>Processeur de l’hôte</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Mémoire RAM de l’hôte</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
+      </div></section>
     <section class="activity" aria-labelledby="host-title">
       <div class="section-head"><div><p class="eyebrow">MACHINE DEBIAN</p><h2 id="host-title">Paquets de l’hôte</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher les paquets</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
       <p id="host-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p><p class="hint">Docker et Jeedom peuvent être interrompus. La version majeure de Debian est conservée ; le redémarrage de la machine reste manuel.</p>
       <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
       <div id="host-error" class="notice error" role="alert" hidden></div>
     </section>
-    <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><p class="eyebrow">GESTIONNAIRE</p><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Vérifier les mises à jour</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite">Vérifiez si une nouvelle version du gestionnaire est disponible.</p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
-    <section class="activity"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2>Activité</h2></div><button id="diagnostic" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Le diagnostic vérifie l'accès à l'état persistant et relève l'état de la machine, sans modifier Docker ni Jeedom.</p><div id="tasks" aria-live="polite"><p class="empty">Aucune opération pour le moment.</p></div></section>
+      <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><p class="eyebrow">VÉRIFICATION</p><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Relève l’état de la machine et vérifie l’accès aux fichiers de Jeego. Retrouvez le résultat dans l’historique.</p></section>
+    </div>
+    <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
+      <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
+    </div>
     <footer><span>Jeego · Développement 0.4.x</span><span id="updated">Actualisation automatique</span></footer>
   </main>
 </body>

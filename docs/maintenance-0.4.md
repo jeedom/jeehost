@@ -15,9 +15,9 @@ sudo jeego image update --yes
 sudo jeego image update --force --yes
 ```
 
-Dans le web, utiliser **Image du conteneur** : **Vérifier l'image**, **Mettre à
+Dans le web, onglet **Accueil**, utiliser **Image du conteneur** : **Vérifier l'image**, **Mettre à
 jour l'image** ou **Forcer la recréation**. La confirmation rappelle la sauvegarde
-et l'absence de retour automatique SQL. Les étapes apparaissent dans **Activité**
+et l'absence de retour automatique SQL. Les étapes apparaissent dans **Historique**
 et continuent si le navigateur est fermé.
 
 La référence configurée à l'installation reste utilisée. `--force` résout aussi
@@ -91,7 +91,7 @@ sudo jeego host check
 sudo jeego host update --yes
 ```
 
-Le panneau **Paquets de l'hôte** propose la recherche, la liste des paquets et
+Le panneau **Paquets de l'hôte**, dans l’onglet **Hôte** depuis la 0.4.2, propose la recherche, la liste des paquets et
 versions candidates, puis l'application après confirmation. Le résultat est
 conservé dans `/var/lib/jeego/host-check.json`. La recherche actualise les index
 APT ; elle n'installe aucun paquet. L'application recalcule le plan, car les

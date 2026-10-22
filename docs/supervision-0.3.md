@@ -21,9 +21,10 @@ sudo jeego retry
 sudo jeego docker start
 ```
 
-Les mêmes actions se trouvent dans le panneau **Jeedom**. Les opérations web
+Les mêmes actions se trouvent dans le panneau **Jeedom** (onglet **Accueil**
+depuis la 0.4.2). Les opérations web
 continuent après fermeture du navigateur et leur résultat apparaît dans
-**Activité**. La CLI attend la fin de l'action, y compris la santé après un
+**Historique** depuis la 0.4.2. La CLI attend la fin de l'action, y compris la santé après un
 démarrage ou un redémarrage, et renvoie une erreur en cas d'échec.
 
 | Mode | Politique de relance | Comportement |
@@ -50,6 +51,37 @@ sont suspendus jusqu'à une nouvelle commande explicite.
 Le démarrage du moteur est toujours explicite et limité à
 `systemctl start docker.service`. Jeego ne réinstalle pas Docker et ne redémarre
 pas l'ensemble du moteur pour corriger une panne de santé Jeedom.
+
+## Organisation du web — depuis 0.4.2
+
+- **Accueil** : état du gestionnaire, instance Jeedom, mesures du conteneur,
+  supervision, installation, image et mise à jour de Jeego.
+- **Hôte** : système et architecture, version/API Docker, stockage, CPU et RAM
+  de toute la machine, paquets Debian et diagnostic.
+- **Historique** : toutes les opérations enregistrées, de la plus récente à la
+  plus ancienne, avec étapes, résultat et erreurs. L’historique utilise la liste
+  complète des tâches, indépendamment du résumé limité du statut courant.
+
+Les opérations en cours restent visibles dans un bandeau commun aux trois
+onglets, avec un lien vers leur suivi. Changer d’onglet ne relance et n’annule
+aucune opération. L’onglet sélectionné figure dans l’URL (`#accueil`, `#hote`,
+`#historique`) et reste sélectionné après rechargement. Les onglets acceptent
+le clavier (flèches gauche/droite, Début/Fin) et les boutons précédent/suivant
+du navigateur. Les logos et styles sont embarqués et fonctionnent hors ligne.
+
+Les ressources **de l’hôte** sont lues dans `/proc`, sans dépendance à Docker :
+CPU calculé entre deux relevés de compteurs et RAM calculée à partir de
+`MemTotal - MemAvailable`. Le CPU hôte est normalisé à **100 % pour toute la
+machine** ; la convention Docker reste **100 % pour un cœur**. Le premier relevé
+CPU et les mesures impossibles sont affichés par un tiret, sans faux zéro.
+La collecte est partagée entre les navigateurs et ne comporte aucune attente
+active ou pause d’échantillonnage.
+
+Le stockage affiche le système de fichiers qui contient l’état de Jeego
+(`/var/lib/jeego` par défaut), avec taille totale, espace utilisé et disponible.
+Un autre disque réservé à Docker n’est pas inclus implicitement dans cette mesure.
+L’espace disponible exclut les blocs réservés du système de fichiers ; il peut
+ne pas être égal à la taille totale moins les blocs utilisés.
 
 ## États et diagnostic
 

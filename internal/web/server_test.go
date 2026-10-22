@@ -89,7 +89,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Status != "succeeded" {
 		t.Fatalf("browser canceled durable task: %+v %v", list, err)
 	}
-	for _, path := range []string{"/", "/app.js", "/style.css", "/api/v1/status", "/api/v1/health"} {
+	for _, path := range []string{"/", "/app.js", "/style.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/api/v1/status", "/api/v1/health"} {
 		w = call("GET", path, "", nil)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") == "" {
 			t.Fatal(path, w.Code)

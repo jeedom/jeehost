@@ -170,6 +170,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return e
 	}
 	var lastSupervision time.Time
+	var hostInspector host.Inspector
 	observe := func(ctx context.Context) error {
 		if time.Since(lastSupervision) >= deploy.ObservationInterval {
 			lastSupervision = time.Now()
@@ -177,7 +178,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 				logger.Error("Supervision suspendue pour ce relevé", "error", err)
 			}
 		}
-		h := host.Inspect(ctx, paths.StateDir)
+		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
 		mu.Lock()
 		status.Installation = deployment

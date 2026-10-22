@@ -8,6 +8,8 @@ let postingCheck = false;
 let postingInstall = false;
 let postingAction = false;
 let updateBusy = false;
+let activeTab = 'accueil';
+let historyBusy = false;
 function pendingUpdate() { try { const p = JSON.parse(sessionStorage.getItem('jeego-update')); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
 function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
@@ -174,13 +176,14 @@ async function refresh() {
     el('distribution').textContent = s.host.distribution || 'Distribution inconnue';
     el('architecture').textContent = (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté');
     pill('host-state', s.host.supported ? 'Plateforme cible' : 'Hors cible', s.host.supported ? '' : 'warn');
-    el('disk').textContent = (s.host.free_bytes / 1024 ** 3).toLocaleString('fr-FR', {maximumFractionDigits:1}) + ' Gio';
     el('reboot').textContent = s.host.reboot_required ? 'Oui' : 'Non détecté';
     el('warnings').textContent = (s.warnings || []).join('\n'); el('warnings').hidden = !s.warnings?.length;
-    renderTasks(s.tasks || []);
+    renderOperation(s.tasks || []);
     renderUpdate(s);
     renderInstallation(s);
     renderMaintenance(s);
+    renderHost(s.host);
+    if (activeTab === 'historique') await refreshHistory();
     el('diagnostic').disabled = !csrf || s.observation || updateBusy || postingUpdate || postingInstall || postingAction || (s.tasks || []).some(t => t.status === 'running');
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
   } catch (error) {
@@ -247,8 +250,6 @@ el('update-install').addEventListener('click', async () => {
   catch (error) { el('update-error').textContent = error.message + ' Vérifiez l’état et l’historique avant de réessayer.'; el('update-error').hidden = false; }
   finally { postingUpdate = false; await refresh(); }
 });
-(async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
-setInterval(refresh, 2500);
 
 function renderMaintenance(s) {
   const state = s.installation?.state;
@@ -293,3 +294,92 @@ async function maintenanceAction(scope, action, force = false) {
 }
 for (const scope of ['image','host']) for (const action of ['check','update']) el(scope+'-'+action).addEventListener('click', () => maintenanceAction(scope,action));
 el('image-force').addEventListener('click', () => maintenanceAction('image','update',true));
+
+function renderOperation(tasks) {
+  const task = tasks.find(item => item.status === 'running');
+  el('operation-banner').hidden = !task;
+  el('operation-title').textContent = task ? kinds[task.kind] || task.kind : '';
+  el('operation-step').textContent = task?.step || '';
+}
+function meter(id, value) {
+  const visible = typeof value === 'number' && Number.isFinite(value);
+  el(id).hidden = !visible;
+  if (visible) el(id).value = Math.max(0, Math.min(100, value));
+}
+function renderHost(h) {
+  el('docker-api').textContent = h.docker.api_version || 'Non disponible';
+  const disk = h.total_bytes > 0;
+  const diskPercent = disk ? h.used_bytes / h.total_bytes * 100 : null;
+  el('disk').textContent = disk ? memorySize(h.free_bytes) : 'Non disponible';
+  el('disk-total').textContent = disk ? memorySize(h.total_bytes) : '—';
+  el('disk-used').textContent = disk ? memorySize(h.used_bytes) : '—';
+  el('disk-path').textContent = h.storage_path || 'Non disponible';
+  pill('disk-percent', disk ? number(diskPercent, 0) + ' % utilisés' : 'Indisponible', disk && diskPercent > 90 ? 'warn' : '');
+  meter('disk-meter', diskPercent);
+  const r = h.resources;
+  const cpu = typeof r?.cpu_percent === 'number' && Number.isFinite(r.cpu_percent);
+  const memory = typeof r?.memory_bytes === 'number' && Number.isFinite(r.memory_bytes);
+  el('host-cpu').textContent = cpu ? number(r.cpu_percent) + ' %' : '—';
+  el('host-cpu-detail').textContent = cpu ? (r.cpu_count > 0 ? r.cpu_count + (r.cpu_count > 1 ? ' cœurs logiques' : ' cœur logique') : 'Ensemble des cœurs') : 'Mesure indisponible';
+  el('host-memory').textContent = memory ? memorySize(r.memory_bytes) : '—';
+  const memoryPercent = typeof r?.memory_percent === 'number' && Number.isFinite(r.memory_percent);
+  el('host-memory-percent').textContent = memoryPercent ? number(r.memory_percent) + ' %' : '';
+  el('host-memory-detail').textContent = memory ? 'sur ' + memorySize(r.memory_total_bytes) : 'Mesure indisponible';
+  meter('host-cpu-meter', cpu ? r.cpu_percent : null);
+  meter('host-memory-meter', memoryPercent ? r.memory_percent : null);
+  el('host-sampled-at').textContent = r?.sampled_at ? 'Dernière mesure : ' + date(r.sampled_at) : 'Mesure en cours…';
+}
+async function refreshHistory() {
+  if (historyBusy) return;
+  historyBusy = true;
+  el('history-refresh').disabled = true;
+  try {
+    const tasks = await request('/api/v1/tasks');
+    renderTasks(tasks);
+    el('history-summary').textContent = tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations enregistrées' : ' opération enregistrée') + ' · les plus récentes en premier' : 'Aucune opération enregistrée';
+    el('history-error').hidden = true;
+  } catch (error) {
+    el('history-error').textContent = 'Chargement de l’historique impossible : ' + error.message;
+    el('history-error').hidden = false;
+  } finally { historyBusy = false; el('history-refresh').disabled = false; }
+}
+const views = {
+  accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
+  hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
+  historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
+};
+function selectTab(name, focus = false) {
+  activeTab = Object.hasOwn(views, name) ? name : 'accueil';
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const selected = tab.dataset.tab === activeTab;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    el(tab.getAttribute('aria-controls')).hidden = !selected;
+    if (selected && focus) tab.focus();
+  }
+  el('view-title').textContent = views[activeTab][0];
+  el('view-description').textContent = views[activeTab][1];
+  document.title = 'Jeego · ' + el('tab-' + activeTab).textContent;
+  if (activeTab === 'historique') refreshHistory();
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener('click', () => { window.location.hash = tab.dataset.tab; });
+  tab.addEventListener('keydown', event => {
+    const names = Object.keys(views);
+    const current = names.indexOf(tab.dataset.tab);
+    let next;
+    if (event.key === 'ArrowRight') next = (current + 1) % names.length;
+    else if (event.key === 'ArrowLeft') next = (current + names.length - 1) % names.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = names.length - 1;
+    else return;
+    event.preventDefault();
+    window.location.hash = names[next];
+    selectTab(names[next], true);
+  });
+}
+window.addEventListener('hashchange', () => selectTab(window.location.hash.slice(1)));
+el('history-refresh').addEventListener('click', refreshHistory);
+selectTab(window.location.hash.slice(1));
+(async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
+setInterval(refresh, 2500);
