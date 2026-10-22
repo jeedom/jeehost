@@ -28,6 +28,9 @@ type fakeEngine struct {
 	pullErr, inspectErr                                    error
 	stops, restarts, policies                              int
 	startErr, restartErr, stopErr, policyErr, negotiateErr error
+	statsCalls                                             int
+	resources                                              docker.Resources
+	statsErr                                               error
 }
 
 func (f *fakeEngine) Close() {}
@@ -84,6 +87,10 @@ func (f *fakeEngine) Container(context.Context, string) (docker.Container, error
 		return docker.Container{}, docker.ErrNotFound
 	}
 	return *f.container, nil
+}
+func (f *fakeEngine) Stats(context.Context, string) (docker.Resources, error) {
+	f.statsCalls++
+	return f.resources, f.statsErr
 }
 func (f *fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 	r := append([]docker.Container{}, f.others...)

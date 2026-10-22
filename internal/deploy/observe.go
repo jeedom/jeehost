@@ -27,6 +27,8 @@ type Report struct {
 	StartedAt       time.Time            `json:"container_started_at"`
 	Error           string               `json:"error,omitempty"`
 	CheckedAt       time.Time            `json:"checked_at"`
+	Resources       *docker.Resources    `json:"resources,omitempty"`
+	ResourcesError  string               `json:"resources_error,omitempty"`
 }
 
 func (m *Manager) Observe(ctx context.Context) (r Report) {
@@ -89,6 +91,14 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 	}
 	if container.State.Restarting {
 		r.ContainerStatus = "restarting"
+	}
+	if container.State.Running && !container.State.Restarting && !container.State.Paused {
+		resources, err := engine.Stats(ctx, container.ID)
+		if err != nil {
+			r.ResourcesError = "Mesures CPU/RAM temporairement indisponibles"
+		} else {
+			r.Resources = &resources
+		}
 	}
 	return r
 }

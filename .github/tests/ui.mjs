@@ -11,7 +11,8 @@ const errors = [];
 let installationRunning = false, installationDone = false, fullInstalls = 0;
 let mode = 'auto', previousMode = '', desired = 'running', dockerAvailable = false;
 const actions = [];
-let instanceBusy = false;
+let instanceBusy = false, metricsUnavailable = false, cpuPercent = 12.5;
+let recovery = {};
 const server = createServer(async (req, res) => {
   if (offline) { req.socket.destroy(); return; }
   const json = (data, code = 200) => {res.writeHead(code, {'Content-Type':'application/json', 'Cache-Control':'no-store'}); res.end(JSON.stringify(data));};
@@ -28,6 +29,7 @@ const server = createServer(async (req, res) => {
         }
         if (action === 'stop') desired = 'stopped';
         if (action === 'start') desired = 'running';
+        if (action === 'retry') recovery = {};
         if (action === 'docker-start') dockerAvailable = true;
         instanceBusy = false;
       }, 250);
@@ -60,7 +62,7 @@ const server = createServer(async (req, res) => {
     json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
       host:{name:'jeego-local',docker:{state:dockerAvailable?'available':'absent',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,checked_at:new Date().toISOString()},
       tasks: instanceBusy ? [{id:'instance-task',kind:'jeedom-mode',status:'running',started_at:new Date().toISOString(),step:'Pilotage de Jeedom',logs:[]}] : installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:'Initialisation de Jeedom',logs:[]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [],
-      installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{phase:'ready',mode,desired,previous_mode:previousMode,recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:1234'}:null},
+      installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
       self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
   }
   const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
@@ -118,6 +120,18 @@ try {
   assert.match(await page.textContent('#install-state'),/Jeedom disponible/);
   assert.match(await page.getAttribute('#jeedom-link','href'),/^http:\/\/127\.0\.0\.1\/$/);
   await waitFor(() => !document.getElementById('instance-mode').disabled);
+  await waitFor(() => document.getElementById('instance-cpu').textContent === '12,5 %');
+  assert.equal(await page.textContent('#instance-memory'),'384 Mio');
+  assert.match(await page.textContent('#memory-percent'),/18,8 %/);
+  assert.equal(await page.isVisible('#install-image'),false,'image digest is collapsed');
+  assert.equal(await page.isHidden('#instance-start'),true,'running Jeedom does not offer a redundant start action');
+  metricsUnavailable = true;
+  await waitFor(() => !document.getElementById('resources-error').hidden && document.getElementById('instance-cpu').textContent === '—');
+  assert.equal(await page.textContent('#instance-memory'),'—');
+  assert.match(await page.textContent('#install-state'),/Jeedom disponible/,'stats failure does not degrade health');
+  metricsUnavailable = false; cpuPercent = 0;
+  await waitFor(() => document.getElementById('instance-cpu').textContent === '0 %');
+  cpuPercent = 12.5;
   await page.selectOption('#instance-mode','manual');
   await waitFor(() => document.getElementById('mode-description').textContent.includes('manuelles'));
   assert.equal(mode,'manual');
@@ -130,10 +144,13 @@ try {
   await page.reload();
   await waitFor(() => document.getElementById('desired-state').textContent.includes('arrêté') && !document.getElementById('instance-start').disabled);
   assert.equal(await page.isEnabled('#instance-retry'),false);
+  assert.equal(await page.textContent('#instance-cpu'),'—');
+  assert.equal(await page.textContent('#instance-memory'),'—');
   await page.click('#instance-start');
   await waitFor(() => document.getElementById('desired-state').textContent.includes('démarré') && !document.getElementById('instance-mode').disabled);
   await page.selectOption('#instance-mode','auto');
-  await waitFor(() => !document.getElementById('instance-retry').disabled);
+  recovery = {suspended:true,attempts:3,reason:'Relances suspendues après échecs'};
+  await waitFor(() => !document.getElementById('instance-retry').disabled && !document.getElementById('instance-retry').hidden);
   await page.click('#instance-retry');
   await waitFor(() => !document.getElementById('instance-restart').disabled);
   await page.click('#instance-restart');
@@ -142,11 +159,16 @@ try {
   await waitFor(() => document.getElementById('docker-start').hidden);
   assert.deepEqual(actions,['mode','mode','mode','stop','start','mode','retry','restart','docker-start']);
   await page.screenshot({path:'/tmp/jeego-ui/supervision.png',fullPage:true});
+  await page.locator('.install-panel').screenshot({path:'/tmp/jeego-ui/jeedom-031.png'});
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'no horizontal overflow on mobile');
   await page.screenshot({path:'/tmp/jeego-ui/mobile.png',fullPage:true});
+  await page.click('#instance-details summary');
+  assert.equal(await page.isVisible('#install-image'),true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'long image digest fits mobile details');
+  await page.screenshot({path:'/tmp/jeego-ui/mobile-details.png',fullPage:true});
   assert.deepEqual(errors,[]);
-  console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors, supervision controls and mobile layout passed.');
+  console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors, supervision controls, CPU/RAM statistics and mobile layout passed.');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

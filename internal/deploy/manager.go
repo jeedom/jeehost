@@ -28,6 +28,7 @@ type Engine interface {
 	Volume(context.Context, string) (docker.Volume, error)
 	CreateVolume(context.Context, string, map[string]string) error
 	Container(context.Context, string) (docker.Container, error)
+	Stats(context.Context, string) (docker.Resources, error)
 	Containers(context.Context) ([]docker.Container, error)
 	CreateContainer(context.Context, string, docker.Create) (string, error)
 	Start(context.Context, string) error

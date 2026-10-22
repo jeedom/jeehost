@@ -61,24 +61,52 @@ function renderInstallation(s) {
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
   const busy = postingInstall || postingUpdate || postingAction || updateBusy || (s.tasks || []).some(t => t.status === 'running');
   el('install-full').disabled = !i.enabled || s.observation || busy;
-  el('install-full').textContent = running || postingInstall ? 'Installation en cours…' : i.state ? 'Vérifier / reprendre l’installation' : 'Installer Docker et Jeedom';
+  const ready = i.state?.phase === 'ready';
+  el('install-full').textContent = running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom';
+  el('install-full').className = ready ? 'secondary' : '';
   const states = {'not-installed':'Non installé', running:'Conteneur actif', exited:'Arrêté', created:'Créé', missing:'Conteneur absent', unavailable:'Docker inaccessible', conflict:'À vérifier'};
   const healthy = i.container_status === 'running' && i.health === 'healthy';
   const instanceLabels = {absent:'Non installé',stopped:'Arrêté',starting:'Démarrage en cours',healthy:'Jeedom disponible',degraded:'Santé dégradée',error:'À vérifier'};
   pill('install-state', instanceLabels[i.instance_status] || (healthy ? 'Jeedom disponible' : states[i.container_status] || 'À vérifier'), healthy ? '' : 'warn');
   el('install-message').textContent = running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : healthy ? 'Jeedom est disponible. Vos données sont conservées lors d’une réexécution.' : i.state ? 'Une installation est enregistrée. Vous pouvez la vérifier ou reprendre une opération interrompue.' : 'Prêt à installer Jeedom sur cette machine.');
+  el('install-message').hidden = ready && i.enabled && !running && !postingInstall;
   el('install-image').textContent = i.state?.pinned_image || i.settings?.image || '';
   const error = i.error || '';
   el('install-error').textContent = error; el('install-error').hidden = !error;
   el('jeedom-link').hidden = !healthy;
   if (healthy) { const target = new URL(window.location.href); target.protocol = 'http:'; target.port = '80'; target.pathname = '/'; target.search = ''; target.hash = ''; el('jeedom-link').href = target.href; }
   renderSupervision(s, i, busy);
+  renderResources(i, ready);
+}
+
+const number = (value, digits = 1) => value.toLocaleString('fr-FR', {maximumFractionDigits:digits});
+function memorySize(bytes) {
+  return bytes >= 1024 ** 3 ? number(bytes / 1024 ** 3, 2) + ' Gio' : number(bytes / 1024 ** 2) + ' Mio';
+}
+function renderResources(i, ready) {
+  const r = i.resources;
+  const running = i.container_status === 'running';
+  const cpu = running && typeof r?.cpu_percent === 'number' && Number.isFinite(r.cpu_percent);
+  const memory = running && typeof r?.memory_bytes === 'number' && Number.isFinite(r.memory_bytes);
+  el('instance-resources').hidden = !ready;
+  el('instance-cpu').textContent = cpu ? number(r.cpu_percent) + ' %' : '—';
+  el('instance-memory').textContent = memory ? memorySize(r.memory_bytes) : '—';
+  const unavailable = ['exited','created'].includes(i.container_status) ? 'Jeedom est arrêté' : 'Mesure indisponible';
+  el('cpu-detail').textContent = cpu ? 'Utilisé par le conteneur Jeedom' : unavailable;
+  const hasLimit = memory && r.memory_limit_bytes > 0;
+  const hasPercent = memory && typeof r.memory_percent === 'number' && Number.isFinite(r.memory_percent);
+  el('memory-percent').textContent = hasPercent ? number(r.memory_percent) + ' %' : '';
+  el('memory-detail').textContent = memory ? hasLimit ? 'sur ' + memorySize(r.memory_limit_bytes) + ' accessibles au conteneur' : 'Cache récupérable déduit' : unavailable;
+  el('resource-sampled-at').textContent = r?.sampled_at && new Date(r.sampled_at).getFullYear() > 2000 ? date(r.sampled_at) : 'Non disponible';
+  el('resources-error').textContent = i.resources_error || '';
+  el('resources-error').hidden = !ready || !i.resources_error;
 }
 function renderSupervision(s, i, busy) {
   const state = i.state;
   const ready = state?.phase === 'ready';
   const recovery = state?.recovery || {};
   el('instance-controls').hidden = !ready;
+  el('instance-details').hidden = !i.state;
   el('install-hint').hidden = ready;
   const disabled = !ready || !i.enabled || s.observation || busy || ['conflict','missing'].includes(i.container_status);
   const engineUnavailable = i.container_status === 'unavailable';
@@ -91,9 +119,15 @@ function renderSupervision(s, i, busy) {
   el('instance-start').disabled = disabled || engineUnavailable;
   el('instance-restart').disabled = disabled || engineUnavailable;
   el('instance-retry').disabled = disabled || engineUnavailable || state?.mode !== 'auto' || state?.desired !== 'running';
+  const stopped = ['exited','created'].includes(i.container_status);
+  el('instance-start').hidden = i.container_status === 'running' && !recovery.suspended;
+  el('instance-stop').hidden = stopped && !state?.pending_stop;
+  el('instance-restart').disabled = disabled || engineUnavailable || stopped;
+  el('instance-retry').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
   el('desired-state').textContent = 'État souhaité : ' + (state?.desired === 'running' ? 'démarré' : 'arrêté');
   el('recovery-message').textContent = recovery.reason || 'Surveillance de Jeedom en cours.';
   el('recovery-message').className = recovery.suspended ? 'notice error' : 'muted';
+  el('recovery-message').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
   el('instance-health').textContent = (i.container_status || 'inconnu') + ' / ' + (i.health || 'non disponible');
   el('recovery-attempts').textContent = (recovery.attempts || 0) + ' / 3' + (recovery.suspended ? ' · suspendues' : '');
   const next = new Date(recovery.next_attempt || 0);

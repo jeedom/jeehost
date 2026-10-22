@@ -53,13 +53,41 @@ pas l'ensemble du moteur pour corriger une panne de santé Jeedom.
 
 ## États et diagnostic
 
+Depuis **0.3.1**, le panneau présente l'état et l'accès à Jeedom en tête, puis
+ses consommations CPU/RAM et les commandes courantes. Les informations d'image,
+la date de mesure et le diagnostic sont repliés dans **Informations et diagnostic**.
+La vérification de l'installation reste accessible en bas du panneau.
+
+Les mesures proviennent de l'API locale Docker pour **le conteneur Jeedom entier**,
+y compris MariaDB, le serveur web et ses autres processus. Elles sont relevées
+avec l'état du service, généralement toutes les dix secondes, et partagées par
+tous les navigateurs ; ouvrir plusieurs pages ne crée pas plusieurs collecteurs.
+
+- **CPU** : convention Docker, 100 % correspond à un cœur logique occupé. La
+  valeur peut dépasser 100 % lorsque plusieurs cœurs travaillent.
+- **RAM** : consommation en Mio/Gio, après déduction du cache de fichiers
+  inactifs récupérable (`total_inactive_file` sur cgroup v1, `inactive_file` sur v2).
+  Le pourcentage et le total indiquent la limite accessible au conteneur ; sans
+  limite dédiée, Docker expose généralement la mémoire de l'hôte.
+- Un conteneur arrêté, une statistique absente ou un échec de collecte affiche
+  un tiret et une explication. Une mesure réellement nulle reste affichée comme
+  zéro. Un échec des métriques ne modifie pas l'état de santé et ne provoque
+  aucune récupération de Jeedom.
+
+La collecte utilise une requête non continue bornée à deux secondes. Le calcul
+CPU exploite deux échantillons Docker ; des compteurs manquants ou réinitialisés
+ne sont pas interprétés comme une consommation nulle.
+
+Références : [statistiques Docker](https://docs.docker.com/reference/cli/docker/container/stats/),
+[API Docker 1.47](https://docs.docker.com/reference/api/engine/version/v1.47/).
+
 Le statut distingue **absent**, **arrêté**, **démarrage**, **sain**, **dégradé** et
 **erreur**. Un conteneur actif n'est pas nécessairement sain : Jeego exploite le
 HEALTHCHECK de l'image, et ne remplace pas celui-ci par une simple requête HTTP.
 Le détail du conteneur, sa santé, le code de sortie, la politique Docker et le
 dernier démarrage restent disponibles dans `jeego status`.
 
-Le panneau **Diagnostic de supervision** présente le nombre de tentatives,
+Le panneau **Informations et diagnostic** présente le nombre de tentatives,
 le prochain essai au plus tôt et le dernier résultat. Le motif de panne est
 visible à côté des commandes. L'historique des récupérations conserve leurs
 étapes et leurs erreurs. Pour compléter le diagnostic :
