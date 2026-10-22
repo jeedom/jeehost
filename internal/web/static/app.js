@@ -10,12 +10,13 @@ let postingAction = false;
 let updateBusy = false;
 let activeTab = 'accueil';
 let historyBusy = false;
+let resetState = null;
 function pendingUpdate() { try { const p = JSON.parse(sessionStorage.getItem('jeego-update')); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
 function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
-Object.assign(kinds, {'image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
+Object.assign(kinds, {'image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const date = value => new Date(value).toLocaleString('fr-FR');
 function pill(id, text, level = '') { el(id).textContent = text; el(id).className = 'pill ' + level; }
 async function request(path, options) {
@@ -62,7 +63,7 @@ function renderInstallation(s) {
   const i = s.installation || {enabled:false,reason:'Installation indisponible sur cette version.'};
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
   const busy = postingInstall || postingUpdate || postingAction || updateBusy || (s.tasks || []).some(t => t.status === 'running');
-  el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change;
+  el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
   const ready = i.state?.phase === 'ready';
   el('install-full').textContent = running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom';
   el('install-full').className = ready ? 'secondary' : '';
@@ -110,7 +111,7 @@ function renderSupervision(s, i, busy) {
   el('instance-controls').hidden = !ready;
   el('instance-details').hidden = !i.state;
   el('install-hint').hidden = ready;
-  const disabled = !ready || !i.enabled || s.observation || busy || !!state?.image_change || !!state?.host_change || ['conflict','missing'].includes(i.container_status);
+  const disabled = !ready || !i.enabled || s.observation || busy || !!state?.image_change || !!state?.host_change || !!state?.reset || ['conflict','missing'].includes(i.container_status);
   const engineUnavailable = i.container_status === 'unavailable';
   if (!postingAction) el('instance-mode').value = state?.mode || 'auto';
   el('instance-mode').disabled = disabled;
@@ -182,6 +183,7 @@ async function refresh() {
     renderUpdate(s);
     renderInstallation(s);
     renderMaintenance(s);
+    renderReset(s);
     renderHost(s.host);
     if (activeTab === 'historique') await refreshHistory();
     el('diagnostic').disabled = !csrf || s.observation || updateBusy || postingUpdate || postingInstall || postingAction || (s.tasks || []).some(t => t.status === 'running');
@@ -189,7 +191,7 @@ async function refresh() {
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     if (restarting) {
       el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
       el('update-progress').hidden = false; el('update-step').textContent = 'Gestionnaire en cours de redémarrage. Reconnexion automatique…';
@@ -208,7 +210,7 @@ el('install-full').addEventListener('click', async () => {
 async function instanceAction(action, mode) {
   if (postingAction || postingInstall || postingUpdate || updateBusy) return;
   postingAction = true;
-  for (const id of ['image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
   el('instance-error').hidden = true;
   let failure;
   try { await post('/api/v1/instance/'+action, mode ? {mode} : {}); }
@@ -257,8 +259,9 @@ function renderMaintenance(s) {
   const host = s.host_update;
   const pendingImage = state?.image_change;
   const pendingHost = state?.host_change;
+  const pendingReset = state?.reset;
   const busy = postingAction || postingInstall || postingUpdate || updateBusy || (s.tasks || []).some(t => t.status === 'running');
-  const disabled = busy || s.observation || !s.installation?.enabled;
+  const disabled = busy || s.observation || !s.installation?.enabled || !!pendingReset;
   const ready = state?.phase === 'ready';
   el('image-check').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
   el('image-update').disabled = disabled || !ready || !!pendingHost || (!pendingImage && image?.status !== 'available');
@@ -285,7 +288,7 @@ async function maintenanceAction(scope, action, force = false) {
   if (postingAction || postingInstall || postingUpdate || updateBusy) return;
   if (action === 'update' && !window.confirm(scope === 'image' ? 'Avez-vous une sauvegarde cohérente des fichiers Jeedom et de SQL ? Le conteneur sera recréé avec les mêmes volumes, sans retour arrière MariaDB automatique.' : 'Mettre à jour les paquets de la machine ? Docker et Jeedom peuvent être interrompus. Aucun redémarrage automatique de la machine.')) return;
   postingAction = true;
-  for (const id of ['image-check','image-update','image-force','host-check','host-update']) el(id).disabled = true;
+  for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update']) el(id).disabled = true;
   let failure;
   try { await post('/api/v1/' + scope + '/' + action, action === 'update' ? {confirm:true,force} : {}); }
   catch (error) { failure = error; }
@@ -383,3 +386,43 @@ el('history-refresh').addEventListener('click', refreshHistory);
 selectTab(window.location.hash.slice(1));
 (async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
 setInterval(refresh, 2500);
+
+function renderReset(s) {
+  resetState = s.installation?.state || null;
+  const pending = resetState?.reset;
+  const busy = postingAction || postingInstall || postingUpdate || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const disabled = !csrf || busy || s.observation || !s.installation?.enabled || resetState?.phase !== 'ready' || !!resetState?.image_change || !!resetState?.host_change || !!resetState?.pending_stop || ['unavailable','conflict'].includes(s.installation?.container_status) || (!pending && s.installation?.container_status === 'missing');
+  el('reset-panel').hidden = !resetState;
+  el('reset-open').disabled = disabled;
+  el('reset-open').textContent = pending ? 'Reprendre la réinitialisation' : 'Réinitialiser Jeedom';
+  el('reset-message').textContent = pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.';
+  if (el('reset-dialog').open && (disabled || resetState?.id !== el('reset-form').dataset.instance)) el('reset-dialog').close();
+}
+async function submitReset(body) {
+  if (postingAction || postingInstall || postingUpdate || updateBusy) return;
+  postingAction = true;
+  el('reset-open').disabled = true;
+  el('reset-error').hidden = true;
+  let failure;
+  try { await post('/api/v1/reset', body); }
+  catch (error) { failure = error; }
+  finally { postingAction = false; await refresh(); }
+  if (failure) { el('reset-error').textContent = failure.message; el('reset-error').hidden = false; }
+}
+el('reset-open').addEventListener('click', () => {
+  if (!resetState || el('reset-open').disabled) return;
+  if (resetState.reset) { submitReset({resume:true,instance_id:resetState.id}); return; }
+  el('reset-form').dataset.instance = resetState.id;
+  el('reset-confirm').value = '';
+  el('reset-submit').disabled = true;
+  el('reset-dialog').showModal();
+});
+el('reset-cancel').addEventListener('click', () => el('reset-dialog').close());
+el('reset-confirm').addEventListener('input', () => { el('reset-submit').disabled = el('reset-confirm').value !== 'RESET'; });
+el('reset-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (el('reset-confirm').value !== 'RESET' || el('reset-open').disabled) return;
+  const instance = el('reset-form').dataset.instance;
+  el('reset-dialog').close();
+  submitReset({confirm:'RESET',instance_id:instance});
+});

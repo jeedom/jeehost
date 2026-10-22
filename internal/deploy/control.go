@@ -43,14 +43,16 @@ func (m *Manager) syncPolicy(ctx context.Context, engine Engine, c docker.Contai
 
 // Check storage again before every start/restart, including explicit actions.
 func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) error {
+	volumes := []docker.Volume{}
 	for _, name := range []string{HTMLVolume, SQLVolume} {
 		v, err := engine.Volume(ctx, name)
 		if err != nil {
 			return fmt.Errorf("stockage %s inaccessible ; démarrage refusé : %w", name, err)
 		}
-		if !owned(v.Labels, s.ID, volumeRole(name)) || v.Driver != "local" || len(v.Options) != 0 {
+		if !owned(v.Labels, s.ID, volumeRole(name)) || v.Name != name || v.Driver != "local" || len(v.Options) != 0 {
 			return conflict("volume", name)
 		}
+		volumes = append(volumes, v)
 	}
 	all, err := engine.Containers(ctx)
 	if err != nil {
@@ -61,8 +63,10 @@ func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) erro
 			continue
 		}
 		for _, v := range c.Mounts {
-			if v.Name == HTMLVolume || v.Name == SQLVolume {
-				return errors.New("stockage Jeedom partagé avec un autre conteneur ; démarrage refusé")
+			for _, volume := range volumes {
+				if storageShared(v, volume) {
+					return errors.New("stockage Jeedom partagé avec un autre conteneur ; démarrage refusé")
+				}
 			}
 		}
 	}
@@ -102,8 +106,8 @@ func (m *Manager) ActionWork(action, mode string) tasks.Work {
 		if s.Phase != "ready" {
 			return errors.New("installation incomplète ; utilisez d'abord Vérifier / reprendre l'installation")
 		}
-		if s.ImageChange != nil || s.HostChange != nil {
-			return errors.New("maintenance en attente ; reprenez d'abord l'opération image ou hôte")
+		if s.ImageChange != nil || s.HostChange != nil || s.Reset != nil {
+			return errors.New("opération en attente ; reprenez d'abord le reset ou la maintenance image/hôte")
 		}
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(s.Settings.HealthTimeout)*time.Second+3*time.Minute)
 		defer cancel()

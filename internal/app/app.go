@@ -169,6 +169,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		return e
 	}
+	if err := installation.ResumeReset(serviceCtx); err != nil && !errors.Is(err, lock.ErrBusy) {
+		logger.Error("Reprise du reset suspendue", "error", err)
+	}
 	var lastSupervision time.Time
 	var hostInspector host.Inspector
 	observe := func(ctx context.Context) error {

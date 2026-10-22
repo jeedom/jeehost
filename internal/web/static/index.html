@@ -59,6 +59,12 @@
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
     <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><p class="eyebrow">GESTIONNAIRE</p><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Vérifier les mises à jour</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite">Vérifiez si une nouvelle version du gestionnaire est disponible.</p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
+    <section id="reset-panel" class="activity reset-panel" aria-labelledby="reset-title" hidden>
+      <div class="section-head"><div><p class="eyebrow">DONNÉES JEEDOM</p><h2 id="reset-title">Réinitialisation</h2></div><button id="reset-open" class="secondary danger" disabled>Réinitialiser Jeedom</button></div>
+      <p class="muted">Repartir avec un Jeedom vierge, en conservant l’image et le mode de supervision.</p>
+      <p id="reset-message" class="hint">Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.</p>
+      <div id="reset-error" class="notice error" role="alert" hidden></div>
+    </section>
     </div>
     <div id="panel-hote" role="tabpanel" aria-labelledby="tab-hote" tabindex="0" hidden>
       <section class="cards host-cards" aria-label="Informations du serveur">
@@ -81,7 +87,17 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Développement 0.4.x</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Développement 0.5.x</span><span id="updated">Actualisation automatique</span></footer>
   </main>
+  <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-losses">
+    <form id="reset-form">
+      <h2 id="reset-dialog-title">Effacer toutes les données Jeedom ?</h2>
+      <p id="reset-losses">Les fichiers, plugins, réglages Jeedom, sauvegardes stockées dans Jeedom et toute la base SQL seront définitivement supprimés. Conservez vos sauvegardes ailleurs avant de continuer. Aucune sauvegarde automatique ne sera créée.</p>
+      <p>L’image Docker, Jeego, les réglages de l’hôte et le mode de supervision sont conservés.</p>
+      <label for="reset-confirm">Saisissez RESET pour confirmer</label>
+      <input id="reset-confirm" autocomplete="off" spellcheck="false" required pattern="RESET" autofocus>
+      <div class="update-actions"><button id="reset-cancel" type="button" class="secondary">Annuler</button><button id="reset-submit" type="submit" class="danger" disabled>Effacer et réinitialiser</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

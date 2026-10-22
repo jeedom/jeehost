@@ -361,3 +361,11 @@ indépendant et une API de release TLS locale simulant un dépôt privé.
 Les modes, commandes et diagnostics sont documentés dans le
 [guide de supervision 0.3](supervision-0.3.md). La migration conserve les données
 et adapte la politique Docker existante sans recréer le conteneur.
+
+## Réinitialisation de Jeedom — 0.5
+
+Dans l’accueil, **Réinitialiser Jeedom** demande la saisie de `RESET`. La commande
+CLI équivalente est `sudo jeego reset --confirm RESET`. Cette action efface les
+fichiers, plugins, réglages, sauvegardes locales et la base SQL ; aucune sauvegarde
+automatique n’est créée. La même image locale et le mode précédent sont conservés.
+Voir les protections et la reprise dans le [guide 0.5](reset-0.5.md).

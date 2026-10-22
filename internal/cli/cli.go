@@ -37,6 +37,7 @@ Usage :
   jeego docker start
   jeego image check
   jeego image update [--force] --yes
+  jeego reset --confirm RESET | --resume
   jeego host check
   jeego host update --yes
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
@@ -45,10 +46,10 @@ Usage :
 Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
 Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
 
-0.4.x : installation, supervision et maintenance de l'image et de l'hôte.
+0.5.x : installation, supervision, maintenance et reset de Jeedom.
 Avant image update : sauvegarde cohérente HTML/SQL, sans rollback SQL garanti.
 host update peut interrompre Docker/Jeedom ; aucun reboot automatique.
-Reset : 0.5.0.
+Reset : effacement définitif HTML/SQL et sauvegardes locales, sans sauvegarde automatique.
 Installation du service réservée à Debian 11/12/13 avec systemd et root.
 Interface sans authentification : réseau local maîtrisé uniquement.
 Les chemins personnalisés sont destinés au développement et doivent rester
@@ -71,6 +72,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "reset":
+		return reset(ctx, args[1:], out, stderr)
 	case "image", "host":
 		return maintenance(ctx, args, out, stderr)
 	case "--help", "-h", "help":

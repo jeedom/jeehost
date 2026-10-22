@@ -87,6 +87,7 @@ func New(options Options) (http.Handler, error) {
 	})
 	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
 	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
+	mux.HandleFunc("POST /api/v1/reset", a.reset)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)

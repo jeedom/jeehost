@@ -203,3 +203,15 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 8px; }
   .resource-label { display: flex; }
   .resource-unit { margin: 0; min-height: 0; }
 }
+
+.activity button.danger,dialog button.danger { color: #a52e2e; background: #fff4f3; border: 1px solid #e6bab6; }
+.activity button.danger:hover:not(:disabled),dialog button.danger:hover:not(:disabled) { background: #ffe4e1; border-color: #ce8b84; }
+.reset-panel { border-color: #e6d1cd; }
+dialog { width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 26px; border: 1px solid #e6d1cd; border-radius: 18px; color: var(--ink); background: #fff; box-sizing: border-box; box-shadow: 0 24px 80px #182b2440; }
+dialog::backdrop { background: #15251f80; }
+dialog h2 { margin: 0 0 16px; }
+dialog p { line-height: 1.6; }
+dialog label { display: block; margin: 22px 0 8px; font-weight: 600; }
+dialog input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #b8c9c0; border-radius: 8px; font: inherit; }
+dialog .update-actions { margin-top: 22px; justify-content: flex-end; flex-wrap: wrap; }
+dialog button { border: 1px solid var(--line); background: var(--paper); color: var(--green); border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }

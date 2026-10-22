@@ -64,3 +64,16 @@ func TestMaintenanceCLIRequiresExplicitConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestResetCLIRequiresTypedConfirmation(t *testing.T) {
+	for _, args := range [][]string{{"reset"}, {"reset", "--yes"}, {"reset", "--confirm", "reset"}, {"reset", "--confirm", "RESET", "--resume"}, {"reset", "extra"}} {
+		var out, stderr bytes.Buffer
+		if err := Run(context.Background(), args, &out, &stderr); err == nil {
+			t.Fatal("unconfirmed reset accepted", args)
+		}
+	}
+	var out, stderr bytes.Buffer
+	if err := Run(context.Background(), []string{"reset", "--help"}, &out, &stderr); err != nil || !strings.Contains(stderr.String(), "RESET") || !strings.Contains(stderr.String(), "-resume") {
+		t.Fatal("reset help incomplete", err, stderr.String())
+	}
+}

@@ -55,7 +55,7 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 		}
 		r.Reference = s.Settings.Image
 		r.Active = s.PinnedImage
-		if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil {
+		if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil || s.Reset != nil {
 			return errors.New("installation incomplète ou maintenance en attente")
 		}
 		e, err := m.Engine()
@@ -118,7 +118,7 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 		if err != nil {
 			return err
 		}
-		if s.Phase != "ready" || s.PendingStop || s.HostChange != nil {
+		if s.Phase != "ready" || s.PendingStop || s.HostChange != nil || s.Reset != nil {
 			return errors.New("terminez l'installation, l'arrêt demandé ou la maintenance hôte avant de remplacer l'image")
 		}
 		e, err := m.Engine()

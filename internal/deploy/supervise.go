@@ -53,7 +53,7 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil {
+	if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil || s.Reset != nil {
 		return false, nil
 	}
 	before := s.Recovery

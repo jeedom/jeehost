@@ -22,6 +22,7 @@ const HTMLVolume = "jeego-jeedom-html"
 const SQLVolume = "jeego-jeedom-mysql"
 const DefaultImage = "ghcr.io/jeedom/core:4.6.2"
 
+var containerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var referencePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?/[a-z0-9][a-z0-9/_.-]*(?::[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$`)
 
@@ -100,6 +101,7 @@ type State struct {
 	Recovery      Recovery     `json:"recovery"`
 	ImageChange   *ImageChange `json:"image_change,omitempty"`
 	HostChange    *HostChange  `json:"host_change,omitempty"`
+	Reset         *ResetPlan   `json:"reset,omitempty"`
 }
 
 type HostChange struct {
@@ -135,6 +137,11 @@ type Recovery struct {
 }
 
 func (s State) Validate() error {
+	if s.Reset != nil {
+		if err := s.validateReset(); err != nil {
+			return err
+		}
+	}
 	if h := s.HostChange; h != nil {
 		if s.ImageChange != nil || s.Mode != "maintenance" || s.Phase != "ready" || (h.Mode != "auto" && h.Mode != "manual" && h.Mode != "maintenance") || (h.PreviousMode != "" && h.PreviousMode != "auto" && h.PreviousMode != "manual") {
 			return errors.New("plan de maintenance hôte invalide")

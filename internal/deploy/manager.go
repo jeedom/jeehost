@@ -28,6 +28,7 @@ type Engine interface {
 	InspectImage(context.Context, string) (docker.Image, error)
 	Volume(context.Context, string) (docker.Volume, error)
 	CreateVolume(context.Context, string, map[string]string) error
+	RemoveVolume(context.Context, string) error
 	Container(context.Context, string) (docker.Container, error)
 	Stats(context.Context, string) (docker.Resources, error)
 	Containers(context.Context) ([]docker.Container, error)
@@ -115,8 +116,8 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if e != nil && !fresh {
 			return e
 		}
-		if state.ImageChange != nil || state.HostChange != nil {
-			return errors.New("maintenance en attente ; reprenez d'abord l'opération image ou hôte")
+		if state.ImageChange != nil || state.HostChange != nil || state.Reset != nil {
+			return errors.New("opération en attente ; reprenez d'abord le reset ou la maintenance image/hôte")
 		}
 		if !fresh && (state.Settings.Image != settings.Image || state.Settings.Timezone != settings.Timezone || state.Settings.SchemaVersion != settings.SchemaVersion) {
 			return errors.New("configuration différente de l'installation enregistrée ; install full ne remplace pas une image ou un fuseau existant")
@@ -265,20 +266,12 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				return conflict("volume", name)
 			}
 		}
-		// Refuse any other container, including a stopped one, referencing our SQL/HTML.
-		all, e := engine.Containers(ctx)
-		if e != nil {
-			return e
+		storageState := state
+		if containerErr == nil {
+			storageState.ContainerID = container.ID
 		}
-		for _, other := range all {
-			if other.ID == container.ID && containerErr == nil {
-				continue
-			}
-			for _, mount := range other.Mounts {
-				if mount.Name == HTMLVolume || mount.Name == SQLVolume {
-					return errors.New("volumes Jeego déjà référencés par un autre conteneur ; démarrage refusé")
-				}
-			}
+		if e = m.checkStorage(ctx, engine, storageState); e != nil {
+			return e
 		}
 		if state.Phase == "planned" {
 			state.Phase = "volumes-ready"

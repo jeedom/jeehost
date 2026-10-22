@@ -68,7 +68,7 @@ func (m *Manager) seedBoot(s State) error {
 }
 
 func bootEligible(s State) bool {
-	return s.Phase == "ready" && s.ImageChange == nil && s.HostChange == nil && s.Mode == "auto" && s.Desired == "running" && !s.PendingStop && !s.Recovery.Suspended
+	return s.Phase == "ready" && s.ImageChange == nil && s.HostChange == nil && s.Reset == nil && s.Mode == "auto" && s.Desired == "running" && !s.PendingStop && !s.Recovery.Suspended
 }
 
 // Called under the common operation lock. An unavailable engine keeps the boot
@@ -81,7 +81,7 @@ func (m *Manager) bootDue(ctx context.Context) (due, pending bool, result error)
 	if err != nil {
 		return false, false, err
 	}
-	if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil {
+	if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil || s.Reset != nil {
 		return false, false, nil
 	}
 	if m.BootID == nil {

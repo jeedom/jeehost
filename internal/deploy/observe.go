@@ -79,6 +79,9 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 	if state.ImageChange != nil && (state.ImageChange.Phase == "creating" || state.ImageChange.Phase == "created" || state.ImageChange.Phase == "started") {
 		observed = replacementState(state)
 	}
+	if state.Reset != nil && (state.Reset.Phase == "creating" || state.Reset.Phase == "created" || state.Reset.Phase == "started" || state.Reset.Phase == "stopping") {
+		observed = resetState(state)
+	}
 	if e = m.validateContainer(container, observed); e != nil {
 		r.ContainerStatus = "conflict"
 		r.Enabled = false

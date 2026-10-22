@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.8** — 22 octobre 2026.
+Version du document : **1.9** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -10,7 +10,8 @@ Jeego ; `0.1.2` ajoute le parcours web. La `0.2.0` est publiée sur le canal
 normal pour permettre les essais de mise à jour ; sa qualification ARM64 et
 matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; sa qualification sur hôtes
 réels reste à compléter. La 0.4 implémente la maintenance de l’image et de l’hôte ;
-sa qualification réelle reste à compléter. Les jalons suivants restent à développer.
+sa qualification réelle reste à compléter. La 0.5 implémente le reset confirmé et sa
+reprise ; sa qualification matérielle reste à compléter. Les jalons suivants restent à développer.
 La 0.6 intégrera la configuration IP directement dans Jeego sur toutes les
 box prises en charge, ainsi que la gestion du Wi-Fi sur les Luna, puis leur
 qualification réelle et la stabilisation de l'ensemble.
@@ -29,7 +30,7 @@ notamment pour Debian 11 et arm64.
 | 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | Publiée sur le canal normal — image ARM64 et qualification matérielle en attente |
 | 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | Implémenté — tests code/web, qualification réelle et mesures à compléter |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
-| 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | À faire |
+| 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | Implémenté — tests code/web, qualification matérielle à compléter |
 | 6 | `0.6.0-beta.N` | IP fixe/DHCP pour toutes les box, Wi-Fi Luna, qualification et stabilisation. | `0.5.0`. | À faire |
 | 7 | `1.0.0-rc.N` | Candidat stable et validation finale. | Recette bêta complète. | À faire |
 | 8 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
@@ -180,6 +181,11 @@ après panne : une reprise unique par démarrage Linux, sans consommation du bud
 avec préservation des modes, de l’arrêt volontaire et des suspensions existantes.
 
 ### 0.5.0 — Réinitialisation et reprise des opérations
+
+Implémentation le **22 octobre 2026**. Voir le [guide de réinitialisation](reset-0.5.md).
+Tests automatisés des confirmations, identités, volumes partagés, modes, verrous
+et interruptions après mutations Docker, avec parcours web ordinateur/mobile.
+La qualification réelle après coupure électrique, notamment sur Luna, reste à faire.
 
 **Livrables**
 

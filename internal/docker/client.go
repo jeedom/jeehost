@@ -36,6 +36,7 @@ type Mount struct {
 }
 type Volume struct {
 	Name, Driver    string
+	Mountpoint      string
 	Labels, Options map[string]string
 }
 type HostConfig struct {
@@ -266,6 +267,11 @@ func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
 }
 func (c *Client) CreateVolume(ctx context.Context, name string, labels map[string]string) error {
 	return c.json(ctx, "POST", c.API+"/volumes/create", Volume{Name: name, Driver: "local", Labels: labels}, nil)
+}
+
+// Deletion is reserved for a durably confirmed reset. Never force a busy volume.
+func (c *Client) RemoveVolume(ctx context.Context, name string) error {
+	return c.jsonTimeout(ctx, "DELETE", c.API+"/volumes/"+url.PathEscape(name)+"?force=false", nil, nil, 90*time.Second)
 }
 func (c *Client) CreateContainer(ctx context.Context, name string, spec Create) (string, error) {
 	var d struct {

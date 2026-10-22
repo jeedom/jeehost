@@ -10,6 +10,8 @@ const latest = () => channel === 'beta' ? '0.2.0-beta.2' : '0.1.2';
 const errors = [];
 let imageUpdate, hostUpdate, maintenanceTask;
 const maintenanceCalls = [];
+const resetCalls = [];
+let resetPending = null, instanceID = 'a'.repeat(32);
 
 let installationRunning = false, installationDone = false, fullInstalls = 0;
 let installationStep = 'Image : 2 couches détectées · 1 téléchargées · 0 extraites — Couche aaaaaaaaaaaa : Téléchargement : 50 % (10.0 Mio / 20.0 Mio)';
@@ -30,6 +32,15 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST') {
     let raw = ''; for await (const part of req) raw += part;
     if (req.headers['x-jeego-csrf'] !== 'csrf-' + version) {json({error:'Protection expirée'},403); return;}
+    if (req.url === '/api/v1/reset') {
+      const body = JSON.parse(raw);
+      assert.equal(body.instance_id,instanceID);
+      assert.ok(body.confirm === 'RESET' || body.resume === true);
+      resetCalls.push(body);
+      resetPending = {confirmed:true,phase:'started'};
+      maintenanceTask = {id:'reset-task',kind:'jeedom-reset',status:'running',started_at:new Date().toISOString(),step:'Initialisation vierge de Jeedom et SQL',logs:[]};
+      json({id:'reset-task',status:'running'},202); return;
+    }
     if (/^\/api\/v1\/(image|host)\//.test(req.url)) {
       const [, , , scope, action] = req.url.split('/');
       const body = JSON.parse(raw);
@@ -87,7 +98,7 @@ const server = createServer(async (req, res) => {
       host:{name:'jeego-local',docker:{state:dockerAvailable?'available':'absent',version:dockerAvailable?'29.8.2':'',api_version:dockerAvailable?'1.47':'',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,total_bytes:64*1024**3,used_bytes:54*1024**3,storage_path:'/var/lib/jeego',resources:hostMetricsUnavailable?null:{cpu_percent:27.5,cpu_count:4,memory_bytes:3*1024**3,memory_total_bytes:8*1024**3,memory_percent:37.5,sampled_at:new Date().toISOString()},checked_at:new Date().toISOString()},
       image_update:imageUpdate,host_update:hostUpdate,
       tasks: liveTasks(),
-      installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
+      installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{id:instanceID,reset:resetPending,phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
       self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
   }
   const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
@@ -275,6 +286,36 @@ try {
   await page.screenshot({path:'/tmp/jeego-ui/history-desktop.png',fullPage:true});
   assert.match(await page.textContent('#tasks'),/budget de récupération conservé : 0\/3/);
   maintenanceTask = null;
+  await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('reset-open').disabled);
+  await page.click('#reset-open');
+  assert.equal(await page.isVisible('#reset-dialog'),true);
+  assert.equal(await page.isEnabled('#reset-submit'),false);
+  await page.fill('#reset-confirm','reset');
+  assert.equal(await page.isEnabled('#reset-submit'),false);
+  await page.click('#reset-cancel');
+  assert.equal(resetCalls.length,0,'cancelled reset sent no request');
+  await page.click('#reset-open');
+  await page.fill('#reset-confirm','RESET');
+  await page.screenshot({path:'/tmp/jeego-ui/reset-desktop.png',fullPage:true});
+  await page.setViewportSize({width:375,height:900});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'reset dialog fits mobile');
+  await page.screenshot({path:'/tmp/jeego-ui/reset-mobile.png',fullPage:true});
+  await page.click('#reset-submit');
+  await waitFor(() => document.getElementById('operation-title').textContent === 'Réinitialisation de Jeedom');
+  assert.equal(resetCalls.length,1);
+  assert.equal(await page.isEnabled('#reset-open'),false,'busy reset blocked');
+  await page.reload();
+  await waitFor(() => document.getElementById('reset-open').textContent.includes('Reprendre'));
+  assert.equal(await page.isEnabled('#image-force'),false,'image update blocked during reset');
+  maintenanceTask = null;
+  await waitFor(() => !document.getElementById('reset-open').disabled);
+  await page.click('#reset-open');
+  await waitFor(() => document.getElementById('operation-title').textContent === 'Réinitialisation de Jeedom');
+  assert.equal(resetCalls.length,2);
+  assert.equal(resetCalls[1].resume,true);
+  resetPending = null; maintenanceTask = null; instanceID = 'b'.repeat(32);
+  await waitFor(() => !document.getElementById('reset-open').disabled);
   assert.deepEqual(errors,[]);
   console.log('Web update: check, progress, reconnect, reload, CSRF renewal, errors, image download/extraction progress, supervision controls, CPU/RAM statistics, image/host maintenance, confirmations, registry errors, host metrics, complete history, tab navigation, Jeedom branding and mobile layout passed.');
 } finally {

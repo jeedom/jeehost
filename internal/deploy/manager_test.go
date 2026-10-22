@@ -20,6 +20,8 @@ var testDigest = "sha256:" + strings.Repeat("a", 64)
 var testImageID = "sha256:" + strings.Repeat("b", 64)
 
 type fakeEngine struct {
+	afterVolumeCreate                func(string)
+	stopAfter                        func()
 	imageStore                       string
 	nextDigest, nextImageID          string
 	resolveErr, removeErr, createErr error
@@ -27,6 +29,9 @@ type fakeEngine struct {
 	createAfter                      func()
 	startAfter                       func()
 	afterRemove                      func()
+	afterVolumeRemove                func(string)
+	volumeRemoves                    []string
+	volumeRemoveErr                  error
 
 	arch                                                   string
 	volumes                                                map[string]docker.Volume
@@ -141,6 +146,31 @@ func (f *fakeEngine) Volume(ctx context.Context, name string) (docker.Volume, er
 }
 func (f *fakeEngine) CreateVolume(ctx context.Context, name string, labels map[string]string) error {
 	f.volumes[name] = docker.Volume{Name: name, Driver: "local", Labels: labels}
+	if f.afterVolumeCreate != nil {
+		f.afterVolumeCreate(name)
+	}
+	return nil
+}
+func (f *fakeEngine) RemoveVolume(ctx context.Context, name string) error {
+	if f.volumeRemoveErr != nil {
+		return f.volumeRemoveErr
+	}
+	all, _ := f.Containers(ctx)
+	for _, c := range all {
+		for _, mount := range c.Mounts {
+			if mount.Name == name {
+				return errors.New("volume busy")
+			}
+		}
+	}
+	if _, ok := f.volumes[name]; !ok {
+		return docker.ErrNotFound
+	}
+	delete(f.volumes, name)
+	f.volumeRemoves = append(f.volumeRemoves, name)
+	if f.afterVolumeRemove != nil {
+		f.afterVolumeRemove(name)
+	}
 	return nil
 }
 func (f *fakeEngine) Container(context.Context, string) (docker.Container, error) {
@@ -201,6 +231,9 @@ func (f *fakeEngine) Stop(context.Context, string) error {
 		return f.stopErr
 	}
 	f.container.State.Running, f.container.State.Restarting, f.container.State.Status = false, false, "exited"
+	if f.stopAfter != nil {
+		f.stopAfter()
+	}
 	return nil
 }
 func (f *fakeEngine) Restart(ctx context.Context, id string) error {

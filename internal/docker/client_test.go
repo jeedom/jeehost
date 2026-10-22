@@ -110,3 +110,16 @@ func TestLifecycleAPICallsUseGracefulTimeoutAndBoundedPolicy(t *testing.T) {
 		t.Fatal(paths)
 	}
 }
+
+func TestVolumeDeletionNeverForcesAnInUseVolume(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "DELETE" || r.URL.Path != "/v1.41/volumes/jeego-jeedom-mysql" || r.URL.Query().Get("force") != "false" {
+			t.Error("unsafe volume deletion", r.Method, r.URL)
+		}
+		w.WriteHeader(409)
+	})
+	c.API = "/v1.41"
+	if err := c.RemoveVolume(context.Background(), "jeego-jeedom-mysql"); err == nil {
+		t.Fatal("busy volume deletion accepted")
+	}
+}
