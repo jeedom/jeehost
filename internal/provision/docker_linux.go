@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,10 +117,17 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 		return errors.New("inventaire des paquets indisponible ; aucune installation Docker effectuée")
 	}
 	installed := map[string]bool{}
+	present := map[string]bool{}
 	for _, line := range strings.Split(string(packages), "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) == 2 && fields[1] == "installed" {
-			installed[strings.Split(fields[0], ":")[0]] = true
+		if len(fields) != 2 {
+			continue
+		}
+		name := strings.Split(fields[0], ":")[0]
+		installed[name] = fields[1] == "installed"
+		switch fields[1] {
+		case "installed", "unpacked", "half-configured", "half-installed", "triggers-awaited", "triggers-pending":
+			present[name] = true
 		}
 	}
 	if installed["docker-ce"] || installed["docker.io"] {
@@ -131,37 +139,61 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 		}
 		return i.Connect(ctx)
 	}
-	for _, name := range []string{"podman-docker", "containerd", "containerd.io", "runc", "docker-ce-cli", "docker-desktop", "moby-engine"} {
-		if installed[name] {
-			return fmt.Errorf("paquet %s déjà présent sans moteur Docker accessible ; préparez Docker explicitement, aucun paquet n'a été supprimé", name)
+	for _, name := range []string{"podman-docker", "docker-desktop", "moby-engine"} {
+		if present[name] {
+			return fmt.Errorf("paquet %s d'un autre moteur déjà présent ; aucun remplacement automatique effectué", name)
 		}
 	}
-	if e = checkDockerStorage(i.path("/var/lib/docker")); e != nil {
+	// Complete the existing package family instead of replacing its runtime.
+	debianEngine := present["docker.io"] || ((present["containerd"] || present["runc"]) && !present["docker-ce"] && !present["docker-ce-cli"] && !present["containerd.io"])
+	existingSource, e := i.hasDockerRepository()
+	if e != nil {
 		return e
 	}
-	// Refuse a second, conflicting Docker repository; never edit a foreign source.
-	sources, _ := filepath.Glob(i.path("/etc/apt/sources.list.d/*"))
-	sources = append(sources, i.path("/etc/apt/sources.list"))
-	ownSource := i.path("/etc/apt/sources.list.d/jeego-docker.sources")
-	for _, path := range sources {
-		if path == ownSource {
-			continue
-		}
-		b, e := os.ReadFile(path)
-		if e != nil && !errors.Is(e, os.ErrNotExist) {
+	enginePackages := []string{"docker-ce", "docker-ce-cli", "containerd.io"}
+	if debianEngine {
+		enginePackages = []string{"docker.io"}
+		if e = step("Reprise de l'installation Docker avec les paquets Debian existants ; stockage conservé"); e != nil {
 			return e
 		}
-		if bytes.Contains(b, []byte("download.docker.com")) {
-			return errors.New("dépôt APT Docker déjà configuré ; installez le moteur depuis ce dépôt avant de relancer Jeego")
+	} else if existingSource {
+		if e = step("Dépôt APT Docker existant réutilisé ; installation complétée sans ajout de dépôt ni purge du stockage"); e != nil {
+			return e
+		}
+	} else {
+		if e = i.prepareRepository(ctx, codename, step); e != nil {
+			return e
+		}
+		// Pin fresh installs only. Existing components use the APT candidate so
+		// completing an installation cannot force a CLI/containerd downgrade.
+		if !present["docker-ce"] && !present["docker-ce-cli"] && !present["containerd.io"] {
+			enginePackages = []string{"docker-ce=" + version, "docker-ce-cli=" + version, "containerd.io"}
 		}
 	}
-	if e = step("Préparation APT et installation des certificats ; aucun paquet supprimé"); e != nil {
+	if e = step("Installation ou réparation des paquets Docker ; aucune suppression de paquet autorisée"); e != nil {
 		return e
 	}
 	if e = i.command(ctx, 5*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "-o", "Acquire::Retries=2", "update"); e != nil {
 		return e
 	}
-	if e = i.command(ctx, 10*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "install", "--yes", "--no-remove", "--no-install-recommends", "ca-certificates", "gnupg"); e != nil {
+	args := []string{"-o", "DPkg::Lock::Timeout=60", "install", "--yes", "--fix-broken", "--no-remove", "--no-install-recommends"}
+	if e = i.command(ctx, 15*time.Minute, "apt-get", append(args, enginePackages...)...); e != nil {
+		return e
+	}
+	if e = i.command(ctx, 60*time.Second, "systemctl", "enable", "--now", "docker.service"); e != nil {
+		return e
+	}
+	return i.Connect(ctx)
+}
+
+func (i Installer) prepareRepository(ctx context.Context, codename string, step func(string) error) error {
+	if e := step("Préparation APT et installation des certificats ; aucun paquet supprimé"); e != nil {
+		return e
+	}
+	if e := i.command(ctx, 5*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "-o", "Acquire::Retries=2", "update"); e != nil {
+		return e
+	}
+	if e := i.command(ctx, 10*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "install", "--yes", "--no-remove", "--no-install-recommends", "ca-certificates", "gnupg"); e != nil {
 		return e
 	}
 	key, e := i.FetchKey(ctx)
@@ -195,45 +227,92 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 		return e
 	}
 	content := fmt.Sprintf("Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/jeego-docker.asc\n", codename, runtime.GOARCH)
-	if e = writeOwned(ownSource, []byte(content)); e != nil {
+	if e = writeOwned(i.path("/etc/apt/sources.list.d/jeego-docker.sources"), []byte(content)); e != nil {
 		return e
-	}
-	if e = step("Installation Docker " + version + " pour " + codename); e != nil {
-		return e
-	}
-	if e = i.command(ctx, 5*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "-o", "Acquire::Retries=2", "update"); e != nil {
-		return e
-	}
-	if e = i.command(ctx, 15*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "install", "--yes", "--no-remove", "--no-install-recommends", "docker-ce="+version, "docker-ce-cli="+version, "containerd.io"); e != nil {
-		return e
-	}
-	if e = i.command(ctx, 60*time.Second, "systemctl", "enable", "--now", "docker.service"); e != nil {
-		return e
-	}
-	return i.Connect(ctx)
-}
-
-// An empty directory contains no Docker state to adopt or migrate. Keep refusing
-// residual data and unusual paths when no installed engine has been recognized.
-func checkDockerStorage(path string) error {
-	info, e := os.Lstat(path)
-	if errors.Is(e, os.ErrNotExist) {
-		return nil
-	}
-	if e != nil {
-		return fmt.Errorf("inspection du stockage Docker impossible : %w", e)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s n'est pas un dossier normal ; préparez Docker explicitement avant de relancer Jeego, aucun fichier modifié", path)
-	}
-	entries, e := os.ReadDir(path)
-	if e != nil {
-		return fmt.Errorf("lecture du stockage Docker impossible : %w", e)
-	}
-	if len(entries) > 0 {
-		return fmt.Errorf("%s contient des données Docker sans moteur reconnu ; installez ou restaurez Docker explicitement avant de relancer Jeego, aucune donnée supprimée", path)
 	}
 	return nil
+}
+
+// Inspect only source files APT loads, including enabled deb822 stanzas. Never
+// rewrite a pre-existing source or add a second signing configuration for it.
+func (i Installer) hasDockerRepository() (bool, error) {
+	sources, e := filepath.Glob(i.path("/etc/apt/sources.list.d/*"))
+	if e != nil {
+		return false, e
+	}
+	sources = append(sources, i.path("/etc/apt/sources.list"))
+	for _, path := range sources {
+		if path != i.path("/etc/apt/sources.list") && filepath.Ext(path) != ".list" && filepath.Ext(path) != ".sources" {
+			continue
+		}
+		b, e := os.ReadFile(path)
+		if errors.Is(e, os.ErrNotExist) {
+			continue
+		}
+		if e != nil {
+			return false, e
+		}
+		if dockerSourceEnabled(string(b), filepath.Ext(path) == ".sources") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func dockerSourceEnabled(content string, deb822 bool) bool {
+	fields := map[string]string{}
+	active := func() bool {
+		return strings.ToLower(fields["enabled"]) != "no" && hasField(fields["types"], "deb") && hasDockerURI(fields["uris"])
+	}
+	last := ""
+	for _, raw := range strings.Split(content, "\n") {
+		line, _, _ := strings.Cut(raw, "#")
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if strings.TrimSpace(raw) == "" {
+				if deb822 && active() {
+					return true
+				}
+				fields = map[string]string{}
+				last = ""
+			}
+			continue
+		}
+		if !deb822 {
+			if strings.HasPrefix(line, "deb ") || strings.HasPrefix(line, "deb\t") {
+				if hasDockerURI(line) {
+					return true
+				}
+			}
+			continue
+		}
+		if (raw[0] == ' ' || raw[0] == '\t') && last != "" {
+			fields[last] += " " + line
+		} else if key, value, ok := strings.Cut(line, ":"); ok {
+			last = strings.ToLower(key)
+			fields[last] = strings.TrimSpace(value)
+		}
+	}
+	return deb822 && active()
+}
+
+func hasField(value, wanted string) bool {
+	for _, field := range strings.Fields(value) {
+		if field == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func hasDockerURI(value string) bool {
+	for _, field := range strings.Fields(value) {
+		u, e := url.Parse(field)
+		if e == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host == "download.docker.com" && strings.TrimRight(u.Path, "/") == "/linux/debian" {
+			return true
+		}
+	}
+	return false
 }
 
 func writeOwned(path string, data []byte) error {

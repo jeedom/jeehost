@@ -72,7 +72,7 @@ func TestExistingEngineIsReusedAndConflictingRuntimeIsPreserved(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0] != "systemctl enable docker.service" {
 		t.Fatal(*calls)
 	}
-	for _, packages := range []string{"containerd\tinstalled\n", "podman-docker\tinstalled\n"} {
+	for _, packages := range []string{"podman-docker\tinstalled\n", "docker-desktop\tinstalled\n", "moby-engine\thalf-configured\n"} {
 		i, calls = setup(t, "13", packages)
 		if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
 			t.Fatal("conflict ignored")
@@ -114,8 +114,8 @@ func TestEmptyDockerStorageAllowsInstallation(t *testing.T) {
 	}
 }
 
-func TestUnrecognizedDockerStorageIsPreserved(t *testing.T) {
-	for _, kind := range []string{"data", "hidden-data", "file", "symlink", "dangling-symlink"} {
+func TestExistingDockerStorageDoesNotBlockInstallation(t *testing.T) {
+	for _, kind := range []string{"data", "hidden-data", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			i, calls := setup(t, "13", "")
 			path := i.path("/var/lib/docker")
@@ -132,12 +132,10 @@ func TestUnrecognizedDockerStorageIsPreserved(t *testing.T) {
 				if kind == "hidden-data" {
 					dataPath = filepath.Join(path, ".residual")
 				}
-			case "symlink", "dangling-symlink":
+			case "symlink":
 				target := i.path("/old-docker")
-				if kind == "symlink" {
-					if e := os.Mkdir(target, 0700); e != nil {
-						t.Fatal(e)
-					}
+				if e := os.Mkdir(target, 0700); e != nil {
+					t.Fatal(e)
 				}
 				if e := os.Symlink(target, path); e != nil {
 					t.Fatal(e)
@@ -154,11 +152,11 @@ func TestUnrecognizedDockerStorageIsPreserved(t *testing.T) {
 				t.Fatal(e)
 			}
 			e = i.Ensure(context.Background(), func(string) error { return nil })
-			if e == nil || !strings.Contains(e.Error(), path) || !strings.Contains(e.Error(), "Docker explicitement") {
-				t.Fatal("missing actionable storage error", e)
+			if e != nil {
+				t.Fatal(e)
 			}
-			if len(*calls) != 1 || !strings.HasPrefix((*calls)[0], "dpkg-query ") {
-				t.Fatal("host modified despite existing storage", *calls)
+			if !strings.Contains(strings.Join(*calls, "\n"), "docker-ce=") {
+				t.Fatal("existing storage prevented installation", *calls)
 			}
 			after, e := os.Lstat(path)
 			if e != nil || !os.SameFile(before, after) {
@@ -174,24 +172,8 @@ func TestUnrecognizedDockerStorageIsPreserved(t *testing.T) {
 	}
 }
 
-func TestForeignRepositoryAndInvalidKeyAreNotOverwritten(t *testing.T) {
-	i, calls := setup(t, "13", "")
-	path := i.path("/etc/apt/sources.list.d/docker.list")
-	original := []byte("deb https://download.docker.com/linux/debian bookworm stable\n")
-	if e := atomicfile.Write(path, original, 0644); e != nil {
-		t.Fatal(e)
-	}
-	if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
-		t.Fatal("foreign repository changed")
-	}
-	if len(*calls) != 1 {
-		t.Fatal(*calls)
-	}
-	b, _ := os.ReadFile(path)
-	if string(b) != string(original) {
-		t.Fatal("repository overwritten")
-	}
-	i, _ = setup(t, "13", "")
+func TestInvalidKeyIsNotTrusted(t *testing.T) {
+	i, _ := setup(t, "13", "")
 	base := i.Run
 	i.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if name == "gpg" {

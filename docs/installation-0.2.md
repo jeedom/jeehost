@@ -59,8 +59,9 @@ Un moteur Linux local compatible est réutilisé avec son API négociée entre
 ou d'une autre architecture est refusé. Un moteur installé mais arrêté fait
 l'objet d'une tentative de démarrage explicite ; Jeego ne remplace pas ses paquets.
 
-Sur un hôte sans moteur ni autre runtime installé, Jeego prépare le dépôt APT
-Docker officiel, vérifie l'empreinte de sa clé, puis installe :
+Sur un hôte sans moteur ni composant Docker installé, Jeego prépare le dépôt APT
+Docker officiel si nécessaire, vérifie l'empreinte de sa clé lors de sa création,
+puis installe les versions suivantes pour une installation neuve :
 
 | Debian | Suite APT exacte | Docker CE / CLI sélectionnés |
 | --- | --- | --- |
@@ -74,23 +75,28 @@ politique de mise à jour de sécurité automatique. Debian 11 est hors du suppo
 courant documenté par Docker ; Jeego ne prolonge pas le support de l'hôte.
 Référence : [installation Docker sur Debian](https://docs.docker.com/engine/install/debian/).
 
-Un dossier `/var/lib/docker` existant mais vide ne bloque pas l'installation ;
-Jeego le conserve. En revanche, un stockage non vide sans moteur reconnu, un
-chemin qui est un fichier ou un lien symbolique, un runtime concurrent ou un dépôt
-Docker déjà configuré par un autre outil bloque l'installation automatique.
-Il faut alors préparer le moteur explicitement puis relancer Jeego. Pour vérifier
-si le dossier est vide et débloquer une ancienne version de Jeego :
+Une installation partielle est complétée au lieu d'être refusée :
 
-```bash
-sudo rmdir -- /var/lib/docker
-```
+- Un dépôt Docker actif dans un fichier `.list` ou `.sources` est réutilisé,
+  avec sa clé existante, sans le réécrire ni ajouter un second dépôt. Les entrées
+  commentées, désactivées ou présentes dans un fichier de sauvegarde sont ignorées.
+- `docker-ce-cli`, `containerd.io` et les paquets Docker partiellement configurés
+  n'empêchent plus l'installation. APT installe ou répare les composants manquants
+  avec `--fix-broken`, puis Jeego démarre Docker et vérifie son API.
+- Si les composants Debian `containerd` ou `runc` sont présents sans composant CE,
+  Jeego complète cette famille avec `docker.io`, sans la remplacer par Docker CE.
+- Le stockage `/var/lib/docker` et la configuration Docker existants ne sont pas
+  purgés ; leur présence ne bloque plus la reprise du moteur. Les contrôles
+  d'identité des conteneurs et volumes Jeedom restent appliqués au déploiement.
 
-`rmdir` refuse un dossier non vide et ne supprime donc aucune donnée Docker.
-S'il échoue, ne pas remplacer cette commande par une suppression récursive :
-examiner le stockage et restaurer le moteur correspondant avant de relancer.
+En cas de reprise ou de dépôt Docker préexistant, APT sélectionne ses versions
+candidates : Jeego n'impose pas de retour à une ancienne version du client ou du
+runtime. Les autres moteurs (`podman-docker`, Docker Desktop, Moby) restent un
+conflit explicite, sans remplacement automatique.
 
-Aucun paquet n'est désinstallé, aucun dépôt étranger n'est réécrit et aucune migration Debian
-n'est effectuée. APT attend son verrou jusqu'à 60 secondes, sans supprimer de
+Aucun paquet n'est désinstallé : `--no-remove` fait échouer APT si la résolution
+nécessite une suppression. Aucun dépôt étranger n'est réécrit et aucune migration
+Debian n'est effectuée. APT attend son verrou jusqu'à 60 secondes, sans supprimer de
 fichier de verrouillage. Après un échec APT, vérifier son diagnostic et la
 cohérence de dpkg avant de relancer.
 
