@@ -31,9 +31,14 @@ Jeego interroge le registre par HTTPS, résout l'index multiarchitecture, choisi
 le manifeste `linux/amd64` ou `linux/arm64` et vérifie sa configuration. Les digests
 SHA-256 des manifestes et configurations sont vérifiés sur les octets reçus.
 Le manifeste actif est également résolu pour les installations 0.2/0.3 qui
-avaient enregistré un digest d'index. Sa configuration doit correspondre à
-l'identifiant de l'image effectivement déployée. Le cache local n'est jamais
-utilisé comme preuve qu'un tag distant est à jour.
+avaient enregistré un digest d'index. L'identifiant de l'image déployée doit
+correspondre à l'un des digests vérifiés : configuration pour le stockage Docker
+classique, manifeste ou index pour le stockage containerd. Jeego conserve
+l'identifiant fourni par Docker dans son état et compare les manifestes de
+plateforme pour déterminer les mises à jour. Ce contrôle est compatible avec
+les deux stockages depuis la 0.4.3, sans recréation ni migration des installations
+existantes. Le cache local n'est jamais utilisé comme preuve qu'un tag distant
+est à jour.
 
 Les résultats distinguent **à jour**, **mise à jour disponible**, et **vérification
 impossible**. Une nouvelle image sur une autre architecture ne provoque pas de

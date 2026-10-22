@@ -19,6 +19,76 @@ func newRemote(f *fakeEngine) {
 	f.nextDigest = "sha256:" + strings.Repeat("e", 64)
 	f.nextImageID = "sha256:" + strings.Repeat("f", 64)
 }
+
+func TestImageMaintenanceSupportsClassicAndContainerdImageIDs(t *testing.T) {
+	for _, store := range []string{"config", "manifest", "index"} {
+		t.Run(store, func(t *testing.T) {
+			m, f := fixture(t)
+			f.imageStore = store
+			run(t, m)
+			before, err := LoadState(m.StatePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"current", "available"} {
+				if want == "available" {
+					newRemote(f)
+				}
+				if _, err = m.Tasks.Run(context.Background(), "image-check", m.ImageCheckWork()); err != nil {
+					t.Fatal(err)
+				}
+				if status := m.ImageStatus(); status == nil || status.Status != want || status.Active != Repository(DefaultImage)+"@sha256:"+strings.Repeat("d", 64) {
+					t.Fatal("platform comparison failed", status)
+				}
+			}
+			afterCheck, _ := LoadState(m.StatePath)
+			if !reflect.DeepEqual(before, afterCheck) || f.stops != 0 || f.pulls != 1 {
+				t.Fatal("check changed the installation")
+			}
+			if err = imageTask(m, false); err != nil {
+				t.Fatal(err)
+			}
+			after, err := LoadState(m.StatePath)
+			if err != nil || after.ImageChange != nil || after.ImageID != f.localImageID(after.PinnedImage) || after.ImageID != f.container.Image || f.creates != 2 || !f.container.State.Running {
+				t.Fatal("Docker image identity was not preserved", after, err)
+			}
+			if _, err = m.Tasks.Run(context.Background(), "image-check", m.ImageCheckWork()); err != nil || m.ImageStatus().Status != "current" {
+				t.Fatal("replacement was not recognized", m.ImageStatus(), err)
+			}
+			if err = imageTask(m, false); err != nil || f.creates != 2 {
+				t.Fatal("unchanged image was recreated", err)
+			}
+			if err = imageTask(m, true); err != nil || f.creates != 3 || !f.container.State.Running {
+				t.Fatal("forced recreation rejected a valid image", err)
+			}
+		})
+	}
+}
+
+func TestImageMaintenanceStillRejectsAnUnrelatedImageID(t *testing.T) {
+	for _, operation := range []string{"image-check", "image-update"} {
+		t.Run(operation, func(t *testing.T) {
+			m, f := fixture(t)
+			run(t, m)
+			s, _ := LoadState(m.StatePath)
+			s.ImageID = "sha256:" + strings.Repeat("9", 64)
+			f.container.Image = s.ImageID
+			if err := SaveState(m.StatePath, s); err != nil {
+				t.Fatal(err)
+			}
+			work := m.ImageCheckWork()
+			if operation == "image-update" {
+				work = m.ImageUpdateWork(false)
+			}
+			if _, err := m.Tasks.Run(context.Background(), operation, work); err == nil {
+				t.Fatal("unrelated image accepted")
+			}
+			if f.stops != 0 || f.removes != 0 || f.pulls != 1 {
+				t.Fatal("identity failure changed Docker")
+			}
+		})
+	}
+}
 func TestImageCheckComparesPlatformNotIndexOrLocalImage(t *testing.T) {
 	m, f := fixture(t)
 	run(t, m)

@@ -80,7 +80,7 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 		if err != nil {
 			return err
 		}
-		if active.ConfigDigest != s.ImageID {
+		if !active.MatchesImageID(s.ImageID) {
 			return errors.New("le manifeste actif ne correspond pas à l'image déployée")
 		}
 		remote, err := e.ResolvePlatform(ctx, s.Settings.Image, m.Arch)
@@ -162,7 +162,7 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 				if err != nil {
 					return err
 				}
-				if active.ConfigDigest != s.ImageID {
+				if !active.MatchesImageID(s.ImageID) {
 					return errors.New("identité du manifeste actif incohérente")
 				}
 				if active.Digest == remote.Digest {
@@ -187,7 +187,7 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 			if err != nil {
 				return err
 			}
-			if image.ID != remote.ConfigDigest || image.Os != "linux" || image.Architecture != m.Arch || len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+			if !remote.MatchesImageID(image.ID) || image.Os != "linux" || image.Architecture != m.Arch || len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
 				return errors.New("image téléchargée incompatible ou sans contrôle de santé")
 			}
 			// Revalidate after a potentially long pull, before any interruption.

@@ -20,6 +20,7 @@ var testDigest = "sha256:" + strings.Repeat("a", 64)
 var testImageID = "sha256:" + strings.Repeat("b", 64)
 
 type fakeEngine struct {
+	imageStore                       string
 	nextDigest, nextImageID          string
 	resolveErr, removeErr, createErr error
 	removes, platformCalls           int
@@ -67,7 +68,29 @@ func (f *fakeEngine) ResolvePlatform(_ context.Context, ref, arch string) (docke
 	if f.nextDigest != "" && (ref == DefaultImage || strings.HasSuffix(ref, "@"+f.nextDigest)) {
 		digest, id = f.nextDigest, f.nextImageID
 	}
-	return docker.Manifest{Digest: digest, ConfigDigest: id}, nil
+	index := testDigest
+	if strings.HasSuffix(ref, "@"+digest) {
+		index = ""
+	}
+	return docker.Manifest{Digest: digest, ConfigDigest: id, IndexDigest: index}, nil
+}
+
+func (f *fakeEngine) localImageID(ref string) string {
+	digest, config := "sha256:"+strings.Repeat("d", 64), testImageID
+	if f.nextDigest != "" && strings.HasSuffix(ref, "@"+f.nextDigest) {
+		digest, config = f.nextDigest, f.nextImageID
+	}
+	switch f.imageStore {
+	case "index":
+		if strings.HasSuffix(ref, "@"+testDigest) {
+			return testDigest
+		}
+		return digest
+	case "manifest":
+		return digest
+	default:
+		return config
+	}
 }
 func (f *fakeEngine) RemoveContainer(_ context.Context, id string) error {
 	if f.removeErr != nil {
@@ -101,10 +124,7 @@ func (f *fakeEngine) InspectImage(_ context.Context, ref string) (docker.Image, 
 	if !f.pulled {
 		return d, docker.ErrNotFound
 	}
-	d.ID = testImageID
-	if f.nextDigest != "" && strings.HasSuffix(ref, "@"+f.nextDigest) {
-		d.ID = f.nextImageID
-	}
+	d.ID = f.localImageID(ref)
 	d.Os = "linux"
 	d.Architecture = "amd64"
 	if !f.badHealth {
@@ -148,10 +168,7 @@ func (f *fakeEngine) CreateContainer(ctx context.Context, name string, c docker.
 		return "", f.createErr
 	}
 	f.creates++
-	imageID := testImageID
-	if f.nextDigest != "" && strings.HasSuffix(c.Image, "@"+f.nextDigest) {
-		imageID = f.nextImageID
-	}
+	imageID := f.localImageID(c.Image)
 	d := docker.Container{ID: fmt.Sprintf("%064x", f.creates), Name: "/" + name, Image: imageID, Config: c.ContainerConfig, HostConfig: c.HostConfig}
 	for _, v := range c.HostConfig.Mounts {
 		d.Mounts = append(d.Mounts, docker.Mount{Type: "volume", Name: v.Source, Destination: v.Target, RW: true})

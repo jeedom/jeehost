@@ -22,6 +22,14 @@ type Manifest struct {
 	ConfigDigest string `json:"config_digest"`
 }
 
+// MatchesImageID recognizes both Docker image stores. The classic store uses
+// the config digest; containerd uses the digest of the manifest or index that
+// was pulled. ResolvePlatform has verified these digests and the platform.
+// Update availability must still compare platform manifests, not image IDs.
+func (m Manifest) MatchesImageID(id string) bool {
+	return sha256Digest.MatchString(id) && (id == m.ConfigDigest || id == m.Digest || id == m.IndexDigest)
+}
+
 var sha256Digest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var challengeField = regexp.MustCompile(`([a-z]+)="([^"]*)"`)
 

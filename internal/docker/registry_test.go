@@ -12,6 +12,27 @@ import (
 )
 
 func blobDigest(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
+
+func TestManifestMatchesOnlyVerifiedDockerImageIdentities(t *testing.T) {
+	m := Manifest{Digest: blobDigest([]byte("manifest")), IndexDigest: blobDigest([]byte("index")), ConfigDigest: blobDigest([]byte("config"))}
+	for _, id := range []string{m.Digest, m.IndexDigest, m.ConfigDigest} {
+		if !m.MatchesImageID(id) {
+			t.Fatal("supported Docker image ID rejected", id)
+		}
+	}
+	for _, id := range []string{"", "sha256:invalid", blobDigest([]byte("other"))} {
+		if m.MatchesImageID(id) {
+			t.Fatal("unverified image ID accepted", id)
+		}
+	}
+	if (Manifest{}).MatchesImageID("") {
+		t.Fatal("empty identity accepted")
+	}
+	m.IndexDigest = ""
+	if m.MatchesImageID(blobDigest([]byte("index"))) {
+		t.Fatal("index accepted for a direct platform manifest")
+	}
+}
 func TestRegistryResolvesPlatformManifestAndVerifiesContent(t *testing.T) {
 	amd := []byte(`{"os":"linux","architecture":"amd64"}`)
 	arm := []byte(`{"os":"linux","architecture":"arm64","variant":"v8"}`)
