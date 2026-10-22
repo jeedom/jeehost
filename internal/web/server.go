@@ -80,6 +80,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /api/v1/session", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"csrf_token": a.token}) })
 	mux.HandleFunc("GET /api/v1/status", a.status)
+	mux.HandleFunc("GET /api/v1/backups", a.backups)
+	mux.HandleFunc("GET /api/v1/backups/{name}", a.downloadBackup)
 	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		items, err := a.options.Tasks.List()
 		if err != nil {

@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **2.1** — 22 octobre 2026.
+Version du document : **2.2** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -11,11 +11,11 @@ normal pour permettre les essais de mise à jour ; sa qualification ARM64 et
 matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; sa qualification sur hôtes
 réels reste à compléter. La 0.4 implémente la maintenance de l’image et de l’hôte ;
 sa qualification réelle reste à compléter. La 0.5 implémente le reset confirmé et sa
-reprise ; sa qualification matérielle reste à compléter. Les jalons suivants restent à développer.
+reprise ; sa qualification matérielle reste à compléter. La qualification des fonctions suivantes est précisée ci-dessous.
 La 0.6 implémente la configuration IPv4 et le Wi-Fi de l’hôte avec retour automatique.
 Les adaptateurs ont des restrictions documentées ; leur qualification réelle et
 la stabilisation de l’ensemble restent à compléter.
-La 0.7 ajoutera le téléchargement des sauvegardes Jeedom locales existantes
+La 0.7 implémente le téléchargement des sauvegardes Jeedom locales existantes
 et l’affichage de la version du Core réellement installé.
 
 ## 1. Ordre de livraison
@@ -34,7 +34,7 @@ notamment pour Debian 11 et arm64.
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | Implémenté — tests code/web, qualification matérielle à compléter |
 | 6 | `0.6.0` | IP fixe/DHCP, Wi-Fi de l’hôte, qualification et stabilisation. | `0.5.0`. | Implémenté — qualification réelle réseau et Wi-Fi à compléter |
-| 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0`. | À faire |
+| 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0`. | Implémenté — tests fichiers/HTTP/web, qualification matérielle à compléter |
 | 8 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.7.0` et recette bêta complète. | À faire |
 | 9 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
 
@@ -306,7 +306,10 @@ retour arrière nécessitent des essais réels par gestionnaire réseau pris en 
 
 ### 0.7.0 — Sauvegardes Jeedom et version du Core
 
-**Livrables — à développer**
+**Livrables — implémentés le 22 octobre 2026**
+
+Voir le [guide sauvegardes et Core](backups-0.7.md). Tests sur fichiers réels,
+HTTP, concurrence et Chromium ordinateur/mobile ; qualification Luna à compléter.
 
 - Lister dans Jeego les sauvegardes locales Jeedom déjà présentes, avec leur nom,
   leur date et leur taille, et permettre de télécharger l'archive choisie.

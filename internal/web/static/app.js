@@ -61,6 +61,10 @@ function renderUpdate(s) {
 }
 function renderInstallation(s) {
   const i = s.installation || {enabled:false,reason:'Installation indisponible sur cette version.'};
+  el('core-version-row').hidden = !i.state;
+  el('core-version').textContent = i.core_version || 'Indisponible';
+  el('core-version').title = i.core_version_error || '';
+  if (activeTab === 'accueil' && Date.now() - backupsCheckedAt > 30000) refreshBackups();
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
   const busy = postingInstall || postingUpdate || postingAction || updateBusy || (s.tasks || []).some(t => t.status === 'running');
   el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
@@ -192,6 +196,9 @@ async function refresh() {
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
+    el('backups-list').replaceChildren();
+    el('backups-message').textContent = 'Sauvegardes indisponibles tant que la connexion au gestionnaire est interrompue.';
+    backupsCheckedAt = 0;
     networkOnline = false;
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
@@ -388,6 +395,36 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
 }
 window.addEventListener('hashchange', () => selectTab(window.location.hash.slice(1)));
 el('history-refresh').addEventListener('click', refreshHistory);
+let backupsBusy = false;
+let backupsCheckedAt = 0;
+async function refreshBackups() {
+  if (backupsBusy) return;
+  backupsBusy = true;
+  backupsCheckedAt = Date.now();
+  el('backups-refresh').disabled = true;
+  el('backups-error').hidden = true;
+  try {
+    const report = await request('/api/v1/backups');
+    const list = el('backups-list'); list.replaceChildren();
+    for (const item of report.backups || []) {
+      const row = document.createElement('li');
+      const details = document.createElement('div');
+      const name = document.createElement('strong'); name.textContent = item.name;
+      const meta = document.createElement('p'); meta.className = 'hint'; meta.textContent = date(item.modified_at) + ' · ' + memorySize(item.size);
+      const link = document.createElement('a'); link.className = 'button-link secondary';
+      link.href = '/api/v1/backups/' + encodeURIComponent(item.name) + '?revision=' + encodeURIComponent(item.revision);
+      link.download = item.name; link.textContent = 'Télécharger'; link.setAttribute('aria-label', 'Télécharger ' + item.name);
+      details.append(name, meta); row.append(details, link); list.append(row);
+    }
+    const count = report.backups?.length || 0;
+    el('backups-message').textContent = count ? count + (count > 1 ? ' sauvegardes disponibles.' : ' sauvegarde disponible.') : 'Aucune sauvegarde locale disponible.';
+  } catch (error) {
+    el('backups-list').replaceChildren();
+    el('backups-message').textContent = 'Sauvegardes indisponibles.';
+    el('backups-error').textContent = error.message; el('backups-error').hidden = false;
+  } finally { backupsBusy = false; el('backups-refresh').disabled = false; }
+}
+el('backups-refresh').addEventListener('click', refreshBackups);
 selectTab(window.location.hash.slice(1));
 (async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
 setInterval(refresh, 2500);

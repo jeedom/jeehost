@@ -15,20 +15,22 @@ import (
 )
 
 type Report struct {
-	Enabled         bool                 `json:"enabled"`
-	Reason          string               `json:"reason,omitempty"`
-	Settings        Settings             `json:"settings"`
-	State           *State               `json:"state,omitempty"`
-	ContainerStatus string               `json:"container_status"`
-	Health          string               `json:"health,omitempty"`
-	InstanceStatus  string               `json:"instance_status"`
-	RestartPolicy   docker.RestartPolicy `json:"restart_policy"`
-	ExitCode        int                  `json:"exit_code"`
-	StartedAt       time.Time            `json:"container_started_at"`
-	Error           string               `json:"error,omitempty"`
-	CheckedAt       time.Time            `json:"checked_at"`
-	Resources       *docker.Resources    `json:"resources,omitempty"`
-	ResourcesError  string               `json:"resources_error,omitempty"`
+	CoreVersion      string               `json:"core_version,omitempty"`
+	CoreVersionError string               `json:"core_version_error,omitempty"`
+	Enabled          bool                 `json:"enabled"`
+	Reason           string               `json:"reason,omitempty"`
+	Settings         Settings             `json:"settings"`
+	State            *State               `json:"state,omitempty"`
+	ContainerStatus  string               `json:"container_status"`
+	Health           string               `json:"health,omitempty"`
+	InstanceStatus   string               `json:"instance_status"`
+	RestartPolicy    docker.RestartPolicy `json:"restart_policy"`
+	ExitCode         int                  `json:"exit_code"`
+	StartedAt        time.Time            `json:"container_started_at"`
+	Error            string               `json:"error,omitempty"`
+	CheckedAt        time.Time            `json:"checked_at"`
+	Resources        *docker.Resources    `json:"resources,omitempty"`
+	ResourcesError   string               `json:"resources_error,omitempty"`
 }
 
 func (m *Manager) Observe(ctx context.Context) (r Report) {
@@ -51,6 +53,17 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		return r
 	}
 	r.State = &state
+	coreContext := ctx
+	defer func() {
+		if r.ContainerStatus == "conflict" || r.ContainerStatus == "unavailable" {
+			r.CoreVersionError = "Version du Core indisponible"
+			return
+		}
+		r.CoreVersion, e = m.InstalledCore(coreContext)
+		if e != nil {
+			r.CoreVersionError = e.Error()
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	engine, e := m.Engine()

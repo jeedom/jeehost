@@ -14,6 +14,15 @@ var ErrBusy = errors.New("une autre opération Jeego est déjà en cours")
 type Lock struct{ file *os.File }
 
 func Acquire(path string) (*Lock, error) {
+	return acquire(path, syscall.LOCK_EX)
+}
+
+// AcquireRead permits concurrent readers while excluding every Jeego mutation.
+func AcquireRead(path string) (*Lock, error) {
+	return acquire(path, syscall.LOCK_SH)
+}
+
+func acquire(path string, mode int) (*Lock, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
@@ -22,7 +31,7 @@ func Acquire(path string) (*Lock, error) {
 		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), path)
-	if err = syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = syscall.Flock(fd, mode|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, ErrBusy

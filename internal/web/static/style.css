@@ -249,3 +249,14 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 #wifi-form input,#wifi-form select { min-height: 46px; padding: 12px 14px; font-size: 14px; }
 #wifi-form .network-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr); }
 @media(max-width:640px) { #wifi-form .network-fields { grid-template-columns: 1fr; } }
+
+.core-version { display:flex; align-items:center; gap:10px; color:var(--muted); margin:14px 0; }
+.core-version strong { color:var(--ink); font-size:1.05rem; }
+.backups-list { list-style:none; padding:0; margin:0; }
+.backups-list li { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:16px 0; border-top:1px solid var(--line); }
+.backups-list li > div { min-width:0; }
+.backups-list strong { display:block; overflow-wrap:anywhere; }
+.backups-list p { margin:6px 0 0; }
+.backups-list a { flex-shrink:0; margin-left:0; background:var(--paper); color:var(--green); }
+.backups-list a:hover { background:var(--soft); }
+@media (max-width:600px) { .backups-list li { align-items:flex-start; flex-direction:column; gap:12px; } }

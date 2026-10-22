@@ -53,7 +53,8 @@ Usage :
 Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
 Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
 
-0.6.x : configuration IP de l’hôte et Wi-Fi avec retour automatique.
+0.7.x : téléchargement des sauvegardes locales depuis le web ; version du Core dans status.
+Configuration IP de l’hôte et Wi-Fi avec retour automatique.
 Avant image update : sauvegarde cohérente HTML/SQL, sans rollback SQL garanti.
 host update peut interrompre Docker/Jeedom ; aucun reboot automatique.
 Reset : effacement définitif HTML/SQL et sauvegardes locales, sans sauvegarde automatique.

@@ -31,6 +31,7 @@
         <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><p class="eyebrow">VOTRE INSTANCE</p><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
         <a id="jeedom-link" class="button-link" href="#" hidden>Ouvrir Jeedom <span aria-hidden="true">↗</span></a>
       </div>
+      <p id="core-version-row" class="core-version" hidden>Core Jeedom <strong id="core-version">Indisponible</strong></p>
       <p id="install-message" class="muted install-message" aria-live="polite">Lecture de l’installation…</p>
       <p id="install-hint" class="hint install-detail">Prépare Docker si nécessaire et déploie Jeedom sur le port 80, avec ses données persistantes.</p>
       <div id="instance-resources" class="resource-grid" aria-label="Ressources utilisées par Jeedom" hidden>
@@ -51,6 +52,13 @@
         <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>Conteneur / santé</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai au plus tôt</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
         <button id="install-full" disabled>Installer Docker et Jeedom</button>
       </div>
+    </section>
+    <section class="activity" aria-labelledby="backups-title">
+      <div class="section-head"><div><p class="eyebrow">VOS DONNÉES</p><h2 id="backups-title">Sauvegardes Jeedom</h2></div><button id="backups-refresh" class="secondary" type="button">Actualiser</button></div>
+      <p class="muted">Récupérez les sauvegardes locales existantes, même lorsque Jeedom est arrêté.</p>
+      <p id="backups-message" class="hint" role="status">Lecture des sauvegardes…</p>
+      <div id="backups-error" class="notice error" role="alert" hidden></div>
+      <ul id="backups-list" class="backups-list"></ul>
     </section>
     <section class="activity" aria-labelledby="image-title">
       <div class="section-head"><div><p class="eyebrow">ENVIRONNEMENT JEEDOM</p><h2 id="image-title">Image du conteneur</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></div>
@@ -121,7 +129,7 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Développement 0.6.x</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Développement 0.7.x</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-losses">
     <form id="reset-form">

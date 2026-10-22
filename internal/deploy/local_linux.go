@@ -1,0 +1,252 @@
+package deploy
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/lock"
+)
+
+var ErrBackupChanged = errors.New("sauvegarde modifiée depuis le relevé ; actualisez la liste")
+var ErrBackupName = errors.New("nom de sauvegarde invalide ; une archive .tar.gz locale est requise")
+var coreVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9_.-]+)?$`)
+
+type Backup struct {
+	Name       string    `json:"name"`
+	Size       int64     `json:"size"`
+	ModifiedAt time.Time `json:"modified_at"`
+	Revision   string    `json:"revision"`
+}
+
+// The shared operation lock remains held until the response finishes, including
+// ranged requests. Reset, replacement, host maintenance and supervision cannot
+// mutate the deployment while a reader uses its files.
+type BackupDownload struct {
+	*os.File
+	Backup Backup
+	lock   *lock.Lock
+}
+
+func (b *BackupDownload) Close() error {
+	return errors.Join(b.File.Close(), b.lock.Close())
+}
+
+// Resolve from the local daemon, never from a browser path or a guessed Docker
+// data-root. A stopped or missing container is fine; foreign storage is not.
+func (m *Manager) localData(ctx context.Context) (*os.Root, *lock.Lock, error) {
+	l, err := lock.AcquireRead(m.Tasks.LockPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err := m.localDataLocked(ctx)
+	if err != nil {
+		l.Close()
+		return nil, nil, err
+	}
+	return root, l, nil
+}
+
+func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
+	s, err := LoadState(m.StatePath)
+	if err != nil {
+		return nil, errors.New("installation Jeedom enregistrée inaccessible ou invalide")
+	}
+	if s.Reset != nil || s.Phase != "ready" {
+		return nil, errors.New("données indisponibles pendant l’installation ou une réinitialisation en attente")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	e, err := m.Engine()
+	if err != nil {
+		return nil, err
+	}
+	defer e.Close()
+	if _, err = e.Negotiate(ctx); err != nil {
+		return nil, err
+	}
+	v, err := e.Volume(ctx, HTMLVolume)
+	if err != nil {
+		return nil, errors.New("volume des fichiers Jeedom inaccessible")
+	}
+	if err = validateResetVolume(v, s.ID, HTMLVolume); err != nil {
+		return nil, err
+	}
+	c, err := e.Container(ctx, ContainerName)
+	if err != nil && !errors.Is(err, docker.ErrNotFound) {
+		return nil, err
+	}
+	if err == nil {
+		if s.ImageChange != nil && (s.ImageChange.Phase == "creating" || s.ImageChange.Phase == "created" || s.ImageChange.Phase == "started") {
+			s = replacementState(s)
+		}
+		if err = m.validateContainer(c, s); err != nil {
+			return nil, err
+		}
+		for _, mount := range c.Mounts {
+			if mount.Name == HTMLVolume && mount.Source != "" && filepath.Clean(mount.Source) != filepath.Clean(v.Mountpoint) {
+				return nil, conflict("emplacement du volume", HTMLVolume)
+			}
+		}
+	}
+	if !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) == "/" {
+		return nil, errors.New("emplacement du volume Jeedom indisponible")
+	}
+	// Root confines every subsequent lookup even if a container swaps a symlink
+	// between checking and opening it. No PHP or other instance code is executed.
+	root, err := os.OpenRoot(v.Mountpoint)
+	if err != nil {
+		return nil, errors.New("stockage local Jeedom inaccessible")
+	}
+	return root, nil
+}
+
+func openRegular(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !info.Mode().IsRegular() || !ok || st.Nlink != 1 {
+			err = errors.New("fichier régulier sans lien requis")
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func (m *Manager) InstalledCore(ctx context.Context) (string, error) {
+	root, l, err := m.localData(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer l.Close()
+	defer root.Close()
+	f, info, err := openRegular(root, "core/config/version")
+	if err != nil {
+		return "", errors.New("fichier de version du Core inaccessible")
+	}
+	defer f.Close()
+	if info.Size() > 128 {
+		return "", errors.New("fichier de version du Core invalide")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 129))
+	version := strings.TrimSpace(string(data))
+	if err != nil || len(data) > 128 || !coreVersionPattern.MatchString(version) {
+		return "", errors.New("fichier de version du Core invalide")
+	}
+	return version, nil
+}
+
+func validBackupName(name string) bool {
+	return len(name) > len(".tar.gz") && len(name) <= 255 && !strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".tar.gz") && !strings.ContainsAny(name, "/\\") && !strings.ContainsFunc(name, func(c rune) bool { return c < 32 || c == 127 })
+}
+
+func backupInfo(name string, info os.FileInfo) Backup {
+	st := info.Sys().(*syscall.Stat_t)
+	// Bind the selection to this inode and its observed contents, so a list from
+	// before a reset or an archive replacement cannot select another file.
+	identity := struct {
+		Dev, Ino                uint64
+		Size, Modified, Changed int64
+	}{uint64(st.Dev), st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Sec*1e9 + st.Ctim.Nsec}
+	h := sha256.Sum256(fmt.Appendf(nil, "%d:%d:%d:%d:%d", identity.Dev, identity.Ino, identity.Size, identity.Modified, identity.Changed))
+	return Backup{Name: name, Size: info.Size(), ModifiedAt: info.ModTime().UTC(), Revision: hex.EncodeToString(h[:])}
+}
+
+func (m *Manager) Backups(ctx context.Context) ([]Backup, error) {
+	items := []Backup{}
+	root, l, err := m.localData(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer l.Close()
+	defer root.Close()
+	dir, err := root.OpenFile("backup", os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return items, nil
+	}
+	if err != nil {
+		return nil, errors.New("répertoire des sauvegardes inaccessible")
+	}
+	defer dir.Close()
+	for count := 0; ; {
+		entries, readErr := dir.ReadDir(256)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, errors.New("lecture du répertoire des sauvegardes impossible")
+		}
+		count += len(entries)
+		if count > 10000 {
+			return nil, errors.New("répertoire des sauvegardes trop volumineux (plus de 10 000 entrées)")
+		}
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if !validBackupName(entry.Name()) || !entry.Type().IsRegular() {
+				continue
+			}
+			f, info, err := openRegular(root, "backup/"+entry.Name())
+			if err != nil {
+				return nil, errors.New("une archive est inaccessible ou non sûre ; liste non disponible")
+			}
+			f.Close()
+			items = append(items, backupInfo(entry.Name(), info))
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+	}
+	slices.SortFunc(items, func(a, b Backup) int {
+		if order := b.ModifiedAt.Compare(a.ModifiedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return items, nil
+}
+
+func (m *Manager) OpenBackup(ctx context.Context, name, revision string) (*BackupDownload, error) {
+	if !validBackupName(name) {
+		return nil, ErrBackupName
+	}
+	if len(revision) != 64 {
+		return nil, ErrBackupChanged
+	}
+	root, l, err := m.localData(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, info, err := openRegular(root, "backup/"+name)
+	if err != nil {
+		l.Close()
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, os.ErrNotExist
+		}
+		return nil, errors.New("archive inaccessible ou non sûre")
+	}
+	item := backupInfo(name, info)
+	if item.Revision != revision {
+		f.Close()
+		l.Close()
+		return nil, ErrBackupChanged
+	}
+	return &BackupDownload{File: f, Backup: item, lock: l}, nil
+}
