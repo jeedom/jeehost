@@ -172,8 +172,8 @@ La CI exerce l'installation des paquets et un déploiement natif de test sur les
 six combinaisons Debian 11/12/13 et amd64/arm64, avec service systemd et vrai
 moteur Docker. Elle teste aussi la vraie image Jeedom sur amd64, la persistance
 HTML/SQL, la réexécution et le lancement web. Chromium couvre le parcours visuel.
-Les essais utilisent un stockage Docker VFS dans des invités jetables ; cette
-configuration de CI n'est jamais appliquée à une machine par l'installateur.
+Les essais utilisent un volume Docker dédié en overlay2 dans des invités
+jetables, afin d’éviter la duplication des couches par VFS ; cette configuration de CI n'est jamais appliquée à une machine par l'installateur.
 
 Restent requis : publication et qualification de l'image ARM64, essais sur
 hôtes réels, accès matériel et validation de l'arrêt/reboot avec données réelles

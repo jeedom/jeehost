@@ -139,15 +139,15 @@ jobs:
           mkdir -p /tmp/jeego-smoke
           tar -xzf "dist/jeego_linux_${ARCH}.tar.gz" -C /tmp/jeego-smoke
           docker run -d --name jeego-systemd --privileged --cgroupns=private \
-            --tmpfs /run --tmpfs /run/lock jeego-systemd
-          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service -u jeego-self-update.service -u docker.service -u containerd.service --no-pager -n 160 || true; docker rm -f jeego-systemd' EXIT
+            --tmpfs /run --tmpfs /run/lock --volume jeego-test-docker:/srv/jeego-docker-data jeego-systemd
+          trap 'docker logs jeego-systemd; docker exec jeego-systemd journalctl -u jeego.service -u jeego-self-update.service -u docker.service -u containerd.service --no-pager -n 160 || true; docker rm -f jeego-systemd; docker volume rm jeego-test-docker || true' EXIT
           docker cp /tmp/jeego-smoke/jeego jeego-systemd:/opt/jeego
           docker cp .github/tests/systemd-smoke.sh jeego-systemd:/opt/systemd-smoke.sh
           docker exec jeego-systemd bash /opt/systemd-smoke.sh
           docker cp /tmp/jeego-update-fixtures jeego-systemd:/opt/jeego-update-fixtures
           docker exec jeego-systemd chmod +x /opt/jeego-update-fixtures/jeego-old /opt/jeego-update-fixtures/jeego-broken /opt/jeego-update-fixtures/update-tests /opt/jeego-update-fixtures/deploy-tests
           docker cp /tmp/jeego-deploy-fixtures jeego-systemd:/opt/jeego-deploy-fixtures
-          docker exec jeego-systemd sh -c 'mkdir -p /etc/docker; printf "%s\n" '\''{"storage-driver":"vfs","features":{"containerd-snapshotter":false}}'\'' > /etc/docker/daemon.json'
+          docker exec jeego-systemd sh -c 'mkdir -p /etc/docker; printf "%s\n" '\''{"data-root":"/srv/jeego-docker-data","storage-driver":"overlay2","features":{"containerd-snapshotter":false}}'\'' > /etc/docker/daemon.json'
           docker exec -e JEEGO_SYSTEMD_DEPLOY_TEST=1 -e JEEGO_DEPLOY_FIXTURES=/opt/jeego-deploy-fixtures jeego-systemd \
             /opt/jeego-update-fixtures/deploy-tests -test.run '^TestSystemdFullInstall$' -test.v -test.timeout 20m
           docker exec -e JEEGO_SYSTEMD_UPDATE_TEST=1 -e JEEGO_UPDATE_FIXTURES=/opt/jeego-update-fixtures \
