@@ -71,3 +71,13 @@ func TestRegistryCredentialsAreBoundToTheirRegistry(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestContainerListUsesSummaryShapeForStorageOwnership(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"Id":"container-id","State":"running","Status":"Up 3 seconds","Image":"registry:2.8.3","Mounts":[{"Type":"volume","Name":"jeego-jeedom-mysql","Destination":"/var/lib/mysql","RW":true}]}]`))
+	})
+	items, e := c.Containers(context.Background())
+	if e != nil || len(items) != 1 || items[0].ID != "container-id" || items[0].Mounts[0].Name != "jeego-jeedom-mysql" {
+		t.Fatal(items, e)
+	}
+}
