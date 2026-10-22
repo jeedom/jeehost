@@ -5,6 +5,23 @@ Ces fonctions agissent sur l’hôte, indépendamment de Docker et de Jeedom.
 Le service Jeego doit être actif ; la CLI lui transmet ses demandes par son
 socket Unix root. Le serveur web doit écouter sur `0.0.0.0` ou `::`.
 
+## Connexions actives
+
+Depuis 0.6.2, le haut de la page Réseau affiche les connexions actives, indépendamment
+de l’interface sélectionnée pour la configuration : type, nom d’interface, adresses
+IPv4/IPv6 et, pour le Wi-Fi, SSID, signal en pourcentage et/ou dBm selon disponibilité.
+Une interface simplement activée mais déconnectée n’est pas annoncée comme connectée.
+
+La vitesse Ethernet est lue dans les informations de lien du noyau. Pour le Wi-Fi,
+`iw dev INTERFACE link`, lorsqu’il est disponible, fournit les derniers débits radio
+émission/réception et le RSSI. Ces lectures sont passives, sans scan forcé ni installation
+de paquet. Une vitesse absente ou inconnue n’est pas affichée ; un signal connu à 0 %
+reste distinct d’un signal indisponible. Le relevé automatique réseau se fait toutes
+les 15 secondes environ ; le bouton Actualiser déclenche aussi un relevé.
+
+Les champs SSID, sécurité et mot de passe utilisent la largeur disponible sur
+ordinateur et se disposent sur une seule colonne sur mobile.
+
 ## Configuration IPv4
 
 Sélectionner explicitement une interface physique dans Réseau, puis DHCP ou

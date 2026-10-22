@@ -3,9 +3,13 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-let pending=null,aps={},calls=[];
+let pending=null,aps={},calls=[],metricsUnavailable=false,noConnections=false,wifiSignal=72;
 const errors=[];
-const interfaces=()=>[{name:'eth0',up:true,wireless:false,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1']},{name:'wlan0',up:true,wireless:true,manager:'NetworkManager',mode:'dhcp',addresses:[],dns:[],radio:'phy0'},{name:'wlan1',up:true,wireless:true,radio:'phy0',manager:'NetworkManager',mode:'dhcp',addresses:[],dns:[]}];
+const interfaces=()=>[
+ {name:'eth0',up:true,connected:!noConnections,wireless:false,speed_mbps:metricsUnavailable?undefined:1000,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1']},
+ {name:'wlan0',up:true,connected:!noConnections,wireless:true,ssid:'darkwifi <test>',signal:metricsUnavailable?undefined:wifiSignal,signal_dbm:metricsUnavailable?undefined:-47,speed_mbps:metricsUnavailable?undefined:72.2,rx_bitrate_mbps:metricsUnavailable?undefined:65,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.42/24','2001:db8::42/64'],dns:[],radio:'phy0'},
+ {name:'wlan1',up:true,connected:false,wireless:true,radio:'phy0',manager:'NetworkManager',mode:'dhcp',addresses:[],dns:[]}
+];
 const network=()=>({interfaces:interfaces(),pending,scans:aps});
 const server=createServer(async(req,res)=>{
  const json=(data,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
@@ -19,7 +23,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/session'){json({csrf_token:'test'});return;}
  if(req.url==='/api/v1/network/status'){json(network());return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
- if(req.url==='/api/v1/status'){json({version:'0.6.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:network(),tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/status'){json({version:'0.6.2',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:network(),tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
  const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
@@ -31,6 +35,14 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/#reseau');
  const wait=fn=>page.waitForFunction(fn,undefined,{timeout:10000});
  await wait(()=>!document.getElementById('network-apply').disabled);
+ assert.equal(await page.locator('#connections-list .connection-card').count(),2,'only connected interfaces appear, independently of administrative UP');
+ assert.match(await page.textContent('#connections-list'),/192\.168\.1\.10/);
+ assert.match(await page.textContent('#connections-list'),/192\.168\.1\.42/);
+ assert.match(await page.textContent('#connections-list'),/darkwifi <test>/);
+ assert.match(await page.textContent('#connections-list'),/72 % · -47 dBm/);
+ assert.match(await page.textContent('#connections-list'),/1 Gbit\/s/);
+ assert.match(await page.textContent('#connections-list'),/72,2 Mbit\/s/);
+ assert.equal(await page.locator('#connections-list test').count(),0);
  assert.equal(await page.isVisible('#wifi-panel'),false,'Wi-Fi hidden when Ethernet is selected');
  await page.selectOption('#network-mode','static');
  await page.fill('#network-address','192.168.1.20/24');await page.fill('#network-gateway','192.168.1.1');await page.fill('#network-dns','192.168.1.1, 1.1.1.1');
@@ -43,6 +55,12 @@ try{
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'/tmp/jeego-ui/network-mobile.png',fullPage:true});
  await page.reload();await wait(()=>!document.getElementById('network-confirm').disabled);await page.click('#network-confirm');await wait(()=>document.getElementById('network-pending').hidden);
  await page.click('#network-refresh');await page.selectOption('#network-interface','wlan0');await wait(()=>!document.getElementById('wifi-panel').hidden);
+ await page.setViewportSize({width:1280,height:1000});
+ for(const id of ['wifi-ssid','wifi-security','wifi-password']) assert.ok(await page.locator('#'+id).evaluate(e=>e.getBoundingClientRect().width)>260,'Wi-Fi fields use full desktop width: '+id);
+ await page.screenshot({path:'/tmp/jeego-ui/network-connections-desktop.png',fullPage:true});
+ await page.setViewportSize({width:375,height:900});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'active networks and wider Wi-Fi fields fit mobile');
+ await page.screenshot({path:'/tmp/jeego-ui/network-connections-mobile.png',fullPage:true});
  assert.equal(await page.isEnabled('#wifi-connect'),true,'Wi-Fi works without any host model field');
  assert.match(await page.textContent('#network-summary'),/Radio phy0 partagée avec wlan1/);
  assert.match(await page.textContent('#network-interface'),/wlan0 · Wi-Fi \(phy0\)/);
@@ -55,5 +73,16 @@ try{
  await page.screenshot({path:'/tmp/jeego-ui/wifi-mobile.png',fullPage:true});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.click('#network-cancel');await wait(()=>document.getElementById('network-pending').hidden);
- assert.deepEqual(errors,[]);console.log('Network web: fixed IP, confirmation, cancellation, new URL, reload, model-independent Wi-Fi, shared radio display, Wi-Fi scan, SSID escaping, password clearing and mobile layout passed.');
+ metricsUnavailable=true;await page.click('#network-refresh');
+ await wait(()=>document.getElementById('connections-list').textContent.includes('SignalIndisponible'));
+ assert.match(await page.textContent('#connections-list'),/SignalIndisponible/);
+ assert.doesNotMatch(await page.textContent('#connections-list'),/Mbit\/s|Gbit\/s|0 %/,'missing metrics are not rendered as zero');
+ metricsUnavailable=false;wifiSignal=0;await page.click('#network-refresh');
+ await wait(()=>document.getElementById('connections-list').textContent.includes('0 % · -47 dBm'));
+ assert.match(await page.textContent('#connections-list'),/0 % · -47 dBm/,'known zero signal is shown');
+ noConnections=true;await page.click('#network-refresh');
+ await wait(()=>document.getElementById('connections-list').textContent.includes('Aucune connexion active'));
+ assert.equal(await page.locator('#connections-list .connection-card').count(),0);
+ assert.match(await page.textContent('#connections-list'),/Aucune connexion active/);
+ assert.deepEqual(errors,[]);console.log('Network web: active connections, IPs, SSID, signal, link rates, unavailable metrics, wider Wi-Fi fields, fixed IP, confirmation, cancellation, new URL, reload, model-independent Wi-Fi, shared radio display, Wi-Fi scan, SSID escaping, password clearing and mobile layout passed.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

@@ -47,6 +47,7 @@ func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, erro
 }
 func (m *Manager) managed(ctx context.Context, name string) Interface {
 	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, Mode: "unknown"}
+	i.Connected = m.read("/sys/class/net/"+name+"/carrier") == "1" || m.read("/sys/class/net/"+name+"/operstate") == "up"
 	i.Wireless = m.wireless(name)
 	if i.Wireless {
 		if radio, e := filepath.EvalSymlinks(m.path("/sys/class/net/" + name + "/phy80211")); e == nil {
@@ -61,6 +62,14 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		}
 	}
 	state, nmErr := m.nm(ctx, "--get-values", "GENERAL.STATE", "device", "show", name)
+	if nmErr == nil {
+		fields := strings.Fields(state)
+		if len(fields) > 0 {
+			if code, e := strconv.Atoi(fields[0]); e == nil && code >= 20 {
+				i.Connected = code == 100
+			}
+		}
+	}
 	nmManaged := nmErr == nil && state != "" && !strings.HasPrefix(state, "10 ") && state != "10"
 	linkState := parseEnvironment(m.read("/run/systemd/netif/links/" + m.read("/sys/class/net/"+name+"/ifindex")))
 	networkFile := linkState["NETWORK_FILE"]
@@ -75,7 +84,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 	}
 	if count > 1 {
 		i.Reason = "Plusieurs gestionnaires déclarent cette interface ; configuration conservée."
-		return i
+		return m.linkMetrics(ctx, i)
 	}
 	switch {
 	case nmManaged:
@@ -86,7 +95,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		}
 		if i.Profile != "" && !uuidPattern.MatchString(i.Profile) {
 			i.Reason = "Identité du profil NetworkManager invalide"
-			return i
+			return m.linkMetrics(ctx, i)
 		}
 		if i.Profile != "" {
 			i.Mode, _ = m.nmField(ctx, "ipv4.method", i.Profile)
@@ -96,7 +105,9 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 				signals, _ := m.nm(ctx, "--fields", "IN-USE,SIGNAL", "device", "wifi", "list", "ifname", name, "--rescan", "no")
 				for _, line := range strings.Split(signals, "\n") {
 					if s, ok := strings.CutPrefix(line, "*:"); ok {
-						i.Signal, _ = strconv.Atoi(s)
+						if signal, e := strconv.Atoi(s); e == nil && signal >= 0 && signal <= 100 {
+							i.Signal = &signal
+						}
 					}
 				}
 			}
@@ -165,7 +176,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 			i.Gateway = rr[0].Gateway
 		}
 	}
-	return i
+	return m.linkMetrics(ctx, i)
 }
 func parseEnvironment(data string) map[string]string {
 	v := map[string]string{}

@@ -221,7 +221,7 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .network-form input,.network-form select,#network-interface { width: 100%; min-width: 0; border: 1px solid #cbd5bf; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); }
 #network-interface { max-width: 420px; }
 .network-summary { margin: 14px 0 6px; overflow-wrap: anywhere; }
-.network-form>div:first-child { max-width: 420px; }
+#network-form>div:first-child { max-width: 420px; }
 .network-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
 .network-form button { margin-top: 16px; }
 .network-form .hint { margin-top: 12px; }
@@ -232,3 +232,20 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .wifi-networks button { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 @media(max-width:640px) { .network-fields { grid-template-columns: 1fr; gap: 0; } }
 @media(max-width:420px) { .tabs button { font-size: 11px; padding: 10px 6px; gap: 5px; } .tabs svg { display: none; } }
+
+.network-connections { margin-top: 0; }
+.network-connections + .network-panel { margin-top: 22px; }
+.connection-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,290px),1fr)); gap: 14px; margin-top: 18px; }
+.connection-card { background: #f7f9f2; border: 1px solid #e1e8d5; border-radius: 11px; padding: 18px; min-width: 0; }
+.connection-head { display: flex; align-items: center; gap: 9px; }
+.connection-head svg { width: 20px; height: 20px; fill: none; stroke: var(--green); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.connection-head h3 { flex: 1; margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.connection-head .pill { font-size: 10px; padding: 3px 9px; }
+.connection-interface { margin: 5px 0 14px; font-size: 11px; color: var(--muted); }
+.connection-card dl>div { padding: 6px 0; align-items: baseline; }
+.connection-card dd { font-size: 12px; font-weight: 600; }
+.connection-card .connection-address { font-family: ui-monospace,monospace; }
+#connections-note { margin-top: 14px; }
+#wifi-form input,#wifi-form select { min-height: 46px; padding: 12px 14px; font-size: 14px; }
+#wifi-form .network-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr); }
+@media(max-width:640px) { #wifi-form .network-fields { grid-template-columns: 1fr; } }

@@ -451,6 +451,8 @@ les restrictions et la qualification restante.
 - Vérifier la présence du service et de l'interface Wi-Fi ; afficher la cause
   d'indisponibilité sans modifier le gestionnaire réseau ou la liaison Ethernet
   implicitement.
+- Afficher en tête de la page les connexions actives, leurs adresses IP et les vitesses
+  de liaison disponibles ; distinguer une interface activée d’une connexion établie.
 - Afficher interface, état de connexion, SSID actif, signal et adresse IP ;
   permettre le scan des réseaux, la connexion à un point d'accès existant,
   le changement de réseau et la connexion/déconnexion de l'interface Wi-Fi.

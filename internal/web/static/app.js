@@ -459,6 +459,7 @@ function networkPreview() {
 function renderNetwork(s) {
   networkReport = s.network || {interfaces:[]};
   networkPending = networkReport.pending || null;
+  renderConnections(networkReport);
   const interfaces = networkReport.interfaces || [];
   const select = el('network-interface');
   if (Array.from(select.options).map(o => o.value).join(',') !== interfaces.map(i => i.name).join(',')) {
@@ -476,7 +477,7 @@ function renderNetwork(s) {
   el('network-reason').textContent = networkReport.error || i?.reason || '';
   if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) el('network-summary').textContent += ' — Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'; }
   el('wifi-panel').hidden = !i?.wireless;
-  el('wifi-state').textContent = i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (i.signal ? ' · Signal ' + i.signal + ' %' : '') : 'Wi-Fi déconnecté';
+  el('wifi-state').textContent = i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté';
   for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager';
   el('wifi-networks').replaceChildren();
   for (const ap of networkReport.scans?.[i?.name] || []) {
@@ -541,3 +542,44 @@ el('wifi-form').addEventListener('submit', event => {
   networkPost('/api/v1/network/apply',body);
 });
 setInterval(renderNetworkPending,1000);
+
+function linkSpeed(value) {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  return value >= 1000 ? number(value / 1000) + ' Gbit/s' : number(value) + ' Mbit/s';
+}
+function networkSignal(i) {
+  const values = [];
+  if (Number.isFinite(i.signal)) values.push(number(i.signal,0) + ' %');
+  if (Number.isFinite(i.signal_dbm)) values.push(number(i.signal_dbm,0) + ' dBm');
+  return values.join(' · ');
+}
+function renderConnections(report) {
+  const list = el('connections-list'); list.replaceChildren();
+  const connected = (report.interfaces || []).filter(i => i.connected === true);
+  el('connections-count').textContent = connected.length + (connected.length === 1 ? ' connexion active' : ' connexions actives');
+  if (!connected.length) {
+    const p = document.createElement('p'); p.className = 'empty'; p.textContent = report.error ? 'État des connexions indisponible : ' + report.error : 'Aucune connexion active détectée.'; list.append(p); return;
+  }
+  for (const i of connected) {
+    const card = document.createElement('article'); card.className = 'connection-card';
+    const head = document.createElement('div'); head.className = 'connection-head';
+    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg'); icon.setAttribute('viewBox','0 0 24 24'); icon.setAttribute('aria-hidden','true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',i.wireless ? 'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 3h.01' : 'M7 3h10v10H7zM10 3v4m4-4v4M12 13v7m-5 0h10'); icon.append(path);
+    const title = document.createElement('h3'); title.textContent = i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
+    const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'Connecté'; head.append(icon,title,badge);
+    const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
+    const details = document.createElement('dl');
+    function row(label,value,css='') { const div=document.createElement('div'); const dt=document.createElement('dt'); dt.textContent=label; const dd=document.createElement('dd'); dd.textContent=value; dd.className=css; div.append(dt,dd); details.append(div); }
+    const addresses = i.addresses || [];
+    const ipv4 = addresses.filter(a => !a.includes(':')).map(a => a.split('/')[0]);
+    const ipv6 = addresses.filter(a => a.includes(':')).map(a => a.split('/')[0]);
+    if (ipv4.length) row('IPv4',ipv4.join(' · '),'connection-address');
+    if (ipv6.length) row('IPv6',ipv6.join(' · '),'connection-address');
+    if (!addresses.length) row('Adresse IP','En attente d’adresse');
+    if (i.wireless) row('Signal',networkSignal(i) || 'Indisponible');
+    const speed = linkSpeed(i.speed_mbps); const rx = linkSpeed(i.rx_bitrate_mbps);
+    if (speed) row(i.wireless ? 'Émission' : 'Vitesse du lien',speed);
+    if (i.wireless && rx) row('Réception',rx);
+    card.append(head,name,details); list.append(card);
+  }
+}

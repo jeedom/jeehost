@@ -156,13 +156,17 @@ type Interface struct {
 	Name      string   `json:"name"`
 	Wireless  bool     `json:"wireless"`
 	Up        bool     `json:"up"`
+	Connected bool     `json:"connected"`
+	SpeedMbps float64  `json:"speed_mbps,omitempty"`
+	RxMbps    float64  `json:"rx_bitrate_mbps,omitempty"`
+	SignalDBM *int     `json:"signal_dbm,omitempty"`
 	Addresses []string `json:"addresses"`
 	Manager   string   `json:"manager"`
 	Mode      string   `json:"mode"`
 	Gateway   string   `json:"gateway"`
 	DNS       []string `json:"dns"`
 	SSID      string   `json:"ssid,omitempty"`
-	Signal    int      `json:"signal,omitempty"`
+	Signal    *int     `json:"signal,omitempty"`
 	Reason    string   `json:"reason,omitempty"`
 	Profile   string   `json:"-"`
 	File      string   `json:"-"`

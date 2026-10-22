@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.6.1`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.6.2`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -35,6 +35,8 @@ ainsi que le Wi-Fi sur tout hôte équipé et géré par NetworkManager (depuis 
 120 secondes ou rétablis automatiquement, y compris après interruption.
 NetworkManager, systemd-networkd et ifupdown sont intégrés avec des restrictions
 explicites ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
+La 0.6.2 affiche les connexions actives, leurs adresses IP, le SSID/signal Wi-Fi
+et les vitesses de liaison disponibles, avec des champs Wi-Fi élargis.
 La 0.7 prévoit le téléchargement des sauvegardes Jeedom locales existantes,
 si disponibles, ainsi que l'affichage de la version du Core réellement installé.
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
@@ -59,7 +61,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.6.1 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.6.2 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la

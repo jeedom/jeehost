@@ -86,6 +86,11 @@
       <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><p class="eyebrow">VÉRIFICATION</p><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Relève l’état de la machine et vérifie l’accès aux fichiers de Jeego. Retrouvez le résultat dans l’historique.</p></section>
     </div>
     <div id="panel-reseau" role="tabpanel" aria-labelledby="tab-reseau" tabindex="0" hidden>
+      <section class="activity network-connections" aria-labelledby="connections-title">
+        <div class="section-head"><div><p class="eyebrow">ÉTAT DES CONNEXIONS</p><h2 id="connections-title">Réseaux connectés</h2></div><span id="connections-count" class="pill">Lecture…</span></div>
+        <div id="connections-list" class="connection-grid" aria-live="polite"><p class="empty">Lecture des connexions…</p></div>
+        <p id="connections-note" class="hint">Les vitesses de liaison sont affichées lorsqu’elles sont fournies par le matériel.</p>
+      </section>
       <section class="activity network-panel" aria-labelledby="network-title">
         <div class="section-head"><div><p class="eyebrow">CONNEXION DE LA BOX</p><h2 id="network-title">Réseau de l’hôte</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
         <p class="muted">Configurez la connexion de votre box. Chaque changement doit être confirmé sous deux minutes ; sans confirmation, les réglages précédents sont rétablis.</p>
