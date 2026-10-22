@@ -28,6 +28,12 @@ Voir le [guide de supervision 0.3](docs/supervision-0.3.md).
 
 ## Essayer Jeego
 
+Les scripts [clean-old-install.sh](clean-old-install.sh),
+[luna-fix-docker.sh](luna-fix-docker.sh) et [install.sh](install.sh) permettent
+respectivement de nettoyer un ancien Jeedom natif, préparer les sources APT et
+le stockage d'une Luna, puis installer automatiquement le gestionnaire adapté
+à AMD64/ARM64. Voir leurs [options et l'ordre d'utilisation](docs/scripts-installation.md).
+
 Les [Releases](https://github.com/jeedom/jeego/releases/latest) fournissent les
 archives Linux **amd64 (x64)** et **arm64**, avec le fichier `SHA256SUMS`.
 

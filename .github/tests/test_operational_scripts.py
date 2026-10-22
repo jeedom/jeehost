@@ -1,0 +1,227 @@
+import hashlib
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import types
+import unittest
+import urllib.request
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_script(name):
+    source = (ROOT / name).read_text().split("<<'PYTHON'\n", 1)[1].rsplit('\nPYTHON', 1)[0]
+    module = types.ModuleType(name)
+    exec(compile(source, name, 'exec'), module.__dict__)
+    return module
+
+
+class OperationalScripts(unittest.TestCase):
+    def setUp(self):
+        self.luna = load_script('luna-fix-docker.sh')
+        self.installer = load_script('install.sh')
+
+    def test_shell_syntax_and_cleanup_protections(self):
+        for script in ('clean-old-install.sh', 'luna-fix-docker.sh', 'install.sh'):
+            subprocess.run(['bash', '-n', str(ROOT / script)], check=True)
+        script = '''
+source ./clean-old-install.sh
+protected_name linux-image-6.1.0-50-cloud-amd64
+protected_name openssh-server
+protected_package systemd yes important
+target_package php8.2-mysql
+! target_package docker-ce
+! target_package python3
+! check_extra_path /var/lib/apt
+! check_extra_path /root/../etc
+! check_extra_path /var/lib/mysql/../../..
+[[ $(check_extra_path /srv/jeedom-data) == /srv/jeedom-data ]]
+'''
+        subprocess.run(['bash', '-e', '-c', script], cwd=ROOT, check=True)
+        with tempfile.TemporaryDirectory() as directory:
+            plan = Path(directory) / 'plan'
+            plan.write_text('Purg linux-image-6.1.0-50-cloud-amd64\n')
+            result = subprocess.run(['bash', '-c', 'source ./clean-old-install.sh; validate_plan "$1"', 'test', str(plan)], cwd=ROOT, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_list_sources_are_scoped_and_idempotent(self):
+        original = ('deb [arch=arm64 signed-by=/key] https://deb.debian.org/debian bullseye main\n'
+                    'deb https://security.debian.org/debian-security bullseye-security main\n'
+                    'deb https://deb.debian.org/debian bullseye-backports main\n'
+                    'deb https://download.docker.com/linux/debian bullseye stable\n'
+                    'deb https://deb.debian.org/debian bookworm main\n')
+        updated = self.luna.transform_list(original)
+        self.assertIn('arch=arm64 signed-by=/key check-valid-until=no', updated)
+        self.assertIn('https://archive.debian.org/debian-security bullseye-security', updated)
+        self.assertIn('# Désactivé par Jeego', updated)
+        self.assertTrue(updated.endswith(original.splitlines(keepends=True)[-2] + original.splitlines(keepends=True)[-1]))
+        self.assertEqual(updated, self.luna.transform_list(updated))
+
+    def test_deb822_mixed_suites_are_split_without_losing_signed_by(self):
+        text = 'Types: deb\nURIs: https://deb.debian.org/debian\nSuites: bullseye bullseye-security bullseye-backports\nComponents: main\nSigned-By: /key\n'
+        updated = self.luna.transform_deb822(text)
+        self.assertEqual(updated.count('Signed-By: /key'), 3)
+        self.assertIn('Enabled: no', updated)
+        self.assertIn('URIs: https://archive.debian.org/debian-security', updated)
+        self.assertEqual(updated, self.luna.transform_deb822(updated))
+        unrelated = '# Third party\nTypes: deb\nURIs: https://example.org/debian\nSuites: bullseye\n\n\n'
+        self.assertEqual(unrelated, self.luna.transform_deb822(unrelated))
+        with self.assertRaises(RuntimeError):
+            self.luna.transform_deb822(text.replace('bullseye-security', 'bookworm'))
+
+    def test_config_backup_and_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            path = directory / 'config'
+            path.write_text('original')
+            path.chmod(0o640)
+            saved = self.luna.SavedFiles(directory)
+            self.assertFalse(saved.save(path, 'original'))
+            self.assertIsNone(saved.directory)
+            saved.save(path, 'updated')
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            saved.restore([path])
+            self.assertEqual(path.read_text(), 'original')
+
+    def test_fstab_adopts_manual_fix_and_rejects_conflicts(self):
+        initial = '/swapfile none swap defaults 0 0\n'
+        updated = self.luna.render_fstab(initial, '/dev/mmcblk1p9', 'abcd-1234')
+        self.assertEqual(updated, self.luna.render_fstab(updated, '/dev/mmcblk1p9', 'abcd-1234'))
+        self.assertIn(initial.strip(), updated)
+        with self.assertRaises(RuntimeError):
+            self.luna.render_fstab('/somewhere /var/lib/docker none bind 0 0\n', '/dev/mmcblk1p9', 'abcd-1234')
+
+    def test_storage_preparation_without_docker_and_second_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            luna = self.luna
+            luna.BASE = directory / 'data'
+            luna.ROOTS = (directory / 'var/lib/docker', directory / 'var/lib/containerd')
+            luna.FSTAB = directory / 'fstab'
+            luna.UNIT_DIR = directory / 'systemd'
+            luna.FSTAB.write_text('/swapfile none swap defaults 0 0\n')
+            for root in luna.ROOTS:
+                root.mkdir(parents=True)
+                (root / 'cache').write_text(root.name)
+            mounts, commands = {}, []
+
+            def mount_info(path, exact=False):
+                return mounts.get(Path(path)) if exact else mounts.get(Path(path), {'fstype': 'overlay'})
+
+            def command(*args, check=True):
+                commands.append(args)
+                if args[0] == 'mount':
+                    target = Path(args[-1])
+                    if args[1] == '-t':
+                        (target / 'upper').mkdir()
+                        (target / 'work').mkdir()
+                        fsroot = '/'
+                    else:
+                        fsroot = '/jeego-runtime/' + target.name
+                    mounts[target] = {'fstype': 'ext4', 'uuid': 'abcd-1234', 'fsroot': fsroot}
+                elif args[0] == 'findmnt':
+                    return '{"filesystems":[]}'
+                elif args[0] == 'du':
+                    return '1024 test'
+                elif args[0] == 'cp':
+                    shutil.copytree(args[-2], args[-1], dirs_exist_ok=True)
+                elif args[0] == 'umount':
+                    mounts.pop(Path(args[-1]), None)
+                    return types.SimpleNamespace(returncode=0)
+                return ''
+
+            with patch.object(luna, 'mount_info', mount_info), patch.object(luna, 'command', command), patch.object(luna, 'select_userdata', return_value=('/dev/mmcblk1p9', 'abcd-1234')), patch.object(luna, 'verify_default_roots'), patch.object(luna, 'active', return_value=False), patch.object(luna, 'service_exists', return_value=False):
+                saved = luna.SavedFiles(directory)
+                args = types.SimpleNamespace(device=None, check=True)
+                luna.fix_storage(args, saved)
+                self.assertEqual(commands, [])
+                args.check = False
+
+                def interrupted(*arguments, check=True):
+                    if arguments[0] == 'cp' and Path(arguments[-1]).name == 'containerd':
+                        raise RuntimeError('copy interrupted')
+                    return command(*arguments, check=check)
+
+                with patch.object(luna, 'command', interrupted), self.assertRaisesRegex(RuntimeError, 'copy interrupted'):
+                    luna.fix_storage(args, saved)
+                self.assertEqual(mounts, {})
+                self.assertEqual(luna.FSTAB.read_text(), '/swapfile none swap defaults 0 0\n')
+                for root in luna.ROOTS:
+                    self.assertEqual((root / 'cache').read_text(), root.name)
+                shutil.rmtree(luna.BASE)
+                commands.clear()
+                luna.fix_storage(args, saved)
+                first_fstab = luna.FSTAB.read_text()
+                copy_count = sum(command[0] == 'cp' for command in commands)
+                luna.fix_storage(args, saved)
+                self.assertEqual(sum(command[0] == 'cp' for command in commands), copy_count)
+                self.assertEqual(luna.FSTAB.read_text(), first_fstab)
+                for root in luna.ROOTS:
+                    self.assertEqual((luna.BASE / 'jeego-runtime' / root.name / 'cache').read_text(), root.name)
+                    self.assertEqual((root / 'cache').read_text(), root.name)
+
+    def installer_fixture(self, arch='amd64', bad_checksum=False):
+        binary = bytearray(64)
+        binary[:6] = b'\x7fELF\x02\x01'
+        binary[18:20] = {'amd64': 62, 'arm64': 183}[arch].to_bytes(2, 'little')
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode='w:gz') as archive:
+            member = tarfile.TarInfo('jeego')
+            member.size = len(binary)
+            archive.addfile(member, io.BytesIO(binary))
+        data = stream.getvalue()
+        name = 'jeego_linux_%s.tar.gz' % arch
+        checksum = '0' * 64 if bad_checksum else hashlib.sha256(data).hexdigest()
+        release = {'tag_name': 'v0.3.2', 'draft': False, 'prerelease': False, 'assets': [{'name': name, 'id': 1, 'state': 'uploaded'}, {'name': 'SHA256SUMS', 'id': 2, 'state': 'uploaded'}]}
+
+        def download(url, destination, *args, **kwargs):
+            content = data if url.endswith('/assets/1') else (checksum + '  ' + name + '\n').encode() if url.endswith('/assets/2') else json.dumps(release).encode()
+            Path(destination).write_bytes(content)
+        return download
+
+    def test_verified_install_selects_each_architecture_and_service_command(self):
+        for arch in ('amd64', 'arm64'):
+            with self.subTest(arch=arch), patch.object(self.installer, 'download', self.installer_fixture(arch)), patch.object(self.installer, 'installed_version', return_value=None), patch.object(self.installer, 'run_jeego') as run:
+                self.installer.install_release(arch, None, '', ['--port', '82'])
+                self.assertEqual(run.call_args.args[1], ['--port', '82'])
+                self.assertEqual(run.call_args.args[0].name, 'jeego')
+
+    def test_bad_checksum_never_executes_binary(self):
+        with patch.object(self.installer, 'download', self.installer_fixture(bad_checksum=True)), patch.object(self.installer, 'installed_version', return_value=None), patch.object(self.installer, 'run_jeego') as run:
+            with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
+                self.installer.install_release('amd64', '0.3.2', '', [])
+            run.assert_not_called()
+
+    def test_default_install_never_downgrades_newer_beta(self):
+        with patch.object(self.installer, 'download', self.installer_fixture()), patch.object(self.installer, 'installed_version', return_value='0.4.0-beta.1'), patch.object(self.installer, 'run_jeego') as run:
+            with self.assertRaisesRegex(RuntimeError, 'plus récent'):
+                self.installer.install_release('amd64', None, '', [])
+            run.assert_not_called()
+
+    def test_archive_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'bad.tar.gz'
+            with tarfile.open(archive, 'w:gz') as source:
+                member = tarfile.TarInfo('jeego')
+                member.type = tarfile.SYMTYPE
+                member.linkname = '/etc/passwd'
+                source.addfile(member)
+            with self.assertRaises(RuntimeError):
+                self.installer.extract_binary(archive, Path(directory) / 'jeego', 'amd64')
+
+    def test_private_token_is_not_forwarded_to_asset_redirect(self):
+        handler = self.installer.HTTPSRedirect()
+        request = urllib.request.Request(self.installer.API + '/releases/assets/1', headers={'Authorization': 'Bearer secret'})
+        redirected = handler.redirect_request(request, None, 302, 'Found', {}, 'https://objects.githubusercontent.com/asset')
+        self.assertFalse(redirected.has_header('Authorization'))
+        with self.assertRaises(RuntimeError):
+            handler.redirect_request(request, None, 302, 'Found', {}, 'http://objects.githubusercontent.com/asset')
+
+
+if __name__ == '__main__':
+    unittest.main()

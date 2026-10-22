@@ -1,0 +1,112 @@
+# Scripts de préparation et d'installation
+
+Les trois scripts sont autonomes et placés à la racine du dépôt. Ils ciblent
+Debian 11/12/13 et s'exécutent avec Bash, en root. Ils ne déclenchent pas les
+autres scripts automatiquement.
+
+## Nettoyer un ancien Jeedom natif
+
+`clean-old-install.sh` reprend le script de purge fourni pour une machine dédiée.
+Sans option, il affiche uniquement le plan APT et les chemins concernés :
+
+```bash
+sudo bash clean-old-install.sh --preview
+sudo bash clean-old-install.sh --purge
+# Supprimer sans la confirmation interactive :
+sudo bash clean-old-install.sh --purge --yes
+```
+
+**La purge efface tout `/var/www`, les bases locales MySQL/MariaDB et les
+sauvegardes reconnues, sans créer de sauvegarde.** Elle retire les composants
+applicatifs de l'installation native, les services et les configurations
+associées. Elle protège les paquets système et n'effectue pas d'autoremove
+global. Elle ne désinstalle pas Docker ou Jeego et n'appelle aucune commande
+Docker. Un montage dans un dossier ciblé bloque la suppression de ce dossier.
+
+Les options répétables `--extra-path` et `--extra-package` permettent de couvrir
+une ancienne installation personnalisée ; le plan reste contrôlé avant purge.
+
+## Préparer une Luna
+
+```bash
+sudo bash luna-fix-docker.sh --check
+sudo bash luna-fix-docker.sh
+```
+
+- Sur Debian 11, le script bascule uniquement les entrées Bullseye officielles
+  vers les archives Debian et désactive Bullseye Backports. Il traite `.list`
+  et `.sources`, conserve les clés/signatures et laisse les dépôts tiers en place.
+  L'expiration des index est désactivée uniquement sur ces sources archivées.
+  `apt-get update` affiche ses erreurs réelles ; aucune mise à niveau de Debian
+  ni installation de Docker n'est effectuée.
+- Si les emplacements Docker sont sur OverlayFS, la partition ext4 avec
+  `PARTLABEL=userdata` est détectée. Aucun nom `/dev/mmcblk…` n'est imposé.
+  Le script monte cette partition sous `/mnt/jeego-data` et crée deux dossiers
+  `jeego-runtime/docker` et `jeego-runtime/containerd`, distincts de `upper/work`.
+- Les stockages existants sont copiés, puis montés sur `/var/lib/docker` et
+  `/var/lib/containerd`. Les originaux restent sur disque. Les montages sont
+  inscrits dans `fstab` et requis par les services systemd. Le script peut
+  préparer ces chemins avant même que Docker soit installé.
+- Une installation déjà corrigée par ce script ou par la procédure manuelle
+  Jeego est reconnue ; les données ne sont pas recopiées à chaque exécution.
+
+Python 3 est requis. Les configurations modifiées sont sauvegardées sous
+`/root/jeego-luna-fix-*`. Les chemins Docker personnalisés, les montages étrangers
+et les moteurs contenant des conteneurs bloquent la migration automatique.
+Une opération Jeego en cours bloque également la correction du stockage.
+Les services actifs sont arrêtés pendant la copie, puis relancés. En cas d'échec
+avant validation, les modifications de configuration et les nouveaux montages
+sont annulés ; les copies déjà effectuées sont conservées pour examen. Une
+copie non montée issue d'un essai interrompu n'est jamais écrasée silencieusement.
+
+Pour limiter le périmètre ou choisir une partition déjà vérifiée :
+
+```bash
+sudo bash luna-fix-docker.sh --apt-only
+sudo bash luna-fix-docker.sh --docker-only
+sudo bash luna-fix-docker.sh --docker-only --device /dev/mmcblk1p9
+```
+
+Le correctif traite le stockage ; il ne remplace pas le noyau constructeur et
+ne constitue pas une qualification complète de Docker sur tous les modèles Luna.
+
+## Installer Jeego
+
+```bash
+sudo bash install.sh
+# Version précise, stable ou préversion :
+sudo bash install.sh --version 0.3.2
+# Autre port initial :
+sudo bash install.sh --port 82
+# Dépôt privé : fichier chmod 600 contenant un token Contents en lecture
+sudo bash install.sh --token-file /root/github-token
+```
+
+L'installateur sélectionne la dernière release stable par défaut et choisit
+`amd64` ou `arm64` d'après l'architecture Debian. Il télécharge l'archive et
+`SHA256SUMS`, vérifie la somme et l'architecture ELF, extrait uniquement le
+binaire régulier `jeego`, puis lance **`jeego install service`**. La configuration
+existante est conservée par Jeego. Une version installée plus récente n'est pas
+remplacée par défaut ; `--version` est un choix explicite de version.
+
+Le token peut aussi provenir de `GH_TOKEN`, `GITHUB_TOKEN` ou du fichier existant
+`/etc/jeego/github-token`. Il n'est pas transmis aux domaines de redirection
+des téléchargements. Un token fourni pour le téléchargement n'est pas copié
+automatiquement dans la configuration de mise à jour de Jeego.
+
+Si Python 3 est absent, l'installateur prépare `python3` et `ca-certificates` par
+APT. Sur une Luna dont APT est cassé, effectuer d'abord la réparation des sources.
+
+Après installation, ouvrir `http://IP-DE-LA-MACHINE:81` ou le port choisi, puis
+installer Docker et Jeedom depuis l'interface, ou lancer `sudo jeego install full`.
+
+## Vérifications
+
+La CI vérifie la syntaxe Bash, les transformations APT, les protections de la
+purge, les sauvegardes de configuration, la préparation/réexécution des montages
+sur fixtures et le téléchargement/extraction vérifiés pour les deux architectures.
+Ces tests n'effectuent aucune purge ni aucun montage réel sur les runners.
+
+Références : [archives Debian](https://archive.debian.org/),
+[stockage Docker](https://docs.docker.com/engine/daemon/#daemon-data-directory),
+[montages systemd Debian 11](https://manpages.debian.org/bullseye/systemd/systemd.mount.5.en.html).
