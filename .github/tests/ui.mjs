@@ -115,7 +115,7 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   const waitFor = fn => page.waitForFunction(fn,undefined,{timeout:15000});
   await waitFor(() => !document.getElementById('update-check').disabled);
-  assert.equal(await page.locator('[role="tab"]').count(),4);
+  assert.equal(await page.locator('[role="tab"]').count(),5);
   assert.equal(await page.isVisible('#panel-accueil'),true);
   assert.equal(await page.isVisible('#panel-hote'),false);
   await page.locator('.jeedom-logo').evaluate(img => img.decode());
@@ -135,6 +135,8 @@ try {
   hostMetricsUnavailable = false;
   await page.locator('#tab-hote').focus();
   await page.keyboard.press('ArrowRight');
+  await waitFor(() => !document.getElementById('panel-services').hidden);
+  await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-reseau').hidden);
   await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-historique').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
@@ -144,6 +146,8 @@ try {
   await waitFor(() => document.getElementById('tab-historique').getAttribute('aria-selected') === 'true');
   await page.goBack();
   await waitFor(() => document.getElementById('tab-reseau').getAttribute('aria-selected') === 'true');
+  await page.goBack();
+  await waitFor(() => document.getElementById('tab-services').getAttribute('aria-selected') === 'true');
   await page.goBack();
   await waitFor(() => document.getElementById('tab-hote').getAttribute('aria-selected') === 'true');
   await page.click('#tab-accueil');

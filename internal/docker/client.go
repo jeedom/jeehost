@@ -57,10 +57,14 @@ type RestartPolicy struct {
 type VolumeMount struct {
 	Type, Source, Target string
 	ReadOnly             bool
-	VolumeOptions        struct{ NoCopy bool }
+	VolumeOptions        *VolumeOptions `json:",omitempty"`
 }
+type VolumeOptions struct{ NoCopy bool }
+
 type ContainerConfig struct {
 	Image       string
+	User        string   `json:",omitempty"`
+	Cmd         []string `json:",omitempty"`
 	Env         []string
 	Labels      map[string]string
 	StopTimeout int

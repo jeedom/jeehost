@@ -62,6 +62,9 @@ func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) erro
 		if c.ID == s.ContainerID {
 			continue
 		}
+		if m.knownMQTTConsumer(ctx, engine, c, s) {
+			continue
+		}
 		for _, v := range c.Mounts {
 			for _, volume := range volumes {
 				if storageShared(v, volume) {

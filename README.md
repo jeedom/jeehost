@@ -110,6 +110,24 @@ Les mêmes opérations sont disponibles dans les panneaux **Image du conteneur**
 et **Paquets de l’hôte**. Aucun Core, plugin, volume ou version majeure de Debian
 n'est réinitialisé ou mis à jour par ces actions. Le reboot reste manuel.
 
+## Services complémentaires (développement sur main)
+
+L’onglet **Services** gère un broker **Mosquitto** séparé : installation,
+démarrage, arrêt, application de la configuration, recréation, mise à jour de
+l’image et lecture des journaux. Le plugin MQTT Manager conserve la gestion de
+la configuration, des identifiants, des certificats et des ponts entre Jeedom.
+Son mode **Broker géré par Jeego** prépare les fichiers partagés ; il faut ensuite
+installer ou redémarrer Mosquitto depuis Jeego. Aucune API d’intégration depuis
+le plugin n’est encore ajoutée.
+
+Le conteneur lit uniquement les dossiers MQTT2 nécessaires, en lecture seule,
+et utilise un volume distinct pour ses données. Retirer le conteneur conserve
+ces données et sa configuration. Avant un reset Jeedom, retirer le conteneur
+Mosquitto pour libérer son accès aux fichiers ; après restauration ou remplacement
+des dossiers MQTT2, recréer le conteneur pour remonter les dossiers actuels.
+Le mode Jeego de MQTT Manager nécessite une image Core fournissant
+`mosquitto_passwd`, sans installation locale du broker.
+
 ## Documentation
 
 - [Maintenance de l'image et de l'hôte — 0.4](docs/maintenance-0.4.md).

@@ -53,6 +53,7 @@ type Manager struct {
 	StartDocker                           func(context.Context) error
 	HostMaintenance                       provision.Maintainer
 	BootID                                func() (string, error)
+	PrepareServiceData                    func(string) error
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
@@ -396,7 +397,7 @@ func (m *Manager) spec(s State) docker.Create {
 	c.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
 	for _, v := range []struct{ name, target string }{{HTMLVolume, "/var/www/html"}, {SQLVolume, "/var/lib/mysql"}} {
 		mount := docker.VolumeMount{Type: "volume", Source: v.name, Target: v.target}
-		mount.VolumeOptions.NoCopy = true
+		mount.VolumeOptions = &docker.VolumeOptions{NoCopy: true}
 		c.HostConfig.Mounts = append(c.HostConfig.Mounts, mount)
 	}
 	return c

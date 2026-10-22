@@ -191,6 +191,7 @@ async function refresh() {
     renderHost(s.host);
     networkOnline = true;
     renderNetwork(s);
+    renderServices(s);
     if (activeTab === 'historique') await refreshHistory();
     el('diagnostic').disabled = !csrf || s.observation || updateBusy || postingUpdate || postingInstall || postingAction || (s.tasks || []).some(t => t.status === 'running');
     el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
@@ -360,6 +361,7 @@ async function refreshHistory() {
 const views = {
   accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
   hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
+  services: ['Les services de votre box.', 'Installez et pilotez les services associés à Jeedom.'],
   reseau: ['Le réseau de votre box.', 'Adresse IP et connexion Wi-Fi.'],
   historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
 };
@@ -620,3 +622,51 @@ function renderConnections(report) {
     card.append(head,name,details); list.append(card);
   }
 }
+
+for (const [action, label] of Object.entries({install:'Installation de Mosquitto',start:'Démarrage de Mosquitto',stop:'Arrêt de Mosquitto',restart:'Application de la configuration Mosquitto',recreate:'Recréation de Mosquitto',update:'Mise à jour de Mosquitto',remove:'Retrait du conteneur Mosquitto'})) kinds['mosquitto-'+action] = label;
+function renderServices(s) {
+  const broker = (s.services || []).find(item => item.name === 'Mosquitto');
+  const status = broker?.status || 'unavailable';
+  const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',missing:'Conteneur absent',busy:'Opération en cours',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage en cours'};
+  pill('mosquitto-state', names[status] || status, status === 'running' ? '' : 'warn');
+  el('mosquitto-image').textContent = broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0';
+  el('mosquitto-config').textContent = broker?.config_ready ? 'Configuration MQTT Manager prête. Vous pouvez l’appliquer au broker.' : 'Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.';
+  const busy = s.observation || !s.installation?.enabled || postingAction || postingInstall || postingUpdate || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  const blocked = busy || ['busy','unavailable','conflict'].includes(status);
+  const present = broker?.installed && !['missing','not-installed'].includes(status);
+  for (const action of ['install','start','stop','restart','update','recreate','remove']) {
+    const button = el('mosquitto-'+action);
+    button.hidden = action === 'install' ? present : !present;
+    button.disabled = blocked || (!['stop','remove'].includes(action) && !broker?.config_ready);
+  }
+  el('mosquitto-start').hidden = !present || status === 'running';
+  el('mosquitto-stop').hidden = !present || status !== 'running';
+  el('mosquitto-restart').hidden = !present || status !== 'running';
+  el('mosquitto-logs-refresh').disabled = !present || ['busy','unavailable','conflict'].includes(status);
+  el('mosquitto-error').textContent = broker?.error || '';
+  el('mosquitto-error').hidden = !broker?.error;
+  if (!present) { el('mosquitto-logs').hidden = true; el('mosquitto-logs').textContent = ''; }
+}
+async function mosquittoAction(action) {
+  if (postingAction || postingInstall || postingUpdate || updateBusy) return;
+  const messages = {remove:'Retirer le conteneur Mosquitto ? Les connexions MQTT seront interrompues. La configuration MQTT Manager et les données du broker sont conservées.',update:'Mettre à jour l’image Mosquitto ? Les connexions MQTT seront brièvement interrompues ; les données sont conservées.',recreate:'Recréer le conteneur Mosquitto avec la même image ? Les connexions MQTT seront interrompues ; les données sont conservées.'};
+  if (messages[action] && !window.confirm(messages[action])) return;
+  postingAction = true;
+  for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
+  let failure;
+  try { await post('/api/v1/services/mosquitto/'+action, messages[action] ? {confirm:true} : {}); }
+  catch (error) { failure = error; }
+  finally { postingAction = false; await refresh(); }
+  if (failure) { el('mosquitto-error').textContent = failure.message; el('mosquitto-error').hidden = false; }
+}
+for (const action of ['install','start','stop','restart','update','recreate','remove']) el('mosquitto-'+action).addEventListener('click', () => mosquittoAction(action));
+el('mosquitto-logs-refresh').addEventListener('click', async () => {
+  el('mosquitto-logs-refresh').disabled = true;
+  el('mosquitto-logs-error').hidden = true;
+  try {
+    const body = await request('/api/v1/services/mosquitto/logs');
+    el('mosquitto-logs').textContent = body.logs || 'Aucun journal disponible.';
+    el('mosquitto-logs').hidden = false;
+  } catch (error) { el('mosquitto-logs-error').textContent = error.message; el('mosquitto-logs-error').hidden = false; }
+  finally { el('mosquitto-logs-refresh').disabled = false; }
+});

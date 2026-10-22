@@ -30,21 +30,22 @@ import (
 var assets embed.FS
 
 type Status struct {
-	Network      network.Report      `json:"network"`
-	Version      string              `json:"version"`
-	Commit       string              `json:"commit"`
-	StartedAt    time.Time           `json:"started_at"`
-	Host         host.Info           `json:"host"`
-	Config       config.Config       `json:"config"`
-	ConfigSource string              `json:"config_source"`
-	Observation  bool                `json:"observation"`
-	Warnings     []string            `json:"warnings"`
-	Jeedom       string              `json:"jeedom"`
-	Tasks        []tasks.Task        `json:"tasks"`
-	Installation deploy.Report       `json:"installation"`
-	SelfUpdate   update.WebStatus    `json:"self_update"`
-	ImageUpdate  *deploy.ImageStatus `json:"image_update,omitempty"`
-	HostUpdate   *deploy.HostStatus  `json:"host_update,omitempty"`
+	Network      network.Report         `json:"network"`
+	Version      string                 `json:"version"`
+	Commit       string                 `json:"commit"`
+	StartedAt    time.Time              `json:"started_at"`
+	Host         host.Info              `json:"host"`
+	Config       config.Config          `json:"config"`
+	ConfigSource string                 `json:"config_source"`
+	Observation  bool                   `json:"observation"`
+	Warnings     []string               `json:"warnings"`
+	Jeedom       string                 `json:"jeedom"`
+	Tasks        []tasks.Task           `json:"tasks"`
+	Installation deploy.Report          `json:"installation"`
+	SelfUpdate   update.WebStatus       `json:"self_update"`
+	ImageUpdate  *deploy.ImageStatus    `json:"image_update,omitempty"`
+	HostUpdate   *deploy.HostStatus     `json:"host_update,omitempty"`
+	Services     []deploy.ServiceStatus `json:"services,omitempty"`
 }
 
 type Options struct {
@@ -101,6 +102,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
+	mux.HandleFunc("POST /api/v1/services/mosquitto/{action}", a.mosquittoAction)
+	mux.HandleFunc("GET /api/v1/services/mosquitto/logs", a.mosquittoLogs)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
 	mux.HandleFunc("POST /api/v1/update", a.startUpdate)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })
@@ -189,6 +192,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	if a.options.Installation != nil {
 		s.ImageUpdate = a.options.Installation.ImageStatus()
 		s.HostUpdate = a.options.Installation.HostStatus()
+		s.Services = []deploy.ServiceStatus{a.options.Installation.MosquittoStatus(r.Context())}
 	}
 	if a.options.Network != nil {
 		pending, e := a.options.Network.PendingStatus()
