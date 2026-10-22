@@ -27,13 +27,33 @@ func (m *Manager) AuthenticateAPI(key string) bool {
 	if err != nil {
 		return false
 	}
-	// No key is created during startup, observation or authentication.
+	// A cloned credential is rejected as soon as the host boots, even while
+	// Docker is still starting its old container. Reads never generate keys.
+	bootID, err := m.apiBootID()
+	if err != nil {
+		return false
+	}
 	c, err := apikey.Load(m.apiKeyPath())
-	return err == nil && c.Instance == s.ID && c.Matches(key)
+	return err == nil && c.Instance == s.ID && c.BootID == bootID && c.Matches(key)
+}
+
+func (m *Manager) apiBootID() (string, error) {
+	if m.BootID == nil {
+		return "", errors.New("identifiant de démarrage Linux indisponible")
+	}
+	id, err := m.BootID()
+	if err != nil || !bootIDPattern.MatchString(id) {
+		return "", errors.New("identifiant de démarrage Linux inaccessible ou invalide")
+	}
+	return id, nil
 }
 
 func (m *Manager) createJeedom(ctx context.Context, engine Engine, s State) (string, error) {
-	c, err := apikey.Ensure(m.apiKeyPath(), s.ID, s.APIKeyGeneration)
+	bootID, err := m.apiBootID()
+	if err != nil {
+		return "", err
+	}
+	c, err := apikey.Ensure(m.apiKeyPath(), s.ID, s.APIKeyGeneration, bootID)
 	if err != nil {
 		return "", err
 	}

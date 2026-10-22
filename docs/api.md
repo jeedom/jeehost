@@ -9,27 +9,44 @@ loopback ; l'interface web conserve son port et son fonctionnement actuels.
 
 Jeego génère une clé aléatoire de 256 bits **lors de la création du conteneur**,
 puis la conserve dans `/var/lib/jeego/api-key.json`, en mode 0600. La clé est
-liée à l'identité de l'installation et n'est pas incluse dans les métadonnées
-publiques, les réponses d'état ou l'historique des tâches. Une lecture d'état
-ou un démarrage du service Jeego ne crée aucune clé.
+liée à l'identité de l'installation et au démarrage Linux courant. Elle n'est
+pas incluse dans les métadonnées publiques, les réponses d'état ou l'historique
+des tâches. Une lecture d'état ou une authentification ne génère jamais de clé.
 
 Jeego injecte ces variables au moment de créer Jeedom, indépendamment du build :
 
 - `JEEGO_API_URL=http://127.0.0.1:82/api/v1`
 - `JEEGO_API_KEY=<clé propre à cette installation>`
 
-Le build d'une image **Docker** ne contient donc pas de clé. Les redémarrages
-de Jeego, de Jeedom ou de l'hôte ne changent pas la clé. Les remplacements
-ordinaires d'image la conservent ; un reset avec nouvelle identité Jeedom en
-crée une nouvelle.
+Le build d'une image **Docker** ne contient pas de clé. Une image disque
+fabriquée avec `install full` contient en revanche la clé de fabrication et
+l'environnement Docker déjà configuré. Jeego traite ce cas automatiquement :
 
-Pour une **image disque complète déjà installée**, les fichiers Jeego et la
-configuration Docker sont clonés aussi. Générer une clé pendant sa fabrication
-ne suffit pas : la personnalisation au premier démarrage sur chaque box doit
-exécuter `jeego api rotate --yes`, après la disponibilité de Docker. Cette
-commande doit être réessayée si elle est interrompue ; le marqueur de premier
-démarrage ne doit être validé qu'après son succès. Jeego fournit cette commande,
-mais ne modifie pas les outils externes de fabrication des images disque.
+1. À chaque démarrage physique de la box, l'identifiant Linux
+   `/proc/sys/kernel/random/boot_id` change ; cet identifiant ne dépend ni du
+   `machine-id` cloné ni d'un marqueur de premier démarrage dans l'image.
+2. La clé héritée d'un autre démarrage est immédiatement refusée par l'API,
+   même si Docker a déjà relancé le conteneur cloné.
+3. Dès que Docker est disponible, Jeego recrée le conteneur avec une nouvelle
+   clé aléatoire et l'injecte dans son environnement. L'image locale exacte,
+   les volumes HTML/SQL, le mode et le budget de récupération sont conservés.
+
+Cela fonctionne dès le premier démarrage de chaque Luna clonée, puis aux reboots
+suivants, sans script de personnalisation externe. Redémarrer seulement Jeego
+ou le conteneur dans le même démarrage de l'hôte conserve la clé.
+
+La rotation est une tâche asynchrone, exécutée avant la supervision ordinaire.
+Docker indisponible ou encore en relance ne consomme pas de tentative. Une
+rotation échouée est réessayée au plus trois fois dans le même démarrage,
+avec attente croissante ; le budget est conservé après redémarrage de Jeego.
+Son propre plan interrompu est repris avec la même image et la même clé dans
+ce démarrage. Une maintenance d'image/hôte ou un reset déjà en cours n'est pas
+repris ou contourné par cette rotation ; il doit être terminé d'abord. Les échecs
+restent dans l'historique et une reprise explicite est possible avec les commandes
+ci-dessous. Une installation volontairement arrêtée ou suspendue reste arrêtée.
+
+Un conteneur antérieur à l'API, sans fichier de clé, doit d'abord être recréé
+avec `api enable`. Un reset avec nouvelle identité Jeedom crée aussi une nouvelle clé.
 
 Une rotation impose de recréer le conteneur, car Docker ne permet pas de
 modifier son environnement par un simple redémarrage :
@@ -46,7 +63,9 @@ Ces commandes réutilisent l'image locale exacte et les volumes HTML/SQL,
 respectent un arrêt volontaire et ne téléchargent pas d'image. La reprise
 conserve le plan, la cible et la génération de clé. La nouvelle clé est écrite
 après suppression de l'ancien conteneur et avant création du remplaçant.
-L'ancienne reste donc valide si l'ancien conteneur ne peut pas être arrêté.
+Pour une rotation manuelle dans le même démarrage, l'ancienne reste valide
+si l'ancien conteneur ne peut pas être arrêté. Après reboot de l'hôte, elle est
+déjà invalide grâce à la vérification du `boot_id`.
 Une clé illisible ou exposée par ses permissions bloque la préparation avant
 interruption de Jeedom et n'est jamais écrasée silencieusement.
 

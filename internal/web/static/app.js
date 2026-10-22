@@ -619,6 +619,7 @@ function renderConnections(report) {
   }
 }
 
+Object.assign(kinds, {'api-enable':'Activation de l’API Jeego', 'api-rotate':'Rotation de la clé API Jeego', 'api-boot-rotate':'Renouvellement de la clé API au démarrage de la box'});
 for (const [action, label] of Object.entries({install:'Installation de Mosquitto',start:'Démarrage de Mosquitto',stop:'Arrêt de Mosquitto',restart:'Application de la configuration Mosquitto',recreate:'Recréation de Mosquitto',update:'Mise à jour de Mosquitto',remove:'Retrait du conteneur Mosquitto'})) kinds['mosquitto-'+action] = label;
 function renderServices(s) {
   const broker = (s.services || []).find(item => item.name === 'Mosquitto');

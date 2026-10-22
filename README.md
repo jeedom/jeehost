@@ -51,8 +51,10 @@ injectée avec `JEEGO_API_URL` et `JEEGO_API_KEY`, sans secret dans l'image Dock
 Les services connus peuvent être installés et pilotés par API, avec suivi des tâches.
 Pour un conteneur existant : `sudo jeego api enable --yes` ; pour révoquer la clé :
 `sudo jeego api rotate --yes`. Ces commandes recréent Jeedom sur la même image locale.
-Une image disque complète doit lancer la rotation lors de sa personnalisation
-sur chaque box. Voir le [contrat API et le cycle de vie des clés](docs/api.md).
+Après un `install full` suivi du clonage du disque, chaque box renouvelle
+automatiquement sa clé au démarrage Linux : l'ancienne clé est immédiatement
+refusée, puis le conteneur est recréé avec la même image et les mêmes volumes.
+Un redémarrage du seul service Jeego conserve la clé. Voir le [contrat API et le cycle de vie des clés](docs/api.md).
 
 ## Essayer Jeego
 

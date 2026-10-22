@@ -115,6 +115,7 @@ type HostChange struct {
 // Kept with the old deployment until the replacement has passed its health check.
 // A failed or interrupted operation is resumed explicitly with the same target.
 type ImageChange struct {
+	APIBootRotation  bool   `json:"api_boot_rotation,omitempty"`
 	APIKeyGeneration string `json:"api_key_generation,omitempty"`
 	Target           string `json:"target"`
 	ImageID          string `json:"image_id"`

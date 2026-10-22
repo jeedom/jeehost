@@ -16,6 +16,19 @@ import (
 
 const testBootID = "11111111-1111-4111-8111-111111111111"
 
+// These tests preserve the reboot contract for installations predating the
+// machine API. API-enabled images are covered by api_boot_test.go.
+func legacySupervised(t *testing.T) (*Manager, *fakeEngine, *time.Time) {
+	t.Helper()
+	m, f, now := supervised(t)
+	if err := os.Remove(m.apiKeyPath()); err != nil {
+		t.Fatal(err)
+	}
+	s := stateOf(t, m)
+	f.container.Config.Env = []string{"TZ=" + s.Settings.Timezone}
+	return m, f, now
+}
+
 func nextBoot(m *Manager, n int) string {
 	id := fmt.Sprintf("22222222-2222-4222-8222-%012x", n)
 	m.BootID = func() (string, error) { return id, nil }
@@ -31,7 +44,7 @@ func stoppedAfterBoot(f *fakeEngine) {
 }
 
 func TestRepeatedHostRebootsDoNotConsumeFailureBudget(t *testing.T) {
-	m, f, now := supervised(t)
+	m, f, now := legacySupervised(t)
 	s := stateOf(t, m)
 	s.Recovery.Attempts = 2
 	s.Recovery.NextAttempt = now.Add(time.Hour)
@@ -71,7 +84,7 @@ func TestRepeatedHostRebootsDoNotConsumeFailureBudget(t *testing.T) {
 }
 
 func TestServiceRestartInSameHostBootDoesNotGrantFreeRecovery(t *testing.T) {
-	m, f, now := supervised(t)
+	m, f, now := legacySupervised(t)
 	stoppedAfterBoot(f)
 	// A new manager and recovered history simulate the manager process restarting.
 	restarted := *m
@@ -92,7 +105,7 @@ func TestServiceRestartInSameHostBootDoesNotGrantFreeRecovery(t *testing.T) {
 }
 
 func TestFailedBootStartIsAttemptedOnceThenUsesNormalRecovery(t *testing.T) {
-	m, f, now := supervised(t)
+	m, f, now := legacySupervised(t)
 	stoppedAfterBoot(f)
 	nextBoot(m, 1)
 	f.startErr = errors.New("start refused")
@@ -117,7 +130,7 @@ func TestFailedBootStartIsAttemptedOnceThenUsesNormalRecovery(t *testing.T) {
 func TestRebootPreservesStoppedModesSuspensionAndPendingMaintenance(t *testing.T) {
 	for _, scenario := range []string{"manual", "maintenance", "stopped", "pending-stop", "suspended", "image", "host"} {
 		t.Run(scenario, func(t *testing.T) {
-			m, f, now := supervised(t)
+			m, f, now := legacySupervised(t)
 			s := stateOf(t, m)
 			switch scenario {
 			case "manual", "maintenance":
@@ -151,7 +164,7 @@ func TestRebootPreservesStoppedModesSuspensionAndPendingMaintenance(t *testing.T
 }
 
 func TestBootWaitsForDockerAndDoesNotRestartAnAlreadyRunningContainer(t *testing.T) {
-	m, f, _ := supervised(t)
+	m, f, _ := legacySupervised(t)
 	stoppedAfterBoot(f)
 	nextBoot(m, 1)
 	f.negotiateErr = errors.New("Docker not ready")
@@ -184,7 +197,7 @@ func TestBootWaitsForDockerAndDoesNotRestartAnAlreadyRunningContainer(t *testing
 func TestBootRequestCannotStartForeignMissingOrSharedStorage(t *testing.T) {
 	for _, scenario := range []string{"foreign", "missing", "shared", "port"} {
 		t.Run(scenario, func(t *testing.T) {
-			m, f, _ := supervised(t)
+			m, f, _ := legacySupervised(t)
 			stoppedAfterBoot(f)
 			nextBoot(m, 1)
 			switch scenario {
@@ -210,7 +223,7 @@ func TestBootRequestCannotStartForeignMissingOrSharedStorage(t *testing.T) {
 }
 
 func TestFirstUpgradeObservationEstablishesBaselineWithoutGrantingFreeStart(t *testing.T) {
-	m, f, now := supervised(t)
+	m, f, now := legacySupervised(t)
 	if err := os.Remove(m.bootPath()); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +248,7 @@ func TestFirstUpgradeObservationEstablishesBaselineWithoutGrantingFreeStart(t *t
 }
 
 func TestBootDetectionFailureRetainsBoundedOrdinaryRecovery(t *testing.T) {
-	m, f, now := supervised(t)
+	m, f, now := legacySupervised(t)
 	m.BootID = func() (string, error) { return "", errors.New("/proc unavailable") }
 	stoppedAfterBoot(f)
 	confirm(t, m, now)
@@ -245,7 +258,7 @@ func TestBootDetectionFailureRetainsBoundedOrdinaryRecovery(t *testing.T) {
 }
 
 func TestInterruptedBootTaskDoesNotGrantAnotherFreeStart(t *testing.T) {
-	m, f, now := supervised(t)
+	m, f, now := legacySupervised(t)
 	stoppedAfterBoot(f)
 	nextBoot(m, 1)
 	ctx, cancel := context.WithCancel(context.Background())
