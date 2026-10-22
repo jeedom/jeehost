@@ -32,12 +32,15 @@ type Task struct {
 type Manager struct {
 	Dir      string
 	LockPath string
+	OnStep   func(string)
 	wg       sync.WaitGroup
 }
 
 type Progress struct {
-	task Task
-	path string
+	task      Task
+	path      string
+	onStep    func(string)
+	transient bool
 }
 type Work func(context.Context, *Progress) error
 
@@ -104,15 +107,37 @@ func (m *Manager) Recover() error {
 }
 
 func (p *Progress) Step(message string) error {
+	return p.record(message, false)
+}
+
+// Update replaces the previous transient progress line, preserving operation
+// milestones even when a slow download emits hundreds of updates.
+func (p *Progress) Update(message string) error {
+	return p.record(message, true)
+}
+
+func (p *Progress) record(message string, transient bool) error {
 	if len(message) > 512 {
 		message = message[:512]
 	}
 	p.task.Step = message
-	p.task.Logs = append(p.task.Logs, time.Now().UTC().Format(time.RFC3339)+" "+message)
+	line := time.Now().UTC().Format(time.RFC3339) + " " + message
+	if transient && p.transient && len(p.task.Logs) > 0 {
+		p.task.Logs[len(p.task.Logs)-1] = line
+	} else {
+		p.task.Logs = append(p.task.Logs, line)
+	}
+	p.transient = transient
 	if len(p.task.Logs) > 100 {
 		p.task.Logs = p.task.Logs[len(p.task.Logs)-100:]
 	}
-	return atomicfile.WriteJSON(p.path, p.task)
+	if err := atomicfile.WriteJSON(p.path, p.task); err != nil {
+		return err
+	}
+	if p.onStep != nil {
+		p.onStep(message)
+	}
+	return nil
 }
 
 func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progress, *lock.Lock, error) {
@@ -145,7 +170,7 @@ func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progres
 		return nil, nil, err
 	}
 	t := Task{SchemaVersion: 1, ID: hex.EncodeToString(id), Kind: kind, Status: "running", StartedAt: time.Now().UTC(), Step: "Préparation", Logs: []string{}}
-	p := &Progress{task: t, path: filepath.Join(m.Dir, t.ID+".json")}
+	p := &Progress{task: t, path: filepath.Join(m.Dir, t.ID+".json"), onStep: m.OnStep}
 	if err := atomicfile.WriteJSON(p.path, t); err != nil {
 		l.Close()
 		return nil, nil, err

@@ -164,3 +164,40 @@ func TestConditionalTaskChecksAndActsUnderOneLock(t *testing.T) {
 		t.Fatal(items, err)
 	}
 }
+
+func TestTransientProgressIsLiveAndPreservesMilestones(t *testing.T) {
+	m := manager(t)
+	var messages []string
+	m.OnStep = func(message string) {
+		messages = append(messages, message)
+		items, err := m.List()
+		if err != nil || len(items) != 1 || items[0].Status != "running" || items[0].Step != message {
+			t.Fatal("observer called before progress persisted", items, err)
+		}
+	}
+	task, err := m.Run(context.Background(), "install-full", func(_ context.Context, p *Progress) error {
+		if err := p.Step("Téléchargement de l'image épinglée"); err != nil {
+			return err
+		}
+		for range 150 {
+			if err := p.Update("Téléchargement : 50 %"); err != nil {
+				return err
+			}
+		}
+		if err := p.Step("Vérification des volumes"); err != nil {
+			return err
+		}
+		if err := p.Update("Initialisation de Jeedom"); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil || len(task.Logs) != 4 || len(messages) != 153 {
+		t.Fatal(task, messages, err)
+	}
+	for i, want := range []string{"image épinglée", "50 %", "Vérification des volumes", "Initialisation"} {
+		if !strings.Contains(task.Logs[i], want) {
+			t.Fatal("milestone lost", task.Logs)
+		}
+	}
+}

@@ -47,8 +47,13 @@ func (f *fakeEngine) Resolve(context.Context, string) (docker.Distribution, erro
 	d.Platforms = []docker.Platform{{OS: "linux", Architecture: f.arch}}
 	return d, nil
 }
-func (f *fakeEngine) Pull(context.Context, string, string) error {
+func (f *fakeEngine) Pull(_ context.Context, _, _ string, report func(string) error) error {
 	f.pulls++
+	if report != nil {
+		if err := report("Image : 1 couche détectée · Téléchargement : 50 % (10 Mio / 20 Mio)"); err != nil {
+			return err
+		}
+	}
 	if f.pullErr != nil {
 		return f.pullErr
 	}
@@ -171,6 +176,10 @@ func run(t *testing.T, m *Manager) {
 func TestInstallIsIdempotentAndUsesPinnedImage(t *testing.T) {
 	m, f := fixture(t)
 	run(t, m)
+	items, err := m.Tasks.List()
+	if err != nil || len(items) != 1 || !strings.Contains(strings.Join(items[0].Logs, "\n"), "Téléchargement : 50 %") {
+		t.Fatal("image progress missing from task history", items, err)
+	}
 	state, e := LoadState(m.StatePath)
 	if e != nil || state.Phase != "ready" || state.InstalledAt == nil {
 		t.Fatal(state, e)

@@ -290,6 +290,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		if requested != nil {
 			manager := deploy.New(tasks.New(config.DefaultStateDir, config.DefaultRuntimeDir), "")
+			manager.Tasks.OnStep = func(message string) { fmt.Fprintln(stderr, message) }
 			t, e := manager.Run(ctx, requested)
 			if t.ID != "" {
 				_ = json.NewEncoder(out).Encode(t)

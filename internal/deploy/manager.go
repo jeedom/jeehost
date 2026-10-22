@@ -23,7 +23,7 @@ type Engine interface {
 	Negotiate(context.Context) (docker.Version, error)
 	Info(context.Context) (docker.Info, error)
 	Resolve(context.Context, string) (docker.Distribution, error)
-	Pull(context.Context, string, string) error
+	Pull(context.Context, string, string, func(string) error) error
 	InspectImage(context.Context, string) (docker.Image, error)
 	Volume(context.Context, string) (docker.Volume, error)
 	CreateVolume(context.Context, string, map[string]string) error
@@ -216,7 +216,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if e = p.Step("Téléchargement de l'image épinglée " + state.PinnedImage); e != nil {
 				return e
 			}
-			if e = engine.Pull(ctx, state.PinnedImage, m.Arch); e != nil {
+			if e = engine.Pull(ctx, state.PinnedImage, m.Arch, p.Update); e != nil {
 				return e
 			}
 			image, e = engine.InspectImage(ctx, state.PinnedImage)

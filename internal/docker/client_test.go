@@ -37,7 +37,7 @@ func TestPullStreamErrorsAndSanitizedFailures(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"status":"Downloading"}` + "\n" + `{"error":"private-secret-signed-url"}` + "\n"))
 	})
-	e := c.Pull(context.Background(), "ghcr.io/jeedom/core@sha256:"+strings.Repeat("a", 64), "arm64")
+	e := c.Pull(context.Background(), "ghcr.io/jeedom/core@sha256:"+strings.Repeat("a", 64), "arm64", nil)
 	if e == nil || strings.Contains(e.Error(), "private-secret") {
 		t.Fatal(e)
 	}

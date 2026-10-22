@@ -14,11 +14,13 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.3.1`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.3.2`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, les mises à jour CLI/web du gestionnaire et la
 supervision sont implémentées. La 0.3 ajoute les modes auto, manuel et
 maintenance, les commandes démarrer/arrêter/redémarrer et la récupération bornée.
 La 0.3.1 réorganise le panneau Jeedom et affiche ses consommations CPU et RAM.
+La 0.3.2 affiche la progression du téléchargement et de l'extraction de l'image
+dans le web et en CLI, avec pourcentages et volumes par couche.
 Le déploiement vérifie la présence d'une image compatible avec l'architecture ;
 la qualification matérielle et la matrice Debian/architecture restent à compléter.
 La maintenance système/image et le reset restent aux jalons 0.4 et 0.5.
@@ -37,7 +39,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.3.1 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.3.2 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la

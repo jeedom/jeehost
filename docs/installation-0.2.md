@@ -23,6 +23,15 @@ configurée sur l'hôte et ne reçoit ni commande arbitraire ni secret du naviga
 Les étapes et erreurs apparaissent dans **Activité**. Fermer la page n'arrête pas
 l'opération. La CLI attend sa fin et renvoie une erreur en cas d'échec.
 
+Depuis 0.3.2, le panneau Jeedom et l'activité affichent la progression de l'image :
+nombre de couches détectées, téléchargées et extraites, puis pourcentage et
+volume de la couche en cours lorsque Docker les fournit. Il s'agit de la
+progression de cette couche, pas d'un pourcentage global ni d'une estimation
+de durée. La CLI affiche les mêmes informations en direct sur stderr et garde
+le résultat final sur stdout. Les mises à jour sont regroupées toutes les deux
+secondes ; la ligne courante est remplacée pour préserver les étapes de
+l'installation dans l'historique.
+
 Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` installe la dernière version sur le canal stable.
 Depuis 0.1.2, le parcours **Vérifier les mises à jour**, puis **Mettre à jour
 Jeego** est également disponible dans le web. La mise à jour du gestionnaire ne

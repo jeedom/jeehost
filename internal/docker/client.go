@@ -201,7 +201,7 @@ func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
 	e := c.json(ctx, "GET", c.API+"/images/"+url.PathEscape(ref)+"/json", nil, &d)
 	return d, e
 }
-func (c *Client) Pull(ctx context.Context, ref, arch string) error {
+func (c *Client) Pull(ctx context.Context, ref, arch string, report func(string) error) error {
 	if e := c.registry(ref); e != nil {
 		return e
 	}
@@ -214,20 +214,26 @@ func (c *Client) Pull(ctx context.Context, ref, arch string) error {
 	defer r.Body.Close()
 	// Docker reports registry failures inside an HTTP 200 progress stream.
 	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<20))
+	progress := newPullProgress(report)
 	for {
 		var item struct {
+			pullEvent
 			Error       string
 			ErrorDetail struct{ Message string }
 		}
 		e = dec.Decode(&item)
 		if errors.Is(e, io.EOF) {
-			return nil
+			return progress.flush(time.Now(), true)
 		}
 		if e != nil {
 			return errors.New("téléchargement Docker interrompu ou réponse invalide")
 		}
 		if item.Error != "" || item.ErrorDetail.Message != "" {
 			return errors.New("téléchargement de l'image refusé ; vérifiez le registre et l'espace disque")
+		}
+		progress.update(item.pullEvent)
+		if e = progress.flush(time.Now(), false); e != nil {
+			return e
 		}
 	}
 }
