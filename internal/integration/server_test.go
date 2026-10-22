@@ -1,0 +1,160 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+const testKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func fixture(t *testing.T, work tasks.Work) (Options, *tasks.Manager) {
+	t.Helper()
+	root := t.TempDir()
+	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	options := Options{Context: context.Background(), Tasks: m, Authenticate: func(key string) bool { return key == testKey }, Snapshot: func() Snapshot {
+		return Snapshot{Version: "test", Services: []deploy.ServiceStatus{{ID: "mosquitto", Name: "Mosquitto", Status: "running"}}}
+	}, Services: func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{ID: "mosquitto", Actions: []string{"install", "start", "stop", "restart", "recreate", "update", "remove"}, Work: func(string) tasks.Work { return work }, Logs: func(context.Context) (string, error) { return "test logs", nil }}}
+	}}
+	return options, m
+}
+
+func request(h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://127.0.0.1:82"+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json; charset=utf-8")
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestAllMachineRoutesRequireBearerAuthentication(t *testing.T) {
+	o, m := fixture(t, func(context.Context, *tasks.Progress) error { t.Fatal("unauthorized work launched"); return nil })
+	h := New(o)
+	for _, path := range []string{"/health", "/info", "/services", "/services/catalog", "/services/mosquitto", "/services/mosquitto/logs", "/tasks", "/tasks/unknown", "/session", "/unknown"} {
+		for _, authorization := range []string{"", "Basic " + testKey, "Bearer wrong", "Bearer " + testKey + " ", "bearer " + testKey} {
+			w := request(h, "GET", "/api/v1"+path+"?api_key="+testKey, "", map[string]string{"Authorization": authorization, "X-Jeego-CSRF": testKey})
+			if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), "Bearer") || strings.Contains(w.Body.String(), testKey) {
+				t.Fatal(path, w.Code, w.Body)
+			}
+		}
+	}
+	r := httptest.NewRequest("GET", "http://127.0.0.1:82/api/v1/info", nil)
+	r.Header.Add("Authorization", "Bearer "+testKey)
+	r.Header.Add("Authorization", "Bearer "+testKey)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatal("multiple credentials accepted")
+	}
+	for _, headers := range []map[string]string{{"Authorization": "Bearer " + testKey, "Origin": "http://localhost"}, {"Authorization": "Bearer " + testKey, "Sec-Fetch-Site": "same-origin"}} {
+		if w := request(h, "GET", "/api/v1/info", "", headers); w.Code != 403 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	items, _ := m.List()
+	if len(items) != 0 {
+		t.Fatal("unauthorized task created")
+	}
+}
+
+func TestMachineContractAndServiceScope(t *testing.T) {
+	o, m := fixture(t, func(context.Context, *tasks.Progress) error { t.Fatal("invalid work launched"); return nil })
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "/health", "", 200}, {"GET", "/info", "", 200}, {"GET", "/services/catalog", "", 200}, {"GET", "/services", "", 200}, {"GET", "/services/mosquitto", "", 200}, {"GET", "/services/mosquitto/logs", "", 200}, {"GET", "/tasks", "", 200},
+		{"GET", "/tasks/missing", "", 404}, {"GET", "/services/unknown", "", 404}, {"POST", "/services/unknown/actions/start", "{}", 404},
+		{"POST", "/services/mosquitto/actions/shell", "{}", 400}, {"POST", "/services/mosquitto/actions/update", "{}", 400}, {"POST", "/services/mosquitto/actions/remove", "{}", 400}, {"POST", "/services/mosquitto/actions/recreate", "{}", 400},
+		{"POST", "/services/mosquitto/actions/start", `{"image":"evil"}`, 400}, {"POST", "/services/mosquitto/actions/start", "null", 400}, {"POST", "/services/mosquitto/actions/start", "{} {}", 400}, {"POST", "/services/mosquitto/actions/start", `{"confirm":` + strings.Repeat(" ", 4200) + `true}`, 400},
+		{"POST", "/services", `{"type":"unknown"}`, 404}, {"POST", "/services", `{"type":"mosquitto","mounts":[]}`, 400},
+		{"GET", "/services/mosquitto/actions/start", "", 405}, {"DELETE", "/services/mosquitto", "", 405}, {"POST", "/instance/stop", "{}", 404}, {"POST", "/reset", "{}", 404}, {"GET", "/session", "", 404},
+	} {
+		w := request(h, tc.method, "/api/v1"+tc.path, tc.body, headers)
+		if w.Code != tc.status || !json.Valid(w.Body.Bytes()) {
+			t.Fatal(tc, w.Code, w.Body)
+		}
+		if tc.status >= 400 && !strings.Contains(w.Body.String(), `"code"`) {
+			t.Fatal("unstable error contract", w.Body)
+		}
+		if strings.Contains(w.Body.String(), testKey) || strings.Contains(w.Body.String(), `"Work"`) {
+			t.Fatal("credential or implementation leaked")
+		}
+	}
+	w := request(h, "POST", "/api/v1/services/mosquitto/actions/start", "{}", map[string]string{"Authorization": "Bearer " + testKey, "Content-Type": "text/plain"})
+	if w.Code != 415 {
+		t.Fatal(w.Code, w.Body)
+	}
+	o.Snapshot = func() Snapshot { return Snapshot{Observation: true} }
+	if w = request(New(o), "POST", "/api/v1/services", `{"type":"mosquitto"}`, headers); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
+	items, _ := m.List()
+	if len(items) != 0 {
+		t.Fatal("invalid request created tasks")
+	}
+}
+
+func TestAcceptedOperationsSurviveDisconnectAndSerializeWithOtherTasks(t *testing.T) {
+	contexts := make(chan context.Context, 1)
+	release := make(chan struct{})
+	o, m := fixture(t, func(ctx context.Context, p *tasks.Progress) error { contexts <- ctx; <-release; return ctx.Err() })
+	t.Cleanup(func() {
+		close(release)
+		m.Wait()
+		items, err := m.List()
+		if err != nil || len(items) != 1 || items[0].Status != "succeeded" {
+			t.Error("accepted task did not complete", err)
+		}
+	})
+	h := New(o)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	requestCtx, cancelRequest := context.WithCancel(context.Background())
+	defer cancelRequest()
+	req, _ := http.NewRequestWithContext(requestCtx, "POST", server.URL+"/api/v1/services", strings.NewReader(`{"type":"mosquitto"}`))
+	req.Header.Set("Authorization", "Bearer "+testKey)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	cancelRequest()
+	if res.StatusCode != 202 {
+		t.Fatal(res.StatusCode, string(payload))
+	}
+	var accepted tasks.Task
+	if err = json.Unmarshal(payload, &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if res.Header.Get("Location") != "/api/v1/tasks/"+accepted.ID {
+		t.Fatal("missing task location")
+	}
+	workerCtx := <-contexts
+	if requestCtx.Err() == nil || workerCtx.Err() != nil {
+		t.Fatal("worker inherited canceled request context")
+	}
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	if w := request(h, "GET", "/api/v1/tasks/"+accepted.ID, "", headers); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := request(h, "POST", "/api/v1/services/mosquitto/actions/start", "{}", headers); w.Code != 409 || !strings.Contains(w.Body.String(), `"busy"`) {
+		t.Fatal(w.Code, w.Body)
+	}
+}

@@ -35,6 +35,7 @@ Usage :
   jeego start | stop | restart | retry
   jeego mode auto|manual|maintenance|resume
   jeego docker start
+  jeego api enable|rotate --yes
   jeego image check
   jeego image update [--force] --yes
   jeego reset --confirm RESET | --resume
@@ -80,6 +81,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "api":
+		return apiCommand(ctx, args, out, stderr)
 	case "network", "wifi":
 		return networkCommand(ctx, args, out, stderr)
 	case "reset":
@@ -293,6 +296,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		if err := service.CheckInstall(); err != nil {
 			return err
+		}
+		if c.Web.Port == c.API.Port {
+			c.API.Port++
 		}
 		if requested != nil {
 			if err := requested.Validate(); err != nil {

@@ -33,6 +33,12 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	c.Web.Address = "127.0.0.1"
 	c.Web.Port = l.Addr().(*net.TCPAddr).Port
 	l.Close()
+	apiPort, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.API.Port = apiPort.Addr().(*net.TCPAddr).Port
+	apiPort.Close()
 	p := Paths{Config: filepath.Join(d, "config.json"), StateDir: filepath.Join(d, "s"), RuntimeDir: filepath.Join(d, "r")}
 	if err := config.Save(p.Config, c); err != nil {
 		t.Fatal(err)
@@ -64,6 +70,17 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	}
 	if err := Run(ctx, p, logger); err == nil {
 		t.Fatal("second instance started")
+	}
+	apiResponse, err := client.Get(c.APIURL() + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiResponse.Body.Close()
+	if apiResponse.StatusCode != http.StatusUnauthorized {
+		t.Fatal("machine API was not isolated", apiResponse.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(p.StateDir, "api-key.json")); !os.IsNotExist(err) {
+		t.Fatal("service startup created a credential", err)
 	}
 	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(p.RuntimeDir, "control.sock"))

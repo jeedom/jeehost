@@ -93,3 +93,36 @@ func TestPortConflictFallsBackBeforeSaving(t *testing.T) {
 		t.Fatal("failed save changed config")
 	}
 }
+
+func TestMachineAPIRequiresLocalDistinctListenerAndMigratesOldConfig(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	old := `{"schema_version":1,"web":{"address":"0.0.0.0","port":81}}`
+	if err := os.WriteFile(p, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Read(p)
+	if err != nil || c.API != Default().API || c.APIURL() != "http://127.0.0.1:82/api/v1" {
+		t.Fatal("old config did not acquire API defaults", c, err)
+	}
+	for _, api := range []Web{{"0.0.0.0", 82}, {"192.168.1.1", 82}, {"127.0.0.1", 80}, {"127.0.0.1", 81}, {"127.0.0.1", 0}} {
+		c.API = api
+		if c.Validate() == nil {
+			t.Fatal("unsafe API listener accepted", api)
+		}
+	}
+	c.API = Web{"::1", 8282}
+	if c.Validate() != nil || c.APIURL() != "http://[::1]:8282/api/v1" {
+		t.Fatal("IPv6 loopback rejected")
+	}
+}
+
+func TestLegacyWebPort82KeepsWorking(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(`{"schema_version":1,"web":{"address":"0.0.0.0","port":82}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Read(p)
+	if err != nil || c.Web.Port != 82 || c.API.Port != 83 {
+		t.Fatal("API defaults broke existing web listener", c, err)
+	}
+}

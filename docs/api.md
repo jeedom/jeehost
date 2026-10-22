@@ -1,0 +1,174 @@
+# API locale pour Jeedom
+
+L'API machine utilise HTTP/JSON sous `/api/v1`, sur un **listener séparé**
+`127.0.0.1:82`. Le conteneur Jeedom géré par Jeego utilise le réseau hôte et
+peut donc joindre cette adresse. Le listener machine est limité à une adresse
+loopback ; l'interface web conserve son port et son fonctionnement actuels.
+
+## Clé et cycle de vie
+
+Jeego génère une clé aléatoire de 256 bits **lors de la création du conteneur**,
+puis la conserve dans `/var/lib/jeego/api-key.json`, en mode 0600. La clé est
+liée à l'identité de l'installation et n'est pas incluse dans les métadonnées
+publiques, les réponses d'état ou l'historique des tâches. Une lecture d'état
+ou un démarrage du service Jeego ne crée aucune clé.
+
+Jeego injecte ces variables au moment de créer Jeedom, indépendamment du build :
+
+- `JEEGO_API_URL=http://127.0.0.1:82/api/v1`
+- `JEEGO_API_KEY=<clé propre à cette installation>`
+
+Le build d'une image **Docker** ne contient donc pas de clé. Les redémarrages
+de Jeego, de Jeedom ou de l'hôte ne changent pas la clé. Les remplacements
+ordinaires d'image la conservent ; un reset avec nouvelle identité Jeedom en
+crée une nouvelle.
+
+Pour une **image disque complète déjà installée**, les fichiers Jeego et la
+configuration Docker sont clonés aussi. Générer une clé pendant sa fabrication
+ne suffit pas : la personnalisation au premier démarrage sur chaque box doit
+exécuter `jeego api rotate --yes`, après la disponibilité de Docker. Cette
+commande doit être réessayée si elle est interrompue ; le marqueur de premier
+démarrage ne doit être validé qu'après son succès. Jeego fournit cette commande,
+mais ne modifie pas les outils externes de fabrication des images disque.
+
+Une rotation impose de recréer le conteneur, car Docker ne permet pas de
+modifier son environnement par un simple redémarrage :
+
+```bash
+# Installation existante : ajouter les variables sans changer d'image.
+sudo jeego api enable --yes
+
+# Révoquer l'ancienne clé et transmettre la nouvelle à Jeedom.
+sudo jeego api rotate --yes
+```
+
+Ces commandes réutilisent l'image locale exacte et les volumes HTML/SQL,
+respectent un arrêt volontaire et ne téléchargent pas d'image. La reprise
+conserve le plan, la cible et la génération de clé. La nouvelle clé est écrite
+après suppression de l'ancien conteneur et avant création du remplaçant.
+L'ancienne reste donc valide si l'ancien conteneur ne peut pas être arrêté.
+Une clé illisible ou exposée par ses permissions bloque la préparation avant
+interruption de Jeedom et n'est jamais écrasée silencieusement.
+
+Un changement de port d'API nécessite de recréer Jeedom avec `api enable`
+pour actualiser `JEEGO_API_URL`. Exemple de configuration schema 1 :
+
+```json
+{
+  "schema_version": 1,
+  "web": {"address": "0.0.0.0", "port": 81},
+  "api": {"address": "127.0.0.1", "port": 82}
+}
+```
+
+Les anciens fichiers sans section `api` reçoivent les valeurs par défaut
+(port 83 si leur interface web utilisait déjà le port 82). Si le
+port de l'API est occupé, Jeego conserve son interface et signale l'indisponibilité
+dans ses avertissements. Aucun port LAN n'est ouvert pour cette API.
+
+## Authentification et droits
+
+Chaque appel, y compris `/health`, porte `Authorization: Bearer <clé>`.
+La clé n'est acceptée ni en query string, ni dans un cookie, ni via le jeton
+CSRF de l'interface. L'API refuse les appels avec un en-tête d'origine navigateur.
+Aucune route ne permet de lire ou de faire tourner la clé par l'API elle-même.
+
+La clé donne accès aux informations hôte/Jeedom, à l'historique des tâches et
+à la gestion des services du catalogue. Elle ne donne pas de route de reset,
+de modification réseau, de mise à jour APT ou d'exécution de commandes.
+
+L'interface web existante reste un accès d'administration sans authentification,
+réservé au réseau local maîtrisé. La clé machine n'ajoute pas d'authentification
+à cette interface ; sa sécurisation reste un chantier distinct. Les administrateurs
+Docker et les processus du conteneur peuvent lire la clé injectée en environnement.
+
+## Routes
+
+Toutes les routes ci-dessous sont relatives à `JEEGO_API_URL`.
+
+| Méthode | Route | Résultat |
+| --- | --- | --- |
+| GET | `/health` | Santé HTTP de Jeego et version du contrat API. |
+| GET | `/info` | Version Jeego, hôte/Docker, état et version Core de Jeedom, services observés. |
+| GET | `/services/catalog` | Types de services connus et actions disponibles. |
+| GET | `/services` | États des services, issus de l'observation périodique. |
+| GET | `/services/{service}` | État observé d'un service connu. |
+| POST | `/services` | Installer un service connu, corps `{"type":"mosquitto"}`. |
+| POST | `/services/{service}/actions/{action}` | Lancer une action du catalogue. |
+| GET | `/services/{service}/logs` | Journaux récents et bornés du service. |
+| GET | `/tasks` | Les 100 tâches les plus récentes : `tasks` et `truncated`. |
+| GET | `/tasks/{id}` | État, étapes, journaux et résultat d'une tâche. |
+
+Le catalogue contient actuellement `mosquitto`, avec `install`, `start`, `stop`,
+`restart`, `recreate`, `update` et `remove`. Les requêtes de mutation portent un
+objet JSON et `Content-Type: application/json`. Le corps est limité à 4096 octets ;
+les champs inconnus sont refusés. Pour `update`, `recreate` et `remove`, fournir
+`{"confirm":true}` ; les autres actions acceptent `{}`. `remove` conserve les données.
+`install` sur un service déjà installé réapplique sa configuration et le redémarre.
+
+Une mutation acceptée renvoie **202** avec la tâche et un en-tête `Location`
+vers `/tasks/{id}`. Elle continue après déconnexion du client. Le verrou global
+est partagé avec la CLI, le web, la supervision et les changements réseau.
+Un 202 signifie « accepté », le succès est indiqué par `status: succeeded`
+dans la tâche. Les états terminaux sont `succeeded`, `failed` et `interrupted`.
+Les états des services peuvent rester anciens jusqu'au prochain relevé périodique.
+
+Les erreurs ont un format stable :
+
+```json
+{"error":{"code":"unauthorized","message":"Clé API absente ou invalide"}}
+```
+
+| HTTP | Signification |
+| --- | --- |
+| 400 | JSON, action ou confirmation invalide. |
+| 401 | Clé absente ou invalide. |
+| 403 | Appel avec origine navigateur. |
+| 404 | Route, type de service ou tâche inconnu. |
+| 405 | Méthode refusée ; voir `Allow`. |
+| 409 | Opération occupée, indisponible ou mode observation seule. |
+| 415 | Type de contenu incorrect. |
+| 500 | Stockage des tâches inaccessible. |
+| 503 | Première observation d'un service encore indisponible. |
+
+## Appel depuis Jeedom
+
+Exemple PHP en lecture, sans enregistrer la clé dans la configuration Jeedom :
+
+```php
+$url = getenv('JEEGO_API_URL');
+$key = getenv('JEEGO_API_KEY');
+if (!$url || !$key) {
+    throw new RuntimeException('API Jeego non configurée');
+}
+$curl = curl_init($url . '/services');
+curl_setopt_array($curl, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $key],
+    CURLOPT_CONNECTTIMEOUT => 2,
+    CURLOPT_TIMEOUT => 5,
+]);
+$result = curl_exec($curl);
+$status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+curl_close($curl);
+if ($result === false || $status !== 200) {
+    throw new RuntimeException('API Jeego indisponible (HTTP ' . $status . ')');
+}
+$services = json_decode($result, true, 512, JSON_THROW_ON_ERROR);
+```
+
+L'intégration consommatrice dans le Core/MQTT2 reste à brancher : Jeego fournit
+ici le contrat, l'authentification, le catalogue et l'injection d'environnement.
+
+## Ajouter un type de service
+
+`internal/deploy/services.go` est le point d'enregistrement commun. Chaque
+définition fournit un identifiant stable, ses actions, son observation, son
+travail de tâche et éventuellement ses journaux. Ajouter une définition étend
+le catalogue, les routes génériques et les données d'observation du web sans
+ajouter une série de routes propres au service.
+
+Les définitions restent du code Jeego : chaque service maîtrise ses images,
+labels de propriété, volumes, configuration et règles de reprise. Un appel API
+peut demander l'installation d'un type connu ; il ne peut pas introduire une
+image, un montage hôte, un mode privilégié ou une commande Docker arbitraire.

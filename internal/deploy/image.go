@@ -100,11 +100,22 @@ func replacementState(s State) State {
 		s.PinnedImage = change.Target
 		s.ImageID = change.ImageID
 		s.ContainerID = change.ContainerID
+		s.APIKeyGeneration = change.APIKeyGeneration
 	}
 	return s
 }
 
 func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
+	return m.replaceImageWork(force, false, false)
+}
+
+// RecreateAPIWork reuses the persisted replacement workflow and the current
+// local image. Enabling or rotating API access never updates the image.
+func (m *Manager) RecreateAPIWork(rotate bool) tasks.Work {
+	return m.replaceImageWork(true, true, rotate)
+}
+
+func (m *Manager) replaceImageWork(force, local, rotate bool) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) (result error) {
 		if m.Reason != "" {
 			return errors.New(m.Reason)
@@ -137,51 +148,58 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 			if c.State.Paused || c.State.Restarting {
 				return errors.New("conteneur en pause ou en relance ; réessayez après stabilisation")
 			}
+			if err = m.checkAPIKeyFile(); err != nil {
+				return err
+			}
 			if err = m.checkStorage(ctx, e, s); err != nil {
 				return err
 			}
 			if err = p.Step("Sauvegarde cohérente HTML et SQL requise avant remplacement ; aucun retour arrière SQL automatique"); err != nil {
 				return err
 			}
-			remote, err := e.ResolvePlatform(ctx, s.Settings.Image, m.Arch)
-			if err != nil {
-				return err
-			}
-			if !digestPattern.MatchString(remote.Digest) || !digestPattern.MatchString(remote.ConfigDigest) {
-				return errors.New("manifeste de plateforme invalide")
-			}
-			if !force {
-				active, err := e.ResolvePlatform(ctx, s.PinnedImage, m.Arch)
+			target, imageID := s.PinnedImage, s.ImageID
+			if !local {
+				remote, err := e.ResolvePlatform(ctx, s.Settings.Image, m.Arch)
 				if err != nil {
 					return err
 				}
-				if !active.MatchesImageID(s.ImageID) {
-					return errors.New("identité du manifeste actif incohérente")
+				if !digestPattern.MatchString(remote.Digest) || !digestPattern.MatchString(remote.ConfigDigest) {
+					return errors.New("manifeste de plateforme invalide")
 				}
-				if active.Digest == remote.Digest {
-					return p.Step("Image déjà à jour ; aucune recréation (utilisez --force pour la demander)")
+				if !force {
+					active, err := e.ResolvePlatform(ctx, s.PinnedImage, m.Arch)
+					if err != nil {
+						return err
+					}
+					if !active.MatchesImageID(s.ImageID) {
+						return errors.New("identité du manifeste actif incohérente")
+					}
+					if active.Digest == remote.Digest {
+						return p.Step("Image déjà à jour ; aucune recréation (utilisez --force pour la demander)")
+					}
 				}
-			}
-			target := Repository(s.Settings.Image) + "@" + remote.Digest
-			info, err := e.Info(ctx)
-			if err != nil {
-				return err
-			}
-			if err = m.CheckSpace(info.DockerRootDir); err != nil {
-				return err
-			}
-			if err = p.Step("Téléchargement préalable, instance conservée active : " + target); err != nil {
-				return err
-			}
-			if err = e.Pull(ctx, target, m.Arch, p.Update); err != nil {
-				return err
-			}
-			image, err := e.InspectImage(ctx, target)
-			if err != nil {
-				return err
-			}
-			if !remote.MatchesImageID(image.ID) || image.Os != "linux" || image.Architecture != m.Arch || len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
-				return errors.New("image téléchargée incompatible ou sans contrôle de santé")
+				target = Repository(s.Settings.Image) + "@" + remote.Digest
+				info, err := e.Info(ctx)
+				if err != nil {
+					return err
+				}
+				if err = m.CheckSpace(info.DockerRootDir); err != nil {
+					return err
+				}
+				if err = p.Step("Téléchargement préalable, instance conservée active : " + target); err != nil {
+					return err
+				}
+				if err = e.Pull(ctx, target, m.Arch, p.Update); err != nil {
+					return err
+				}
+				image, err := e.InspectImage(ctx, target)
+				if err != nil {
+					return err
+				}
+				if !remote.MatchesImageID(image.ID) || image.Os != "linux" || image.Architecture != m.Arch || len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+					return errors.New("image téléchargée incompatible ou sans contrôle de santé")
+				}
+				imageID = image.ID
 			}
 			// Revalidate after a potentially long pull, before any interruption.
 			c, err = e.Container(ctx, ContainerName)
@@ -194,7 +212,14 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 			if err = m.checkStorage(ctx, e, s); err != nil {
 				return err
 			}
-			s.ImageChange = &ImageChange{Target: target, ImageID: image.ID, Phase: "prepared", Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: c.State.Running || (s.Mode == "auto" && s.Desired == "running")}
+			generation := s.APIKeyGeneration
+			if rotate {
+				generation, err = newID()
+				if err != nil {
+					return err
+				}
+			}
+			s.ImageChange = &ImageChange{Target: target, ImageID: imageID, Phase: "prepared", Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: c.State.Running || (s.Mode == "auto" && s.Desired == "running"), APIKeyGeneration: generation}
 			s.Mode = "maintenance"
 			if err = SaveState(m.StatePath, s); err != nil {
 				return err
@@ -279,7 +304,7 @@ func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
 				if err = p.Step("Recréation du conteneur ; volumes HTML et SQL réutilisés sans initialisation"); err != nil {
 					return err
 				}
-				id, err := e.CreateContainer(ctx, ContainerName, m.spec(candidate))
+				id, err := m.createJeedom(ctx, e, candidate)
 				if err != nil {
 					return err
 				}

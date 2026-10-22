@@ -54,6 +54,7 @@ type Manager struct {
 	HostMaintenance                       provision.Maintainer
 	BootID                                func() (string, error)
 	PrepareServiceData                    func(string) error
+	APIURL                                string
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
@@ -299,7 +300,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if e = p.Step("Création du conteneur Jeedom avec réseau host et stockages persistants"); e != nil {
 				return e
 			}
-			id, e := engine.CreateContainer(ctx, ContainerName, m.spec(state))
+			id, e := m.createJeedom(ctx, engine, state)
 			if e != nil {
 				return e
 			}

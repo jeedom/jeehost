@@ -312,7 +312,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 				if err = p.Step("Création d'un Jeedom vierge avec la même image locale"); err != nil {
 					return err
 				}
-				id, err := e.CreateContainer(ctx, ContainerName, m.spec(candidate))
+				id, err := m.createJeedom(ctx, e, candidate)
 				if err != nil {
 					return err
 				}

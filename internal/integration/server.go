@@ -1,0 +1,260 @@
+// Package integration exposes the authenticated machine API on a separate local
+// listener. It shares service implementations and task locks with the UI/CLI.
+package integration
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+type Snapshot struct {
+	Version     string                 `json:"version"`
+	Commit      string                 `json:"commit"`
+	StartedAt   time.Time              `json:"started_at"`
+	Observation bool                   `json:"observation"`
+	Host        host.Info              `json:"host"`
+	Jeedom      deploy.Report          `json:"jeedom"`
+	Services    []deploy.ServiceStatus `json:"services"`
+}
+
+type Options struct {
+	Context      context.Context
+	Authenticate func(string) bool
+	Snapshot     func() Snapshot
+	Tasks        *tasks.Manager
+	Services     func() []deploy.ServiceDefinition
+	WriteAllowed func() error
+}
+
+type API struct{ options Options }
+
+func New(options Options) http.Handler {
+	a := &API{options: options}
+	mux := http.NewServeMux()
+	route := func(path string, methods map[string]http.HandlerFunc) {
+		mux.HandleFunc("/api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
+			if h, ok := methods[r.Method]; ok {
+				h(w, r)
+				return
+			}
+			allowed := make([]string, 0, len(methods))
+			for method := range methods {
+				allowed = append(allowed, method)
+			}
+			slices.Sort(allowed)
+			w.Header().Set("Allow", strings.Join(allowed, ", "))
+			fail(w, 405, "method_not_allowed", "Méthode non prise en charge")
+		})
+	}
+	route("/health", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"status": "ok", "api_version": "1"})
+	}})
+	route("/info", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Snapshot()) }})
+	route("/services/catalog", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Services()) }})
+	route("/services", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Snapshot().Services) }, "POST": a.install})
+	route("/services/{service}", map[string]http.HandlerFunc{"GET": a.serviceStatus})
+	route("/services/{service}/actions/{action}", map[string]http.HandlerFunc{"POST": a.action})
+	route("/services/{service}/logs", map[string]http.HandlerFunc{"GET": a.logs})
+	route("/tasks", map[string]http.HandlerFunc{"GET": a.taskList})
+	route("/tasks/{id}", map[string]http.HandlerFunc{"GET": a.task})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "Route inconnue") })
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		values := r.Header.Values("Authorization")
+		key := ""
+		if len(values) == 1 && strings.HasPrefix(values[0], "Bearer ") {
+			key = strings.TrimPrefix(values[0], "Bearer ")
+		}
+		if key == "" || a.options.Authenticate == nil || !a.options.Authenticate(key) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="jeego"`)
+			fail(w, 401, "unauthorized", "Clé API absente ou invalide")
+			return
+		}
+		// Machine clients never need browser origin or CSRF credentials.
+		if r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" {
+			fail(w, 403, "browser_request", "API réservée aux appels serveur")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func reply(w http.ResponseWriter, code int, data any) {
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(data)
+}
+func fail(w http.ResponseWriter, status int, code, message string) {
+	reply(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+}
+
+func body(w http.ResponseWriter, r *http.Request, data any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		fail(w, 415, "unsupported_media_type", "Content-Type application/json requis")
+		return false
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	raw = bytes.TrimSpace(raw)
+	if err != nil || len(raw) == 0 || raw[0] != '{' {
+		fail(w, 400, "invalid_request", "Objet JSON requis, limité à 4096 octets")
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(data) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+		fail(w, 400, "invalid_request", "Objet JSON invalide ou champs inconnus")
+		return false
+	}
+	return true
+}
+
+func (a *API) service(w http.ResponseWriter, id string) (deploy.ServiceDefinition, bool) {
+	for _, service := range a.options.Services() {
+		if service.ID == id {
+			return service, true
+		}
+	}
+	fail(w, 404, "unknown_service", "Type de service inconnu")
+	return deploy.ServiceDefinition{}, false
+}
+
+func (a *API) serviceStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("service")
+	if _, ok := a.service(w, id); !ok {
+		return
+	}
+	for _, status := range a.options.Snapshot().Services {
+		if status.ID == id {
+			reply(w, 200, status)
+			return
+		}
+	}
+	fail(w, 503, "observation_pending", "Observation du service en attente")
+}
+
+func (a *API) install(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Type string `json:"type"`
+	}
+	if !body(w, r, &request) {
+		return
+	}
+	service, ok := a.service(w, request.Type)
+	if !ok {
+		return
+	}
+	a.start(w, service, "install")
+}
+
+func (a *API) action(w http.ResponseWriter, r *http.Request) {
+	service, ok := a.service(w, r.PathValue("service"))
+	if !ok {
+		return
+	}
+	action := r.PathValue("action")
+	if !slices.Contains(service.Actions, action) {
+		fail(w, 400, "unsupported_action", "Action non prise en charge pour ce service")
+		return
+	}
+	var request struct {
+		Confirm bool `json:"confirm"`
+	}
+	if !body(w, r, &request) {
+		return
+	}
+	if (action == "remove" || action == "update" || action == "recreate") && !request.Confirm {
+		fail(w, 400, "confirmation_required", "Confirmez l'interruption du service avec confirm:true")
+		return
+	}
+	a.start(w, service, action)
+}
+
+func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, action string) {
+	if !slices.Contains(service.Actions, action) {
+		fail(w, 400, "unsupported_action", "Action non prise en charge pour ce service")
+		return
+	}
+	if a.options.Snapshot().Observation {
+		fail(w, 409, "observation_only", "Jeego est en observation seule")
+		return
+	}
+	if a.options.WriteAllowed != nil {
+		if err := a.options.WriteAllowed(); err != nil {
+			fail(w, 409, "operation_unavailable", err.Error())
+			return
+		}
+	}
+	task, err := a.options.Tasks.Start(a.options.Context, service.ID+"-"+action, service.Work(action))
+	if err != nil {
+		code := "operation_conflict"
+		if errors.Is(err, lock.ErrBusy) {
+			code = "busy"
+		}
+		fail(w, 409, code, err.Error())
+		return
+	}
+	w.Header().Set("Location", "/api/v1/tasks/"+task.ID)
+	reply(w, 202, task)
+}
+
+func (a *API) logs(w http.ResponseWriter, r *http.Request) {
+	service, ok := a.service(w, r.PathValue("service"))
+	if !ok {
+		return
+	}
+	if service.Logs == nil {
+		fail(w, 400, "unsupported_action", "Journaux indisponibles pour ce service")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	logs, err := service.Logs(ctx)
+	if err != nil {
+		fail(w, 409, "service_unavailable", err.Error())
+		return
+	}
+	reply(w, 200, map[string]string{"logs": logs})
+}
+
+func (a *API) taskList(w http.ResponseWriter, r *http.Request) {
+	items, err := a.options.Tasks.List()
+	if err != nil {
+		fail(w, 500, "task_storage_error", "Historique inaccessible")
+		return
+	}
+	truncated := len(items) > 100
+	if truncated {
+		items = items[:100]
+	}
+	reply(w, 200, map[string]any{"tasks": items, "truncated": truncated})
+}
+
+func (a *API) task(w http.ResponseWriter, r *http.Request) {
+	items, err := a.options.Tasks.List()
+	if err != nil {
+		fail(w, 500, "task_storage_error", "Historique inaccessible")
+		return
+	}
+	for _, item := range items {
+		if item.ID == r.PathValue("id") {
+			reply(w, 200, item)
+			return
+		}
+	}
+	fail(w, 404, "task_not_found", "Tâche inconnue")
+}
