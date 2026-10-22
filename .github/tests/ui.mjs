@@ -85,7 +85,7 @@ try {
   assert.equal(await page.inputValue('#update-channel'),'beta','beta preference survives update restart');
   assert.equal(installs,2,'beta is installed once');
   await page.selectOption('#update-channel','stable');
-  await waitFor(() => document.getElementById('update-message').textContent.includes('Aucun downgrade'));
+  await waitFor(() => document.getElementById('update-message').textContent.includes('Jeego est à jour'));
   assert.equal(await page.isHidden('#update-install'),true,'return to stable does not offer an older release');
   failCheck = true;
   await page.click('#update-check');

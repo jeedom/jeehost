@@ -42,7 +42,7 @@ function renderUpdate(s) {
   if (!u.enabled) text = u.reason;
   else if (u.state === 'checking') text = 'Recherche de la dernière version publiée…';
   else if (u.state === 'available') text = 'Version ' + u.result.latest + ' disponible · version installée : ' + s.version + '.';
-  else if (u.state === 'current') text = 'Jeego est à jour pour ce canal · version installée : ' + s.version + ' · dernière release : ' + u.result.latest + '. Aucun downgrade automatique.';
+  else if (u.state === 'current') text = 'Jeego est à jour · version installée : ' + s.version + '.';
   else if (worker?.status === 'succeeded') text = 'Opération terminée · version installée : ' + s.version + '.';
   el('update-message').textContent = text;
   const error = u.error || (worker?.status === 'failed' ? worker.error : '');
