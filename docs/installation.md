@@ -355,3 +355,9 @@ binaire précédent face à un exécutable qui répond à `--version` mais refus
 démarrer, dans chaque conteneur Debian/architecture. Ces deux scénarios sont
 également exécutés depuis l’API web avec un véritable processus systemd
 indépendant et une API de release TLS locale simulant un dépôt privé.
+
+## Supervision à partir de la 0.3
+
+Les modes, commandes et diagnostics sont documentés dans le
+[guide de supervision 0.3](supervision-0.3.md). La migration conserve les données
+et adapte la politique Docker existante sans recréer le conteneur.

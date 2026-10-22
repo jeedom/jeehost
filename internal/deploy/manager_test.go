@@ -19,18 +19,20 @@ var testDigest = "sha256:" + strings.Repeat("a", 64)
 var testImageID = "sha256:" + strings.Repeat("b", 64)
 
 type fakeEngine struct {
-	arch                                 string
-	volumes                              map[string]docker.Volume
-	container                            *docker.Container
-	others                               []docker.Container
-	resolveCalls, pulls, creates, starts int
-	pulled, badHealth, unhealthy         bool
-	pullErr, inspectErr                  error
+	arch                                                   string
+	volumes                                                map[string]docker.Volume
+	container                                              *docker.Container
+	others                                                 []docker.Container
+	resolveCalls, pulls, creates, starts                   int
+	pulled, badHealth, unhealthy                           bool
+	pullErr, inspectErr                                    error
+	stops, restarts, policies                              int
+	startErr, restartErr, stopErr, policyErr, negotiateErr error
 }
 
 func (f *fakeEngine) Close() {}
 func (f *fakeEngine) Negotiate(context.Context) (docker.Version, error) {
-	return docker.Version{Version: "29.8.2", Os: "linux", Arch: "amd64", APIVersion: "1.55"}, nil
+	return docker.Version{Version: "29.8.2", Os: "linux", Arch: "amd64", APIVersion: "1.55"}, f.negotiateErr
 }
 func (f *fakeEngine) Info(context.Context) (docker.Info, error) {
 	return docker.Info{OSType: "linux", DockerRootDir: "/var/lib/docker"}, nil
@@ -101,12 +103,40 @@ func (f *fakeEngine) CreateContainer(ctx context.Context, name string, c docker.
 }
 func (f *fakeEngine) Start(context.Context, string) error {
 	f.starts++
+	if f.startErr != nil {
+		return f.startErr
+	}
 	f.container.State.Running = true
 	f.container.State.Status = "running"
 	f.container.State.Health.Status = "healthy"
 	if f.unhealthy {
 		f.container.State.Health.Status = "unhealthy"
 	}
+	return nil
+}
+func (f *fakeEngine) Stop(context.Context, string) error {
+	f.stops++
+	if f.stopErr != nil {
+		return f.stopErr
+	}
+	f.container.State.Running, f.container.State.Restarting, f.container.State.Status = false, false, "exited"
+	return nil
+}
+func (f *fakeEngine) Restart(ctx context.Context, id string) error {
+	f.restarts++
+	if f.restartErr != nil {
+		return f.restartErr
+	}
+	f.container.State.Health.Status = "healthy"
+	f.container.State.Running = true
+	return nil
+}
+func (f *fakeEngine) SetRestartPolicy(ctx context.Context, id string, p docker.RestartPolicy) error {
+	f.policies++
+	if f.policyErr != nil {
+		return f.policyErr
+	}
+	f.container.HostConfig.RestartPolicy = p
 	return nil
 }
 func fixture(t *testing.T) (*Manager, *fakeEngine) {
@@ -142,7 +172,7 @@ func TestInstallIsIdempotentAndUsesPinnedImage(t *testing.T) {
 	if f.creates != 1 || f.starts != 1 || f.pulls != 1 || f.resolveCalls != 1 || len(f.volumes) != 2 {
 		t.Fatal(f)
 	}
-	if f.container.Config.Image != state.PinnedImage || f.container.HostConfig.RestartPolicy.Name != "unless-stopped" || f.container.Config.StopTimeout != 90 {
+	if f.container.Config.Image != state.PinnedImage || f.container.HostConfig.RestartPolicy.Name != "on-failure" || f.container.HostConfig.RestartPolicy.MaximumRetryCount != DockerRetries || f.container.Config.StopTimeout != 90 {
 		t.Fatal(f.container)
 	}
 	if report := m.Observe(context.Background()); report.Health != "healthy" || report.State.ID != state.ID {

@@ -43,11 +43,15 @@ type HostConfig struct {
 	Privileged    bool
 	Binds         []string
 	Mounts        []VolumeMount
-	RestartPolicy struct{ Name string }
+	RestartPolicy RestartPolicy
 	LogConfig     struct {
 		Type   string
 		Config map[string]string
 	}
+}
+type RestartPolicy struct {
+	Name              string
+	MaximumRetryCount int
 }
 type VolumeMount struct {
 	Type, Source, Target string
@@ -67,10 +71,13 @@ type Container struct {
 	HostConfig  HostConfig
 	Mounts      []Mount
 	State       struct {
-		Running  bool
-		Status   string
-		ExitCode int
-		Health   struct{ Status string }
+		Running    bool
+		Restarting bool
+		Paused     bool
+		StartedAt  time.Time
+		Status     string
+		ExitCode   int
+		Health     struct{ Status string }
 	}
 }
 type Create struct {
@@ -263,6 +270,16 @@ func (c *Client) CreateContainer(ctx context.Context, name string, spec Create) 
 }
 func (c *Client) Start(ctx context.Context, id string) error {
 	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/start", nil, nil, 90*time.Second)
+}
+
+func (c *Client) Stop(ctx context.Context, id string) error {
+	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/stop?t=90", nil, nil, 100*time.Second)
+}
+func (c *Client) Restart(ctx context.Context, id string) error {
+	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/restart?t=90", nil, nil, 180*time.Second)
+}
+func (c *Client) SetRestartPolicy(ctx context.Context, id string, policy RestartPolicy) error {
+	return c.json(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/update", struct{ RestartPolicy RestartPolicy }{policy}, nil)
 }
 
 func (c *Client) registry(ref string) error {

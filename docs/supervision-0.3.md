@@ -1,0 +1,139 @@
+# Supervision et exploitation — 0.3
+
+La version `0.3.0` supervise une installation Jeedom déjà terminée par Jeego.
+Elle conserve les ressources, les volumes et le digest déployé. Une installation
+incomplète se reprend explicitement avec `jeego install full` ; un conteneur
+supprimé ou un stockage manquant demande une intervention et n'est pas recréé.
+
+## Commandes et interface
+
+```bash
+sudo jeego status
+sudo jeego start
+sudo jeego stop
+sudo jeego restart
+sudo jeego mode auto
+sudo jeego mode manual
+sudo jeego mode maintenance
+sudo jeego mode resume
+sudo jeego retry
+# Uniquement si le service Docker est installé mais arrêté :
+sudo jeego docker start
+```
+
+Les mêmes actions se trouvent dans le panneau **Jeedom**. Les opérations web
+continuent après fermeture du navigateur et leur résultat apparaît dans
+**Activité**. La CLI attend la fin de l'action, y compris la santé après un
+démarrage ou un redémarrage, et renvoie une erreur en cas d'échec.
+
+| Mode | Politique de relance | Comportement |
+| --- | --- | --- |
+| Auto, souhaité démarré | Docker `on-failure:3`, puis récupération Jeego bornée | Reprise après panne confirmée, y compris conteneur arrêté au reboot. |
+| Auto, souhaité arrêté | Docker `no` | L'arrêt volontaire reste respecté après reboot. |
+| Manuel | Docker `no` | Observation et commandes explicites ; aucune récupération automatique. |
+| Maintenance | Docker `no` | Relances suspendues ; le mode précédent est mémorisé. |
+| Récupération suspendue après échecs | Docker `no` | Intervention explicite nécessaire avant de réarmer. |
+
+Changer de mode ne démarre ni n'arrête directement Jeedom et ne réarme pas un
+budget épuisé. **Arrêter** enregistre l'état souhaité arrêté même en auto.
+**Démarrer** et **Redémarrer** enregistrent l'état souhaité démarré, sans changer
+le mode. **Quitter la maintenance** / `mode resume` rétablit le mode précédent.
+**Réessayer** / `retry` réarme le budget en auto seulement si l'état souhaité est
+démarré : pour lever un arrêt volontaire, utiliser **Démarrer**.
+
+Si Docker est inaccessible, un arrêt ou un changement de mode est tout de même
+enregistré. La tâche signale que l'application à Docker a échoué ; la politique
+et un arrêt resté en attente sont réconciliés au retour du moteur. Si Docker
+refuse effectivement un arrêt, l'erreur reste visible et les essais d'arrêt
+sont suspendus jusqu'à une nouvelle commande explicite.
+
+Le démarrage du moteur est toujours explicite et limité à
+`systemctl start docker.service`. Jeego ne réinstalle pas Docker et ne redémarre
+pas l'ensemble du moteur pour corriger une panne de santé Jeedom.
+
+## États et diagnostic
+
+Le statut distingue **absent**, **arrêté**, **démarrage**, **sain**, **dégradé** et
+**erreur**. Un conteneur actif n'est pas nécessairement sain : Jeego exploite le
+HEALTHCHECK de l'image, et ne remplace pas celui-ci par une simple requête HTTP.
+Le détail du conteneur, sa santé, le code de sortie, la politique Docker et le
+dernier démarrage restent disponibles dans `jeego status`.
+
+Le panneau **Diagnostic de supervision** présente le nombre de tentatives,
+le prochain essai au plus tôt et le dernier résultat. Le motif de panne est
+visible à côté des commandes. L'historique des récupérations conserve leurs
+étapes et leurs erreurs. Pour compléter le diagnostic :
+
+```bash
+sudo journalctl -u jeego.service -u docker.service -n 100 --no-pager
+sudo docker logs --tail 100 jeego-jeedom
+sudo docker inspect jeego-jeedom
+```
+
+## Temporisations et limitation
+
+| Paramètre initial | Valeur | Rôle |
+| --- | --- | --- |
+| Observation | 10 secondes avec le service systemd fourni | Surveillance sans attendre les tâches longues. |
+| Grâce de démarrage | `health_timeout_seconds`, 600 secondes par défaut | Même enveloppe que l'installation ; couvre aussi le dernier `StartedAt` Docker. |
+| Confirmation de panne | 3 observations et au moins 20 secondes | Un échec isolé n'entraîne pas de relance. |
+| Budget Jeego | 3 tentatives | Compteur écrit avant l'appel Docker et conservé après crash/reboot. |
+| Espacement Jeego | 2, 4 puis 8 minutes au minimum | La période de grâce peut imposer une attente plus longue. |
+| Réarmement automatique | 10 minutes de santé observée sans interruption | Une brève amélioration ne remet pas le budget à zéro. |
+| Arrêt propre | 90 secondes | Délai de terminaison des services et MariaDB. |
+
+Ces valeurs sont des **réglages initiaux à qualifier sur hôtes réels**, pas des
+temps de réparation mesurés. Le délai de 600 secondes reprend l'enveloppe
+d'initialisation de la 0.2 ; il ne prétend pas constituer une mesure de démarrage
+sur toutes les plateformes. La mesure des démarrages à froid et avec données
+réelles reste à consigner pendant la qualification complète. Le délai de santé
+est configurable entre 30 et 1800 secondes dans `/etc/jeego/jeedom.json` ; pour
+une installation existante, `install full` reprend ce réglage dans son état.
+
+Le budget concerne les **actions Jeego**. Docker dispose en plus de trois
+relances sur sortie non nulle par cycle `on-failure`; son compteur est distinct.
+Jeego ne concurrence pas un conteneur déjà en cours de relance Docker. Une
+pause, une santé absente, une perte temporaire du moteur ou une erreur de lecture
+ne déclenche pas de redémarrage de Jeedom. Les tentatives sur santé dégradée ou
+conteneur arrêté ne commencent qu'après grâce et confirmation.
+
+Une fois trois tentatives consommées, une nouvelle panne confirmée avant dix
+minutes de stabilité suspend la récupération et désactive la politique Docker.
+Le budget, les délais et la suspension sont persistants ; redémarrer Jeego ou
+changer de mode ne les contourne pas. **Réessayer**, **Démarrer** et **Redémarrer**
+constituent des demandes explicites qui réarment ce budget.
+
+## Persistance et concurrence
+
+Les nouveaux champs de `/var/lib/jeego/deployment.json` complètent le schéma 1.
+Un état créé en 0.2 est accepté avec un budget vide. La politique historique
+`unless-stopped` est reconnue puis remplacée sans recréer le conteneur.
+Éviter de rétrograder vers un binaire 0.2 après cette transition de politique.
+
+Mode, état souhaité, intention d'arrêt et récupération sont enregistrés
+atomiquement. Une transition interrompue est réconciliée avec Docker. Une
+réponse Docker perdue peut laisser une tentative consommée : Jeego conserve
+cette prudence et observe le résultat réel avant de réessayer.
+
+Toutes les mutations partagent le verrou des installations et mises à jour.
+La confirmation d'une récupération est recontrôlée sous ce verrou et les
+volumes/propriétaires sont vérifiés avant chaque démarrage ou redémarrage.
+Les lectures HTTP et le watchdog restent actifs pendant les tâches longues.
+Une opération refusée conserve les données et l'interface.
+
+## Validation et limites
+
+Les tests couvrent les modes et arrêts persistants, la reprise d'intention,
+la grâce, la confirmation, le budget après redémarrage du gestionnaire,
+la suspension/réarmement, les indisponibilités Docker, les stockages partagés,
+les verrous, les requêtes web protégées et la déconnexion du navigateur.
+Chromium couvre les commandes, la maintenance, la reconnexion et l'affichage
+mobile. La CI conserve la qualification Debian/systemd/Docker complète en
+déclenchement manuel, comme demandé pour les versions de développement.
+
+Les essais de reboot matériel, la mesure des seuils et la qualification d'un
+vrai Jeedom sur toutes les combinaisons Debian/architecture restent nécessaires.
+Les mises à jour d'image/hôte et le reset restent aux jalons 0.4 et 0.5.
+
+Références Docker : [politiques de redémarrage](https://docs.docker.com/engine/containers/start-containers-automatically/),
+[modification immédiate de la politique](https://docs.docker.com/reference/cli/docker/container/update/).

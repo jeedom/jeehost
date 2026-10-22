@@ -32,13 +32,13 @@ func TestUpdateChannelIsSharedAndRemembered(t *testing.T) {
 }
 
 func TestCommandsAndUnimplementedActions(t *testing.T) {
-	for _, args := range [][]string{{}, {"--help"}, {"--version"}, {"run", "--help"}, {"install", "full", "--help"}} {
+	for _, args := range [][]string{{}, {"--help"}, {"--version"}, {"run", "--help"}, {"install", "full", "--help"}, {"start", "--help"}, {"stop", "--help"}, {"restart", "--help"}, {"retry", "--help"}, {"mode", "manual", "--help"}, {"docker", "start", "--help"}} {
 		var out, errout bytes.Buffer
 		if err := Run(context.Background(), args, &out, &errout); err != nil {
 			t.Fatal(args, err)
 		}
 	}
-	for _, args := range [][]string{{"reset"}, {"start"}, {"run", "unexpected"}, {"diagnostic", "--bad-option"}} {
+	for _, args := range [][]string{{"reset"}, {"mode"}, {"mode", "invalid"}, {"docker", "restart"}, {"start", "unexpected"}, {"run", "unexpected"}, {"diagnostic", "--bad-option"}} {
 		var out, errout bytes.Buffer
 		if err := Run(context.Background(), args, &out, &errout); err == nil {
 			t.Fatal("unimplemented command accepted", args)

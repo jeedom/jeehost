@@ -23,7 +23,7 @@ configurée sur l'hôte et ne reçoit ni commande arbitraire ni secret du naviga
 Les étapes et erreurs apparaissent dans **Activité**. Fermer la page n'arrête pas
 l'opération. La CLI attend sa fin et renvoie une erreur en cas d'échec.
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` installe la 0.2.2 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` installe la dernière version sur le canal stable.
 Depuis 0.1.2, le parcours **Vérifier les mises à jour**, puis **Mettre à jour
 Jeego** est également disponible dans le web. La mise à jour du gestionnaire ne
 lance pas l'installation Docker/Jeedom ; celle-ci reste une action explicite.
@@ -130,7 +130,7 @@ appartient au jalon 0.4.0.
 | HTTP | Port 80 libre à la création/démarrage ; distinct du port Jeego. |
 | Périphériques | `/dev` monté pour les branchements à chaud et les chemins `/dev/serial/by-id` ; `/run/udev` en lecture seule lorsqu'il existe. |
 | Arrêt | Délai de 90 secondes, signal prévu par l'image. |
-| Redémarrage | Politique Docker `unless-stopped` ; la supervision de santé par Jeego arrive en 0.3.0. |
+| Redémarrage | En 0.2 : `unless-stopped`. Depuis 0.3 : politique coordonnée avec le mode, voir [supervision](supervision-0.3.md). |
 | Journaux Docker | `json-file`, 10 Mio par fichier, 3 fichiers. |
 | Espace libre initial | Au moins 5 Gio sur le stockage Docker. |
 

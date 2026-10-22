@@ -84,7 +84,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	serviceCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var mu sync.RWMutex
-	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Installation Docker/Jeedom disponible ; supervision prévue en 0.3.0"}
+	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Supervision Docker/Jeedom active ; modes auto, manuel et maintenance"}
 	snapshot := func() web.Status { mu.RLock(); defer mu.RUnlock(); return status }
 	reason := ""
 	if paths != DefaultPaths() {
@@ -102,6 +102,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installationReason = "Jeego utilise le port 80 réservé à Jeedom ; configurez un autre port pour Jeego."
 	}
 	installation := deploy.New(m, installationReason)
+	if loaded.Observation {
+		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
+	}
 	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation})
 	if err != nil {
 		return err
@@ -166,7 +169,14 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		return e
 	}
+	var lastSupervision time.Time
 	observe := func(ctx context.Context) error {
+		if time.Since(lastSupervision) >= deploy.ObservationInterval {
+			lastSupervision = time.Now()
+			if err := installation.Tick(ctx); err != nil {
+				logger.Error("Supervision suspendue pour ce relevé", "error", err)
+			}
+		}
 		h := host.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
 		mu.Lock()

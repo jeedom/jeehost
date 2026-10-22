@@ -31,6 +31,9 @@ type Engine interface {
 	Containers(context.Context) ([]docker.Container, error)
 	CreateContainer(context.Context, string, docker.Create) (string, error)
 	Start(context.Context, string) error
+	Stop(context.Context, string) error
+	Restart(context.Context, string) error
+	SetRestartPolicy(context.Context, string, docker.RestartPolicy) error
 	Close()
 }
 type Manager struct {
@@ -42,6 +45,8 @@ type Manager struct {
 	CheckPort                             func() error
 	ExtraBinds                            []string
 	PollInterval                          time.Duration
+	Now                                   func() time.Time
+	StartDocker                           func(context.Context) error
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
@@ -58,7 +63,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 			c := docker.New("/var/run/docker.sock")
 			c.Auth = auth
 			return c, nil
-		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second}
+		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second, Now: func() time.Time { return time.Now().UTC() }, StartDocker: startDocker}
 }
 func checkSpace(path string) error {
 	var s syscall.Statfs_t
@@ -298,6 +303,9 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if e = m.validateContainer(container, state); e != nil {
 			return e
 		}
+		if e = m.syncPolicy(ctx, engine, container, state); e != nil {
+			return e
+		}
 		state.ContainerID = container.ID
 		if state.Phase != "ready" {
 			state.Phase = "created"
@@ -313,6 +321,10 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				return e
 			}
 			if e = p.Step("Démarrage de Jeedom ; attente de l'initialisation HTML et MariaDB"); e != nil {
+				return e
+			}
+			state.Recovery.GraceUntil = m.Now().Add(time.Duration(settings.HealthTimeout) * time.Second)
+			if e = SaveState(m.StatePath, state); e != nil {
 				return e
 			}
 			if e = engine.Start(ctx, container.ID); e != nil {
@@ -375,7 +387,7 @@ func (m *Manager) spec(s State) docker.Create {
 	c.HostConfig.NetworkMode = "host"
 	c.HostConfig.Privileged = true
 	c.HostConfig.Binds = m.ExtraBinds
-	c.HostConfig.RestartPolicy.Name = "unless-stopped"
+	c.HostConfig.RestartPolicy = restartPolicy(s)
 	c.HostConfig.LogConfig.Type = "json-file"
 	c.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
 	for _, v := range []struct{ name, target string }{{HTMLVolume, "/var/www/html"}, {SQLVolume, "/var/lib/mysql"}} {
@@ -390,7 +402,10 @@ func (m *Manager) validateContainer(c docker.Container, s State) error {
 		return conflict("conteneur", ContainerName)
 	}
 	h := c.HostConfig
-	if h.NetworkMode != "host" || !h.Privileged || h.RestartPolicy.Name != "unless-stopped" || h.LogConfig.Type != "json-file" || h.LogConfig.Config["max-size"] != "10m" || h.LogConfig.Config["max-file"] != "3" || c.Config.StopTimeout != 90 {
+	// Recognize the 0.2 policy during migration and interrupted mode changes.
+	policy := h.RestartPolicy
+	validPolicy := (policy.Name == "unless-stopped" && policy.MaximumRetryCount == 0) || (policy.Name == "no" && policy.MaximumRetryCount == 0) || (policy.Name == "on-failure" && policy.MaximumRetryCount == DockerRetries)
+	if h.NetworkMode != "host" || !h.Privileged || !validPolicy || h.LogConfig.Type != "json-file" || h.LogConfig.Config["max-size"] != "10m" || h.LogConfig.Config["max-file"] != "3" || c.Config.StopTimeout != 90 {
 		return conflict("configuration du conteneur", ContainerName)
 	}
 	tz := false

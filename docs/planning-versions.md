@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.4** — 22 octobre 2026.
+Version du document : **1.5** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -8,7 +8,8 @@ Le socle du jalon `0.1.0` est implémenté ; sa qualification sur hôtes réels 
 à terminer. Le complément `0.1.1` ajoute la distribution et la mise à jour de
 Jeego ; `0.1.2` ajoute le parcours web. La `0.2.0` est publiée sur le canal
 normal pour permettre les essais de mise à jour ; sa qualification ARM64 et
-matérielle reste partielle. Les jalons suivants restent à développer.
+matérielle reste partielle. La 0.3 implémente la supervision et le pilotage ; sa qualification sur hôtes
+réels reste à compléter. Les jalons suivants restent à développer.
 
 ## 1. Ordre de livraison
 
@@ -22,7 +23,7 @@ notamment pour Debian 11 et arm64.
 | 1 bis | `0.1.1` | Releases GitHub et commande de mise à jour de Jeego. | `0.1.0`. | Implémenté — publication conditionnée à la CI |
 | 1 ter | `0.1.2` | Mise à jour depuis le web, suivi et reconnexion. | `0.1.1`. | Implémenté — publication conditionnée à la CI |
 | 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | Publiée sur le canal normal — image ARM64 et qualification matérielle en attente |
-| 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | À faire |
+| 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | Implémenté — tests code/web, qualification réelle et mesures à compléter |
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | À faire |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | À faire |
 | 6 | `0.6.0-beta.N` | Qualification complète et corrections de stabilisation. | `0.5.0`. | À faire |
@@ -117,6 +118,10 @@ Exigences principales : `INST-02`, `INST-03`, `DOCK-01`, `DATA-01`, `JOB-01`.
 Recette principale : `REC-01`, `REC-03`, `REC-04`, `REC-06`, `REC-09`.
 
 ### 0.3.0 — Supervision et exploitation quotidienne
+
+Implémentation le **22 octobre 2026**. Voir le [guide de supervision](supervision-0.3.md)
+pour les commandes et seuils initiaux. Les mesures de démarrage et essais de reboot
+sur hôtes réels restent à consigner ; ils ne sont pas remplacés par les tests simulés.
 
 **Livrables**
 

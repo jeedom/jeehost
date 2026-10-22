@@ -125,3 +125,42 @@ func TestBoundedLogsFailuresAndPanicsReleaseLock(t *testing.T) {
 		t.Fatal("lock not released", err)
 	}
 }
+
+func TestConditionalTaskChecksAndActsUnderOneLock(t *testing.T) {
+	m := manager(t)
+	work := func(context.Context, *Progress) error {
+		if l, err := lock.Acquire(m.LockPath); !errors.Is(err, lock.ErrBusy) {
+			if l != nil {
+				l.Close()
+			}
+			return errors.New("operation lock released before action")
+		}
+		return nil
+	}
+	condition := func(ready bool) func() (bool, error) {
+		return func() (bool, error) {
+			if l, err := lock.Acquire(m.LockPath); !errors.Is(err, lock.ErrBusy) {
+				if l != nil {
+					l.Close()
+				}
+				return false, errors.New("condition outside operation lock")
+			}
+			return ready, nil
+		}
+	}
+	if task, err := m.StartWhen(context.Background(), "conditional", condition(false), work); err != nil || task.ID != "" {
+		t.Fatal(task, err)
+	}
+	items, err := m.List()
+	if err != nil || len(items) != 0 {
+		t.Fatal("no-op created a task", items, err)
+	}
+	if _, err = m.StartWhen(context.Background(), "conditional", condition(true), work); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	items, err = m.List()
+	if err != nil || len(items) != 1 || items[0].Status != "succeeded" {
+		t.Fatal(items, err)
+	}
+}

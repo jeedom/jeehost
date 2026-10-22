@@ -115,7 +115,7 @@ func (p *Progress) Step(message string) error {
 	return atomicfile.WriteJSON(p.path, p.task)
 }
 
-func (m *Manager) prepare(kind string) (*Progress, *lock.Lock, error) {
+func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progress, *lock.Lock, error) {
 	l, err := lock.Acquire(m.LockPath)
 	if err != nil {
 		return nil, nil, err
@@ -130,6 +130,13 @@ func (m *Manager) prepare(kind string) (*Progress, *lock.Lock, error) {
 		if t.Status == "running" {
 			l.Close()
 			return nil, nil, errors.New("opération interrompue détectée ; redémarrez Jeego pour réconcilier l'historique")
+		}
+	}
+	if condition != nil {
+		ready, err := condition()
+		if err != nil || !ready {
+			l.Close()
+			return nil, nil, err
 		}
 	}
 	id := make([]byte, 16)
@@ -165,7 +172,7 @@ func (p *Progress) execute(ctx context.Context, work Work) (result Task, resultE
 }
 
 func (m *Manager) Run(ctx context.Context, kind string, work Work) (Task, error) {
-	p, l, err := m.prepare(kind)
+	p, l, err := m.prepare(kind, nil)
 	if err != nil {
 		return Task{}, err
 	}
@@ -175,9 +182,18 @@ func (m *Manager) Run(ctx context.Context, kind string, work Work) (Task, error)
 
 // Start uses the service context, never the browser request's context.
 func (m *Manager) Start(ctx context.Context, kind string, work Work) (Task, error) {
-	p, l, err := m.prepare(kind)
+	return m.StartWhen(ctx, kind, nil, work)
+}
+
+// StartWhen checks the current state under the same cross-process operation
+// lock as work. A false condition produces no task or background mutation.
+func (m *Manager) StartWhen(ctx context.Context, kind string, condition func() (bool, error), work Work) (Task, error) {
+	p, l, err := m.prepare(kind, condition)
 	if err != nil {
 		return Task{}, err
+	}
+	if p == nil {
+		return Task{}, nil
 	}
 	initial := p.task
 	m.wg.Add(1)

@@ -95,6 +95,23 @@ type State struct {
 	Mode          string     `json:"mode"`
 	Desired       string     `json:"desired"`
 	InstalledAt   *time.Time `json:"installed_at,omitempty"`
+	PreviousMode  string     `json:"previous_mode,omitempty"`
+	PendingStop   bool       `json:"pending_stop,omitempty"`
+	Recovery      Recovery   `json:"recovery"`
+}
+
+// Additive to schema 1: a 0.2 deployment starts with an empty recovery budget.
+type Recovery struct {
+	Failures     int       `json:"failures"`
+	FailureSince time.Time `json:"failure_since"`
+	Attempts     int       `json:"attempts"`
+	NextAttempt  time.Time `json:"next_attempt"`
+	GraceUntil   time.Time `json:"grace_until"`
+	HealthySince time.Time `json:"healthy_since"`
+	Suspended    bool      `json:"suspended"`
+	Reason       string    `json:"reason,omitempty"`
+	LastAttempt  time.Time `json:"last_attempt"`
+	LastResult   string    `json:"last_result,omitempty"`
 }
 
 func (s State) Validate() error {
@@ -115,6 +132,9 @@ func (s State) Validate() error {
 	}
 	if (s.Mode != "auto" && s.Mode != "manual" && s.Mode != "maintenance") || (s.Desired != "running" && s.Desired != "stopped") {
 		return errors.New("mode ou état souhaité invalide")
+	}
+	if (s.PreviousMode != "" && s.PreviousMode != "auto" && s.PreviousMode != "manual") || s.Recovery.Attempts < 0 || s.Recovery.Attempts > MaxAttempts || s.Recovery.Failures < 0 || s.Recovery.Failures > ConfirmationSamples || len(s.Recovery.Reason) > 1024 || len(s.Recovery.LastResult) > 1024 {
+		return errors.New("état de supervision invalide ; fichier conservé")
 	}
 	return nil
 }

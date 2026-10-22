@@ -32,14 +32,16 @@ Usage :
   jeego install full [--image ghcr.io/jeedom/core:4.6.2] [--timezone Europe/Paris]
   jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego status [--runtime-dir CHEMIN]
+  jeego start | stop | restart | retry
+  jeego mode auto|manual|maintenance|resume
+  jeego docker start
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego update [--check] [--channel stable|beta] [--token-file CHEMIN]
 
 Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
 Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
 
-0.2.x : service, installation Docker/Jeedom, diagnostics et mise à jour de Jeego.
-Supervision : 0.3.0 ;
+0.3.x : installation, supervision persistante, pilotage et mise à jour de Jeego.
 maintenance : 0.4.0 ; reset : 0.5.0.
 Installation du service réservée à Debian 11/12/13 avec systemd et root.
 Interface sans authentification : réseau local maîtrisé uniquement.
@@ -193,6 +195,50 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			fmt.Fprintln(out, "Diagnostic terminé.")
 			return nil
 		}
+	case "start", "stop", "restart", "retry", "mode", "docker":
+		action, mode, remaining := args[0], "", args[1:]
+		if action == "mode" {
+			if len(remaining) == 0 {
+				return errors.New("usage : jeego mode auto|manual|maintenance|resume")
+			}
+			mode, remaining = remaining[0], remaining[1:]
+		}
+		if action == "docker" {
+			if len(remaining) == 0 || remaining[0] != "start" {
+				return errors.New("usage : jeego docker start")
+			}
+			action, remaining = "docker-start", remaining[1:]
+		}
+		if err := deploy.ValidateAction(action, mode); err != nil {
+			return err
+		}
+		f, p := flags(args[0], stderr)
+		if err := f.Parse(remaining); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if f.NArg() != 0 {
+			return errors.New("arguments inattendus")
+		}
+		if *p == app.DefaultPaths() {
+			if err := service.CheckInstall(); err != nil {
+				return err
+			}
+		}
+		if config.Load(p.Config).Observation {
+			return errors.New("configuration invalide : observation seule")
+		}
+		manager := deploy.New(tasks.New(p.StateDir, p.RuntimeDir), "")
+		if *p != app.DefaultPaths() {
+			manager.SettingsPath = filepath.Join(filepath.Dir(p.Config), "jeedom.json")
+		}
+		t, err := manager.Action(ctx, action, mode)
+		if t.ID != "" {
+			_ = json.NewEncoder(out).Encode(t)
+		}
+		return err
 	case "install":
 		if len(args) < 2 {
 			return errors.New("usage : jeego install service|full")

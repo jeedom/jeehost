@@ -15,18 +15,23 @@ import (
 )
 
 type Report struct {
-	Enabled         bool      `json:"enabled"`
-	Reason          string    `json:"reason,omitempty"`
-	Settings        Settings  `json:"settings"`
-	State           *State    `json:"state,omitempty"`
-	ContainerStatus string    `json:"container_status"`
-	Health          string    `json:"health,omitempty"`
-	Error           string    `json:"error,omitempty"`
-	CheckedAt       time.Time `json:"checked_at"`
+	Enabled         bool                 `json:"enabled"`
+	Reason          string               `json:"reason,omitempty"`
+	Settings        Settings             `json:"settings"`
+	State           *State               `json:"state,omitempty"`
+	ContainerStatus string               `json:"container_status"`
+	Health          string               `json:"health,omitempty"`
+	InstanceStatus  string               `json:"instance_status"`
+	RestartPolicy   docker.RestartPolicy `json:"restart_policy"`
+	ExitCode        int                  `json:"exit_code"`
+	StartedAt       time.Time            `json:"container_started_at"`
+	Error           string               `json:"error,omitempty"`
+	CheckedAt       time.Time            `json:"checked_at"`
 }
 
-func (m *Manager) Observe(ctx context.Context) Report {
-	r := Report{Enabled: m.Reason == "", Reason: m.Reason, ContainerStatus: "not-installed", CheckedAt: time.Now().UTC()}
+func (m *Manager) Observe(ctx context.Context) (r Report) {
+	r = Report{Enabled: m.Reason == "", Reason: m.Reason, ContainerStatus: "not-installed", CheckedAt: m.Now()}
+	defer func() { r.InstanceStatus = instanceStatus(r) }()
 	settings, e := LoadSettings(m.SettingsPath)
 	r.Settings = settings
 	if e != nil {
@@ -76,7 +81,44 @@ func (m *Manager) Observe(ctx context.Context) Report {
 	}
 	r.ContainerStatus = container.State.Status
 	r.Health = container.State.Health.Status
+	r.RestartPolicy = container.HostConfig.RestartPolicy
+	r.ExitCode = container.State.ExitCode
+	r.StartedAt = container.State.StartedAt
+	if container.State.Paused {
+		r.ContainerStatus = "paused"
+	}
+	if container.State.Restarting {
+		r.ContainerStatus = "restarting"
+	}
 	return r
+}
+
+func instanceStatus(r Report) string {
+	switch r.ContainerStatus {
+	case "not-installed":
+		return "absent"
+	case "missing", "unavailable", "conflict", "dead", "paused":
+		return "error"
+	case "created", "exited":
+		return "stopped"
+	case "restarting":
+		return "starting"
+	case "running":
+		if r.Health == "healthy" {
+			return "healthy"
+		}
+		if r.State != nil {
+			var c docker.Container
+			c.State.StartedAt = r.StartedAt
+			if inGrace(c, *r.State, r.CheckedAt) {
+				return "starting"
+			}
+		}
+		if r.Health == "unhealthy" || r.Health == "starting" {
+			return "degraded"
+		}
+	}
+	return "error"
 }
 
 // Optional credentials for a private registry, read on the host only. No Docker

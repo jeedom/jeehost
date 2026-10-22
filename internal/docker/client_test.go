@@ -81,3 +81,32 @@ func TestContainerListUsesSummaryShapeForStorageOwnership(t *testing.T) {
 		t.Fatal(items, e)
 	}
 }
+
+func TestLifecycleAPICallsUseGracefulTimeoutAndBoundedPolicy(t *testing.T) {
+	var paths []string
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Error(r.Method)
+		}
+		paths = append(paths, r.URL.RequestURI())
+		if strings.HasSuffix(r.URL.Path, "/update") {
+			var body struct{ RestartPolicy RestartPolicy }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if body.RestartPolicy.Name != "on-failure" || body.RestartPolicy.MaximumRetryCount != 3 {
+				t.Error(body)
+			}
+		}
+		w.WriteHeader(204)
+	})
+	c.API = "/v1.41"
+	for _, err := range []error{c.Stop(context.Background(), "id"), c.Restart(context.Background(), "id"), c.SetRestartPolicy(context.Background(), "id", RestartPolicy{Name: "on-failure", MaximumRetryCount: 3})} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(paths, ",") != "/v1.41/containers/id/stop?t=90,/v1.41/containers/id/restart?t=90,/v1.41/containers/id/update" {
+		t.Fatal(paths)
+	}
+}

@@ -14,13 +14,14 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version publiée : `0.2.1`, sur le canal stable de mise à jour.** Le socle autonome et les
-mises à jour CLI/web sont disponibles depuis 0.1.x. Le jalon 0.2 ajoute
-l’installation Docker/Jeedom par `install full` et depuis le web.
-L’image par défaut `ghcr.io/jeedom/core:4.6.2` est actuellement publiée seulement
-en amd64 ; le déploiement ARM64 est bloqué proprement en attendant cette image.
-La supervision avancée, la maintenance et le reset restent aux jalons suivants.
-Voir le [guide 0.2](docs/installation-0.2.md) avant un essai.
+**Version : `0.3.0`, publiée sur le canal stable après validation de la CI.**
+L'installation Docker/Jeedom, les mises à jour CLI/web du gestionnaire et la
+supervision sont implémentées. La 0.3 ajoute les modes auto, manuel et
+maintenance, les commandes démarrer/arrêter/redémarrer et la récupération bornée.
+Le déploiement vérifie la présence d'une image compatible avec l'architecture ;
+la qualification matérielle et la matrice Debian/architecture restent à compléter.
+La maintenance système/image et le reset restent aux jalons 0.4 et 0.5.
+Voir le [guide de supervision 0.3](docs/supervision-0.3.md).
 
 ## Essayer Jeego
 
@@ -35,7 +36,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.2.1 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.3.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
@@ -69,6 +70,7 @@ défaut pour accélérer les itérations.
 
 ## Documentation
 
+- [Supervision et pilotage — 0.3](docs/supervision-0.3.md).
 - [Installation complète — 0.2](docs/installation-0.2.md).
 - [Service, exploitation et mise à jour](docs/installation.md).
 - [Cahier des charges](docs/cahier-des-charges.md) : périmètre, comportements,

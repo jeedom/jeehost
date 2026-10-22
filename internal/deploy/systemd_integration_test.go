@@ -163,6 +163,31 @@ func TestSystemdFullInstall(t *testing.T) {
 	if command("docker", "exec", ContainerName, "cat", "/var/www/html/persistence") != "html-preserved" || command("docker", "exec", ContainerName, "cat", "/var/lib/mysql/persistence") != "sql-preserved" {
 		t.Fatal("persistence lost")
 	}
+	// Keep this real-engine qualification opt-in with the existing Debian suite.
+	command("/usr/local/bin/jeego", "mode", "manual")
+	command("/usr/local/bin/jeego", "stop")
+	command("systemctl", "restart", "jeego.service")
+	stopped, e := LoadState(m.StatePath)
+	if e != nil || stopped.Mode != "manual" || stopped.Desired != "stopped" {
+		t.Fatal(stopped, e)
+	}
+	if command("docker", "inspect", "--format", "{{.State.Running}}/{{.HostConfig.RestartPolicy.Name}}", ContainerName) != "false/no" {
+		t.Fatal("manual stop not respected after manager restart")
+	}
+	command("/usr/local/bin/jeego", "mode", "maintenance")
+	command("/usr/local/bin/jeego", "mode", "resume")
+	command("/usr/local/bin/jeego", "mode", "auto")
+	if command("docker", "inspect", "--format", "{{.State.Running}}/{{.HostConfig.RestartPolicy.Name}}", ContainerName) != "false/no" {
+		t.Fatal("auto mode undid voluntary stop")
+	}
+	command("/usr/local/bin/jeego", "start")
+	command("/usr/local/bin/jeego", "restart")
+	if command("docker", "inspect", "--format", "{{.State.Running}}/{{.HostConfig.RestartPolicy.Name}}/{{.HostConfig.RestartPolicy.MaximumRetryCount}}", ContainerName) != "true/on-failure/3" {
+		t.Fatal("auto restart policy inconsistent")
+	}
+	if command("docker", "exec", ContainerName, "cat", "/var/lib/mysql/persistence") != "sql-preserved" {
+		t.Fatal("data lost during lifecycle actions")
+	}
 	cleanup()
 	if runtime.GOARCH != "amd64" {
 		t.Log("Real Jeedom image ARM64 qualification blocked: public 4.6.2 manifest currently amd64 only")

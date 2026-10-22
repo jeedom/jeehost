@@ -85,6 +85,7 @@ func New(options Options) (http.Handler, error) {
 	})
 	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
 	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
+	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
 	mux.HandleFunc("POST /api/v1/update", a.startUpdate)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })
@@ -259,28 +260,59 @@ func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) installFull(w http.ResponseWriter, r *http.Request) {
-	if a.options.Installation == nil {
-		fail(w, 409, "Installation complète indisponible")
-		return
-	}
-	snapshot := a.options.Snapshot()
-	if snapshot.Observation || !snapshot.Installation.Enabled {
-		fail(w, 409, "Installation indisponible : "+snapshot.Installation.Reason)
+	if !a.installationAllowed(w) {
 		return
 	}
 	var body struct{}
 	if !readBody(w, r, &body) {
 		return
 	}
+	task, err := a.options.Tasks.Start(a.options.Context, "install-full", a.options.Installation.Work(nil))
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	w.Header().Set("Location", "/api/v1/tasks")
+	reply(w, 202, task)
+}
+
+func (a *API) installationAllowed(w http.ResponseWriter) bool {
+	if a.options.Installation == nil {
+		fail(w, 409, "Installation complète indisponible")
+		return false
+	}
+	snapshot := a.options.Snapshot()
+	if snapshot.Observation || !snapshot.Installation.Enabled {
+		fail(w, 409, "Installation indisponible : "+snapshot.Installation.Reason)
+		return false
+	}
 	// A detached updater may be starting before it obtains the shared task lock.
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
 		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
 			fail(w, 409, lock.ErrBusy.Error())
-			return
+			return false
 		}
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, "install-full", a.options.Installation.Work(nil))
+	return true
+}
+
+func (a *API) instanceAction(w http.ResponseWriter, r *http.Request) {
+	if !a.installationAllowed(w) {
+		return
+	}
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if !readBody(w, r, &body) {
+		return
+	}
+	action := r.PathValue("action")
+	if err := deploy.ValidateAction(action, body.Mode); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	task, err := a.options.Tasks.Start(a.options.Context, "jeedom-"+action, a.options.Installation.ActionWork(action, body.Mode))
 	if err != nil {
 		fail(w, 409, err.Error())
 		return
