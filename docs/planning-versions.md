@@ -1,6 +1,6 @@
 # Jeego — Planning des versions
 
-Version du document : **1.9** — 22 octobre 2026.
+Version du document : **1.10** — 22 octobre 2026.
 
 Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
 Ce planning organise sa réalisation en versions successives et testables.
@@ -14,7 +14,9 @@ sa qualification réelle reste à compléter. La 0.5 implémente le reset confir
 reprise ; sa qualification matérielle reste à compléter. Les jalons suivants restent à développer.
 La 0.6 intégrera la configuration IP directement dans Jeego sur toutes les
 box prises en charge, ainsi que la gestion du Wi-Fi sur les Luna, puis leur
-qualification réelle et la stabilisation de l'ensemble.
+qualification réelle et la stabilisation de l'ensemble. La 0.7 ajoutera le
+téléchargement des sauvegardes Jeedom locales existantes et l'affichage de la
+version du Core réellement installé.
 
 ## 1. Ordre de livraison
 
@@ -32,8 +34,9 @@ notamment pour Debian 11 et arm64.
 | 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | Implémenté — tests code/web, qualification réelle à compléter |
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | Implémenté — tests code/web, qualification matérielle à compléter |
 | 6 | `0.6.0-beta.N` | IP fixe/DHCP pour toutes les box, Wi-Fi Luna, qualification et stabilisation. | `0.5.0`. | À faire |
-| 7 | `1.0.0-rc.N` | Candidat stable et validation finale. | Recette bêta complète. | À faire |
-| 8 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
+| 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0-beta.N`. | À faire |
+| 8 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.7.0` et recette bêta complète. | À faire |
+| 9 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
 
 L'API destinée à Jeedom et l'authentification restent postérieures à la V1.
 La V1 stable conserve donc le cadre d'usage local maîtrisé et sans exposition
@@ -295,6 +298,36 @@ Exigences ajoutées : `NET-01` et `WIFI-01`. Recette : `REC-01` à `REC-23`, dan
 le périmètre du cahier des charges. La qualification Wi-Fi nécessite une Luna
 réelle ; les tests simulés ne suffisent pas. Les changements d'adresse IP et leur
 retour arrière nécessitent des essais réels par gestionnaire réseau pris en charge.
+
+### 0.7.0 — Sauvegardes Jeedom et version du Core
+
+**Livrables — à développer**
+
+- Lister dans Jeego les sauvegardes locales Jeedom déjà présentes, avec leur nom,
+  leur date et leur taille, et permettre de télécharger l'archive choisie.
+- Afficher clairement l'absence de sauvegarde ou l'impossibilité d'accéder aux
+  fichiers, sans créer de sauvegarde ni lancer de restauration implicitement.
+- Permettre la récupération sans exiger que Jeedom ou son interface fonctionne,
+  sous réserve que les données locales de l'instance soient accessibles.
+- Limiter la lecture aux archives de l'instance gérée ; refuser les chemins ou
+  liens sortant du stockage reconnu et coordonner les lectures avec le reset.
+- Afficher sur l'accueil la version du Core réellement installé, distincte du
+  tag et du digest Docker, et la rendre disponible dans `jeego status`.
+- Lire la version en observation seule ; afficher « indisponible » si elle ne
+  peut pas être déterminée, sans la déduire du tag de l'image.
+
+**Validation de sortie**
+
+Une sauvegarde existante se télécharge sans modifier ni supprimer son original,
+y compris lorsque Jeedom est arrêté ou ne répond plus et que son stockage reste
+accessible. L'absence d'archive, un fichier inaccessible et un chemin étranger
+produisent un résultat explicite. Un reset concurrent ne conduit pas à servir
+une archive tronquée comme un téléchargement réussi. La version affichée suit
+celle du Core installé, y compris après une mise à jour faite dans Jeedom sans
+changement d'image Docker.
+
+Ce jalon ne crée pas de système de sauvegarde et n'ajoute ni restauration ni mise
+à jour du Core. Exigences : `BACKUP-01` et `CORE-01`. Recette : `REC-24`, `REC-25`.
 
 ### 1.0.0-rc.N puis 1.0.0 — Première stable
 

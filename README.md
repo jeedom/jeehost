@@ -34,6 +34,8 @@ La 0.6 prévoit la configuration IP DHCP/fixe avec
 masque, passerelle et DNS sur toutes les box prises en charge, ainsi que la gestion
 du Wi-Fi directement dans Jeego sur Luna. Ces fonctions réseau ne sont pas encore
 implémentées ; voir le [planning](docs/planning-versions.md).
+La 0.7 prévoit le téléchargement des sauvegardes Jeedom locales existantes,
+si disponibles, ainsi que l'affichage de la version du Core réellement installé.
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
 [supervision 0.3](docs/supervision-0.3.md).
 

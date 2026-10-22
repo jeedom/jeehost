@@ -1,6 +1,6 @@
 # Jeego — Cahier des charges
 
-Version du document : **1.2** — 22 octobre 2026.
+Version du document : **1.3** — 22 octobre 2026.
 
 Statut : périmètre de la V1 validé dans les échanges du projet, à implémenter.
 Le [planning des versions](planning-versions.md) définit les étapes de livraison.
@@ -42,6 +42,8 @@ lorsque Jeedom ne fonctionne plus.
 | HOST-01 | Proposer séparément la mise à jour des paquets de l'hôte Debian. |
 | WIFI-01 | Gérer le Wi-Fi directement depuis Jeego sur une Luna uniquement ; prévu pour la 0.6. |
 | NET-01 | Configurer l'IPv4 de l'hôte en DHCP ou IP fixe, avec masque, passerelle et DNS, sur toutes les box prises en charge ; prévu pour la 0.6. |
+| BACKUP-01 | Récupérer depuis Jeego les sauvegardes Jeedom locales déjà disponibles ; prévu pour la 0.7. |
+| CORE-01 | Afficher la version du Core réellement installé, distincte de la référence Docker ; prévu pour la 0.7. |
 | RESET-01 | Réinitialiser Jeedom pour repartir d'une installation vierge. |
 | JOB-01 | Exécuter les opérations longues indépendamment de la connexion du navigateur. |
 | API-01 | Préparer une API interne versionnée et une future intégration depuis Jeedom. |
@@ -389,11 +391,14 @@ Un échec d'initialisation conserve les diagnostics et laisse la gestion accessi
 
 - Tableau de bord : état de Jeego, Docker et Jeedom, mode choisi, tâche en cours.
 - Installation : prérequis, étapes et résultat, avec reprise après erreur.
-- Instance : démarrer, arrêter, redémarrer et changer de mode.
+- Instance : démarrer, arrêter, redémarrer et changer de mode ; afficher la version
+  du Core réellement installé à partir de la 0.7.
 - Images : référence, digests, contrôle de mise à jour, mise à jour et recréation forcée.
 - Hôte : état système, mises à jour des paquets et redémarrage requis.
 - Réseau : sur toutes les box prises en charge, état des interfaces et passage
   DHCP/IP fixe avec adresse, masque, passerelle et DNS ; prévu pour la 0.6.
+- Sauvegardes : lister et télécharger les archives Jeedom locales existantes,
+  si disponibles ; prévu pour la 0.7.
 - Journaux : installation, maintenance, santé et récupération, sans secrets affichés.
 - Configuration : adresse/port web et paramètres d'exploitation.
 - Réinitialisation : action destructive identifiable et confirmation dédiée.
@@ -414,7 +419,7 @@ sur mobile et sur ordinateur.
 | `jeego install service` | Installer et démarrer uniquement le gestionnaire. |
 | `jeego install full` | Installer le service, les prérequis, Docker et Jeedom. |
 | `jeego run` | Exécuter Jeego au premier plan, notamment depuis systemd. |
-| `jeego status` | Afficher les états de Jeego, Docker, Jeedom et de la tâche en cours. |
+| `jeego status` | Afficher les états de Jeego, Docker, Jeedom et de la tâche en cours ; inclure la version du Core à partir de la 0.7. |
 | `jeego start`, `jeego stop`, `jeego restart` | Piloter l'instance en respectant son état souhaité. |
 | `jeego image check` | Vérifier la disponibilité d'une nouvelle image. |
 | `jeego image update` | Appliquer une nouvelle image ; option de recréation forcée. |
@@ -506,6 +511,30 @@ pas encore disponible.
   et maintenance hôte. Conserver un résultat explicite à la reconnexion ;
   une coupure HTTP ne doit pas être interprétée comme une réussite.
 
+### 10.5. Récupération des sauvegardes — prévue pour la 0.7
+
+- Lister les sauvegardes locales Jeedom existantes de l'instance gérée, avec nom,
+  date et taille ; télécharger l'archive sélectionnée depuis l'interface Jeego.
+- Ne pas exiger que l'interface ou le Core Jeedom réponde : la récupération doit
+  rester possible si les fichiers locaux sont accessibles, même Jeedom arrêté.
+- Indiquer explicitement « aucune sauvegarde disponible » ou la cause d'un accès
+  impossible. Cette fonction ne crée pas d'archive et ne restaure pas Jeedom.
+- Accéder aux archives en lecture seule, sans modifier ni supprimer les originaux.
+  Restreindre les accès au stockage reconnu de l'instance ; refuser les chemins
+  arbitraires et les liens permettant de sortir de ce périmètre.
+- Coordonner les téléchargements avec les opérations modifiant ou supprimant le
+  stockage, notamment le reset ; un transfert interrompu ou incomplet doit être
+  signalé comme tel.
+
+### 10.6. Version du Core — prévue pour la 0.7
+
+- Afficher la version du Core réellement présent dans les données Jeedom sur
+  l'accueil et dans `jeego status`, séparément du tag/digest de l'image Docker.
+- Actualiser cette information après une mise à jour faite depuis Jeedom, même
+  si l'image Docker n'a pas changé. Sa lecture ne doit lancer aucune mise à jour.
+- Si la version ne peut pas être lue, afficher un état indisponible explicite ;
+  ne pas substituer la version du tag Docker à celle du Core installé.
+
 ## 11. Architecture et robustesse
 
 - Séparer CLI, service, interface HTTP, tâches, installation Debian, accès Docker
@@ -584,6 +613,8 @@ Les scénarios destructifs sont réalisés sur des machines et données de test.
 | REC-21 — Échec Wi-Fi | Mauvais mot de passe, réseau absent, perte d'accès, fermeture du navigateur et redémarrage de Jeego pendant la validation aboutissent à un état explicite et au retour à la configuration précédente en l'absence de validation. |
 | REC-22 — Configuration IP | Sur Luna et hôtes non Luna, web/CLI permettent DHCP → IPv4 fixe → DHCP avec masque, passerelle et DNS ; validation par gestionnaire réseau annoncé compatible, persistance après reboot, fonctionnement sans Docker/Jeedom et préservation des autres interfaces, des réseaux Docker et d'IPv6. |
 | REC-23 — Échec de changement IP | Paramètres invalides refusés avant application ; nouvelle URL affichée ; absence de confirmation, perte d'accès, fermeture du navigateur ou redémarrage de Jeego déclenchent le retour à l'ancienne configuration réseau, routes et DNS compris. |
+| REC-24 — Récupération des sauvegardes | En 0.7, les archives locales existantes sont listées et téléchargeables sans modification des originaux, y compris Jeedom arrêté si les données sont accessibles ; absence, erreur de lecture, chemin étranger et reset concurrent sont gérés explicitement. |
+| REC-25 — Version du Core | En 0.7, la version réellement installée est affichée sur l'accueil et dans le statut, y compris après une mise à jour du Core indépendante de l'image ; une lecture impossible n'est pas remplacée par le tag Docker. |
 
 La vérification des dépendances de plugins et de leur réinstallation ne fait
 pas partie de cette recette. La qualification de l'image Jeedom elle-même reste
