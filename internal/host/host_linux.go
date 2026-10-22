@@ -1,4 +1,4 @@
-// Package host observes the host and Docker without changing either.
+// Package host observes the host and controls explicitly requested host operations.
 package host
 
 import (

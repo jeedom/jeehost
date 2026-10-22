@@ -146,6 +146,13 @@ func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progres
 	if err != nil {
 		return nil, nil, err
 	}
+	if pending, err := m.PendingPower(); err != nil || pending != nil {
+		l.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("arrêt ou redémarrage de l’hôte déjà programmé")
+	}
 	// An interrupted network transaction must be undone before any other mutation.
 	if !strings.HasPrefix(kind, "network-") {
 		if _, e := os.Lstat(filepath.Join(filepath.Dir(m.Dir), "network-pending.json")); !errors.Is(e, os.ErrNotExist) {

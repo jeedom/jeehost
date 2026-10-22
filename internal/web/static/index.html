@@ -92,6 +92,19 @@
       <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
       <div id="host-error" class="notice error" role="alert" hidden></div>
     </section>
+      <section class="activity" aria-labelledby="time-title">
+        <div class="section-head"><div><p class="eyebrow">HORLOGE DU SERVEUR</p><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
+        <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de l’hôte et synchronisation NTP.</p>
+        <form id="time-form" class="network-form">
+          <div class="time-fields"><div><label for="time-servers">Serveurs NTP · nom DNS ou adresse IP</label><input id="time-servers" placeholder="0.fr.pool.ntp.org, 192.168.1.1" autocomplete="off" spellcheck="false" disabled><p class="hint">Séparez les serveurs par une virgule. Sans http:// ni chemin.</p></div><div><label for="time-zone">Fuseau horaire</label><select id="time-zone" required disabled><option value="">Chargement…</option></select></div></div>
+          <div class="update-actions"><button id="time-save" type="submit" disabled>Enregistrer</button><button id="time-sync" class="secondary" type="button" disabled>Synchroniser maintenant</button></div>
+        </form>
+        <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
+      </section>
+      <section class="activity" aria-labelledby="power-title">
+        <div class="section-head"><div><p class="eyebrow">ALIMENTATION</p><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer l’hôte</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter l’hôte</button></div></div>
+        <p id="power-message" class="muted" role="status">La machine et tous ses services, dont Jeedom et Mosquitto, seront interrompus.</p><div id="power-error" class="notice error" role="alert" hidden></div>
+      </section>
       <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><p class="eyebrow">VÉRIFICATION</p><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Relève l’état de la machine et vérifie l’accès aux fichiers de Jeego. Retrouvez le résultat dans l’historique.</p></section>
     </div>
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
@@ -150,7 +163,7 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Développement 0.7.x</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.8.0</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-losses">
     <form id="reset-form">

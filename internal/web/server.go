@@ -30,6 +30,7 @@ import (
 var assets embed.FS
 
 type Status struct {
+	Power          *tasks.PowerRequest    `json:"power,omitempty"`
 	Network        network.Report         `json:"network"`
 	Version        string                 `json:"version"`
 	Commit         string                 `json:"commit"`
@@ -57,6 +58,7 @@ type Options struct {
 	Updates      UpdateActions
 	Installation *deploy.Manager
 	Network      *network.Manager
+	Host         *host.Controller
 }
 
 type UpdateActions interface {
@@ -103,6 +105,10 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
+	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)
+	mux.HandleFunc("GET /api/v1/host/time", a.hostTime)
+	mux.HandleFunc("POST /api/v1/host/time", a.hostTimeConfigure)
+	mux.HandleFunc("POST /api/v1/host/time/sync", a.hostTimeSync)
 	mux.HandleFunc("POST /api/v1/services/mosquitto/{action}", a.mosquittoAction)
 	mux.HandleFunc("GET /api/v1/services/mosquitto/logs", a.mosquittoLogs)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
@@ -178,6 +184,7 @@ func (a *API) guard(next http.Handler) http.Handler {
 
 func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	s := a.options.Snapshot()
+	s.Power, _ = a.options.Tasks.PendingPower()
 	items, err := a.options.Tasks.List()
 	s.Tasks = items
 	s.TasksTruncated = err != nil || len(items) > 100

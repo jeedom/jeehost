@@ -30,11 +30,11 @@ async function post(path, body = {}) {
   return request(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:JSON.stringify(body)});
 }
 function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy; }
-function operationBusy(s) { return actionPending() || (s.tasks || []).some(t => t.status === 'running'); }
+function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || []).some(t => t.status === 'running'); }
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -203,6 +203,7 @@ async function refresh() {
     renderMaintenance(s);
     renderReset(s);
     renderHost(s.host);
+    renderHostControls(s);
     networkOnline = true;
     renderNetwork(s);
     renderServices(s);
@@ -215,10 +216,14 @@ async function refresh() {
     el('backups-message').textContent = 'Sauvegardes indisponibles tant que la connexion au gestionnaire est interrompue.';
     backupsCheckedAt = 0;
     networkOnline = false;
+    clockSample = null; el('host-clock').textContent = 'Connexion interrompue';
+    if (hostPowerPending) { el('power-message').textContent = hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'; }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
-    if (restarting) {
+    for (const id of ['host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    if (hostPowerPending) {
+      el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
+    } else if (restarting) {
       el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
       el('update-progress').hidden = false; el('update-step').textContent = 'Gestionnaire en cours de redémarrage. Reconnexion automatique…';
     } else { el('error').textContent = 'Connexion au gestionnaire impossible : ' + error.message; el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
@@ -289,7 +294,7 @@ function renderMaintenance(s) {
   el('host-update').disabled = disabled || !!pendingImage || (!pendingHost && host?.status !== 'available');
   el('host-update').textContent = pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour l’hôte';
   const imageTask = (s.tasks || []).find(t => t.kind.startsWith('image-') && t.status === 'running');
-  const hostTask = (s.tasks || []).find(t => t.kind.startsWith('host-') && t.status === 'running');
+  const hostTask = (s.tasks || []).find(t => ['host-check','host-update'].includes(t.kind) && t.status === 'running');
   el('image-message').textContent = imageTask?.step || (pendingImage ? 'Remplacement en attente. La reprise conserve la cible enregistrée ; supervision suspendue.' : {current:'Image à jour.',available:'Mise à jour d’image disponible.',unknown:'Vérification impossible.'}[image?.status] || 'Aucun contrôle effectué.');
   el('image-platform').textContent = image?.platform || 'linux/' + (s.host.architecture || 'inconnu');
   el('image-active').textContent = state?.pinned_image || 'Non installée';
@@ -661,3 +666,76 @@ el('mosquitto-logs-refresh').addEventListener('click', async () => {
   } catch (error) { el('mosquitto-logs-error').textContent = error.message; el('mosquitto-logs-error').hidden = false; }
   finally { el('mosquitto-logs-refresh').disabled = false; }
 });
+
+Object.assign(kinds, {'host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
+let clockSample = null;
+let hostTimeReport = null;
+let hostTimeChecked = -Infinity;
+let hostTimeLoading = false;
+let hostTimeDirty = false;
+let hostTimeConfiguredTask = '';
+let hostStatus = null;
+let hostPowerPending = '';
+let hostPowerStarted = '';
+function tickHostClock() {
+  if (!clockSample) return;
+  const current = new Date(clockSample.time + performance.now() - clockSample.received);
+  try { el('host-clock').textContent = current.toLocaleString('fr-FR', {timeZone:clockSample.zone, day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+  catch { el('host-clock').textContent = current.toISOString(); }
+}
+function renderHostControls(s) {
+  hostStatus = s;
+  if (hostPowerPending && hostPowerStarted && hostPowerStarted !== s.started_at) { hostPowerPending = ''; hostTimeChecked = -Infinity; }
+  if (s.power) { hostPowerPending = s.power.action; hostPowerStarted = s.started_at; }
+  const disabled = !csrf || s.observation || !s.host.systemd || operationBusy(s);
+  for (const id of ['host-reboot','host-poweroff']) el(id).disabled = disabled;
+  const report = hostTimeReport;
+  for (const input of el('time-form').querySelectorAll('input,select,button')) input.disabled = disabled || !report || !!report.error;
+  el('time-sync').disabled ||= !report?.enabled;
+  if (activeTab === 'hote' && !hostTimeLoading && performance.now() - hostTimeChecked > 5000) refreshHostTime();
+  const task = (s.tasks || []).find(t => ['host-time-configure','host-time-sync'].includes(t.kind));
+  if (task) {
+    if (task.kind === 'host-time-configure' && task.status === 'succeeded' && hostTimeConfiguredTask !== task.id) { hostTimeConfiguredTask = task.id; hostTimeDirty = false; hostTimeChecked = -Infinity; }
+    el('time-message').textContent = task.status === 'failed' ? '' : task.step;
+    if (task.status === 'failed') { el('time-error').textContent = task.error; el('time-error').hidden = false; }
+  }
+  if (s.power) el('power-message').textContent = s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…';
+}
+async function refreshHostTime() {
+  hostTimeLoading = true; hostTimeChecked = performance.now();
+  try {
+    const r = await request('/api/v1/host/time' + (el('time-zone').options.length <= 1 ? '?zones=1' : ''));
+    hostTimeReport = r;
+    clockSample = {time:Date.parse(r.current_time),received:performance.now(),zone:r.timezone || 'UTC'};
+    tickHostClock();
+    pill('time-state', r.synchronized ? 'Synchronisée' : r.enabled ? 'En attente NTP' : 'NTP arrêté', r.synchronized ? '' : 'warn');
+    el('time-detail').textContent = [r.timezone, r.service?.replace('.service',''), r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · ');
+    el('time-error').textContent = r.error || ''; el('time-error').hidden = !r.error;
+    if (!hostTimeDirty) {
+      if (r.timezones?.length) {
+        const zones = [...new Set(['UTC',...r.timezones,r.timezone].filter(Boolean))];
+        el('time-zone').replaceChildren(...zones.map(z => { const o = document.createElement('option'); o.value = z; o.textContent = z; return o; }));
+      }
+      el('time-zone').value = r.timezone || '';
+      el('time-servers').value = (r.servers || []).join(', ');
+      el('time-servers').placeholder = r.service === 'systemd-timesyncd.service' ? 'Vide : serveurs par défaut du système' : '0.fr.pool.ntp.org, 192.168.1.1';
+    }
+  } catch (error) {
+    hostTimeReport = null; clockSample = null; el('host-clock').textContent = 'Heure indisponible';
+    el('time-error').textContent = error.message; el('time-error').hidden = false;
+  } finally { hostTimeLoading = false; if (hostStatus) renderHostControls(hostStatus); }
+}
+for (const id of ['time-servers','time-zone']) el(id).addEventListener('input', () => { hostTimeDirty = true; });
+el('time-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const servers = el('time-servers').value.split(/[,;\s]+/).filter(Boolean);
+  await runAction('/api/v1/host/time', {timezone:el('time-zone').value,servers}, 'time-error');
+  hostTimeChecked = -Infinity;
+});
+el('time-sync').addEventListener('click', () => { hostTimeChecked = -Infinity; return runAction('/api/v1/host/time/sync', {}, 'time-error'); });
+for (const action of ['reboot','poweroff']) el('host-'+action).addEventListener('click', async () => {
+  const message = action === 'reboot' ? 'Redémarrer la machine et interrompre tous ses services, dont Jeedom et Mosquitto ?' : 'Arrêter la machine et tous ses services, dont Jeedom et Mosquitto ? Il faudra la rallumer pour retrouver Jeego.';
+  if (!window.confirm(message)) return;
+  await runAction('/api/v1/host/power', {action,confirm:true}, 'power-error');
+});
+setInterval(tickHostClock,1000);

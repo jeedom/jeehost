@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.7.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.8.0`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -40,10 +40,18 @@ et les vitesses de liaison disponibles, avec des champs Wi-Fi élargis.
 La 0.7 permet de télécharger les sauvegardes Jeedom locales existantes depuis
 l’accueil, même avec Jeedom arrêté, et affiche la version du Core installé
 distinctement de l’image Docker. Voir le [guide sauvegardes et Core](docs/backups-0.7.md).
+La 0.8 ajoute dans **Hôte** l’arrêt et le redémarrage confirmés de la machine,
+l’heure courante dans le fuseau de l’hôte, le choix du fuseau et des serveurs NTP
+(noms DNS ou IP), et une synchronisation manuelle avec résultat dans l’historique.
+Les services existants systemd-timesyncd, chrony, ntp et ntpsec sont détectés ;
+Jeego n’installe ni ne remplace automatiquement le service NTP.
+Avec timesyncd, une liste vide rétablit la configuration du système ; les autres
+services nécessitent au moins un serveur. Les sources additionnelles configurées
+par DHCP ou par des fichiers inclus restent gérées par le service NTP.
 Voir les [guides de maintenance 0.4](docs/maintenance-0.4.md) et de
 [supervision 0.3](docs/supervision-0.3.md).
 
-## API pour Jeedom (développement)
+## API pour Jeedom
 
 L'API machine versionnée écoute sur `127.0.0.1:82`, séparément de l'interface.
 Une clé propre à l'installation est générée à la création du conteneur et
@@ -75,7 +83,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.7.0 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.8.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la

@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const actions=[],errors=[];
+let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'];
+let now=Date.parse('2026-10-22T12:30:00Z');
+const server=createServer(async(req,res)=>{
+ const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
+ if(req.url==='/api/v1/session'){json({csrf_token:'test'});return;}
+ if(req.url==='/api/v1/tasks'){json(tasks);return;}
+ if(req.url==='/api/v1/backups'){json({backups:[]});return;}
+ if(req.url==='/api/v1/status'){
+  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
+ }
+ if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){
+  json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:'systemd-timesyncd.service',servers,enabled:true,synchronized:true,server:servers[0],error:timeError});return;
+ }
+ if(req.method==='POST'&&req.url.startsWith('/api/v1/host/')){
+  assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
+  if(req.url==='/api/v1/host/time'){zone=body.timezone;servers=body.servers;tasks=[{id:'saved',kind:'host-time-configure',status:'succeeded',step:'Configuration enregistrée',logs:[],started_at:new Date().toISOString()}];}
+  if(req.url==='/api/v1/host/time/sync'){tasks=[{id:'sync',kind:'host-time-sync',status:'failed',step:'Attente',error:'Serveur NTP inaccessible',logs:[],started_at:new Date().toISOString()}];}
+  if(req.url==='/api/v1/host/power'){assert.equal(body.confirm,true);power={action:body.action,expires_at:new Date(Date.now()+120000).toISOString()};}
+  json({id:'host-task'},202);return;
+ }
+ const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ if(!files[req.url]){res.writeHead(404);res.end();return;}
+ res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
+ await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
+ assert.match(await page.textContent('#host-clock'),/14:30:/,'host timezone, independent from browser');
+ assert.equal(await page.inputValue('#time-servers'),'0.fr.pool.ntp.org');
+ await page.fill('#time-servers','192.168.1.1, 2001:db8::1');
+ await page.waitForTimeout(5500);
+ assert.equal(await page.inputValue('#time-servers'),'192.168.1.1, 2001:db8::1','poll preserves unsaved input');
+ await page.selectOption('#time-zone','America/New_York');
+ await page.click('#time-save');
+ await page.waitForFunction(()=>document.getElementById('time-message').textContent==='Configuration enregistrée');
+ assert.deepEqual(actions[0],['/api/v1/host/time',{timezone:'America/New_York',servers:['192.168.1.1','2001:db8::1']}]);
+ await page.waitForFunction(()=>document.getElementById('host-clock').textContent.includes('08:30:'));
+ await page.click('#time-sync');
+ await page.waitForFunction(()=>document.getElementById('time-error').textContent==='Serveur NTP inaccessible');
+ assert.equal(await page.isVisible('#time-error'),true);
+ await page.screenshot({path:'/tmp/jeego-ui/host-time-desktop.png',fullPage:true});
+ await page.setViewportSize({width:375,height:900});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'host fits mobile');
+ await page.screenshot({path:'/tmp/jeego-ui/host-time-mobile.png',fullPage:true});
+ page.once('dialog',d=>d.dismiss());await page.click('#host-reboot');assert.equal(actions.length,2,'cancelled confirmation sends nothing');
+ page.once('dialog',d=>d.accept());await page.click('#host-reboot');
+ await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Redémarrage de l’hôte programmé'));
+ assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'reboot',confirm:true}]);
+ assert.equal(await page.isDisabled('#time-save'),true,'pending reboot blocks time configuration');
+ power=null;await page.waitForFunction(()=>!document.getElementById('host-reboot').disabled);
+ observation=true;await page.waitForFunction(()=>document.getElementById('host-reboot').disabled);
+ assert.equal(await page.isDisabled('#host-poweroff'),true);assert.equal(await page.isDisabled('#time-sync'),true);
+ observation=false;await page.waitForFunction(()=>!document.getElementById('host-poweroff').disabled);
+ page.once('dialog',d=>d.accept());await page.click('#host-poweroff');
+ await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Arrêt de l’hôte programmé'));
+ assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'poweroff',confirm:true}]);
+ assert.deepEqual(errors,[]);console.log('Host web: host clock/timezone, NTP edits, polling, sync failure, power confirmations, pending reboot, observation and mobile layout passed.');
+}finally{await browser.close();await new Promise(r=>server.close(r));}

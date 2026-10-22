@@ -35,7 +35,8 @@ notamment pour Debian 11 et arm64.
 | 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | Implémenté — tests code/web, qualification matérielle à compléter |
 | 6 | `0.6.0` | IP fixe/DHCP, Wi-Fi de l’hôte, qualification et stabilisation. | `0.5.0`. | Implémenté — qualification réelle réseau et Wi-Fi à compléter |
 | 7 | `0.7.0` | Récupération des sauvegardes Jeedom existantes et affichage de la version du Core. | `0.6.0`. | Implémenté — tests fichiers/HTTP/web, qualification matérielle à compléter |
-| 8 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.7.0` et recette bêta complète. | À faire |
+| 8 | `0.8.0` | Commandes d’arrêt/redémarrage et gestion NTP/fuseau dans Hôte ; services et API locale Jeedom. | `0.7.0`. | Implémenté — tests Go et web, qualification matérielle à compléter |
+| 9 | `1.0.0-rc.N` | Candidat stable et validation finale. | `0.8.0` et recette bêta complète. | À faire |
 | 9 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
 
 Sur demande du 22 octobre, le socle de l'API locale pour Jeedom est anticipé :
