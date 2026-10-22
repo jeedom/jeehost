@@ -1,1 +1,46 @@
-# jeego
+# Jeego
+
+Jeego est un projet de gestionnaire d'installation et de supervision de Jeedom
+sous Docker, écrit en Go pour les machines Debian dédiées à Jeedom.
+
+L'objectif est de copier un binaire, puis de lancer l'une de ces commandes :
+
+```bash
+sudo ./jeego install service
+sudo ./jeego install full
+```
+
+La première installe et démarre Jeego comme service système. La seconde prépare
+aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
+L'interface web est prévue sur le port **81**, configurable.
+
+**État du dépôt : spécifications initiales.** Les commandes et fonctionnalités
+décrites sont à développer ; aucun exécutable n'est encore fourni par ce dépôt.
+
+## Documentation
+
+- [Cahier des charges](docs/cahier-des-charges.md) : périmètre, comportements,
+  architecture et critères de recette de la V1.
+- [Planning des versions](docs/planning-versions.md) : livraisons de `0.1.0`
+  à `1.0.0`, dépendances entre étapes et évolutions prévues ensuite.
+
+## Périmètre de la V1
+
+- Debian **11, 12 et 13**, architectures **amd64 et arm64**.
+- Service systemd autonome et interface disponible même sans Docker.
+- Installation de Docker et déploiement d'une instance Jeedom avec accès réseau
+  host, accès matériel privilégié et persistance HTML/SQL.
+- Supervision, démarrage et récupération selon le mode choisi.
+- Vérification des mises à jour d'image par digest SHA-256 et remplacement contrôlé
+  du conteneur en conservant les données.
+- Mise à jour des paquets de l'hôte par une action distincte.
+- Réinitialisation permettant de retrouver un Jeedom vierge avec l'image déployée.
+
+Les mises à jour du Core et la gestion des dépendances des plugins sont hors
+périmètre. Windows et macOS sont exclus du projet. L'authentification et l'API
+destinée à Jeedom sont prévues après la V1 ; la première version est destinée à
+un réseau local maîtrisé, sans exposition Internet.
+
+Le support de Debian 11 demande une validation particulière de la version Docker
+et ne prolonge pas le support de sécurité de cette distribution. Voir le
+[cahier des charges](docs/cahier-des-charges.md#3-plateformes-et-prerequis).

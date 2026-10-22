@@ -1,0 +1,208 @@
+# Jeego — Planning des versions
+
+Version du document : **1.0** — 22 octobre 2026.
+
+Le [cahier des charges](cahier-des-charges.md) définit le périmètre fonctionnel.
+Ce planning organise sa réalisation en versions successives et testables.
+Toutes les versions ci-dessous sont **à développer** ; aucun tag ni aucune
+release ne sont créés par ce document.
+
+## 1. Ordre de livraison
+
+Le calendrier est exprimé en jalons de livraison. Les dates seront renseignées
+à partir du démarrage effectif du développement et des résultats de qualification,
+notamment pour Debian 11 et arm64.
+
+| Ordre | Version | Objectif principal | Dépendance | Statut |
+| --- | --- | --- | --- | --- |
+| 1 | `0.1.0` | Binaire, service, configuration et interface autonome. | Aucune. | À faire |
+| 2 | `0.2.0` | Installation Docker et premier Jeedom avec `install full`. | `0.1.0` et image disponible pour les plateformes ciblées. | À faire |
+| 3 | `0.3.0` | Supervision, modes et récupération après panne. | `0.2.0`. | À faire |
+| 4 | `0.4.0` | Mises à jour de l'image et des paquets de l'hôte. | `0.3.0`. | À faire |
+| 5 | `0.5.0` | Reset Jeedom, protections et reprise après interruption. | `0.4.0`. | À faire |
+| 6 | `0.6.0-beta.N` | Qualification complète et corrections de stabilisation. | `0.5.0`. | À faire |
+| 7 | `1.0.0-rc.N` | Candidat stable et validation finale. | Recette bêta complète. | À faire |
+| 8 | `1.0.0` | Première version stable du périmètre défini. | Candidat validé. | À faire |
+
+L'API destinée à Jeedom et l'authentification restent postérieures à la V1.
+La V1 stable conserve donc le cadre d'usage local maîtrisé et sans exposition
+Internet défini dans le cahier des charges.
+
+## 2. Contenu et validation par jalon
+
+### 0.1.0 — Socle Go et gestionnaire autonome
+
+**Livrables**
+
+- Structure du projet Go et séparation service/CLI/HTTP/configuration/tâches.
+- Binaires Linux amd64 et arm64, interface web embarquée, aide et version.
+- Commandes `jeego install service` et `jeego run`.
+- Installation dans les chemins fixes, configuration persistante et journaux.
+- Service systemd, démarrage au boot, relance et watchdog.
+- Page d'état sur le port 81 configurable, disponible sans Docker.
+- Socle de tâches durables et de verrouillage commun à la CLI et au web.
+- Structure HTTP préparée pour une API interne versionnée et une future sécurité.
+
+**Validation de sortie**
+
+Le service démarre après reboot, revient après crash et détecte un blocage.
+La page reste disponible sans Docker. Déplacer la copie initiale du binaire
+ne casse pas le service. Un conflit de port est diagnostiqué et la configuration
+est enregistrée sans corruption. Contrôles initiaux sur chaque Debian cible.
+
+Exigences principales : `PLAT-01`, `INST-01`, `WEB-01`, socle `JOB-01`, `API-01`
+et `SEC-01`. Recette principale : `REC-02`, `REC-05`, partie de `REC-18`.
+
+### 0.2.0 — Installation complète et déploiement
+
+**Livrables**
+
+- Détection des prérequis et du moteur Docker existant.
+- Procédure d'installation Docker adaptée à Debian 11, 12 et 13.
+- Choix documenté des versions Docker validées et de la référence d'image officielle.
+- Vérification des manifestes amd64/arm64 de l'image avant installation.
+- Commande `jeego install full` et parcours équivalent dans l'interface.
+- Volumes HTML/SQL, identité des ressources et refus d'adopter une ressource étrangère.
+- Réseau host, privilèges, accès USB, fuseau, arrêt propre et logs bornés.
+- Démarrage de Jeedom, attente de la santé et conservation du digest déployé.
+- Reprise d'installation après interruption et réexécution sans doublons.
+
+**Validation de sortie**
+
+Un hôte vierge aboutit à un Jeedom sain. Une réexécution conserve ses données.
+Un Docker existant compatible est réutilisé ; un moteur incompatible est signalé.
+Le déploiement et les accès matériels sont vérifiés avec l'image retenue.
+La voie de compatibilité Debian 11 et ses limites sont consignées.
+
+Exigences principales : `INST-02`, `INST-03`, `DOCK-01`, `DATA-01`, `JOB-01`.
+Recette principale : `REC-01`, `REC-03`, `REC-04`, `REC-06`, `REC-09`.
+
+### 0.3.0 — Supervision et exploitation quotidienne
+
+**Livrables**
+
+- États détaillés du moteur, du conteneur et de la santé Jeedom.
+- Modes auto, manuel et maintenance, enregistrés sur disque.
+- Démarrage, arrêt, redémarrage et état souhaité cohérents dans la CLI et le web.
+- Coordination des politiques Docker avec le mode choisi.
+- Période de grâce, confirmation de panne, espacement et limitation des tentatives.
+- Diagnostics consultables et action de nouvelle tentative.
+- Temporisations et seuils documentés à partir des mesures de démarrage.
+
+**Validation de sortie**
+
+Une panne confirmée est récupérée en auto. Un Jeedom volontairement arrêté,
+en manuel ou en maintenance reste dans cet état après reboot. Un démarrage lent,
+un échec HTTP isolé ou une perte temporaire du moteur ne créent pas de boucle
+agressive. Jeego reste accessible pendant ces incidents.
+
+Exigence principale : `SUP-01`. Recette principale : `REC-06`, `REC-07`, `REC-08`.
+
+### 0.4.0 — Maintenance de l'environnement système
+
+**Livrables**
+
+- Recherche de mise à jour par digest distant adapté à la plateforme.
+- Affichage distinct « à jour », « mise à jour disponible » et « contrôle impossible ».
+- Téléchargement préalable, digest épinglé, arrêt propre et recréation contrôlée.
+- Recréation forcée avec le même digest et réutilisation des volumes existants.
+- Suivi de tâche, historique et diagnostics en cas d'échec.
+- Rappel de sauvegarde et limites du retour arrière SQL clairement documentées.
+- Mise à jour séparée des paquets de l'hôte, gestion des verrous et besoin de reboot.
+
+**Validation de sortie**
+
+La détection fonctionne pour une image multiarchitecture et n'est pas confondue
+avec le cache local. Un téléchargement raté laisse l'instance active. Une recréation
+conserve HTML, SQL et configuration sans lancer la mise à jour du Core ni gérer
+les dépendances des plugins. Un échec après démarrage de la nouvelle image ne
+déclenche pas de downgrade automatique de MariaDB. Les mises à jour de l'hôte
+restent dans la distribution courante.
+
+Exigences principales : `IMG-01`, `IMG-02`, `HOST-01`, `DATA-01`, `JOB-01`.
+Recette principale : `REC-10`, `REC-11`, `REC-12`, `REC-17`.
+
+### 0.5.0 — Réinitialisation et reprise des opérations
+
+**Livrables**
+
+- Bouton Réinitialiser Jeedom et commande `jeego reset`.
+- Présentation des pertes et confirmation explicite avant suppression.
+- Contrôle de l'image locale et du digest actif avant destruction des volumes.
+- Réinitialisation des seules ressources reconnues, nouvelle installation avec même digest.
+- Conservation du gestionnaire, de Docker, de la configuration et du mode précédent.
+- Reprise d'un reset confirmé après interruption.
+- Validation renforcée des verrous et des reprises pour l'ensemble des mutations.
+
+**Validation de sortie**
+
+Le reset crée un Jeedom vierge, sans changer d'image, et fonctionne hors ligne
+si l'image est disponible. Les données étrangères ou partagées sont préservées.
+Fermer le navigateur n'interrompt pas la tâche. Après crash ou reboot, aucune
+ressource n'est supprimée sans intention confirmée enregistrée, et aucun couple
+de conteneurs n'écrit simultanément dans le même stockage MariaDB.
+
+Exigences principales : `RESET-01`, `JOB-01`, `DATA-01`.
+Recette principale : `REC-13`, `REC-14`, `REC-15`, `REC-16`.
+
+### 0.6.0-beta.N — Qualification et stabilisation
+
+**Livrables**
+
+- Matrice de recette remplie sur Debian 11/12/13 et amd64/arm64.
+- Versions Docker, référence d'image et matériels réellement testés consignés.
+- Scénarios panne réseau, registre indisponible, disque plein, APT occupé,
+  port occupé, configuration invalide et interruptions d'opérations.
+- Vérifications des protections de requêtes web et de l'absence de fuite de secrets.
+- Vérifications de l'interface sur ordinateur et mobile.
+- Documentation d'installation, d'exploitation, de maintenance et de reset.
+- Distribution des binaires de test avec sommes de contrôle.
+
+**Validation de sortie**
+
+Tous les critères de recette applicables passent. Chaque limite matérielle ou
+restriction de plateforme est documentée ; aucune combinaison non testée n'est
+présentée comme qualifiée. Aucun défaut bloquant connu de perte de données,
+reprise, supervision ou suppression de ressources étrangères ne reste ouvert.
+
+Recette : `REC-01` à `REC-18`, dans le périmètre du cahier des charges.
+
+### 1.0.0-rc.N puis 1.0.0 — Première stable
+
+- Geler le périmètre fonctionnel et corriger les anomalies de la bêta.
+- Valider un candidat sur une installation complète et sur une mise à niveau
+  depuis la dernière bêta, avec configuration et données conservées.
+- Publier les notes de version, les binaires et leurs sommes de contrôle.
+- Documenter les versions qualifiées et les limites connues, notamment Debian 11,
+  l'absence d'authentification et le périmètre des mises à jour.
+
+La stable `1.0.0` est publiée après validation du candidat. Elle n'ajoute pas de
+mise à jour du Core, de gestion des dépendances de plugins ou de nouveau système
+d'exploitation au périmètre.
+
+## 3. Évolutions après la V1
+
+| Cible indicative | Évolution | Condition |
+| --- | --- | --- |
+| `1.0.x` | Corrections, robustesse et compatibilité dans la matrice annoncée. | Préserver données, configuration et contrats existants. |
+| `1.1.0` | Couche de sécurité : initialisation de l'accès, authentification, sessions et protection des opérations sensibles. | Concevoir l'accès web et les futurs droits API ; qualifier avant tout élargissement d'exposition. |
+| `1.2.0` | API documentée pour Jeedom : informations hôte/Docker/instance, santé, image et progression des tâches. | S'appuyer sur l'authentification et préciser les droits d'accès. |
+| À planifier | Mise à jour du binaire Jeego et outils de diagnostic supplémentaires. | Définir le besoin après retour d'exploitation de la V1. |
+
+Les mises à jour du Core et la gestion des dépendances de plugins restent
+hors périmètre. Windows et macOS restent exclus. Toute extension nécessite une
+décision explicite et une mise à jour du cahier des charges.
+
+## 4. Règles de livraison
+
+- Chaque jalon doit être utilisable et vérifiable sur son périmètre ; les versions
+  `0.x` restent des versions de développement.
+- Une fonctionnalité n'est terminée que si son comportement d'échec et son impact
+  sur les données sont vérifiés, en plus du cas nominal.
+- Les changements d'état sur disque doivent préserver les configurations des
+  versions précédentes ou fournir une migration documentée et testée.
+- Une version ne peut pas élargir discrètement le périmètre : aucune mise à jour
+  du Core, intervention sur les dépendances de plugins ou migration majeure de l'hôte.
+- Les dates et l'état des jalons sont mis à jour à mesure des livraisons effectives.
+- Le développement de chaque version, la création de tags et la publication de
+  binaires constituent des travaux distincts de cette rédaction documentaire.
