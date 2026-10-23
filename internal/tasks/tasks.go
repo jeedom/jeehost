@@ -31,10 +31,12 @@ type Task struct {
 }
 
 type Manager struct {
-	Dir      string
-	LockPath string
-	OnStep   func(string)
-	wg       sync.WaitGroup
+	Dir       string
+	LockPath  string
+	OnStep    func(string)
+	wg        sync.WaitGroup
+	historyMu sync.Mutex
+	history   map[string]historyEntry
 }
 
 type Progress struct {
@@ -57,21 +59,36 @@ func valid(t Task) bool {
 
 // List reports corrupt records rather than replacing them with empty state.
 func (m *Manager) List() ([]Task, error) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
 	entries, err := os.ReadDir(m.Dir)
+	if err != nil {
+		m.history = nil
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return []Task{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	result := []Task{}
+	result := make([]Task, 0, len(entries))
+	cache := make(map[string]historyEntry, min(len(entries), HistoryMaxCount))
+	var cachedBytes int64
 	var problems []error
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
+		path := filepath.Join(m.Dir, e.Name())
+		info, statErr := e.Info()
+		cached, found := m.history[path]
 		var t Task
-		err := atomicfile.ReadJSON(filepath.Join(m.Dir, e.Name()), &t)
+		var err error
+		if statErr == nil && found && sameHistoryFile(info, cached.info) {
+			t = cached.task
+		} else {
+			err = atomicfile.ReadJSON(path, &t)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue // Retention may remove a completed task during a status read.
 		}
@@ -79,8 +96,13 @@ func (m *Manager) List() ([]Task, error) {
 			problems = append(problems, fmt.Errorf("historique invalide : %s", e.Name()))
 			continue
 		}
-		result = append(result, t)
+		if statErr == nil && info.Mode().IsRegular() && len(cache) < HistoryMaxCount && cachedBytes+info.Size() <= HistoryMaxBytes {
+			cache[path] = historyEntry{info: info, task: t}
+			cachedBytes += info.Size()
+		}
+		result = append(result, cloneTask(t))
 	}
+	m.history = cache
 	sort.Slice(result, func(i, j int) bool { return result[i].StartedAt.After(result[j].StartedAt) })
 	return result, errors.Join(problems...)
 }

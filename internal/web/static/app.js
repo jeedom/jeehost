@@ -72,7 +72,10 @@ const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', 
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
-const date = value => new Date(value).toLocaleString('fr-FR');
+const dateFormatter = new Intl.DateTimeFormat('fr-FR', {year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});
+const logTimeFormatter = new Intl.DateTimeFormat('fr-FR', {hour:'numeric',minute:'numeric',second:'numeric'});
+const numberFormatters = [0,1,2].map(digits => new Intl.NumberFormat('fr-FR', {maximumFractionDigits:digits}));
+const date = value => { const time = new Date(value); return Number.isNaN(time.getTime()) ? 'Invalid Date' : dateFormatter.format(time); };
 function pill(id, text, level = '') { setText(el(id), text); el(id).className = 'pill ' + level; }
 async function request(path, options) {
   const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
@@ -157,7 +160,7 @@ function renderInstallation(s) {
   renderResources(i, ready);
 }
 
-const number = (value, digits = 1) => value.toLocaleString('fr-FR', {maximumFractionDigits:digits});
+const number = (value, digits = 1) => numberFormatters[digits].format(value);
 function memorySize(bytes) {
   return bytes >= 1024 ** 3 ? number(bytes / 1024 ** 3, 2) + ' Gio' : number(bytes / 1024 ** 2) + ' Mio';
 }
@@ -236,10 +239,11 @@ function renderTasks(tasks) {
   setChildren(container, rows);
 }
 async function refresh() {
-  if (refreshing || !window.JeegoAuth.authenticated) return;
+  if (refreshing || document.hidden || !window.JeegoAuth.authenticated) return;
   refreshing = true;
   try {
     const s = await request('/api/v1/status');
+    if (document.hidden || !window.JeegoAuth.authenticated) return;
     if (loadedVersion && loadedVersion !== s.version) { window.location.reload(); return; }
     loadedVersion = s.version;
     el('error').hidden = true;
@@ -527,7 +531,7 @@ async function refreshLogs() {
     logsLoaded = true;
     el('logs-truncated').hidden = !data.truncated;
     el('logs-error').hidden = true;
-    setText(el('logs-updated'), 'Dernière lecture : ' + new Date().toLocaleTimeString('fr-FR'));
+    setText(el('logs-updated'), 'Dernière lecture : ' + logTimeFormatter.format(new Date()));
   } catch (error) {
     if (generation !== logsGeneration) return;
     setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : error.message);
@@ -843,12 +847,23 @@ el('password-copy').addEventListener('click', async () => {
   } catch { setText(el('password-copy'), 'Sélectionné : copiez le texte'); }
 });
 selectTab(window.location.hash.slice(1));
+let statusTimer, viewTimer;
+function updatePolling() {
+  clearInterval(statusTimer); clearInterval(viewTimer);
+  if (document.hidden || !window.JeegoAuth.authenticated) return;
+  refresh();
+  statusTimer = setInterval(refresh, 2500);
+  viewTimer = setInterval(() => {
+    if (activeTab === 'hote') tickHostClock();
+    if (activeTab === 'reseau') renderNetworkPending();
+  }, 1000);
+}
+document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
- if (event.detail) { csrf=window.JeegoAuth.csrf;await refresh();logsTabChanged(); }
- else { csrf='';stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ if (event.detail) { csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged(); }
+ else { csrf='';updatePolling();stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
-window.JeegoAuth.ready.then(async authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;await refresh();logsTabChanged();} });
-setInterval(refresh, 2500);
+window.JeegoAuth.ready.then(authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged();} });
 
 function renderReset(s) {
   resetState = s.installation?.state || null;
@@ -1006,7 +1021,6 @@ el('wifi-form').addEventListener('submit', event => {
   el('wifi-password').value = '';
   networkPost('/api/v1/network/apply',body);
 });
-setInterval(renderNetworkPending,1000);
 
 function linkSpeed(value) {
   if (!Number.isFinite(value) || value <= 0) return '';
@@ -1200,10 +1214,17 @@ let hostTimeConfiguredTask = '';
 let hostStatus = null;
 let hostPowerPending = '';
 let hostPowerStarted = '';
+let hostClockZone, hostClockFormatter;
 function tickHostClock() {
-  if (!clockSample) return;
+  if (!clockSample || document.hidden || activeTab !== 'hote') return;
   const current = new Date(clockSample.time + performance.now() - clockSample.received);
-  try { setText(el('host-clock'), current.toLocaleString('fr-FR', {timeZone:clockSample.zone, day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})); }
+  try {
+    if (hostClockZone !== clockSample.zone) {
+      hostClockFormatter = new Intl.DateTimeFormat('fr-FR', {timeZone:clockSample.zone,day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      hostClockZone = clockSample.zone;
+    }
+    setText(el('host-clock'), hostClockFormatter.format(current));
+  }
   catch { setText(el('host-clock'), current.toISOString()); }
 }
 function renderHostControls(s) {
@@ -1282,7 +1303,6 @@ for (const action of ['reboot','poweroff']) el('host-'+action).addEventListener(
   if (!window.confirm(message)) return;
   await runAction('/api/v1/host/power', {action,confirm:true}, 'power-error');
 });
-setInterval(tickHostClock,1000);
 
 function renderStorage(s) {
   storageStatus = s;

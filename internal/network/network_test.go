@@ -53,7 +53,7 @@ func (f *nmFake) run(_ context.Context, name string, args ...string) (string, er
 		}
 		return "", nil
 	case strings.Contains(s, "GENERAL.STATE"):
-		return "100 (connected)", nil
+		return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:" + oldUUID + "\nIP4.GATEWAY:192.168.1.1", nil
 	case strings.Contains(s, "GENERAL.CON-UUID"):
 		return oldUUID, nil
 	case strings.Contains(s, "GENERAL.DEVICES"):
@@ -430,7 +430,7 @@ func TestWiFiWithoutHardwareModelAndSharedRadio(t *testing.T) {
 	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		s := strings.Join(args, " ")
 		if strings.Contains(s, "GENERAL.CON-UUID") && strings.Contains(s, "wlan") {
-			return "--", nil
+			return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:--", nil
 		}
 		if strings.Contains(s, "IN-USE,SSID,SIGNAL,SECURITY") {
 			return "*:Maison:82:WPA2", nil

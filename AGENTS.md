@@ -142,6 +142,10 @@ différées sont remplacées par la dernière valeur, puis appliquées à la
 désélection ; le polling et l’état des contrôles restent actifs.
 `setText` court-circuite aussi les contrôles de sélection pour un texte inchangé
 et annule alors une éventuelle ancienne valeur différée.
+Les minuteries de rafraîchissement s'arrêtent lorsque la page est masquée ou la
+session fermée, et un retour à la page déclenche un relevé immédiat. La supervision
+serveur reste indépendante. Les formateurs `Intl` sont réutilisés ; l'horloge et
+le décompte réseau ne sont actualisés chaque seconde que dans leur onglet actif.
 
 L’observation applicative appelle `ObserveServiceCatalog` pour partager un seul
 chargement entre catalogue et états des services. Ne pas mémoriser les descriptions
@@ -200,7 +204,7 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/host/time_linux.go` | Validation des noms/IP NTP et fuseaux, repli sur les fichiers système si timedatectl ne fournit pas le fuseau, détection timesyncd/chrony/ntpsec/ntp, configuration et confirmation d’une nouvelle synchronisation. |
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
-| `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; scan Wi-Fi et vérification de la cible. |
+| `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; lecture NM groupée état/profil/DNS/passerelle, scan Wi-Fi et vérification de la cible. |
 | `internal/network/adapters.go` | Application et restauration spécifiques à NetworkManager, systemd-networkd et ifupdown. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
 | `internal/network/link.go` | Connexions actives, informations de liaison, signal et débits Ethernet/Wi-Fi disponibles. |
@@ -213,6 +217,7 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | Fichier de code | Rôle |
 | --- | --- |
 | `internal/tasks/tasks.go` | Cycle de vie persistant des tâches, progression, historique, reprise des tâches interrompues et verrou commun des mutations. |
+| `internal/tasks/history_linux.go` | Cache de décodage de l'historique, borné à 500 entrées/10 Mio ; vérification inode/taille/mtime/ctime à chaque lecture, copies indépendantes des résultats, sans cache des erreurs. |
 | `internal/tasks/retention.go` | Purge des tâches terminées sous le verrou commun : 30 jours, 500 opérations et 10 Mio ; déclenchée au démarrage, après exécution et chaque heure par `internal/app`. |
 | `internal/tasks/power.go` | Demande d’arrêt/redémarrage et blocage temporaire des nouvelles opérations pendant son exécution programmée. |
 | `internal/lock/lock_linux.go` | Verrous `flock` partagés entre CLI, web et autres processus ; modes exclusif et lecture partagée. |
@@ -326,7 +331,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
-| `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique et mobile. |
+| `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique, mobile, formateurs réutilisés et pause/reprise selon la visibilité. |
 
 Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.
 Ils nécessitent Node, Playwright et un navigateur Chromium ; fournir
