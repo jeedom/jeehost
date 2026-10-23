@@ -1,10 +1,14 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"github.com/jeedom/jeego/internal/logs"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +40,48 @@ func TestLogsDecodeStreamsAndRejectTruncation(t *testing.T) {
 		if !broken && (err != nil || logs != "broker started\nwarning\n") {
 			t.Fatal(logs, err)
 		}
+	}
+}
+
+// The decoder must bound actual bytes, rather than trusting tail=300 or a
+// potentially hostile frame length. A multi-gigabyte log entry stays bounded.
+func TestLogSnapshotsBoundWireBytesAndOversizedFrames(t *testing.T) {
+	for _, tty := range []bool{false, true} {
+		payload := strings.NewReader(strings.Repeat("x", 8*logs.MaxBytes))
+		var body io.Reader = payload
+		if !tty {
+			var header [8]byte
+			header[0] = 1
+			binary.BigEndian.PutUint32(header[4:], ^uint32(0))
+			body = io.MultiReader(bytes.NewReader(header[:]), payload)
+		}
+		snapshot, err := decodeLogs(body, tty)
+		if err != nil || !snapshot.Truncated || len(snapshot.Logs) > logs.MaxBytes {
+			t.Fatal(len(snapshot.Logs), snapshot.Truncated, err)
+		}
+		if payload.Len() < 4*logs.MaxBytes {
+			t.Fatal("read past wire budget")
+		}
+	}
+}
+
+func TestLogSnapshotRequestsTailAndCancellation(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("tail") != "300" || q.Get("follow") != "" || q.Get("timestamps") != "true" {
+			t.Error("unbounded request", q)
+		}
+		w.Write([]byte("tty output\n"))
+	}))
+	defer s.Close()
+	c := &Client{Base: s.URL, API: "/v1.47", HTTP: s.Client()}
+	out, err := c.LogSnapshot(context.Background(), "jeedom", true)
+	if err != nil || out.Logs != "tty output\n" || out.Truncated {
+		t.Fatal(out, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err = c.LogSnapshot(ctx, "jeedom", true); err == nil {
+		t.Fatal("cancellation ignored")
 	}
 }

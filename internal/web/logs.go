@@ -1,0 +1,42 @@
+package web
+
+import (
+	"net/http"
+
+	"github.com/jeedom/jeego/internal/logs"
+)
+
+func (a *API) logs(w http.ResponseWriter, r *http.Request) {
+	// Bound concurrent readers across tabs/clients without delaying /status or
+	// the watchdog. A reader never becomes a persistent server-side stream.
+	select {
+	case a.logReaders <- struct{}{}:
+		defer func() { <-a.logReaders }()
+	default:
+		fail(w, 429, "trop de lectures simultanées ; réessayez dans un instant")
+		return
+	}
+	var result logs.Snapshot
+	var err error
+	switch source := r.URL.Query().Get("source"); source {
+	case "system", "kernel", "jeego", "docker":
+		if !a.hostAllowed(w, false) {
+			return
+		}
+		result, err = a.options.Host.Logs(r.Context(), source)
+	case "jeedom", "mosquitto":
+		if a.options.Installation == nil {
+			fail(w, 409, "journaux des conteneurs indisponibles")
+			return
+		}
+		result, err = a.options.Installation.LogSnapshot(r.Context(), source)
+	default:
+		fail(w, 400, "source de journaux inconnue")
+		return
+	}
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	reply(w, 200, result)
+}

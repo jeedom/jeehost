@@ -69,6 +69,13 @@ L’onglet **Hôte** permet également de modifier le hostname de la machine, av
 application immédiate et conservation après reboot. L’entrée locale dans
 `/etc/hosts` est mise à jour en conservant les autres adresses et alias.
 
+L’onglet **Logs** affiche le journal système, le noyau, Jeego, le moteur Docker
+et les conteneurs Jeedom/Mosquitto reconnus. Le suivi en direct actualise un
+extrait toutes les deux secondes (300 lignes et 256 Kio maximum). Remonter
+dans les journaux fige la lecture ; revenir en bas ou cliquer sur « Revenir au
+direct » la reprend. Le suivi peut aussi être mis en pause manuellement.
+Seul l’extrait courant est conservé ; les fichiers complets ne sont pas chargés.
+
 ## API pour Jeedom
 
 L'API machine versionnée écoute sur `127.0.0.1:82`, séparément de l'interface.

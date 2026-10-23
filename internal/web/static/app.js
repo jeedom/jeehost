@@ -9,6 +9,11 @@ let postingInstall = false;
 let postingAction = false;
 let updateBusy = false;
 let activeTab = 'accueil';
+let logsTimer = null;
+let logsRequest = null;
+let logsGeneration = 0;
+let logsFollow = true;
+let logsLoaded = false;
 let historyBusy = false;
 let resetState = null;
 let storageReport = null;
@@ -388,13 +393,115 @@ async function refreshHistory(status) {
     el('history-error').hidden = false;
   } finally { historyBusy = false; el('history-refresh').disabled = false; }
 }
+// Only one bounded snapshot is retained. Freeze the DOM AND polling while
+// reading older lines, so even pruning cannot move the user's reading position.
+function stopLogs() {
+  clearTimeout(logsTimer);
+  logsTimer = null;
+  logsGeneration++;
+  if (logsRequest) logsRequest.abort();
+  logsRequest = null;
+}
+function logsAtBottom() {
+  const view = el('logs-output');
+  return view.scrollHeight - view.clientHeight - view.scrollTop <= 4;
+}
+function renderLogsMode() {
+  const live = el('logs-live').checked;
+  el('logs-resume').hidden = logsFollow;
+  el('logs-mode').textContent = !logsFollow ? 'Lecture figée · revenez en bas pour reprendre le direct.' : live ? 'Direct · actualisation toutes les 2 secondes' : 'Actualisation automatique en pause';
+}
+function logsTabChanged() {
+  stopLogs();
+  el('logs-refresh').disabled = false;
+  if (activeTab === 'logs' && !document.hidden && (!logsLoaded || (logsFollow && el('logs-live').checked))) refreshLogs();
+}
+async function refreshLogs() {
+  if (activeTab !== 'logs' || document.hidden || logsRequest) return;
+  const generation = logsGeneration;
+  const source = el('logs-source').value;
+  const controller = new AbortController();
+  logsRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  el('logs-refresh').disabled = true;
+  try {
+    const data = await request('/api/v1/logs?source=' + encodeURIComponent(source), {signal:controller.signal});
+    if (generation !== logsGeneration || !logsFollow || source !== el('logs-source').value) return;
+    const text = String(data.logs || '').slice(-256 * 1024);
+    const view = el('logs-output');
+    // textContent treats journal messages as text, including HTML and escapes.
+    const display = text || 'Aucune entrée disponible pour cette source.';
+    if (view.textContent !== display) view.textContent = display;
+    view.scrollTop = view.scrollHeight;
+    logsLoaded = true;
+    el('logs-truncated').hidden = !data.truncated;
+    el('logs-error').hidden = true;
+    el('logs-updated').textContent = 'Dernière lecture : ' + new Date().toLocaleTimeString('fr-FR');
+  } catch (error) {
+    if (generation !== logsGeneration) return;
+    el('logs-error').textContent = controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : error.message;
+    el('logs-error').hidden = false;
+  } finally {
+    clearTimeout(timeout);
+    if (logsRequest === controller) logsRequest = null;
+    if (generation === logsGeneration) {
+      el('logs-refresh').disabled = false;
+      if (activeTab === 'logs' && !document.hidden && logsFollow && el('logs-live').checked) logsTimer = setTimeout(refreshLogs, 2000);
+    }
+  }
+}
+function resumeLogs() {
+  stopLogs();
+  logsFollow = true;
+  el('logs-output').scrollTop = el('logs-output').scrollHeight;
+  el('logs-refresh').disabled = false;
+  renderLogsMode();
+  refreshLogs();
+}
+el('logs-source').addEventListener('change', () => {
+  logsLoaded = false;
+  el('logs-output').textContent = 'Chargement…';
+  el('logs-truncated').hidden = true;
+  el('logs-error').hidden = true;
+  el('logs-updated').textContent = '';
+  resumeLogs();
+});
+el('logs-refresh').addEventListener('click', resumeLogs);
+el('logs-resume').addEventListener('click', () => { el('logs-live').checked = true; resumeLogs(); });
+el('logs-live').addEventListener('change', () => {
+  stopLogs();
+  el('logs-refresh').disabled = false;
+  renderLogsMode();
+  if (el('logs-live').checked && logsFollow) refreshLogs();
+});
+el('logs-output').addEventListener('scroll', () => {
+  if (activeTab !== 'logs' || document.hidden) return;
+  const follow = logsAtBottom();
+  if (follow === logsFollow) return;
+  logsFollow = follow;
+  stopLogs();
+  el('logs-refresh').disabled = false;
+  renderLogsMode();
+  if (follow && el('logs-live').checked) refreshLogs();
+});
+document.addEventListener('visibilitychange', logsTabChanged);
+renderLogsMode();
 const views = {
   accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
   hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
   services: ['Les services de votre box.', 'Installez et pilotez les services associés à Jeedom.'],
   reseau: ['Le réseau de votre box.', 'Adresse IP, serveurs DNS et connexion Wi-Fi.'],
+  logs: ['Les journaux de votre box.', 'Consultez le système et les conteneurs, avec un suivi en direct.'],
   historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
 };
+function revealActiveTab() {
+  const tab = el('tab-' + activeTab);
+  const nav = tab.parentElement;
+  const rect = tab.getBoundingClientRect(), parent = nav.getBoundingClientRect();
+  if (rect.left < parent.left) nav.scrollLeft -= parent.left - rect.left + 7;
+  else if (rect.right > parent.right) nav.scrollLeft += rect.right - parent.right + 7;
+}
+window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
@@ -407,7 +514,9 @@ function selectTab(name, focus = false) {
   el('view-title').textContent = views[activeTab][0];
   el('view-description').textContent = views[activeTab][1];
   document.title = 'Jeego · ' + el('tab-' + activeTab).textContent;
+  revealActiveTab();
   if (activeTab === 'historique') refreshHistory();
+  logsTabChanged();
 }
 for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener('click', () => { window.location.hash = tab.dataset.tab; });

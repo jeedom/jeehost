@@ -93,6 +93,7 @@ const server = createServer(async (req, res) => {
     json({},202); return;
   }
   if (req.url === '/api/v1/session') {json({csrf_token:'csrf-' + version}); return;}
+  if (req.url.startsWith('/api/v1/logs?')) { json({logs:'System ready',truncated:false}); return; }
   if (req.url === '/api/v1/tasks') {historyRequests++; json([...liveTasks(), ...historyRecords]); return;}
   if (req.url === '/api/v1/status') {
     const allTasks = [...liveTasks(), ...historyRecords];
@@ -118,7 +119,7 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   const waitFor = fn => page.waitForFunction(fn,undefined,{timeout:15000});
   await waitFor(() => !document.getElementById('update-check').disabled);
-  assert.equal(await page.locator('[role="tab"]').count(),5);
+  assert.equal(await page.locator('[role="tab"]').count(),6);
   assert.equal(await page.isVisible('#panel-accueil'),true);
   assert.equal(await page.isVisible('#panel-hote'),false);
   await page.locator('.jeedom-logo').evaluate(img => img.decode());
@@ -142,6 +143,8 @@ try {
   await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-reseau').hidden);
   await page.keyboard.press('ArrowRight');
+  await waitFor(() => !document.getElementById('panel-logs').hidden);
+  await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-historique').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
   assert.match(await page.textContent('#history-summary'),/2 opération/);
   assert.match(await page.textContent('#tasks'),/Ancien résultat conservé/,'history uses full task endpoint, not only the status snapshot');
@@ -159,6 +162,8 @@ try {
   historyRecords.splice(2);
   await page.reload();
   await waitFor(() => document.getElementById('tab-historique').getAttribute('aria-selected') === 'true');
+  await page.goBack();
+  await waitFor(() => document.getElementById('tab-logs').getAttribute('aria-selected') === 'true');
   await page.goBack();
   await waitFor(() => document.getElementById('tab-reseau').getAttribute('aria-selected') === 'true');
   await page.goBack();

@@ -62,6 +62,7 @@ type VolumeMount struct {
 type VolumeOptions struct{ NoCopy bool }
 
 type ContainerConfig struct {
+	Tty         bool `json:",omitempty"`
 	Image       string
 	User        string   `json:",omitempty"`
 	Cmd         []string `json:",omitempty"`

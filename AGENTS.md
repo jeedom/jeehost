@@ -67,7 +67,8 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
-| `internal/docker/logs.go` | Lecture bornée et décodage des journaux Docker. |
+| `internal/docker/logs.go` | Extraits Docker bornés en lignes, octets et durée ; décodage multiplexé et TTY. |
+| `internal/logs/logs.go` | Tampon de fin borné et format commun des extraits système/Docker : 300 lignes et 256 Kio. |
 | `internal/apikey/apikey.go` | Génération, persistance privée et comparaison de clé ; lien avec l’installation, la génération et le `boot_id`. |
 
 ## Interface web et API machine
@@ -85,8 +86,10 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
 | `internal/web/services.go` | Actions et journaux Mosquitto depuis l’interface humaine. |
+| `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
+| `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
-| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau et Historique ; formulaires et dialogues. |
+| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Logs et Historique ; formulaires et dialogues. |
 | `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
 | `internal/web/static/style.css` | Apparence commune, composants et adaptation mobile. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
@@ -102,11 +105,20 @@ HTML identifiés par leur `id` et leur utilisation dans `app.js`. Le contenu est
 embarqué avec `go:embed` : il faut reconstruire le binaire pour distribuer un
 changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
 
+L’onglet Logs remplace un extrait borné toutes les deux secondes ; il ne conserve
+aucun historique en mémoire et ne lance pas de flux serveur persistant. Remonter
+fige le contenu et arrête les requêtes ; revenir en bas ou au direct les reprend.
+Les lectures s’arrêtent aussi hors de l’onglet ou quand la page est masquée.
+Ne jamais utiliser `CombinedOutput`, `ReadAll` ou charger un fichier entier pour
+ces lectures : journalctl sélectionne les dernières entrées et les lecteurs
+bornent aussi les octets (y compris les longues lignes), la durée et la concurrence.
+
 ## Hôte, NTP, réseau et installation Docker
 
 | Fichier | Rôle |
 | --- | --- |
 | `internal/host/host_linux.go` | Observation de Debian, de l’architecture, de systemd, du disque et de l’accessibilité Docker. |
+| `internal/host/logs_linux.go` | Lecture de journalctl à arguments fixes, sortie bornée sans CombinedOutput, délai et annulation liés à la requête. |
 | `internal/host/resources_linux.go` | Échantillonnage CPU/RAM de l’hôte à partir de `/proc`. |
 | `internal/host/control_linux.go` | Contrôleur injectable de commandes hôte ; arrêt/redémarrage normal programmé par systemd. |
 | `internal/host/hostname_linux.go` | Validation du hostname, application immédiate/persistante avec hostnamectl, mise à jour ciblée de `/etc/hosts` et restauration en cas d’échec. |
@@ -224,6 +236,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
 | `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
+| `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 
 Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.

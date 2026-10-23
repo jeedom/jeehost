@@ -22,8 +22,8 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .jeedom-logo { object-fit: contain; display: block; }
 .local { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .local:before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); margin-right: 8px; }
-.tabs { display: flex; gap: 6px; padding: 7px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
-.tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 12px 24px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 600 13px system-ui; cursor: pointer; }
+.tabs { overflow-x: auto; display: flex; gap: 6px; padding: 7px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.tabs button { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 12px 24px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 600 13px system-ui; cursor: pointer; }
 .tabs button:hover { background: #f6f8f1; color: var(--ink); }
 .tabs button[aria-selected="true"] { background: var(--soft); color: #354b00; box-shadow: inset 0 -3px var(--brand); }
 .tabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -282,3 +282,13 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .image-version-form .hint { overflow-wrap: anywhere; }
 .storage-image-list { padding-left: 20px; overflow-wrap: anywhere; }
 .storage-image-list li { margin: 12px 0; }
+
+.logs-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin: 16px 0 12px; }
+.logs-toolbar > div { min-width: 0; flex: 1; }
+.logs-toolbar select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; background: var(--paper); color: var(--ink); font: 13px system-ui; }
+.logs-toolbar label { display: block; margin-bottom: 6px; font-size: 13px; }
+.logs-toolbar .logs-toggle { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 42px; white-space: nowrap; }
+.logs-toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
+.logs-status { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.logs-output { height: 55vh; min-height: 260px; max-height: 700px; overflow: auto; overflow-anchor: none; white-space: pre; background: #19221d; color: #e4efdf; font: 12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
+@media(max-width:640px) { .logs-toolbar > div { flex-basis: 100%; } .logs-output { height: 50vh; } }

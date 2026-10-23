@@ -68,9 +68,10 @@ type UpdateActions interface {
 }
 
 type API struct {
-	options  Options
-	token    string
-	hostname string
+	logReaders chan struct{}
+	options    Options
+	token      string
+	hostname   string
 }
 
 func New(options Options) (http.Handler, error) {
@@ -79,11 +80,12 @@ func New(options Options) (http.Handler, error) {
 		return nil, err
 	}
 	name, _ := os.Hostname()
-	a := &API{options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name)}
+	a := &API{options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: make(chan struct{}, 4)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /api/v1/session", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"csrf_token": a.token}) })
 	mux.HandleFunc("GET /api/v1/status", a.status)
+	mux.HandleFunc("GET /api/v1/logs", a.logs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)
 	mux.HandleFunc("GET /api/v1/backups/{name}", a.downloadBackup)
 	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {

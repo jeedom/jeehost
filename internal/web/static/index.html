@@ -19,6 +19,7 @@
       <button id="tab-hote" role="tab" aria-selected="false" aria-controls="panel-hote" data-tab="hote" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
       <button id="tab-services" role="tab" aria-selected="false" aria-controls="panel-services" data-tab="services" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="7" height="6" rx="1"/><rect x="11" y="3" width="7" height="6" rx="1"/><rect x="2" y="11" width="7" height="6" rx="1"/><path d="M12 14h5m-2.5-2.5v5"/></svg>Services</button>
       <button id="tab-reseau" role="tab" aria-selected="false" aria-controls="panel-reseau" data-tab="reseau" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><path d="M10 7v5M3 12h14M4 12v5m12-5v5"/></svg>Réseau</button>
+      <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Logs</button>
       <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
     </nav>
     <section class="intro"><div><p class="eyebrow">GESTIONNAIRE JEEDOM</p><h1 id="view-title">Votre installation Jeedom.</h1><p id="view-description" class="subtitle">Pilotez votre instance et maintenez son environnement.</p></div><span class="pill" id="manager-state">Connexion…</span></section>
@@ -183,6 +184,21 @@
           <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
           <p class="hint">La connexion et les profils sont conservés sur la box. L’accès doit être confirmé depuis la nouvelle connexion. Ethernet reste disponible.</p><button id="wifi-connect" type="submit">Connecter au réseau</button>
         </form>
+      </section>
+    </div>
+    <div id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
+      <section class="activity logs-panel" aria-labelledby="logs-title">
+        <div class="section-head"><div><p class="eyebrow">DIAGNOSTIC</p><h2 id="logs-title">Journaux système et Docker</h2></div><button id="logs-refresh" class="secondary" type="button">Actualiser</button></div>
+        <div class="logs-toolbar">
+          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><option value="mosquitto">Conteneur Mosquitto</option></select></div>
+          <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
+          <button id="logs-resume" type="button" hidden>Revenir au direct</button>
+        </div>
+        <p class="hint">Les 300 dernières lignes, avec un extrait limité à 256 Kio. Remonter dans les logs fige la lecture ; revenir en bas reprend le suivi.</p>
+        <div class="logs-status"><span id="logs-mode" class="muted" role="status"></span><span id="logs-updated" class="muted"></span></div>
+        <p id="logs-truncated" class="notice" hidden>Extrait tronqué pour respecter la limite de lecture.</p>
+        <p id="logs-error" class="notice error" role="alert" hidden></p>
+        <pre id="logs-output" class="logs-output" tabindex="0" aria-label="Contenu des journaux">Sélectionnez une source pour consulter ses journaux.</pre>
       </section>
     </div>
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>

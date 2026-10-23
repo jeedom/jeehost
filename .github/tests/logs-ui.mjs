@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const errors=[],reads=[];
+let sequence=0,failure=false,delay=0,large=false;
+const server=createServer(async(req,res)=>{
+ const url=new URL(req.url,'http://localhost');
+ const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
+ if(url.pathname==='/api/v1/session'){json({csrf_token:'test'});return;}
+ if(url.pathname==='/api/v1/backups'){json({backups:[]});return;}
+ if(url.pathname==='/api/v1/tasks'){json([]);return;}
+ if(url.pathname==='/api/v1/status'){
+  json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},services:[]});return;
+ }
+ if(url.pathname==='/api/v1/logs'){
+  const source=url.searchParams.get('source'),id=++sequence;reads.push(source);
+  const wait=delay;await new Promise(r=>setTimeout(r,wait));
+  if(failure){json({error:'Journal temporairement indisponible'},409);return;}
+  const logs=large?'x'.repeat(256*1024):Array.from({length:300},(_,i)=>`${source} ${id} line ${i} <script>test</script>`).join('\n');
+  json({logs,truncated:large});return;
+ }
+ const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ if(!files[url.pathname]){res.writeHead(404);res.end();return;}
+ res.writeHead(200,{'Content-Type':url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':url.pathname.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[url.pathname]));
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:1280,height:1050}});
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#logs');
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('system '));
+ assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
+ assert.equal(await page.locator('#logs-output script').count(),0);
+ await page.waitForFunction(()=>{const p=document.getElementById('logs-output');return p.scrollHeight-p.clientHeight-p.scrollTop<5;});
+ const first=await page.textContent('#logs-output');
+ await page.waitForFunction(first=>document.getElementById('logs-output').textContent!==first,first);
+ // Scroll during a delayed read: the response must not change text or position.
+ delay=1200;
+ const pending=page.waitForRequest(r=>r.url().includes('/api/v1/logs?'));
+ await pending;
+ await page.locator('#logs-output').evaluate(p=>p.scrollTop=400);
+ await page.waitForFunction(()=>!document.getElementById('logs-resume').hidden);
+ const frozen=await page.locator('#logs-output').evaluate(p=>({text:p.textContent,top:p.scrollTop}));
+ const count=reads.length;
+ await page.waitForTimeout(3500);
+ assert.deepEqual(await page.locator('#logs-output').evaluate(p=>({text:p.textContent,top:p.scrollTop})),frozen);
+ assert.equal(reads.length,count,'no polling while scrolled up');
+ delay=0;
+ await page.screenshot({path:'/tmp/jeego-ui/logs-desktop.png',fullPage:true});
+ await page.click('#logs-resume');
+ await page.waitForFunction(f=>document.getElementById('logs-output').textContent!==f,frozen.text);
+ // Bottom scrolling resumes automatically too.
+ await page.locator('#logs-output').evaluate(p=>p.scrollTop=0);
+ await page.waitForFunction(()=>!document.getElementById('logs-resume').hidden);
+ await page.locator('#logs-output').evaluate(p=>p.scrollTop=p.scrollHeight);
+ await page.waitForFunction(()=>document.getElementById('logs-resume').hidden);
+ await page.uncheck('#logs-live');
+ const paused=reads.length;await page.waitForTimeout(2300);assert.equal(reads.length,paused);
+ await page.click('#logs-refresh');await page.waitForFunction(()=>!document.getElementById('logs-refresh').disabled);
+ assert.equal(reads.length,paused+1,'manual refresh works while automatic mode is off');
+ await page.selectOption('#logs-source','docker');
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('docker '));
+ // Rapid source changes must not apply the stale response.
+ delay=1200;
+ const jeedomRead=page.waitForRequest(r=>r.url().includes('source=jeedom'));
+ await page.selectOption('#logs-source','jeedom');
+ await jeedomRead;
+ delay=0;
+ await page.selectOption('#logs-source','mosquitto');
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('mosquitto '));
+ await page.waitForTimeout(1400);
+ assert.match(await page.textContent('#logs-output'),/^mosquitto /);
+ failure=true;await page.click('#logs-refresh');await page.waitForFunction(()=>!document.getElementById('logs-error').hidden);
+ assert.match(await page.textContent('#logs-error'),/temporairement/);
+ failure=false;large=true;await page.click('#logs-refresh');
+ await page.waitForFunction(()=>!document.getElementById('logs-truncated').hidden);
+ assert.equal((await page.textContent('#logs-output')).length,256*1024);
+ await page.click('#logs-refresh');await page.waitForFunction(()=>!document.getElementById('logs-refresh').disabled);
+ assert.equal((await page.textContent('#logs-output')).length,256*1024,'snapshots replace content without accumulating');
+ large=false;await page.selectOption('#logs-source','kernel');await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('kernel '));
+ await page.setViewportSize({width:375,height:900});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile fits viewport');
+ await page.screenshot({path:'/tmp/jeego-ui/logs-mobile.png',fullPage:true});
+ await page.check('#logs-live');
+ await page.click('#tab-historique');
+ const hidden=reads.length;await page.waitForTimeout(2400);assert.equal(reads.length,hidden,'no polling outside logs tab');
+ assert.deepEqual(errors,[]);
+ console.log('Logs UI passed: live updates, frozen text/scroll and cancelled in-flight read, resume at bottom, manual mode, source races, failures, bounded DOM, escaped content, tab cleanup and mobile layout.');
+}finally{await browser.close();await new Promise(r=>server.close(r));}
