@@ -43,7 +43,7 @@ func TestPullStreamErrorsAndSanitizedFailures(t *testing.T) {
 	}
 }
 func TestInspectFailureNeverLooksLikeMissingResource(t *testing.T) {
-	for _, code := range []int{404, 403, 500} {
+	for _, code := range []int{304, 404, 403, 500} {
 		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(code)
 			_, _ = w.Write([]byte("secret from registry"))
@@ -108,6 +108,38 @@ func TestLifecycleAPICallsUseGracefulTimeoutAndBoundedPolicy(t *testing.T) {
 	}
 	if strings.Join(paths, ",") != "/v1.41/containers/id/stop?t=90,/v1.41/containers/id/restart?t=90,/v1.41/containers/id/update" {
 		t.Fatal(paths)
+	}
+}
+
+func TestLifecycleAlreadyInRequestedState(t *testing.T) {
+	for _, operation := range []struct {
+		name, method, path string
+		acceptNotModified  bool
+		call               func(*Client) error
+	}{
+		{"start", "POST", "/v1.41/containers/id/start", true, func(c *Client) error { return c.Start(context.Background(), "id") }},
+		{"stop", "POST", "/v1.41/containers/id/stop?t=90", true, func(c *Client) error { return c.Stop(context.Background(), "id") }},
+		{"restart", "POST", "/v1.41/containers/id/restart?t=90", false, func(c *Client) error { return c.Restart(context.Background(), "id") }},
+		{"remove", "DELETE", "/v1.41/containers/id?force=false&v=false", false, func(c *Client) error { return c.RemoveContainer(context.Background(), "id") }},
+	} {
+		for _, status := range []int{http.StatusNoContent, http.StatusNotModified, http.StatusNotFound, http.StatusConflict, http.StatusInternalServerError} {
+			t.Run(operation.name+"/"+http.StatusText(status), func(t *testing.T) {
+				calls := 0
+				c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+					calls++
+					if r.Method != operation.method || r.URL.RequestURI() != operation.path {
+						t.Error(r.Method, r.URL)
+					}
+					w.WriteHeader(status)
+				})
+				c.API = "/v1.41"
+				err := operation.call(c)
+				wantError := status >= 300 && !(status == http.StatusNotModified && operation.acceptNotModified)
+				if (err != nil) != wantError || errors.Is(err, ErrNotFound) != (status == http.StatusNotFound) || calls != 1 {
+					t.Fatalf("status=%d, error=%v, calls=%d", status, err, calls)
+				}
+			})
+		}
 	}
 }
 

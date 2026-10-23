@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,7 +108,7 @@ func New(socket string) *Client {
 	return &Client{HTTP: &http.Client{Transport: tr}, Base: "http://docker"}
 }
 func (c *Client) Close() { c.HTTP.CloseIdleConnections() }
-func (c *Client) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
+func (c *Client) do(ctx context.Context, method, path string, body any, acceptedStatuses ...int) (*http.Response, error) {
 	var input io.Reader
 	if body != nil {
 		b, e := json.Marshal(body)
@@ -132,7 +133,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 		response.Body.Close()
 		return nil, ErrNotFound
 	}
-	if response.StatusCode >= 300 {
+	if response.StatusCode >= 300 && !slices.Contains(acceptedStatuses, response.StatusCode) {
 		response.Body.Close()
 		return nil, fmt.Errorf("opération Docker refusée (HTTP %d) ; consultez le journal du moteur", response.StatusCode)
 	}
@@ -141,10 +142,10 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 func (c *Client) json(ctx context.Context, method, path string, body, dest any) error {
 	return c.jsonTimeout(ctx, method, path, body, dest, 10*time.Second)
 }
-func (c *Client) jsonTimeout(ctx context.Context, method, path string, body, dest any, timeout time.Duration) error {
+func (c *Client) jsonTimeout(ctx context.Context, method, path string, body, dest any, timeout time.Duration, acceptedStatuses ...int) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	r, e := c.do(ctx, method, path, body)
+	r, e := c.do(ctx, method, path, body, acceptedStatuses...)
 	if e != nil {
 		return e
 	}
@@ -287,11 +288,12 @@ func (c *Client) CreateContainer(ctx context.Context, name string, spec Create) 
 	return d.ID, e
 }
 func (c *Client) Start(ctx context.Context, id string) error {
-	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/start", nil, nil, 90*time.Second)
+	// Docker returns 304 when the container is already in the requested state.
+	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/start", nil, nil, 90*time.Second, http.StatusNotModified)
 }
 
 func (c *Client) Stop(ctx context.Context, id string) error {
-	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/stop?t=90", nil, nil, 100*time.Second)
+	return c.jsonTimeout(ctx, "POST", c.API+"/containers/"+url.PathEscape(id)+"/stop?t=90", nil, nil, 100*time.Second, http.StatusNotModified)
 }
 
 // Never force removal, and never request removal of volumes.
