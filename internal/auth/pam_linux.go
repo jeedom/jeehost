@@ -36,6 +36,31 @@ func (PAM) Authenticate(ctx context.Context, password string) error {
 func (PAM) ChangePassword(ctx context.Context, current, next string) error {
 	return pamWorker(ctx, pamRequest{Operation: "password", Current: current, Next: next})
 }
+func (PAM) ResetPassword(ctx context.Context, next string) error {
+	// Physical recovery must not silently enable a deliberately locked account.
+	f, err := os.Open("/etc/shadow")
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	defer clear(data)
+	if err != nil || len(data) > 1<<20 {
+		return ErrUnavailable
+	}
+	allowed := false
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		fields := bytes.SplitN(line, []byte{':'}, 3)
+		if len(fields) == 3 && string(fields[0]) == "root" {
+			allowed = len(fields[1]) > 0 && fields[1][0] != '!' && fields[1][0] != '*'
+			break
+		}
+	}
+	if !allowed {
+		return ErrCredentials
+	}
+	return pamWorker(ctx, pamRequest{Operation: "reset", Next: next})
+}
 func pamWorker(ctx context.Context, req pamRequest) error {
 	executable, err := os.Executable()
 	if err != nil {
@@ -133,7 +158,10 @@ func RunPAM(in io.Reader, out io.Writer) error {
 	var req pamRequest
 	decoder := json.NewDecoder(io.LimitReader(in, 8193))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF || !validSecret(req.Current) || (req.Operation != "authenticate" && req.Operation != "password") || (req.Operation == "password" && (!validSecret(req.Next) || len(req.Next) < 8)) {
+	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF ||
+		(req.Operation != "authenticate" && req.Operation != "password" && req.Operation != "reset") ||
+		(req.Operation != "reset" && !validSecret(req.Current)) ||
+		(req.Operation != "authenticate" && (!validSecret(req.Next) || len(req.Next) < 8 || IsFactoryPassword(req.Next))) {
 		fmt.Fprintln(out, "denied")
 		return nil
 	}
@@ -265,7 +293,9 @@ func nativePAM(req pamRequest, service, confdir string) (result string) {
 		return result
 	}
 	defer func() { end(handle, status); runtime.KeepAlive(conversation) }()
-	status = authenticate(handle, 1) // PAM_DISALLOW_NULL_AUTHTOK
+	if req.Operation != "reset" {
+		status = authenticate(handle, 1)
+	} // PAM_DISALLOW_NULL_AUTHTOK
 	if status != 0 {
 		if status == 4 || status == 9 || status == 19 {
 			return "unavailable"
@@ -273,13 +303,13 @@ func nativePAM(req pamRequest, service, confdir string) (result string) {
 		return "denied"
 	}
 	status = account(handle, 1)
-	if status != 0 && !(req.Operation == "password" && status == 12) {
+	if status != 0 && !((req.Operation == "password" || req.Operation == "reset") && status == 12) {
 		if status == 4 || status == 9 || status == 19 {
 			return "unavailable"
 		}
 		return "denied"
 	}
-	if req.Operation == "password" {
+	if req.Operation == "password" || req.Operation == "reset" {
 		changing = true
 		status = change(handle, 0)
 		if status != 0 {

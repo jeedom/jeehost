@@ -23,6 +23,7 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeego/internal/sshkeys"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
 	"github.com/jeedom/jeego/internal/webtls"
@@ -55,6 +56,8 @@ type Status struct {
 }
 
 type Options struct {
+	Recovery     *auth.Recovery
+	SSHKeys      *sshkeys.Manager
 	Auth         *auth.Manager
 	Console      *console.Hub
 	TLS          *webtls.Provider
@@ -104,6 +107,15 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 	mux.HandleFunc("POST /api/v1/auth/password", a.changeRootPassword)
+	mux.HandleFunc("POST /api/v1/auth/recovery/start", a.recoveryStart)
+	mux.HandleFunc("GET /api/v1/auth/recovery/status", a.recoveryStatus)
+	mux.HandleFunc("POST /api/v1/auth/recovery/finish", a.recoveryFinish)
+	mux.HandleFunc("POST /api/v1/auth/recovery/cancel", a.recoveryCancel)
+	mux.HandleFunc("POST /api/v1/auth/recovery/button", a.recoveryButton)
+	mux.HandleFunc("GET /api/v1/ssh/keys", a.sshKeys)
+	mux.HandleFunc("POST /api/v1/ssh/keys", a.sshKeyAdd)
+	mux.HandleFunc("POST /api/v1/ssh/keys/generate", a.sshKeyGenerate)
+	mux.HandleFunc("POST /api/v1/ssh/keys/delete", a.sshKeyDelete)
 	mux.HandleFunc("POST /api/v1/console/ticket", a.consoleTicket)
 	mux.HandleFunc("GET /api/v1/console/ws", a.console)
 	mux.HandleFunc("GET /api/v1/tls", a.tlsInfo)
@@ -151,7 +163,7 @@ func New(options Options) (http.Handler, error) {
 	static, _ := fs.Sub(assets, "static")
 	files := http.FileServer(http.FS(static))
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/style.css" && r.URL.Path != "/auth.js" && r.URL.Path != "/console.js" && r.URL.Path != "/xterm.js" && r.URL.Path != "/xterm-fit.js" && r.URL.Path != "/xterm.css" && r.URL.Path != "/jeedom-logo.png" && r.URL.Path != "/jeedom-symbol.png" {
+		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/style.css" && r.URL.Path != "/auth.js" && r.URL.Path != "/access.js" && r.URL.Path != "/console.js" && r.URL.Path != "/xterm.js" && r.URL.Path != "/xterm-fit.js" && r.URL.Path != "/xterm.css" && r.URL.Path != "/jeedom-logo.png" && r.URL.Path != "/jeedom-symbol.png" {
 			http.NotFound(w, r)
 			return
 		}
@@ -239,7 +251,7 @@ func (a *API) guard(next http.Handler) http.Handler {
 		if !ok {
 			return
 		}
-		if r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/v1/auth/login" {
+		if r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/v1/auth/login" && !recoveryPublicPath(r.URL.Path) && !(trustedLocal(r) && r.URL.Path == "/api/v1/auth/recovery/button") {
 			if !sameCSRF(r) {
 				fail(w, 403, "Jeton de protection absent ou expiré ; rechargez la page")
 				return

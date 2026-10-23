@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"sync"
 	"time"
@@ -21,8 +22,10 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/integration"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/luna"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeego/internal/sshkeys"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
 	"github.com/jeedom/jeego/internal/web"
@@ -146,7 +149,21 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
 	networkManager := network.New(m)
-	handler, err := web.New(web.Options{Auth: sessions, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
+	var recovery *auth.Recovery
+	var keys *sshkeys.Manager
+	if paths == DefaultPaths() {
+		button := luna.DefaultButton()
+		if err := button.Ensure(); err != nil {
+			logger.Warn("Intégration du bouton Luna indisponible", "error", err)
+		}
+		go button.Maintain(serviceCtx, func(err error) { logger.Warn("Intégration du bouton Luna indisponible", "error", err) })
+		recovery = auth.NewRecovery(sessions, button.Available)
+		root, err := user.LookupId("0")
+		if err == nil {
+			keys = &sshkeys.Manager{Home: root.HomeDir, LockPath: filepath.Join(paths.RuntimeDir, "ssh-keys.lock")}
+		}
+	}
+	handler, err := web.New(web.Options{Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}

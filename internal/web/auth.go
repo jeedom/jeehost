@@ -38,10 +38,13 @@ func (a *API) requestSession(r *http.Request) (auth.Session, bool) {
 func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	s := currentSession(r)
 	if s.ID == "" {
-		reply(w, 200, map[string]any{"authenticated": false})
+		reply(w, 200, map[string]any{"authenticated": false, "recovery_available": a.options.Recovery.Enabled()})
 		return
 	}
-	reply(w, 200, map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF})
+	reply(w, 200, a.sessionInfo(s))
+}
+func (a *API) sessionInfo(s auth.Session) map[string]any {
+	return map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF, "must_change_password": s.MustChangePassword, "ssh_keys_available": a.options.SSHKeys != nil, "recovery_available": a.options.Recovery.Enabled()}
 }
 func peer(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -98,7 +101,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setSessionCookie(w, token, s.Expires)
-	reply(w, 200, map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF})
+	reply(w, 200, a.sessionInfo(s))
 }
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 	var body struct{}
@@ -173,8 +176,11 @@ func (a *API) tlsCertificate(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(a.options.TLS.Public())
 }
 func publicPath(path string) bool {
+	if recoveryPublicPath(path) {
+		return true
+	}
 	switch path {
-	case "/", "/app.js", "/style.css", "/auth.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
+	case "/", "/app.js", "/style.css", "/auth.js", "/access.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
 		return true
 	}
 	return false
@@ -194,6 +200,10 @@ func (a *API) authenticateRequest(w http.ResponseWriter, r *http.Request) (*http
 	s, ok := a.requestSession(r)
 	if !ok && !publicPath(r.URL.Path) {
 		fail(w, 401, "Connectez-vous à Jeego")
+		return r, false
+	}
+	if ok && s.MustChangePassword && !publicPath(r.URL.Path) && r.URL.Path != "/api/v1/auth/password" && r.URL.Path != "/api/v1/auth/logout" {
+		reply(w, 403, map[string]any{"error": "Remplacez le mot de passe usine avant de continuer", "must_change_password": true})
 		return r, false
 	}
 	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true

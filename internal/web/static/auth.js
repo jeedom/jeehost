@@ -3,12 +3,13 @@
 // cleared after every submission and never enter web storage or the app history.
 window.JeegoAuth = (() => {
   const node = id => document.getElementById(id);
-  const state = {authenticated:false, csrf:'', generation:0, ready:null};
+  const state = {authenticated:false, restricted:false, csrf:'', generation:0, ready:null};
   let expiryTimer;
   function message(id,text) { node(id).textContent = text; node(id).hidden = !text; }
   function lock(text = '') {
     clearTimeout(expiryTimer);
-    state.authenticated = false; state.csrf = ''; state.generation++;
+    state.authenticated = false; state.restricted = false; state.csrf = ''; state.generation++;
+    node('factory-panel').hidden = true;
     node('app-content').hidden = true; node('session-actions').hidden = true; node('login-panel').hidden = false;
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     for (const input of document.querySelectorAll('input[type="password"], #password-value')) input.value = '';
@@ -16,16 +17,21 @@ window.JeegoAuth = (() => {
     window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false}));
   }
   function accept(session) {
+    node('login-forgot').hidden = !session.recovery_available;
     if (!session.authenticated) { lock(); return; }
-    state.authenticated = true; state.csrf = session.csrf_token; state.generation++;
-    node('app-content').hidden = false; node('session-actions').hidden = false; node('login-panel').hidden = true;
+    state.restricted = !!session.must_change_password;
+    state.authenticated = !state.restricted; state.csrf = session.csrf_token; state.generation++;
+    node('factory-panel').hidden = !state.restricted;
+    node('app-content').hidden = state.restricted; node('session-actions').hidden = false; node('login-panel').hidden = true;
+    node('ssh-keys-open').hidden = state.restricted || !session.ssh_keys_available;
     message('login-error',''); message('login-message','');
     clearTimeout(expiryTimer);
     if (session.expires_at) expiryTimer = setTimeout(() => lock('Session expirée. Reconnectez-vous.'),Math.max(0,new Date(session.expires_at).getTime() - Date.now()));
-    window.dispatchEvent(new CustomEvent('jeego-auth',{detail:true}));
+    window.dispatchEvent(new CustomEvent('jeego-auth',{detail:state.authenticated}));
+    if (state.restricted) openPassword();
   }
-  async function call(path,body) {
-    const response = await fetch(path,{method:body === undefined ? 'GET' : 'POST',cache:'no-store',signal:AbortSignal.timeout(20000),headers:body === undefined ? {} : {'Content-Type':'application/json','X-Jeego-CSRF':state.csrf},body:body === undefined ? undefined : JSON.stringify(body)});
+  async function call(path,body,headers = {}) {
+    const response = await fetch(path,{method:body === undefined ? 'GET' : 'POST',cache:'no-store',signal:AbortSignal.timeout(20000),headers:{...(body === undefined ? {} : {'Content-Type':'application/json','X-Jeego-CSRF':state.csrf}),...headers},body:body === undefined ? undefined : JSON.stringify(body)});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Requête impossible');
     return data;
@@ -48,7 +54,13 @@ window.JeegoAuth = (() => {
     finally { node('logout').disabled = false; }
   });
   const passwordDialog = node('root-password-dialog');
-  node('root-password-open').addEventListener('click',() => { node('root-password-form').reset();message('root-password-error','');passwordDialog.showModal(); });
+  function openPassword() {
+    node('root-password-form').reset();message('root-password-error','');
+    node('root-password-title').textContent = state.restricted ? 'Remplacer le mot de passe usine' : 'Modifier le mot de passe root';
+    if (!passwordDialog.open) passwordDialog.showModal();
+  }
+  node('root-password-open').addEventListener('click',openPassword);
+  node('factory-password-open').addEventListener('click',openPassword);
   node('root-password-cancel').addEventListener('click',() => passwordDialog.close());
   passwordDialog.addEventListener('close',() => node('root-password-form').reset());
   passwordDialog.addEventListener('cancel',event => { if (node('root-password-submit').disabled) event.preventDefault(); });
@@ -72,5 +84,5 @@ window.JeegoAuth = (() => {
     } catch { node('tls-fingerprint').textContent = 'Indisponible'; }
   }
   window.addEventListener('jeego-auth',event => { if (event.detail) certificateInfo(); });
-  return Object.assign(state,{lock});
+  return Object.assign(state,{lock,call});
 })();
