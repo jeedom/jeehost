@@ -55,6 +55,11 @@
         <button id="install-full" disabled>Installer Docker et Jeedom</button>
       </div>
     </section>
+    <section id="password-panel" class="activity" aria-labelledby="password-title" hidden>
+      <div class="section-head"><div><p class="eyebrow">ACCÈS JEEDOM</p><h2 id="password-title">Mot de passe d’un compte</h2></div><button id="password-open" class="secondary" type="button" disabled>Réinitialiser un mot de passe</button></div>
+      <p class="muted">Générez un nouveau mot de passe pour un compte existant. Jeedom doit être démarré.</p>
+      <p class="hint">Le nouveau mot de passe est affiché une seule fois après confirmation.</p>
+    </section>
     <section class="activity" aria-labelledby="backups-title">
       <div class="section-head"><div><p class="eyebrow">VOS DONNÉES</p><h2 id="backups-title">Sauvegardes Jeedom</h2></div><button id="backups-refresh" class="secondary" type="button">Actualiser</button></div>
       <p class="muted">Récupérez les sauvegardes locales existantes, même lorsque Jeedom est arrêté.</p>
@@ -206,6 +211,25 @@
     </div>
     <footer><span>Jeego · Version 0.10.0</span><span id="updated">Actualisation automatique</span></footer>
   </main>
+  <dialog id="password-dialog" aria-labelledby="password-dialog-title">
+    <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>
+    <p id="password-message" class="hint" role="status"></p>
+    <div id="password-error" class="notice error" role="alert" hidden></div>
+    <form id="password-form" hidden>
+      <label for="password-user">Compte Jeedom</label>
+      <select id="password-user" required></select>
+      <label class="password-confirm-label" for="password-confirm"><input id="password-confirm" type="checkbox" required> Je confirme le remplacement du mot de passe de ce compte.</label>
+      <div class="update-actions"><button id="password-submit" type="submit" disabled>Générer un nouveau mot de passe</button></div>
+    </form>
+    <div id="password-result" hidden>
+      <p>Mot de passe régénéré pour <strong id="password-login"></strong>. Copiez-le avant de fermer : il ne sera plus affiché ensuite.</p>
+      <label for="password-value">Nouveau mot de passe</label>
+      <input id="password-value" type="text" readonly autocomplete="off" spellcheck="false">
+      <p class="hint">La double authentification et l’activation du compte restent inchangées.</p>
+      <div class="update-actions"><button id="password-copy" type="button" class="secondary">Copier</button></div>
+    </div>
+    <div class="update-actions"><button id="password-close" type="button" class="secondary">Fermer</button></div>
+  </dialog>
   <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-losses">
     <form id="reset-form">
       <h2 id="reset-dialog-title">Effacer toutes les données Jeedom ?</h2>

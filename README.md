@@ -76,6 +76,13 @@ dans les journaux fige la lecture ; revenir en bas ou cliquer sur « Revenir au
 direct » la reprend. Le suivi peut aussi être mis en pause manuellement.
 Seul l’extrait courant est conservé ; les fichiers complets ne sont pas chargés.
 
+Sur **Accueil**, « Réinitialiser un mot de passe » charge les comptes Jeedom
+uniquement au clic. Sélectionnez un compte et confirmez pour générer un nouveau
+mot de passe aléatoire via le CLI PHP du Core, sans accès SQL direct. Jeedom doit
+être démarré. Copiez le mot de passe avant de fermer la fenêtre : il n’est pas
+conservé dans l’historique. La double authentification et l’activation du compte
+restent inchangées.
+
 ## API pour Jeedom
 
 L'API machine versionnée écoute sur `127.0.0.1:82`, séparément de l'interface.

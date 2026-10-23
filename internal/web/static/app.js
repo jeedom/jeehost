@@ -16,6 +16,13 @@ let logsFollow = true;
 let logsLoaded = false;
 let historyBusy = false;
 let resetState = null;
+let passwordAccounts = null;
+let passwordLoading = false;
+let passwordBusy = false;
+let passwordAvailable = false;
+let passwordBlocked = true;
+let passwordRequest = null;
+let passwordGeneration = 0;
 let storageReport = null;
 let storageLoading = false;
 let storageLoaded = false;
@@ -26,6 +33,7 @@ function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
+kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const date = value => new Date(value).toLocaleString('fr-FR');
 function pill(id, text, level = '') { el(id).textContent = text; el(id).className = 'pill ' + level; }
@@ -35,16 +43,16 @@ async function request(path, options) {
   if (!response.ok) throw new Error(body.error || 'Requête impossible');
   return body;
 }
-async function post(path, body = {}) {
+async function post(path, body = {}, options = {}) {
   csrf = (await request('/api/v1/session')).csrf_token;
-  return request(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:JSON.stringify(body)});
+  return request(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:JSON.stringify(body), ...options});
 }
-function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy; }
+function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy || passwordBusy; }
 function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || []).some(t => t.status === 'running'); }
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['password-open','storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -213,6 +221,7 @@ async function refresh() {
     renderInstallation(s);
     renderMaintenance(s);
     renderReset(s);
+    renderPasswords(s);
     renderHost(s.host);
     renderHostControls(s);
     networkOnline = true;
@@ -228,6 +237,8 @@ async function refresh() {
     el('backups-message').textContent = 'Sauvegardes indisponibles tant que la connexion au gestionnaire est interrompue.';
     backupsCheckedAt = 0;
     networkOnline = false;
+    passwordAvailable = false; passwordBlocked = true;
+    el('password-open').disabled = true; passwordControls();
     clockSample = null; el('host-clock').textContent = 'Connexion interrompue';
     if (hostPowerPending) { el('power-message').textContent = hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'; }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
@@ -566,6 +577,115 @@ async function refreshBackups() {
   } finally { backupsBusy = false; el('backups-refresh').disabled = false; }
 }
 el('backups-refresh').addEventListener('click', refreshBackups);
+
+function passwordControls() {
+  el('password-user').disabled = passwordBlocked || passwordLoading || passwordBusy;
+  el('password-confirm').disabled = passwordBlocked || passwordLoading || passwordBusy;
+  el('password-submit').disabled = passwordBlocked || passwordLoading || passwordBusy || !passwordAccounts?.users?.includes(el('password-user').value) || !el('password-confirm').checked;
+  el('password-close').disabled = passwordBusy;
+}
+function renderPasswords(s) {
+  const i = s.installation;
+  const state = i?.state;
+  passwordAvailable = !!i?.enabled && !s.observation && state?.phase === 'ready' && !state.reset && !state.image_change && !state.host_change && !state.pending_stop && i.container_status === 'running';
+  passwordBlocked = !passwordAvailable || operationBusy(s);
+  el('password-panel').hidden = !state;
+  el('password-open').disabled = passwordBlocked || passwordLoading;
+  if (passwordAccounts && state?.id !== passwordAccounts.instance_id && !passwordBusy) el('password-dialog').close();
+  passwordControls();
+}
+el('password-open').addEventListener('click', async () => {
+  if (el('password-open').disabled) return;
+  const generation = ++passwordGeneration;
+  passwordAccounts = null;
+  passwordLoading = true;
+  passwordRequest = new AbortController();
+  el('password-form').hidden = true;
+  el('password-result').hidden = true;
+  el('password-value').value = '';
+  el('password-user').replaceChildren();
+  el('password-confirm').checked = false;
+  el('password-error').hidden = true;
+  el('password-message').textContent = 'Chargement des comptes Jeedom…';
+  el('password-open').disabled = true;
+  passwordControls();
+  el('password-dialog').showModal();
+  try {
+    const report = await request('/api/v1/jeedom/accounts', {signal:AbortSignal.any([passwordRequest.signal, AbortSignal.timeout(40000)])});
+    if (generation !== passwordGeneration) return;
+    passwordAccounts = report;
+    for (const login of report.users) {
+      const option = document.createElement('option'); option.value = login; option.textContent = login;
+      el('password-user').append(option);
+    }
+    el('password-form').hidden = report.users.length === 0;
+    el('password-message').textContent = report.users.length ? 'Choisissez le compte dont vous souhaitez remplacer le mot de passe.' : 'Aucun compte Jeedom disponible.';
+  } catch (error) {
+    if (generation !== passwordGeneration) return;
+    el('password-message').textContent = 'Fermez puis rouvrez cette fenêtre pour réessayer.';
+    el('password-error').textContent = error.message; el('password-error').hidden = false;
+  } finally {
+    if (generation === passwordGeneration) {
+      passwordLoading = false; passwordRequest = null;
+      el('password-open').disabled = passwordBlocked;
+      passwordControls();
+    }
+  }
+});
+el('password-confirm').addEventListener('change', passwordControls);
+el('password-user').addEventListener('change', () => { el('password-confirm').checked = false; passwordControls(); });
+el('password-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (el('password-submit').disabled || !passwordAvailable || !passwordAccounts) return;
+  const login = el('password-user').value;
+  passwordBusy = true;
+  passwordControls();
+  el('password-open').disabled = true;
+  el('password-error').hidden = true;
+  el('password-message').textContent = 'Réinitialisation du mot de passe en cours…';
+  try {
+    const result = await post('/api/v1/jeedom/password', {instance_id:passwordAccounts.instance_id, login, confirm:true}, {signal:AbortSignal.timeout(70000)});
+    el('password-login').textContent = login;
+    el('password-value').value = result.password;
+    el('password-form').hidden = true;
+    el('password-result').hidden = false;
+    el('password-message').textContent = 'Mot de passe remplacé.';
+    el('password-copy').textContent = 'Copier';
+    el('password-value').focus(); el('password-value').select();
+  } catch (error) {
+    // A lost response may follow a successful reset. Do not retry it silently.
+    el('password-form').hidden = true;
+    el('password-message').textContent = 'Résultat non confirmé. Fermez puis rouvrez cette fenêtre avant de réessayer.';
+    el('password-error').textContent = error.message; el('password-error').hidden = false;
+  } finally {
+    passwordBusy = false;
+    passwordControls();
+    await refresh();
+  }
+});
+el('password-close').addEventListener('click', () => { if (!passwordBusy) el('password-dialog').close(); });
+el('password-dialog').addEventListener('cancel', event => { if (passwordBusy) event.preventDefault(); });
+el('password-dialog').addEventListener('close', () => {
+  ++passwordGeneration;
+  passwordRequest?.abort(); passwordRequest = null;
+  passwordLoading = false; passwordAccounts = null;
+  el('password-value').value = '';
+  el('password-login').textContent = '';
+  el('password-user').replaceChildren();
+  el('password-confirm').checked = false;
+  el('password-form').hidden = true;
+  el('password-result').hidden = true;
+  el('password-open').disabled = passwordBlocked;
+});
+el('password-value').addEventListener('click', () => el('password-value').select());
+el('password-copy').addEventListener('click', async () => {
+  const field = el('password-value'); field.focus(); field.select();
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(field.value);
+    else if (!document.execCommand('copy')) throw new Error('copy');
+    el('password-copy').textContent = 'Copié';
+  } catch { el('password-copy').textContent = 'Sélectionné : copiez le texte'; }
+});
 selectTab(window.location.hash.slice(1));
 (async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
 setInterval(refresh, 2500);

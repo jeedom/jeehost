@@ -87,6 +87,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/status", a.status)
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)
+	mux.HandleFunc("GET /api/v1/jeedom/accounts", a.accounts)
+	mux.HandleFunc("POST /api/v1/jeedom/password", a.resetPassword)
 	mux.HandleFunc("GET /api/v1/backups/{name}", a.downloadBackup)
 	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		items, err := a.options.Tasks.List()

@@ -58,6 +58,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
+| `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/services.go` | Catalogue des services connus : identifiant, actions autorisées, observation, tâches et journaux. Point d’extension pour un nouveau type de service. |
 | `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
 | `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
@@ -68,6 +69,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
 | `internal/docker/logs.go` | Extraits Docker bornés en lignes, octets et durée ; décodage multiplexé et TTY. |
+| `internal/docker/exec.go` | Exécution à arguments séparés comme www-data ; sortie multiplexée bornée, contrôle stderr/code de sortie et erreurs sans contenu de commande. |
 | `internal/logs/logs.go` | Tampon de fin borné et format commun des extraits système/Docker : 300 lignes et 256 Kio. |
 | `internal/apikey/apikey.go` | Génération, persistance privée et comparaison de clé ; lien avec l’installation, la génération et le `boot_id`. |
 
@@ -89,6 +91,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
 | `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
+| `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
 | `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Logs et Historique ; formulaires et dialogues. |
 | `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
 | `internal/web/static/style.css` | Apparence commune, composants et adaptation mobile. |
@@ -104,6 +107,14 @@ Pour une modification d’interface, suivre ensemble le handler Go, les élémen
 HTML identifiés par leur `id` et leur utilisation dans `app.js`. Le contenu est
 embarqué avec `go:embed` : il faut reconstruire le binaire pour distribuer un
 changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
+
+Les comptes Jeedom sont lus uniquement au clic sur « Réinitialiser un mot de
+passe », jamais dans `Observe`, au démarrage ou pendant le rafraîchissement web.
+Le nouveau mot de passe ne doit figurer ni dans les tâches, ni dans le stockage
+navigateur. Fermer le dialogue efface l’affichage ; une réponse perdue exige une
+nouvelle action explicite. Le CLI gère le hash selon la version du Core ; ne pas
+écrire directement dans SQL. Son code de sortie peut être nul en cas d’erreur :
+une réinitialisation réussie n’émet rien sur stdout/stderr.
 
 L’onglet Logs remplace un extrait borné toutes les deux secondes ; il ne conserve
 aucun historique en mémoire et ne lance pas de flux serveur persistant. Remonter
@@ -234,6 +245,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
 | `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès et connexions actives. |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
+| `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
 | `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |

@@ -213,6 +213,11 @@ dialog h2 { margin: 0 0 16px; }
 dialog p { line-height: 1.6; }
 dialog label { display: block; margin: 22px 0 8px; font-weight: 600; }
 dialog input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #b8c9c0; border-radius: 8px; font: inherit; }
+dialog select { width: 100%; min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid #b8c9c0; border-radius: 8px; font: inherit; }
+dialog .password-confirm-label { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; line-height: 1.5; }
+dialog .password-confirm-label input { width: auto; flex-shrink: 0; margin-top: 5px; }
+#password-value { font-family: ui-monospace, monospace; }
+#password-login { overflow-wrap: anywhere; }
 dialog .update-actions { margin-top: 22px; justify-content: flex-end; flex-wrap: wrap; }
 dialog button { border: 1px solid var(--line); background: var(--paper); color: var(--green); border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }
 
