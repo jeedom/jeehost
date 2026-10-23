@@ -37,7 +37,7 @@
       <p id="install-message" class="muted install-message" aria-live="polite">Lecture de l’installation…</p>
       <p id="install-hint" class="hint install-detail">Installation de Jeedom avec ses données persistantes.</p>
       <div id="instance-resources" class="resource-grid instance-resources" aria-label="Ressources utilisées par Jeedom" hidden>
-        <div class="resource-card"><div class="resource-label"><span>Processeur</span><span class="resource-unit">100 % = 1 cœur</span></div><p id="instance-cpu" class="resource-value">—</p><p id="cpu-detail" class="muted">Mesure en cours…</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Processeur</span></div><p id="instance-cpu" class="resource-value">—</p><p id="cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="memory-percent" class="resource-unit"></span></div><p id="instance-memory" class="resource-value">—</p><p id="memory-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Disque</span><span class="resource-unit">Données persistantes</span></div><p id="instance-disk" class="resource-value">—</p><p id="disk-detail" class="muted">HTML et base MySQL</p></div>
       </div>
@@ -91,7 +91,7 @@
     </div>
     <div id="panel-hote" role="tabpanel" aria-labelledby="tab-hote" tabindex="0" hidden>
       <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><h2 id="host-resources-title">Ressources</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
-        <div class="resource-card"><div class="resource-label"><span>Processeur</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Processeur</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
       </div></section>
 <section class="cards host-cards" aria-label="Informations du serveur">
@@ -199,7 +199,7 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.15.3</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.15.6</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
     <h2 id="service-dialog-title">Ajouter un service</h2>

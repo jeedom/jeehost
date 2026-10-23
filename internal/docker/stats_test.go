@@ -22,6 +22,34 @@ func sampleStats() containerStats {
 	return s
 }
 
+func TestCPUNormalizedToTotalHostCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		cores         uint32
+		usage, system uint64
+		want          float64
+	}{
+		{"single-core-busy", 1, 100, 100, 100},
+		{"one-of-four-cores-busy", 4, 100, 400, 25},
+		{"all-four-cores-busy", 4, 400, 400, 100},
+		{"two-of-eight-cores-busy", 8, 200, 800, 25},
+		{"unknown-core-count", 0, 100, 400, 25},
+		{"idle", 4, 0, 400, 0},
+		{"sampling-overrun", 4, 401, 400, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := sampleStats()
+			s.CPU.Online = tc.cores
+			s.CPU.Usage.Total = s.PreviousCPU.Usage.Total + tc.usage
+			s.CPU.System = s.PreviousCPU.System + tc.system
+			r := s.resources()
+			if r.CPUPercent == nil || *r.CPUPercent != tc.want {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
 func TestResourcesAccountForMultipleCPUsAndCgroupCache(t *testing.T) {
 	for _, version := range []string{"v1", "v2"} {
 		t.Run(version, func(t *testing.T) {
@@ -30,7 +58,7 @@ func TestResourcesAccountForMultipleCPUsAndCgroupCache(t *testing.T) {
 				s.Memory.Stats = map[string]uint64{"total_inactive_file": 128 << 20, "inactive_file": 64 << 20}
 			}
 			r := s.resources()
-			if r.CPUPercent == nil || *r.CPUPercent != 200 || r.CPUCount != 4 {
+			if r.CPUPercent == nil || *r.CPUPercent != 50 || r.CPUCount != 4 {
 				t.Fatal(r)
 			}
 			if r.MemoryBytes == nil || *r.MemoryBytes != 896<<20 || r.MemoryPercent == nil || *r.MemoryPercent != 43.75 {
@@ -63,8 +91,8 @@ func TestCPUSamplingNeverTreatsMissingOrResetCountersAsZeroUsage(t *testing.T) {
 			}
 			r := s.resources()
 			switch scenario {
-			case "per-cpu-fallback":
-				if r.CPUPercent == nil || *r.CPUPercent != 100 {
+			case "per-cpu-fallback", "missing-cpus":
+				if r.CPUPercent == nil || *r.CPUPercent != 50 {
 					t.Fatal(r)
 				}
 			case "idle":
@@ -110,7 +138,7 @@ func TestStatsUsesOneBoundedNonStreamingRequest(t *testing.T) {
 	})
 	c.API = "/v1.41"
 	r, err := c.Stats(context.Background(), "owned-id")
-	if err != nil || r.CPUPercent == nil || *r.CPUPercent != 200 || r.SampledAt.IsZero() {
+	if err != nil || r.CPUPercent == nil || *r.CPUPercent != 50 || r.SampledAt.IsZero() {
 		t.Fatal(r, err)
 	}
 }
@@ -138,7 +166,7 @@ func TestOneShotStatsShareCountersAcrossClientsWithoutCachingResponses(t *testin
 	s.CPU.Usage.Total += 50
 	s.CPU.System += 100
 	r, err = next.Stats(context.Background(), "owned-id")
-	if err != nil || r.CPUPercent == nil || *r.CPUPercent != 200 {
+	if err != nil || r.CPUPercent == nil || *r.CPUPercent != 50 {
 		t.Fatal("lost CPU history between clients", r, err)
 	}
 	if r, err = next.Stats(context.Background(), "replacement-id"); err != nil || r.CPUPercent != nil {
@@ -180,7 +208,7 @@ func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
 			}
 			r := history.resources("id", s, received)
 			if scenario == "valid" {
-				if r.CPUPercent == nil || *r.CPUPercent != 200 {
+				if r.CPUPercent == nil || *r.CPUPercent != 50 {
 					t.Fatal(r)
 				}
 			} else if r.CPUPercent != nil || r.MemoryBytes == nil {
@@ -195,7 +223,7 @@ func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
 				s.Read = s.Read.Add(time.Second)
 				s.CPU.Usage.Total += 50
 				s.CPU.System += 100
-				if recovered := history.resources("id", s, received.Add(time.Second)); recovered.CPUPercent == nil || *recovered.CPUPercent != 200 {
+				if recovered := history.resources("id", s, received.Add(time.Second)); recovered.CPUPercent == nil || *recovered.CPUPercent != 50 {
 					t.Fatal("sampling did not recover after a reset", recovered)
 				}
 			}

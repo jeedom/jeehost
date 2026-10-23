@@ -127,6 +127,9 @@ try {
   await page.click('#tab-hote');
   await waitFor(() => !document.getElementById('panel-hote').hidden);
   await waitFor(() => document.getElementById('host-cpu').textContent === '27,5 %');
+  assert.equal(await page.locator('#host-cpu-meter').evaluate(n=>n.value),27.5);
+  assert.equal(await page.isVisible('#host-cpu-detail'),false,'no CPU explanation when a measurement is available');
+  assert.equal(await page.locator('#host-cpu').evaluate(n=>n.closest('.resource-card').querySelectorAll('.resource-unit').length),0);
   assert.equal(await page.textContent('#host-memory'),'3 Gio');
   assert.match(await page.textContent('#host-memory-detail'),/8 Gio/);
   assert.equal(await page.textContent('#disk'),'10 Gio');
@@ -227,6 +230,7 @@ try {
   assert.match(await page.getAttribute('#jeedom-link','href'),/^http:\/\/127\.0\.0\.1\/$/);
   await waitFor(() => !document.getElementById('instance-mode').disabled);
   await waitFor(() => document.getElementById('instance-cpu').textContent === '12,5 %');
+  assert.equal(await page.locator('#instance-cpu').evaluate(n=>n.closest('.resource-card').querySelectorAll('.resource-unit').length),0);
   assert.equal(await page.textContent('#instance-memory'),'384 Mio');
   assert.match(await page.textContent('#memory-percent'),/18,8 %/);
   assert.equal(await page.isVisible('#install-image'),false,'image digest is collapsed');

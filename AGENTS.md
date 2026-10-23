@@ -135,6 +135,10 @@ locales entre les relevés : elles restent relues, et les services installés ga
 leur description persistée. Les actions revalident toujours leur état sous verrou.
 
 Les statistiques Docker utilisent `stream=false&one-shot=true` (API 1.41 minimum).
+Le CPU est normalisé sur la capacité totale de l’hôte : 100 % pour tous les cœurs,
+dans les mesures hôte, Jeedom, services et API. Le compteur système Docker inclut
+déjà tous les cœurs ; ne pas multiplier le ratio par `cpu_count`. Les jauges
+utilisent directement `cpu_percent`, sans nouvelle division côté navigateur.
 `Manager.New` partage un `StatsHistory` entre ses clients Docker. La RAM est disponible
 au premier relevé ; le CPU requiert deux relevés successifs par ID. Les compteurs
 expirés, remis à zéro ou désordonnés ne doivent jamais donner un faux zéro. Aucune
@@ -155,8 +159,9 @@ Ne pas réintroduire de lecteurs ou de polling propres aux cartes Services.
 
 Un service non installé n’a pas de carte : « Ajouter un service » ouvre le
 sélecteur et le formulaire d’installation. Une observation temporairement occupée
-ne doit pas faire disparaître une carte connue. Les jauges CPU sont rapportées
-au nombre de cœurs, la RAM à la limite Docker ; le disque reste une taille.
+ne doit pas faire disparaître une carte connue. Les groupes additionnent le CPU
+normalisé de leurs membres, borné à 100 %. La RAM est rapportée à la limite
+Docker ; le disque reste une taille.
 Les sauvegardes attendent la fin des opérations et réessaient automatiquement
 après un conflit de verrou HTTP 409. Annuler les lectures devenues obsolètes
 pour qu’une réponse tardive ne remplace pas l’état courant.

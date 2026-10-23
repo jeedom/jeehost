@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// Host CPU is normalized to 0..100% for the whole machine. This differs from
-// Docker's per-core convention used for the Jeedom container.
+// Host CPU is normalized to 0..100% for the whole machine, like container CPU.
 type Resources struct {
 	CPUPercent       *float64  `json:"cpu_percent"`
 	CPUCount         int       `json:"cpu_count"`

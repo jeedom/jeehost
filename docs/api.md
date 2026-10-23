@@ -125,6 +125,12 @@ facultatif explique un prérequis lorsque `config_ready` est faux. Les paramètr
 leurs valeurs sont des réglages publics ; les secrets ne sont pas pris en charge
 par ce format.
 
+Depuis 0.15.6, `resources.cpu_percent` est normalisé sur la capacité totale de
+l’hôte : 100 % correspond à tous ses cœurs logiques, comme dans l’interface.
+Sur quatre cœurs, un cœur entièrement occupé représente 25 %. `cpu_count` reste
+une métadonnée ; ne pas diviser à nouveau le pourcentage. Une mesure absente
+reste `null` ou omise, distincte d’une consommation mesurée à zéro.
+
 Les requêtes de mutation portent un objet JSON et `Content-Type: application/json`.
 Le corps est limité à 256 Kio et les champs inconnus sont refusés. `install`,
 `start`, `stop`, `restart`, `recreate`, `update` et `remove` sont communs.

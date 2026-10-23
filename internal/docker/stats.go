@@ -8,7 +8,7 @@ import (
 )
 
 // Resources describes this container, including all its child processes.
-// CPU follows Docker's convention: one fully used logical CPU is 100%.
+// CPU is normalized to the host's total logical CPU capacity: all cores are 100%.
 // Nil measurements are unavailable, never a synthetic zero.
 type Resources struct {
 	CPUPercent       *float64  `json:"cpu_percent"`
@@ -44,8 +44,10 @@ func (s containerStats) resources() Resources {
 	if r.CPUCount == 0 {
 		r.CPUCount = uint32(len(s.CPU.Usage.PerCPU))
 	}
-	if s.PreviousCPU.System > 0 && s.CPU.System > s.PreviousCPU.System && s.CPU.Usage.Total >= s.PreviousCPU.Usage.Total && r.CPUCount > 0 {
-		value := float64(s.CPU.Usage.Total-s.PreviousCPU.Usage.Total) / float64(s.CPU.System-s.PreviousCPU.System) * float64(r.CPUCount) * 100
+	if s.PreviousCPU.System > 0 && s.CPU.System > s.PreviousCPU.System && s.CPU.Usage.Total >= s.PreviousCPU.Usage.Total {
+		// The system counter already includes every host CPU. Do not multiply
+		// by their count (Docker CLI's per-core convention).
+		value := min(float64(s.CPU.Usage.Total-s.PreviousCPU.Usage.Total)/float64(s.CPU.System-s.PreviousCPU.System)*100, 100)
 		r.CPUPercent = &value
 	}
 	if s.Memory.Usage != nil {

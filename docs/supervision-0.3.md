@@ -71,8 +71,8 @@ du navigateur. Les logos et styles sont embarqués et fonctionnent hors ligne.
 
 Les ressources **de l’hôte** sont lues dans `/proc`, sans dépendance à Docker :
 CPU calculé entre deux relevés de compteurs et RAM calculée à partir de
-`MemTotal - MemAvailable`. Le CPU hôte est normalisé à **100 % pour toute la
-machine** ; la convention Docker reste **100 % pour un cœur**. Le premier relevé
+`MemTotal - MemAvailable`. Depuis 0.15.6, le CPU de l’hôte et des conteneurs est
+normalisé à **100 % pour toute la machine**. Le premier relevé
 CPU et les mesures impossibles sont affichés par un tiret, sans faux zéro.
 La collecte est partagée entre les navigateurs et ne comporte aucune attente
 active ou pause d’échantillonnage.
@@ -95,8 +95,9 @@ y compris MariaDB, le serveur web et ses autres processus. Elles sont relevées
 avec l'état du service, généralement toutes les dix secondes, et partagées par
 tous les navigateurs ; ouvrir plusieurs pages ne crée pas plusieurs collecteurs.
 
-- **CPU** : convention Docker, 100 % correspond à un cœur logique occupé. La
-  valeur peut dépasser 100 % lorsque plusieurs cœurs travaillent.
+- **CPU** : 100 % correspond à tous les cœurs logiques de l’hôte occupés. Sur
+  quatre cœurs, un seul cœur entièrement occupé représente 25 %. La valeur et
+  la jauge des services utilisent directement cette même échelle, de 0 à 100 %.
 - **RAM** : consommation en Mio/Gio, après déduction du cache de fichiers
   inactifs récupérable (`total_inactive_file` sur cgroup v1, `inactive_file` sur v2).
   Le pourcentage et le total indiquent la limite accessible au conteneur ; sans

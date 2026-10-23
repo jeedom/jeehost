@@ -33,6 +33,11 @@ l’onglet Logs sur le conteneur choisi. CPU/RAM sont affichés par conteneur ; 
 disque additionne les volumes persistants appartenant au service, sans compter
 les montages hôte ou les couches d’image.
 
+Le CPU utilise la même échelle que l’hôte et Jeedom : 100 % correspond à tous
+les cœurs logiques de la machine. La valeur et la jauge utilisent le même
+pourcentage ; le total d’un service ou d’un projet Compose additionne les mesures
+de ses conteneurs, dans la limite de 100 %.
+
 ## Exemple simple
 
 ```json

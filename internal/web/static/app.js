@@ -452,7 +452,7 @@ function renderHost(h) {
   const cpu = typeof r?.cpu_percent === 'number' && Number.isFinite(r.cpu_percent);
   const memory = typeof r?.memory_bytes === 'number' && Number.isFinite(r.memory_bytes);
   setText(el('host-cpu'), cpu ? number(r.cpu_percent) + ' %' : '—');
-  setText(el('host-cpu-detail'), cpu ? (r.cpu_count > 0 ? r.cpu_count + (r.cpu_count > 1 ? ' cœurs logiques' : ' cœur logique') : 'Ensemble des cœurs') : 'Mesure indisponible');
+  setText(el('host-cpu-detail'), cpu ? '' : 'Mesure indisponible'); el('host-cpu-detail').hidden = cpu;
   setText(el('host-memory'), memory ? memorySize(r.memory_bytes) : '—');
   const memoryPercent = typeof r?.memory_percent === 'number' && Number.isFinite(r.memory_percent);
   setText(el('host-memory-percent'), memoryPercent ? number(r.memory_percent) + ' %' : '');
@@ -1053,9 +1053,7 @@ function diskAvailable(disk) {
 function renderServiceMeters(cpu, memory, service) {
   const r = service?.resources;
   const running = service?.status === 'running';
-  const cores = r?.cpu_count > 0 ? r.cpu_count : 1;
-  setMeter(cpu, running && Number.isFinite(r?.cpu_percent) ? r.cpu_percent / cores : null);
-  cpu.title = '100 % = un cœur logique. Jauge : ' + cores + (cores > 1 ? ' cœurs.' : ' cœur.');
+  setMeter(cpu, running && Number.isFinite(r?.cpu_percent) ? r.cpu_percent : null);
   setMeter(memory, running && Number.isFinite(r?.memory_bytes) && Number.isFinite(r?.memory_percent) ? r.memory_percent : null);
   memory.title = r?.memory_limit_bytes > 0 ? 'Limite : ' + memorySize(r.memory_limit_bytes) : '';
 }
@@ -1523,7 +1521,7 @@ function renderServiceFrame(card, service) {
 function memberResources(members) {
   if (!members.length) return null;
   const available = key => members.every(member => member.status === 'running' && Number.isFinite(member.resources?.[key]));
-  return {cpu_percent:available('cpu_percent') ? members.reduce((sum,c)=>sum+c.resources.cpu_percent,0) : null,cpu_count:Math.max(1,...members.map(c=>c.resources?.cpu_count || 1)),memory_bytes:available('memory_bytes') ? members.reduce((sum,c)=>sum+c.resources.memory_bytes,0) : null};
+  return {cpu_percent:available('cpu_percent') ? Math.min(100,members.reduce((sum,c)=>sum+c.resources.cpu_percent,0)) : null,memory_bytes:available('memory_bytes') ? members.reduce((sum,c)=>sum+c.resources.memory_bytes,0) : null};
 }
 function catalogCard(definition) {
   const d = definition.definition;

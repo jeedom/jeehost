@@ -81,7 +81,8 @@ try{
  assert.equal(await page.isVisible('#service-dialog'),false,'successful installation closes the picker');
  assert.equal(await page.isDisabled('#services-add-open'),true,'installed services cannot be added twice');
  assert.ok(await page.locator('#mosquitto-cpu').evaluate(n=>parseFloat(getComputedStyle(n.parentElement).fontSize))>=17,'metrics are readable');
- assert.equal(await page.locator('#mosquitto-cpu-meter').evaluate(n=>n.value),1.25,'CPU bar uses all logical cores');
+ assert.equal(await page.locator('#mosquitto-cpu-meter').evaluate(n=>n.value),2.5,'CPU value and bar use the same host capacity');
+ assert.equal(await page.locator('#mosquitto-cpu-meter').evaluate(n=>n.title),'','no CPU scale explanation');
  assert.equal(await page.locator('#mosquitto-memory-meter').evaluate(n=>n.value),12.5,'RAM bar uses the Docker memory limit');
  await page.click('#tab-accueil');
  assert.equal(await page.textContent('#instance-disk'),'2 Gio','disk available even when Jeedom is stopped');
@@ -114,9 +115,9 @@ try{
  assert.equal(await page.isVisible('#mosquitto-memory-meter'),false);
  assert.equal(await page.textContent('#mosquitto-disk'),'3 Mio','stopped service keeps persistent disk');
  await page.click('#mosquitto-start');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
- metrics={cpu_percent:250,cpu_count:2,memory_bytes:0,memory_percent:0};
- await page.waitForFunction(()=>document.getElementById('mosquitto-cpu').textContent.startsWith('250'));
- assert.equal(await page.locator('#mosquitto-cpu-meter').evaluate(n=>n.value),100,'high CPU cannot overflow its bar');
+ metrics={cpu_percent:100,cpu_count:2,memory_bytes:0,memory_percent:0};
+ await page.waitForFunction(()=>document.getElementById('mosquitto-cpu').textContent.startsWith('100'));
+ assert.equal(await page.locator('#mosquitto-cpu-meter').evaluate(n=>n.value),100,'all cores fill the CPU bar');
  metrics={cpu_percent:0,cpu_count:2,memory_bytes:0,memory_percent:0};disk={bytes:0,sampled_at:new Date().toISOString()};
  await page.waitForFunction(()=>document.getElementById('mosquitto-memory').textContent==='0 Mio' && document.getElementById('mosquitto-cpu').textContent.startsWith('0 '));
  assert.match(await page.textContent('#mosquitto-cpu'),/^0\s%$/);
@@ -144,7 +145,7 @@ try{
  assert.equal(await page.isDisabled('#mosquitto-start'),true);
  assert.deepEqual(actions,['install','stop','start','restart','recreate','update','remove']);
  const allActions=['start','stop','restart','recreate','update','remove'];
- const container=(id,name,project='',service='',project_id='')=>({id:id.repeat(64),name,image:'redis:7',status:'running',project,service,project_id,revision:'f'.repeat(64),actions:[...allActions],resources:{cpu_percent:3.2,memory_bytes:16*1024**2}});
+ const container=(id,name,project='',service='',project_id='')=>({id:id.repeat(64),name,image:'redis:7',status:'running',project,service,project_id,revision:'f'.repeat(64),actions:[...allActions],resources:{cpu_percent:3.2,cpu_count:4,memory_bytes:16*1024**2}});
  const projectID='project-'+'1'.repeat(64);
  external={containers:[container('a','Redis <script>'),container('b','single-web','single','web','project-'+'2'.repeat(64)),container('c','application-web','application','web',projectID),container('d','application-db','application','db',projectID)],projects:[{id:projectID,name:'application',revision:'f'.repeat(64),actions:[...allActions]},{id:'project-'+'2'.repeat(64),name:'single',revision:'f'.repeat(64),actions:[...allActions]}]};
  external.containers[1].status='exited';external.containers[1].actions=['start','stop','restart','remove'];external.containers[1].reason='Fichier Compose absent';
@@ -153,6 +154,8 @@ try{
  assert.equal(await page.locator('.compose-project .external-container').count(),2);
  assert.equal(await page.locator('#docker-services script').count(),0);
  const solo=page.locator('[data-container="'+'a'.repeat(64)+'"]');
+ assert.equal(await solo.locator('progress').first().evaluate(n=>n.value),3.2,'external container CPU is already normalized');
+ assert.equal(await page.locator('.compose-project > .section-head progress').first().evaluate(n=>n.value),6.4,'Compose adds the normalized CPU of its members');
  const single=page.locator('[data-container="'+'b'.repeat(64)+'"]');
  assert.match(await single.textContent(),/Compose · single/);
  await single.locator('summary').click();
