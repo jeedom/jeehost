@@ -108,6 +108,11 @@ HTML identifiés par leur `id` et leur utilisation dans `app.js`. Le contenu est
 embarqué avec `go:embed` : il faut reconstruire le binaire pour distribuer un
 changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
 
+Les rendus périodiques utilisent `setText` et `setChildren` pour conserver les
+nœuds inchangés et différer les seuls contenus sélectionnés. Les mises à jour
+différées sont remplacées par la dernière valeur, puis appliquées à la
+désélection ; le polling et l’état des contrôles restent actifs.
+
 Les comptes Jeedom sont lus uniquement au clic sur « Réinitialiser un mot de
 passe », jamais dans `Observe`, au démarrage ou pendant le rafraîchissement web.
 Le nouveau mot de passe ne doit figurer ni dans les tâches, ni dans le stockage
@@ -250,6 +255,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
+| `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique et mobile. |
 
 Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.
 Ils nécessitent Node, Playwright et un navigateur Chromium ; fournir

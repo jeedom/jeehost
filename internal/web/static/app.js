@@ -1,5 +1,39 @@
 'use strict';
 const el = id => document.getElementById(id);
+// Keep text nodes stable and defer only the content being selected. Status
+// polling and controls elsewhere on the page continue to update normally.
+const deferredContent = new Map();
+function containsSelection(node) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  for (let i = 0; i < selection.rangeCount; i++) {
+    if (selection.getRangeAt(i).intersectsNode(node)) return true;
+  }
+  return false;
+}
+function updateContent(node, render) {
+  deferredContent.delete(node);
+  if (containsSelection(node)) deferredContent.set(node, render);
+  else render();
+}
+function setText(node, value) {
+  const text = value == null ? '' : String(value);
+  updateContent(node, () => { if (node.textContent !== text) node.textContent = text; });
+}
+function setChildren(node, children = []) {
+  updateContent(node, () => {
+    if (node.childNodes.length === children.length && children.every((child, i) => child.isEqualNode(node.childNodes[i]))) return;
+    node.replaceChildren(...children);
+  });
+}
+document.addEventListener('selectionchange', () => {
+  for (const [node, render] of deferredContent) {
+    if (!containsSelection(node)) {
+      deferredContent.delete(node);
+      if (node.isConnected) render();
+    }
+  }
+});
 let csrf = '';
 let refreshing = false;
 let loadedVersion = '';
@@ -36,7 +70,7 @@ const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Inst
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const date = value => new Date(value).toLocaleString('fr-FR');
-function pill(id, text, level = '') { el(id).textContent = text; el(id).className = 'pill ' + level; }
+function pill(id, text, level = '') { setText(el(id), text); el(id).className = 'pill ' + level; }
 async function request(path, options) {
   const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
   const body = await response.json();
@@ -59,7 +93,7 @@ async function runAction(path, body, errorID) {
   try { await post(path, body); }
   catch (error) { failure = error; }
   finally { postingAction = false; await refresh(); }
-  if (failure) { el(errorID).textContent = failure.message; el(errorID).hidden = false; }
+  if (failure) { setText(el(errorID), failure.message); el(errorID).hidden = false; }
   return !failure;
 }
 function renderUpdate(s) {
@@ -70,10 +104,10 @@ function renderUpdate(s) {
   if (!postingCheck) el('update-channel').value = u.channel || 'stable';
   el('update-channel').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
   el('update-check').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
-  el('update-check').textContent = u.state === 'checking' ? 'Vérification…' : 'Vérifier les mises à jour';
+  setText(el('update-check'), u.state === 'checking' ? 'Vérification…' : 'Vérifier les mises à jour');
   el('update-install').hidden = u.state !== 'available' && !updateBusy && !postingUpdate;
   el('update-install').disabled = !u.enabled || s.observation || busy || postingCheck || u.state !== 'available';
-  el('update-install').textContent = updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeego';
+  setText(el('update-install'), updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeego');
   el('update-install').dataset.version = u.result?.latest || '';
   el('update-install').dataset.channel = u.channel || 'stable';
   let text = 'Version installée : ' + s.version + '. Vérifiez si une nouvelle version est disponible.';
@@ -82,37 +116,37 @@ function renderUpdate(s) {
   else if (u.state === 'available') text = 'Version ' + u.result.latest + ' disponible · version installée : ' + s.version + '.';
   else if (u.state === 'current') text = 'Jeego est à jour · version installée : ' + s.version + '.';
   else if (worker?.status === 'succeeded') text = 'Opération terminée · version installée : ' + s.version + '.';
-  el('update-message').textContent = text;
+  setText(el('update-message'), text);
   const error = u.error || (worker?.status === 'failed' ? worker.error : '');
-  el('update-error').textContent = error || ''; el('update-error').hidden = !error;
+  setText(el('update-error'), error || ''); el('update-error').hidden = !error;
   el('update-progress').hidden = !updateBusy && !postingUpdate;
   if (updateBusy) {
     rememberUpdate(worker.id);
     const task = (s.tasks || []).find(t => t.kind === 'self-update' && new Date(t.started_at) >= new Date(worker.started_at));
-    el('update-step').textContent = task?.step || 'Préparation de la mise à jour…';
+    setText(el('update-step'), task?.step || 'Préparation de la mise à jour…');
   } else if (worker && ['succeeded','failed'].includes(worker.status)) forgetUpdate();
 }
 function renderInstallation(s) {
   const i = s.installation || {enabled:false,reason:'Installation indisponible sur cette version.'};
   el('core-version-row').hidden = !i.state;
-  el('core-version').textContent = i.core_version || 'Indisponible';
+  setText(el('core-version'), i.core_version || 'Indisponible');
   el('core-version').title = i.core_version_error || '';
   if (activeTab === 'accueil' && Date.now() - backupsCheckedAt > 30000) refreshBackups();
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
   const busy = operationBusy(s);
   el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
   const ready = i.state?.phase === 'ready';
-  el('install-full').textContent = running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom';
+  setText(el('install-full'), running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom');
   el('install-full').className = ready ? 'secondary' : '';
   const states = {'not-installed':'Non installé', running:'Conteneur actif', exited:'Arrêté', created:'Créé', missing:'Conteneur absent', unavailable:'Docker inaccessible', conflict:'À vérifier'};
   const healthy = i.container_status === 'running' && i.health === 'healthy';
   const instanceLabels = {absent:'Non installé',stopped:'Arrêté',starting:'Démarrage en cours',healthy:'Jeedom disponible',degraded:'Santé dégradée',error:'À vérifier'};
   pill('install-state', instanceLabels[i.instance_status] || (healthy ? 'Jeedom disponible' : states[i.container_status] || 'À vérifier'), healthy ? '' : 'warn');
-  el('install-message').textContent = running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : healthy ? 'Jeedom est disponible. Vos données sont conservées lors d’une réexécution.' : i.state ? 'Une installation est enregistrée. Vous pouvez la vérifier ou reprendre une opération interrompue.' : 'Prêt à installer Jeedom sur cette machine.');
+  setText(el('install-message'), running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : healthy ? 'Jeedom est disponible. Vos données sont conservées lors d’une réexécution.' : i.state ? 'Une installation est enregistrée. Vous pouvez la vérifier ou reprendre une opération interrompue.' : 'Prêt à installer Jeedom sur cette machine.'));
   el('install-message').hidden = ready && i.enabled && !running && !postingInstall;
-  el('install-image').textContent = i.state?.pinned_image || i.settings?.image || '';
+  setText(el('install-image'), i.state?.pinned_image || i.settings?.image || '');
   const error = i.error || '';
-  el('install-error').textContent = error; el('install-error').hidden = !error;
+  setText(el('install-error'), error); el('install-error').hidden = !error;
   el('jeedom-link').hidden = !healthy;
   if (healthy) { const target = new URL(window.location.href); target.protocol = 'http:'; target.port = '80'; target.pathname = '/'; target.search = ''; target.hash = ''; el('jeedom-link').href = target.href; }
   renderSupervision(s, i, busy);
@@ -129,16 +163,16 @@ function renderResources(i, ready) {
   const cpu = running && typeof r?.cpu_percent === 'number' && Number.isFinite(r.cpu_percent);
   const memory = running && typeof r?.memory_bytes === 'number' && Number.isFinite(r.memory_bytes);
   el('instance-resources').hidden = !ready;
-  el('instance-cpu').textContent = cpu ? number(r.cpu_percent) + ' %' : '—';
-  el('instance-memory').textContent = memory ? memorySize(r.memory_bytes) : '—';
+  setText(el('instance-cpu'), cpu ? number(r.cpu_percent) + ' %' : '—');
+  setText(el('instance-memory'), memory ? memorySize(r.memory_bytes) : '—');
   const unavailable = ['exited','created'].includes(i.container_status) ? 'Jeedom est arrêté' : 'Mesure indisponible';
-  el('cpu-detail').textContent = cpu ? 'Utilisé par le conteneur Jeedom' : unavailable;
+  setText(el('cpu-detail'), cpu ? 'Utilisé par le conteneur Jeedom' : unavailable);
   const hasLimit = memory && r.memory_limit_bytes > 0;
   const hasPercent = memory && typeof r.memory_percent === 'number' && Number.isFinite(r.memory_percent);
-  el('memory-percent').textContent = hasPercent ? number(r.memory_percent) + ' %' : '';
-  el('memory-detail').textContent = memory ? hasLimit ? 'sur ' + memorySize(r.memory_limit_bytes) + ' accessibles au conteneur' : 'Cache récupérable déduit' : unavailable;
-  el('resource-sampled-at').textContent = r?.sampled_at && new Date(r.sampled_at).getFullYear() > 2000 ? date(r.sampled_at) : 'Non disponible';
-  el('resources-error').textContent = i.resources_error || '';
+  setText(el('memory-percent'), hasPercent ? number(r.memory_percent) + ' %' : '');
+  setText(el('memory-detail'), memory ? hasLimit ? 'sur ' + memorySize(r.memory_limit_bytes) + ' accessibles au conteneur' : 'Cache récupérable déduit' : unavailable);
+  setText(el('resource-sampled-at'), r?.sampled_at && new Date(r.sampled_at).getFullYear() > 2000 ? date(r.sampled_at) : 'Non disponible');
+  setText(el('resources-error'), i.resources_error || '');
   el('resources-error').hidden = !ready || !i.resources_error;
 }
 function renderSupervision(s, i, busy) {
@@ -152,7 +186,7 @@ function renderSupervision(s, i, busy) {
   const engineUnavailable = i.container_status === 'unavailable';
   if (!postingAction) el('instance-mode').value = state?.mode || 'auto';
   el('instance-mode').disabled = disabled;
-  el('mode-description').textContent = {auto:'Récupération automatique après une panne confirmée.',manual:'Observation et actions manuelles. Aucune relance automatique.',maintenance:'Relances suspendues pendant votre intervention.'}[state?.mode] || '';
+  setText(el('mode-description'), {auto:'Récupération automatique après une panne confirmée.',manual:'Observation et actions manuelles. Aucune relance automatique.',maintenance:'Relances suspendues pendant votre intervention.'}[state?.mode] || '');
   el('mode-resume').hidden = state?.mode !== 'maintenance' || !state?.previous_mode;
   el('mode-resume').disabled = disabled;
   for (const action of ['start','stop','restart','retry']) el('instance-'+action).disabled = disabled;
@@ -164,23 +198,23 @@ function renderSupervision(s, i, busy) {
   el('instance-stop').hidden = stopped && !state?.pending_stop;
   el('instance-restart').disabled = disabled || engineUnavailable || stopped;
   el('instance-retry').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
-  el('desired-state').textContent = 'État souhaité : ' + (state?.desired === 'running' ? 'démarré' : 'arrêté');
-  el('recovery-message').textContent = recovery.reason || 'Surveillance de Jeedom en cours.';
+  setText(el('desired-state'), 'État souhaité : ' + (state?.desired === 'running' ? 'démarré' : 'arrêté'));
+  setText(el('recovery-message'), recovery.reason || 'Surveillance de Jeedom en cours.');
   el('recovery-message').className = recovery.suspended ? 'notice error' : 'muted';
   el('recovery-message').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
-  el('instance-health').textContent = (i.container_status || 'inconnu') + ' / ' + (i.health || 'non disponible');
-  el('recovery-attempts').textContent = (recovery.attempts || 0) + ' / 3' + (recovery.suspended ? ' · suspendues' : '');
+  setText(el('instance-health'), (i.container_status || 'inconnu') + ' / ' + (i.health || 'non disponible'));
+  setText(el('recovery-attempts'), (recovery.attempts || 0) + ' / 3' + (recovery.suspended ? ' · suspendues' : ''));
   const next = new Date(recovery.next_attempt || 0);
-  el('recovery-next').textContent = next.getTime() > Date.now() ? date(next) : 'Après confirmation de panne et période de grâce';
-  el('recovery-result').textContent = recovery.last_result || 'Aucune tentative';
+  setText(el('recovery-next'), next.getTime() > Date.now() ? date(next) : 'Après confirmation de panne et période de grâce');
+  setText(el('recovery-result'), recovery.last_result || 'Aucune tentative');
   el('docker-start').hidden = s.host.docker.state === 'available';
   el('docker-start').disabled = !i.enabled || s.observation || busy || s.host.docker.state === 'available';
 }
 function renderTasks(tasks) {
   const container = el('tasks');
   const opened = new Set([...container.querySelectorAll('details[open]')].map(item => item.dataset.id));
-  container.replaceChildren();
-  if (!tasks.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Aucune opération pour le moment.'; container.append(p); }
+  const rows = [];
+  if (!tasks.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Aucune opération pour le moment.'; rows.push(p); }
   for (const task of tasks) {
     const row = document.createElement('details'); row.className = 'task'; row.dataset.id = task.id; row.open = opened.has(task.id) || task.status === 'running';
     const summary = document.createElement('summary');
@@ -189,8 +223,9 @@ function renderTasks(tasks) {
     const badge = document.createElement('span'); badge.className = 'pill ' + (task.status === 'failed' || task.status === 'interrupted' ? 'bad' : ''); badge.textContent = labels[task.status] || task.status;
     summary.append(title, time, badge);
     const log = document.createElement('pre'); log.textContent = [...task.logs, task.error || ''].filter(Boolean).join('\n') || task.step;
-    row.append(summary, log); container.append(row);
+    row.append(summary, log); rows.push(row);
   }
+  setChildren(container, rows);
 }
 async function refresh() {
   if (refreshing) return;
@@ -200,21 +235,21 @@ async function refresh() {
     if (loadedVersion && loadedVersion !== s.version) { window.location.reload(); return; }
     loadedVersion = s.version;
     el('error').hidden = true;
-    el('version').textContent = s.version;
-    el('hostname').textContent = s.host.name || 'Machine locale';
-    el('uptime').textContent = 'Démarré le ' + date(s.started_at);
-    el('listen').textContent = s.config.web.address + ':' + s.config.web.port;
+    setText(el('version'), s.version);
+    setText(el('hostname'), s.host.name || 'Machine locale');
+    setText(el('uptime'), 'Démarré le ' + date(s.started_at));
+    setText(el('listen'), s.config.web.address + ':' + s.config.web.port);
     pill('manager-state', s.observation ? 'Observation seule' : 'Gestionnaire disponible', s.observation ? 'warn' : '');
     pill('jeego-state', s.observation ? 'À vérifier' : 'Actif', s.observation ? 'warn' : '');
     const docker = s.host.docker;
     pill('docker-state', {available:'Accessible',absent:'Non détecté',unavailable:'Indisponible',error:'À vérifier'}[docker.state] || 'À vérifier', docker.state === 'available' ? '' : 'warn');
-    el('docker-version').textContent = docker.version ? 'Version ' + docker.version : 'Moteur local';
-    el('docker-detail').textContent = docker.detail;
-    el('distribution').textContent = s.host.distribution || 'Distribution inconnue';
-    el('architecture').textContent = (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté');
+    setText(el('docker-version'), docker.version ? 'Version ' + docker.version : 'Moteur local');
+    setText(el('docker-detail'), docker.detail);
+    setText(el('distribution'), s.host.distribution || 'Distribution inconnue');
+    setText(el('architecture'), (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté'));
     pill('host-state', s.host.supported ? 'Plateforme cible' : 'Hors cible', s.host.supported ? '' : 'warn');
-    el('reboot').textContent = s.host.reboot_required ? 'Oui' : 'Non détecté';
-    el('warnings').textContent = (s.warnings || []).join('\n'); el('warnings').hidden = !s.warnings?.length;
+    setText(el('reboot'), s.host.reboot_required ? 'Oui' : 'Non détecté');
+    setText(el('warnings'), (s.warnings || []).join('\n')); el('warnings').hidden = !s.warnings?.length;
     renderOperation(s.tasks || []);
     renderUpdate(s);
     renderInstallation(s);
@@ -229,17 +264,17 @@ async function refresh() {
     renderStorage(s);
     if (activeTab === 'historique') await refreshHistory(s);
     el('diagnostic').disabled = !csrf || s.observation || operationBusy(s);
-    el('updated').textContent = 'Dernier relevé : ' + date(s.host.checked_at);
+    setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
-    el('backups-list').replaceChildren();
-    el('backups-message').textContent = 'Sauvegardes indisponibles tant que la connexion au gestionnaire est interrompue.';
+    setChildren(el('backups-list'));
+    setText(el('backups-message'), 'Sauvegardes indisponibles tant que la connexion au gestionnaire est interrompue.');
     backupsCheckedAt = 0;
     networkOnline = false;
     passwordAvailable = false; passwordBlocked = true;
     el('password-open').disabled = true; passwordControls();
-    clockSample = null; el('host-clock').textContent = 'Connexion interrompue';
-    if (hostPowerPending) { el('power-message').textContent = hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'; }
+    clockSample = null; setText(el('host-clock'), 'Connexion interrompue');
+    if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
@@ -247,8 +282,8 @@ async function refresh() {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
       el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
-      el('update-progress').hidden = false; el('update-step').textContent = 'Gestionnaire en cours de redémarrage. Reconnexion automatique…';
-    } else { el('error').textContent = 'Connexion au gestionnaire impossible : ' + error.message; el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
+      el('update-progress').hidden = false; setText(el('update-step'), 'Gestionnaire en cours de redémarrage. Reconnexion automatique…');
+    } else { setText(el('error'), 'Connexion au gestionnaire impossible : ' + error.message); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
   }
   finally { refreshing = false; }
 }
@@ -257,7 +292,7 @@ el('install-full').addEventListener('click', async () => {
   postingInstall = true; el('install-full').disabled = true; el('diagnostic').disabled = true; el('update-check').disabled = true;
   el('install-error').hidden = true;
   try { await post('/api/v1/install/full', resetState ? {} : {version:el('image-version').value.trim()}); }
-  catch (error) { el('install-error').textContent = error.message; el('install-error').hidden = false; }
+  catch (error) { setText(el('install-error'), error.message); el('install-error').hidden = false; }
   finally { postingInstall = false; await refresh(); }
 });
 function instanceAction(action, mode) {
@@ -272,7 +307,7 @@ el('diagnostic').addEventListener('click', async () => {
   try {
     await post('/api/v1/tasks/diagnostic');
     await refresh();
-  } catch (error) { el('error').textContent = error.message; el('error').hidden = false; }
+  } catch (error) { setText(el('error'), error.message); el('error').hidden = false; }
 });
 async function checkUpdates() {
   if (postingCheck || postingUpdate || updateBusy) return;
@@ -283,7 +318,7 @@ async function checkUpdates() {
   try { await post('/api/v1/update/check', {channel}); }
   catch (error) { failure = error; }
   finally { postingCheck = false; await refresh(); }
-  if (failure) { el('update-error').textContent = failure.message; el('update-error').hidden = false; }
+  if (failure) { setText(el('update-error'), failure.message); el('update-error').hidden = false; }
 }
 el('update-check').addEventListener('click', checkUpdates);
 el('update-channel').addEventListener('change', checkUpdates);
@@ -292,9 +327,9 @@ el('update-install').addEventListener('click', async () => {
   const channel = el('update-install').dataset.channel;
   if (!version || postingUpdate || postingCheck || updateBusy) return;
   postingUpdate = true; el('update-install').disabled = true; el('update-check').disabled = true; el('diagnostic').disabled = true;
-  el('update-progress').hidden = false; el('update-step').textContent = 'Préparation de la mise à jour…';
+  el('update-progress').hidden = false; setText(el('update-step'), 'Préparation de la mise à jour…');
   try { const result = await post('/api/v1/update', {version, channel}); rememberUpdate(result.id); }
-  catch (error) { el('update-error').textContent = error.message + ' Vérifiez l’état et l’historique avant de réessayer.'; el('update-error').hidden = false; }
+  catch (error) { setText(el('update-error'), error.message + ' Vérifiez l’état et l’historique avant de réessayer.'); el('update-error').hidden = false; }
   finally { postingUpdate = false; await refresh(); }
 });
 
@@ -309,30 +344,29 @@ function renderMaintenance(s) {
   const disabled = busy || s.observation || !s.installation?.enabled || !!pendingReset;
   const ready = state?.phase === 'ready';
   const reference = state?.settings?.image || s.installation?.settings?.image || '';
-  el('image-reference').textContent = reference || 'Image par défaut';
-  el('image-repository').textContent = reference.split('@')[0].replace(/:[^/:]+$/, '') || 'ghcr.io/jeedom/core';
+  setText(el('image-reference'), reference || 'Image par défaut');
+  setText(el('image-repository'), reference.split('@')[0].replace(/:[^/:]+$/, '') || 'ghcr.io/jeedom/core');
   el('image-version').disabled = disabled || !!pendingImage || !!pendingHost || (!!state && !ready);
   el('image-select').disabled = disabled || !ready || !!pendingImage || !!pendingHost || !el('image-version').value.trim();
   el('image-select').hidden = !ready;
   el('image-check').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
   el('image-update').disabled = disabled || !ready || !!pendingHost || (!pendingImage && image?.status !== 'available');
   el('image-force').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
-  el('image-update').textContent = pendingImage ? 'Reprendre le remplacement' : 'Mettre à jour l’image';
+  setText(el('image-update'), pendingImage ? 'Reprendre le remplacement' : 'Mettre à jour l’image');
   el('host-check').disabled = disabled || !!pendingImage;
   el('host-update').disabled = disabled || !!pendingImage || (!pendingHost && host?.status !== 'available');
-  el('host-update').textContent = pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour l’hôte';
+  setText(el('host-update'), pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour l’hôte');
   const imageTask = (s.tasks || []).find(t => t.kind.startsWith('image-') && t.status === 'running');
   const hostTask = (s.tasks || []).find(t => ['host-check','host-update'].includes(t.kind) && t.status === 'running');
-  el('image-message').textContent = imageTask?.step || (pendingImage ? 'Remplacement en attente. La reprise conserve la cible enregistrée ; supervision suspendue.' : {current:'Image à jour.',available:'Mise à jour d’image disponible.',unknown:'Vérification impossible.'}[image?.status] || 'Aucun contrôle effectué.');
-  el('image-platform').textContent = image?.platform || 'linux/' + (s.host.architecture || 'inconnu');
-  el('image-active').textContent = state?.pinned_image || 'Non installée';
-  el('image-available').textContent = pendingImage?.target || image?.available || 'Non contrôlée';
-  el('image-checked').textContent = image?.checked_at ? date(image.checked_at) : 'Non effectué';
-  el('image-error').textContent = image?.error || ''; el('image-error').hidden = !image?.error;
-  el('host-message').textContent = hostTask?.step || (pendingHost ? 'Maintenance hôte en attente ; supervision suspendue. Consultez l’activité avant de reprendre.' : {current:'Paquets à jour selon les dépôts configurés.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'}[host?.status] || 'Aucun contrôle effectué.') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : '');
-  el('host-error').textContent = host?.error || ''; el('host-error').hidden = !host?.error;
-  el('host-packages').replaceChildren();
-  for (const pkg of host?.packages || []) { const li = document.createElement('li'); li.textContent = pkg.name + ' → ' + pkg.version; el('host-packages').append(li); }
+  setText(el('image-message'), imageTask?.step || (pendingImage ? 'Remplacement en attente. La reprise conserve la cible enregistrée ; supervision suspendue.' : {current:'Image à jour.',available:'Mise à jour d’image disponible.',unknown:'Vérification impossible.'}[image?.status] || 'Aucun contrôle effectué.'));
+  setText(el('image-platform'), image?.platform || 'linux/' + (s.host.architecture || 'inconnu'));
+  setText(el('image-active'), state?.pinned_image || 'Non installée');
+  setText(el('image-available'), pendingImage?.target || image?.available || 'Non contrôlée');
+  setText(el('image-checked'), image?.checked_at ? date(image.checked_at) : 'Non effectué');
+  setText(el('image-error'), image?.error || ''); el('image-error').hidden = !image?.error;
+  setText(el('host-message'), hostTask?.step || (pendingHost ? 'Maintenance hôte en attente ; supervision suspendue. Consultez l’activité avant de reprendre.' : {current:'Paquets à jour selon les dépôts configurés.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'}[host?.status] || 'Aucun contrôle effectué.') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
+  setText(el('host-error'), host?.error || ''); el('host-error').hidden = !host?.error;
+  setChildren(el('host-packages'), (host?.packages || []).map(pkg => { const li = document.createElement('li'); li.textContent = pkg.name + ' → ' + pkg.version; return li; }));
   el('host-packages-details').hidden = !host?.packages?.length;
 }
 async function maintenanceAction(scope, action, force = false) {
@@ -354,8 +388,8 @@ el('image-force').addEventListener('click', () => maintenanceAction('image','upd
 function renderOperation(tasks) {
   const task = tasks.find(item => item.status === 'running');
   el('operation-banner').hidden = !task;
-  el('operation-title').textContent = task ? kinds[task.kind] || task.kind : '';
-  el('operation-step').textContent = task?.step || '';
+  setText(el('operation-title'), task ? kinds[task.kind] || task.kind : '');
+  setText(el('operation-step'), task?.step || '');
 }
 function meter(id, value) {
   const visible = typeof value === 'number' && Number.isFinite(value);
@@ -363,31 +397,31 @@ function meter(id, value) {
   if (visible) el(id).value = Math.max(0, Math.min(100, value));
 }
 function renderHost(h) {
-  el('docker-api').textContent = h.docker.api_version || 'Non disponible';
+  setText(el('docker-api'), h.docker.api_version || 'Non disponible');
   const disk = h.total_bytes > 0;
   const diskPercent = disk ? h.used_bytes / h.total_bytes * 100 : null;
-  el('disk').textContent = disk ? memorySize(h.free_bytes) : 'Non disponible';
-  el('disk-total').textContent = disk ? memorySize(h.total_bytes) : '—';
-  el('disk-used').textContent = disk ? memorySize(h.used_bytes) : '—';
-  el('disk-path').textContent = h.storage_path || 'Non disponible';
+  setText(el('disk'), disk ? memorySize(h.free_bytes) : 'Non disponible');
+  setText(el('disk-total'), disk ? memorySize(h.total_bytes) : '—');
+  setText(el('disk-used'), disk ? memorySize(h.used_bytes) : '—');
+  setText(el('disk-path'), h.storage_path || 'Non disponible');
   pill('disk-percent', disk ? number(diskPercent, 0) + ' % utilisés' : 'Indisponible', disk && diskPercent > 90 ? 'warn' : '');
   meter('disk-meter', diskPercent);
   const r = h.resources;
   const cpu = typeof r?.cpu_percent === 'number' && Number.isFinite(r.cpu_percent);
   const memory = typeof r?.memory_bytes === 'number' && Number.isFinite(r.memory_bytes);
-  el('host-cpu').textContent = cpu ? number(r.cpu_percent) + ' %' : '—';
-  el('host-cpu-detail').textContent = cpu ? (r.cpu_count > 0 ? r.cpu_count + (r.cpu_count > 1 ? ' cœurs logiques' : ' cœur logique') : 'Ensemble des cœurs') : 'Mesure indisponible';
-  el('host-memory').textContent = memory ? memorySize(r.memory_bytes) : '—';
+  setText(el('host-cpu'), cpu ? number(r.cpu_percent) + ' %' : '—');
+  setText(el('host-cpu-detail'), cpu ? (r.cpu_count > 0 ? r.cpu_count + (r.cpu_count > 1 ? ' cœurs logiques' : ' cœur logique') : 'Ensemble des cœurs') : 'Mesure indisponible');
+  setText(el('host-memory'), memory ? memorySize(r.memory_bytes) : '—');
   const memoryPercent = typeof r?.memory_percent === 'number' && Number.isFinite(r.memory_percent);
-  el('host-memory-percent').textContent = memoryPercent ? number(r.memory_percent) + ' %' : '';
-  el('host-memory-detail').textContent = memory ? 'sur ' + memorySize(r.memory_total_bytes) : 'Mesure indisponible';
+  setText(el('host-memory-percent'), memoryPercent ? number(r.memory_percent) + ' %' : '');
+  setText(el('host-memory-detail'), memory ? 'sur ' + memorySize(r.memory_total_bytes) : 'Mesure indisponible');
   meter('host-cpu-meter', cpu ? r.cpu_percent : null);
   meter('host-memory-meter', memoryPercent ? r.memory_percent : null);
-  el('host-sampled-at').textContent = r?.sampled_at ? 'Dernière mesure : ' + date(r.sampled_at) : 'Mesure en cours…';
+  setText(el('host-sampled-at'), r?.sampled_at ? 'Dernière mesure : ' + date(r.sampled_at) : 'Mesure en cours…');
 }
 function renderHistory(tasks) {
   renderTasks(tasks);
-  el('history-summary').textContent = tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations enregistrées' : ' opération enregistrée') + ' · les plus récentes en premier' : 'Aucune opération enregistrée';
+  setText(el('history-summary'), tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations enregistrées' : ' opération enregistrée') + ' · les plus récentes en premier' : 'Aucune opération enregistrée');
   el('history-error').hidden = true;
 }
 async function refreshHistory(status) {
@@ -399,13 +433,14 @@ async function refreshHistory(status) {
     const tasks = await request('/api/v1/tasks');
     renderHistory(tasks);
   } catch (error) {
-    el('history-error').textContent = 'Chargement de l’historique impossible : ' + error.message;
+    setText(el('history-error'), 'Chargement de l’historique impossible : ' + error.message);
     el('history-error').hidden = false;
   } finally { historyBusy = false; el('history-refresh').disabled = false; }
 }
 // Only one bounded snapshot is retained. Freeze the DOM AND polling while
 // reading older lines, so even pruning cannot move the user's reading position.
 function stopLogs() {
+  deferredContent.delete(el('logs-output'));
   clearTimeout(logsTimer);
   logsTimer = null;
   logsGeneration++;
@@ -419,7 +454,7 @@ function logsAtBottom() {
 function renderLogsMode() {
   const live = el('logs-live').checked;
   el('logs-resume').hidden = logsFollow;
-  el('logs-mode').textContent = !logsFollow ? 'Lecture figée' : live ? '' : 'Suivi en pause';
+  setText(el('logs-mode'), !logsFollow ? 'Lecture figée' : live ? '' : 'Suivi en pause');
   el('logs-mode').hidden = !el('logs-mode').textContent;
 }
 function logsTabChanged() {
@@ -442,15 +477,15 @@ async function refreshLogs() {
     const view = el('logs-output');
     // textContent treats journal messages as text, including HTML and escapes.
     const display = text || 'Aucune entrée disponible pour cette source.';
-    if (view.textContent !== display) view.textContent = display;
+    setText(view, display);
     view.scrollTop = view.scrollHeight;
     logsLoaded = true;
     el('logs-truncated').hidden = !data.truncated;
     el('logs-error').hidden = true;
-    el('logs-updated').textContent = 'Dernière lecture : ' + new Date().toLocaleTimeString('fr-FR');
+    setText(el('logs-updated'), 'Dernière lecture : ' + new Date().toLocaleTimeString('fr-FR'));
   } catch (error) {
     if (generation !== logsGeneration) return;
-    el('logs-error').textContent = controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : error.message;
+    setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : error.message);
     el('logs-error').hidden = false;
   } finally {
     clearTimeout(timeout);
@@ -471,10 +506,10 @@ function resumeLogs() {
 }
 el('logs-source').addEventListener('change', () => {
   logsLoaded = false;
-  el('logs-output').textContent = 'Chargement…';
+  setText(el('logs-output'), 'Chargement…');
   el('logs-truncated').hidden = true;
   el('logs-error').hidden = true;
-  el('logs-updated').textContent = '';
+  setText(el('logs-updated'), '');
   resumeLogs();
 });
 el('logs-refresh').addEventListener('click', resumeLogs);
@@ -522,8 +557,8 @@ function selectTab(name, focus = false) {
     el(tab.getAttribute('aria-controls')).hidden = !selected;
     if (selected && focus) tab.focus();
   }
-  el('view-title').textContent = views[activeTab][0];
-  el('view-description').textContent = views[activeTab][1];
+  setText(el('view-title'), views[activeTab][0]);
+  setText(el('view-description'), views[activeTab][1]);
   document.title = 'Jeego · ' + el('tab-' + activeTab).textContent;
   revealActiveTab();
   if (activeTab === 'historique') refreshHistory();
@@ -557,7 +592,7 @@ async function refreshBackups() {
   el('backups-error').hidden = true;
   try {
     const report = await request('/api/v1/backups');
-    const list = el('backups-list'); list.replaceChildren();
+    const rows = [];
     for (const item of report.backups || []) {
       const row = document.createElement('li');
       const details = document.createElement('div');
@@ -566,14 +601,15 @@ async function refreshBackups() {
       const link = document.createElement('a'); link.className = 'button-link secondary';
       link.href = '/api/v1/backups/' + encodeURIComponent(item.name) + '?revision=' + encodeURIComponent(item.revision);
       link.download = item.name; link.textContent = 'Télécharger'; link.setAttribute('aria-label', 'Télécharger ' + item.name);
-      details.append(name, meta); row.append(details, link); list.append(row);
+      details.append(name, meta); row.append(details, link); rows.push(row);
     }
+    setChildren(el('backups-list'), rows);
     const count = report.backups?.length || 0;
-    el('backups-message').textContent = count ? count + (count > 1 ? ' sauvegardes disponibles.' : ' sauvegarde disponible.') : 'Aucune sauvegarde locale disponible.';
+    setText(el('backups-message'), count ? count + (count > 1 ? ' sauvegardes disponibles.' : ' sauvegarde disponible.') : 'Aucune sauvegarde locale disponible.');
   } catch (error) {
-    el('backups-list').replaceChildren();
-    el('backups-message').textContent = 'Sauvegardes indisponibles.';
-    el('backups-error').textContent = error.message; el('backups-error').hidden = false;
+    setChildren(el('backups-list'));
+    setText(el('backups-message'), 'Sauvegardes indisponibles.');
+    setText(el('backups-error'), error.message); el('backups-error').hidden = false;
   } finally { backupsBusy = false; el('backups-refresh').disabled = false; }
 }
 el('backups-refresh').addEventListener('click', refreshBackups);
@@ -606,7 +642,7 @@ el('password-open').addEventListener('click', async () => {
   el('password-user').replaceChildren();
   el('password-confirm').checked = false;
   el('password-error').hidden = true;
-  el('password-message').textContent = 'Chargement des comptes Jeedom…';
+  setText(el('password-message'), 'Chargement des comptes Jeedom…');
   el('password-open').disabled = true;
   passwordControls();
   el('password-dialog').showModal();
@@ -619,11 +655,11 @@ el('password-open').addEventListener('click', async () => {
       el('password-user').append(option);
     }
     el('password-form').hidden = report.users.length === 0;
-    el('password-message').textContent = report.users.length ? 'Choisissez le compte dont vous souhaitez remplacer le mot de passe.' : 'Aucun compte Jeedom disponible.';
+    setText(el('password-message'), report.users.length ? 'Choisissez le compte dont vous souhaitez remplacer le mot de passe.' : 'Aucun compte Jeedom disponible.');
   } catch (error) {
     if (generation !== passwordGeneration) return;
-    el('password-message').textContent = 'Fermez puis rouvrez cette fenêtre pour réessayer.';
-    el('password-error').textContent = error.message; el('password-error').hidden = false;
+    setText(el('password-message'), 'Fermez puis rouvrez cette fenêtre pour réessayer.');
+    setText(el('password-error'), error.message); el('password-error').hidden = false;
   } finally {
     if (generation === passwordGeneration) {
       passwordLoading = false; passwordRequest = null;
@@ -642,21 +678,21 @@ el('password-form').addEventListener('submit', async event => {
   passwordControls();
   el('password-open').disabled = true;
   el('password-error').hidden = true;
-  el('password-message').textContent = 'Réinitialisation du mot de passe en cours…';
+  setText(el('password-message'), 'Réinitialisation du mot de passe en cours…');
   try {
     const result = await post('/api/v1/jeedom/password', {instance_id:passwordAccounts.instance_id, login, confirm:true}, {signal:AbortSignal.timeout(70000)});
-    el('password-login').textContent = login;
+    setText(el('password-login'), login);
     el('password-value').value = result.password;
     el('password-form').hidden = true;
     el('password-result').hidden = false;
-    el('password-message').textContent = 'Mot de passe remplacé.';
-    el('password-copy').textContent = 'Copier';
+    setText(el('password-message'), 'Mot de passe remplacé.');
+    setText(el('password-copy'), 'Copier');
     el('password-value').focus(); el('password-value').select();
   } catch (error) {
     // A lost response may follow a successful reset. Do not retry it silently.
     el('password-form').hidden = true;
-    el('password-message').textContent = 'Résultat non confirmé. Fermez puis rouvrez cette fenêtre avant de réessayer.';
-    el('password-error').textContent = error.message; el('password-error').hidden = false;
+    setText(el('password-message'), 'Résultat non confirmé. Fermez puis rouvrez cette fenêtre avant de réessayer.');
+    setText(el('password-error'), error.message); el('password-error').hidden = false;
   } finally {
     passwordBusy = false;
     passwordControls();
@@ -670,7 +706,7 @@ el('password-dialog').addEventListener('close', () => {
   passwordRequest?.abort(); passwordRequest = null;
   passwordLoading = false; passwordAccounts = null;
   el('password-value').value = '';
-  el('password-login').textContent = '';
+  setText(el('password-login'), '');
   el('password-user').replaceChildren();
   el('password-confirm').checked = false;
   el('password-form').hidden = true;
@@ -683,8 +719,8 @@ el('password-copy').addEventListener('click', async () => {
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(field.value);
     else if (!document.execCommand('copy')) throw new Error('copy');
-    el('password-copy').textContent = 'Copié';
-  } catch { el('password-copy').textContent = 'Sélectionné : copiez le texte'; }
+    setText(el('password-copy'), 'Copié');
+  } catch { setText(el('password-copy'), 'Sélectionné : copiez le texte'); }
 });
 selectTab(window.location.hash.slice(1));
 (async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
@@ -697,8 +733,8 @@ function renderReset(s) {
   const disabled = !csrf || busy || s.observation || !s.installation?.enabled || resetState?.phase !== 'ready' || !!resetState?.image_change || !!resetState?.host_change || !!resetState?.pending_stop || ['unavailable','conflict'].includes(s.installation?.container_status) || (!pending && s.installation?.container_status === 'missing');
   el('reset-panel').hidden = !resetState;
   el('reset-open').disabled = disabled;
-  el('reset-open').textContent = pending ? 'Reprendre la réinitialisation' : 'Réinitialiser Jeedom';
-  el('reset-message').textContent = pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.';
+  setText(el('reset-open'), pending ? 'Reprendre la réinitialisation' : 'Réinitialiser Jeedom');
+  setText(el('reset-message'), pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.');
   if (el('reset-dialog').open && (disabled || resetState?.id !== el('reset-form').dataset.instance)) el('reset-dialog').close();
 }
 function submitReset(body) {
@@ -750,10 +786,10 @@ function networkPreview() {
   const manual = el('network-dns-mode').value === 'manual';
   el('network-dns-fields').hidden = !manual;
   el('network-dns').required = manual;
-  el('network-dns-hint').textContent = selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : fixed ? 'Une IP fixe nécessite des serveurs DNS personnalisés.' : manual ? 'L’adresse IP reste en DHCP ; seuls les DNS IPv4 seront personnalisés.' : '';
+  setText(el('network-dns-hint'), selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : fixed ? 'Une IP fixe nécessite des serveurs DNS personnalisés.' : manual ? 'L’adresse IP reste en DHCP ; seuls les DNS IPv4 seront personnalisés.' : '');
   el('network-dns-hint').hidden = !el('network-dns-hint').textContent;
   const ip = el('network-address').value.trim().split('/')[0];
-  el('network-preview').textContent = fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : '';
+  setText(el('network-preview'), fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : '');
   el('network-preview').hidden = !el('network-preview').textContent;
 }
 function renderNetwork(s) {
@@ -773,22 +809,23 @@ function renderNetwork(s) {
   const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending;
   for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
-  el('network-summary').textContent = i ? '' : 'Aucune interface réseau prise en charge disponible.';
-  el('network-reason').textContent = networkReport.error || i?.reason || '';
-  if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) el('network-summary').textContent = 'Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'; }
+  setText(el('network-summary'), i ? '' : 'Aucune interface réseau prise en charge disponible.');
+  setText(el('network-reason'), networkReport.error || i?.reason || '');
+  if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) setText(el('network-summary'), 'Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'); }
   el('network-summary').hidden = !el('network-summary').textContent;
   el('wifi-panel').hidden = !i?.wireless;
-  el('wifi-state').textContent = i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté';
+  setText(el('wifi-state'), i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté');
   for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager';
-  el('wifi-networks').replaceChildren();
+  const wifiButtons = [];
   for (const ap of networkReport.scans?.[i?.name] || []) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
     b.disabled = disabled || /802\.1X|EAP/.test(ap.security);
     b.addEventListener('click', () => { el('wifi-ssid').value = ap.ssid; el('wifi-security').value = !ap.security || ap.security === '--' ? 'open' : /WPA3/.test(ap.security) && !/WPA2/.test(ap.security) ? 'sae' : 'wpa-psk'; wifiSecurity(); el('wifi-password').focus(); });
-    el('wifi-networks').append(b);
+    wifiButtons.push(b);
   }
+  setChildren(el('wifi-networks'), wifiButtons);
   const latestNetworkTask = (s.tasks || []).find(t => t.kind.startsWith('network-'));
-  if (!networkPending && latestNetworkTask?.status === 'failed') { el('network-error').textContent = latestNetworkTask.error || 'Configuration réseau en échec ; consultez l’historique.'; el('network-error').hidden = false; }
+  if (!networkPending && latestNetworkTask?.status === 'failed') { setText(el('network-error'), latestNetworkTask.error || 'Configuration réseau en échec ; consultez l’historique.'); el('network-error').hidden = false; }
   renderNetworkPending();
 }
 function renderNetworkPending() {
@@ -796,12 +833,12 @@ function renderNetworkPending() {
   el('network-pending').hidden = !p;
   if (!p) return;
   const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
-  el('network-countdown').textContent = p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
+  const countdown = p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
+  setText(el('network-countdown'), countdown + (p.action === 'disconnect' ? ' Confirmez depuis Ethernet ou la CLI locale.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
-  if (p.action === 'disconnect') el('network-countdown').textContent += ' Confirmez depuis Ethernet ou la CLI locale.';
   const ip = p.action === 'disconnect' ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
   el('network-link').hidden = !ip;
-  if (ip) { el('network-link').href = networkURL(ip); el('network-link').textContent = 'Ouvrir ' + networkURL(ip) + ' ↗'; }
+  if (ip) { el('network-link').href = networkURL(ip); setText(el('network-link'), 'Ouvrir ' + networkURL(ip) + ' ↗'); }
   el('network-confirm').disabled = p.phase !== 'waiting' || remaining === 0 || networkBusy || !networkOnline;
   el('network-cancel').disabled = p.phase !== 'waiting' || networkBusy;
 }
@@ -812,7 +849,7 @@ async function networkPost(path, body) {
   try { await post(path, body); }
   catch (error) { failure = error; }
   finally { networkBusy = false; await refresh(); }
-  if (failure) { el('network-error').textContent = failure.message; el('network-error').hidden = false; }
+  if (failure) { setText(el('network-error'), failure.message); el('network-error').hidden = false; }
 }
 el('network-interface').addEventListener('change', () => { updateNetworkFields(); if (networkReport) renderNetwork({network:networkReport}); });
 for (const id of ['network-mode','network-dns-mode','network-address']) el(id).addEventListener('input', networkPreview);
@@ -821,8 +858,8 @@ el('network-form').addEventListener('submit', event => {
   const body = {interface:el('network-interface').value,mode};
   if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim()});
   if (el('network-dns-mode').value === 'manual') body.dns = el('network-dns').value.split(/[,;\s]+/).filter(Boolean);
-  if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) { el('network-error').textContent = 'Renseignez de 1 à 4 serveurs DNS IPv4.'; el('network-error').hidden = false; return; }
-  if (mode === 'dhcp' && body.dns && selectedNetwork()?.manager === 'ifupdown') { el('network-error').textContent = 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.'; el('network-error').hidden = false; return; }
+  if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) { setText(el('network-error'), 'Renseignez de 1 à 4 serveurs DNS IPv4.'); el('network-error').hidden = false; return; }
+  if (mode === 'dhcp' && body.dns && selectedNetwork()?.manager === 'ifupdown') { setText(el('network-error'), 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.'); el('network-error').hidden = false; return; }
   if (!window.confirm('Appliquer cette configuration ? ' + el('network-preview').textContent + ' Confirmez ensuite le nouvel accès sous deux minutes.')) return;
   networkPost('/api/v1/network/apply',body);
 });
@@ -831,7 +868,7 @@ el('network-cancel').addEventListener('click', () => { if (networkPending) netwo
 el('network-refresh').addEventListener('click', async () => {
   el('network-refresh').disabled = true;
   try { const report = await request('/api/v1/network/status'); renderNetwork({network:report}); }
-  catch (error) { el('network-error').textContent = error.message; el('network-error').hidden = false; }
+  catch (error) { setText(el('network-error'), error.message); el('network-error').hidden = false; }
   finally { el('network-refresh').disabled = false; }
 });
 function wifiSecurity() { const open = el('wifi-security').value === 'open'; el('wifi-password').required = !open; el('wifi-password').hidden = open; if (open) el('wifi-password').value = ''; }
@@ -858,11 +895,12 @@ function networkSignal(i) {
   return values.join(' · ');
 }
 function renderConnections(report) {
-  const list = el('connections-list'); list.replaceChildren();
+  const list = el('connections-list');
+  const cards = [];
   const connected = (report.interfaces || []).filter(i => i.connected === true);
-  el('connections-count').textContent = connected.length + (connected.length === 1 ? ' connexion active' : ' connexions actives');
+  setText(el('connections-count'), connected.length + (connected.length === 1 ? ' connexion active' : ' connexions actives'));
   if (!connected.length) {
-    const p = document.createElement('p'); p.className = 'empty'; p.textContent = report.error ? 'État des connexions indisponible : ' + report.error : 'Aucune connexion active détectée.'; list.append(p); return;
+    const p = document.createElement('p'); p.className = 'empty'; p.textContent = report.error ? 'État des connexions indisponible : ' + report.error : 'Aucune connexion active détectée.'; setChildren(list, [p]); return;
   }
   for (const i of connected) {
     const card = document.createElement('article'); card.className = 'connection-card';
@@ -885,8 +923,9 @@ function renderConnections(report) {
     const speed = linkSpeed(i.speed_mbps); const rx = linkSpeed(i.rx_bitrate_mbps);
     if (speed) row(i.wireless ? 'Émission' : 'Vitesse du lien',speed);
     if (i.wireless && rx) row('Réception',rx);
-    card.append(head,name,details); list.append(card);
+    card.append(head,name,details); cards.push(card);
   }
+  setChildren(list, cards);
 }
 
 Object.assign(kinds, {'api-enable':'Activation de l’API Jeego', 'api-rotate':'Rotation de la clé API Jeego', 'api-boot-rotate':'Renouvellement de la clé API au démarrage de la box'});
@@ -896,10 +935,10 @@ function renderServices(s) {
   const status = broker?.status || 'unavailable';
   const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',missing:'Conteneur absent',busy:'Opération en cours',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage en cours'};
   pill('mosquitto-state', names[status] || status, status === 'running' ? '' : 'warn');
-  el('mosquitto-image').textContent = broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0';
-  el('mosquitto-reference').textContent = broker?.pending_image || broker?.image || 'docker.io/library/eclipse-mosquitto:2.0';
+  setText(el('mosquitto-image'), broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0');
+  setText(el('mosquitto-reference'), broker?.pending_image || broker?.image || 'docker.io/library/eclipse-mosquitto:2.0');
   el('mosquitto-version').disabled = s.observation || operationBusy(s) || !s.installation?.enabled || !!broker?.pending_image || ['unavailable','conflict'].includes(status);
-  el('mosquitto-config').textContent = broker?.config_ready ? 'Configuration MQTT Manager prête. Vous pouvez l’appliquer au broker.' : 'Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.';
+  setText(el('mosquitto-config'), broker?.config_ready ? 'Configuration MQTT Manager prête. Vous pouvez l’appliquer au broker.' : 'Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.');
   const busy = s.observation || !s.installation?.enabled || operationBusy(s);
   const blocked = busy || ['busy','unavailable','conflict'].includes(status);
   const present = broker?.installed && !['missing','not-installed'].includes(status);
@@ -912,9 +951,9 @@ function renderServices(s) {
   el('mosquitto-stop').hidden = !present || status !== 'running';
   el('mosquitto-restart').hidden = !present || status !== 'running';
   el('mosquitto-logs-refresh').disabled = !present || ['busy','unavailable','conflict'].includes(status);
-  el('mosquitto-error').textContent = broker?.error || '';
+  setText(el('mosquitto-error'), broker?.error || '');
   el('mosquitto-error').hidden = !broker?.error;
-  if (!present) { el('mosquitto-logs').hidden = true; el('mosquitto-logs').textContent = ''; }
+  if (!present) { el('mosquitto-logs').hidden = true; setText(el('mosquitto-logs'), ''); }
 }
 async function mosquittoAction(action) {
   if (actionPending()) return;
@@ -930,9 +969,9 @@ el('mosquitto-logs-refresh').addEventListener('click', async () => {
   el('mosquitto-logs-error').hidden = true;
   try {
     const body = await request('/api/v1/services/mosquitto/logs');
-    el('mosquitto-logs').textContent = body.logs || 'Aucun journal disponible.';
+    setText(el('mosquitto-logs'), body.logs || 'Aucun journal disponible.');
     el('mosquitto-logs').hidden = false;
-  } catch (error) { el('mosquitto-logs-error').textContent = error.message; el('mosquitto-logs-error').hidden = false; }
+  } catch (error) { setText(el('mosquitto-logs-error'), error.message); el('mosquitto-logs-error').hidden = false; }
   finally { el('mosquitto-logs-refresh').disabled = false; }
 });
 
@@ -950,23 +989,23 @@ let hostPowerStarted = '';
 function tickHostClock() {
   if (!clockSample) return;
   const current = new Date(clockSample.time + performance.now() - clockSample.received);
-  try { el('host-clock').textContent = current.toLocaleString('fr-FR', {timeZone:clockSample.zone, day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
-  catch { el('host-clock').textContent = current.toISOString(); }
+  try { setText(el('host-clock'), current.toLocaleString('fr-FR', {timeZone:clockSample.zone, day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})); }
+  catch { setText(el('host-clock'), current.toISOString()); }
 }
 function renderHostControls(s) {
   hostStatus = s;
   if (hostPowerPending && hostPowerStarted && hostPowerStarted !== s.started_at) { hostPowerPending = ''; hostTimeChecked = -Infinity; }
   if (s.power) { hostPowerPending = s.power.action; hostPowerStarted = s.started_at; }
   const disabled = !csrf || s.observation || !s.host.systemd || operationBusy(s);
-  el('hostname-current').textContent = s.host.name || '—';
+  setText(el('hostname-current'), s.host.name || '—');
   if (el('hostname-input').value === s.host.name) hostHostnameDirty = false;
   if (!hostHostnameDirty) el('hostname-input').value = s.host.name || '';
   el('hostname-input').disabled = disabled;
   el('hostname-save').disabled = disabled || !hostHostnameDirty;
   const hostnameTask = (s.tasks || []).find(t => t.kind === 'host-hostname-configure');
   if (hostnameTask) {
-    el('hostname-message').textContent = hostnameTask.status === 'failed' ? '' : hostnameTask.step;
-    if (hostnameTask.status === 'failed') { el('hostname-error').textContent = hostnameTask.error; el('hostname-error').hidden = false; }
+    setText(el('hostname-message'), hostnameTask.status === 'failed' ? '' : hostnameTask.step);
+    if (hostnameTask.status === 'failed') { setText(el('hostname-error'), hostnameTask.error); el('hostname-error').hidden = false; }
   }
   for (const id of ['host-reboot','host-poweroff']) el(id).disabled = disabled;
   const report = hostTimeReport;
@@ -976,10 +1015,10 @@ function renderHostControls(s) {
   const task = (s.tasks || []).find(t => ['host-time-configure','host-time-sync'].includes(t.kind));
   if (task) {
     if (task.kind === 'host-time-configure' && task.status === 'succeeded' && hostTimeConfiguredTask !== task.id) { hostTimeConfiguredTask = task.id; hostTimeDirty = false; hostTimeChecked = -Infinity; }
-    el('time-message').textContent = task.status === 'failed' ? '' : task.step;
-    if (task.status === 'failed') { el('time-error').textContent = task.error; el('time-error').hidden = false; }
+    setText(el('time-message'), task.status === 'failed' ? '' : task.step);
+    if (task.status === 'failed') { setText(el('time-error'), task.error); el('time-error').hidden = false; }
   }
-  if (s.power) el('power-message').textContent = s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…';
+  if (s.power) setText(el('power-message'), s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…');
 }
 async function refreshHostTime() {
   hostTimeLoading = true; hostTimeChecked = performance.now();
@@ -989,20 +1028,20 @@ async function refreshHostTime() {
     clockSample = {time:Date.parse(r.current_time),received:performance.now(),zone:r.timezone || 'UTC'};
     tickHostClock();
     pill('time-state', r.synchronized ? 'Synchronisée' : r.enabled ? 'En attente NTP' : 'NTP arrêté', r.synchronized ? '' : 'warn');
-    el('time-detail').textContent = [r.timezone || 'Fuseau non identifié · affichage UTC', r.service?.replace('.service',''), r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · ');
-    el('time-error').textContent = r.error || ''; el('time-error').hidden = !r.error;
+    setText(el('time-detail'), [r.timezone || 'Fuseau non identifié · affichage UTC', r.service?.replace('.service',''), r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · '));
+    setText(el('time-error'), r.error || ''); el('time-error').hidden = !r.error;
     if (!hostTimeDirty) {
       const zones = [...new Set(['UTC',...(r.timezones || [...el('time-zone').options].map(o => o.value)),r.timezone].filter(Boolean))];
       const options = zones.map(z => { const o = document.createElement('option'); o.value = z; o.textContent = z; return o; });
       if (!r.timezone) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Fuseau non identifié — choisir…'; o.disabled = true; options.unshift(o); }
-      el('time-zone').replaceChildren(...options);
+      setChildren(el('time-zone'), options);
       el('time-zone').value = r.timezone || '';
       el('time-servers').value = (r.servers || []).join(', ');
       el('time-servers').placeholder = r.service === 'systemd-timesyncd.service' ? 'Vide : serveurs par défaut du système' : '0.fr.pool.ntp.org, 192.168.1.1';
     }
   } catch (error) {
-    hostTimeReport = null; clockSample = null; el('host-clock').textContent = 'Heure indisponible';
-    el('time-error').textContent = error.message; el('time-error').hidden = false;
+    hostTimeReport = null; clockSample = null; setText(el('host-clock'), 'Heure indisponible');
+    setText(el('time-error'), error.message); el('time-error').hidden = false;
   } finally { hostTimeLoading = false; if (hostStatus) renderHostControls(hostStatus); }
 }
 el('hostname-input').addEventListener('input', () => {
@@ -1039,9 +1078,9 @@ function renderStorage(s) {
   const blocked = s.observation || !s.installation?.enabled || operationBusy(s);
   el('storage-refresh').disabled = storageLoading || operationBusy(s);
   el('storage-clean').disabled = blocked || storageLoading || !storageReport?.candidates?.length;
-  el('storage-message').textContent = storageLoading ? 'Analyse du stockage Docker…' : task?.step || '';
+  setText(el('storage-message'), storageLoading ? 'Analyse du stockage Docker…' : task?.step || '');
   el('storage-message').hidden = !el('storage-message').textContent;
-  if (task?.error) { el('storage-error').textContent = task.error; el('storage-error').hidden = false; }
+  if (task?.error) { setText(el('storage-error'), task.error); el('storage-error').hidden = false; }
   if (activeTab === 'hote' && !storageLoaded && !storageLoading && !operationBusy(s)) refreshStorage();
 }
 async function refreshStorage() {
@@ -1052,21 +1091,22 @@ async function refreshStorage() {
   try {
     const report = await request('/api/v1/storage', {signal:AbortSignal.timeout(65000)});
     storageReport = report;
-    el('storage-images').textContent = report.images_bytes >= 0 ? memorySize(report.images_bytes) : 'Non disponible';
-    el('storage-volumes').textContent = memorySize(report.volumes_bytes) + (report.volumes_complete ? '' : ' (mesure partielle)');
-    el('storage-unused').textContent = report.candidates.length + (report.candidates.length === 1 ? ' image' : ' images');
-    el('storage-reclaimable').textContent = !report.candidates.length ? memorySize(0) : report.reclaimable_bytes > 0 ? 'Au moins ' + memorySize(report.reclaimable_bytes) : 'À mesurer au nettoyage';
-    el('storage-list').replaceChildren();
+    setText(el('storage-images'), report.images_bytes >= 0 ? memorySize(report.images_bytes) : 'Non disponible');
+    setText(el('storage-volumes'), memorySize(report.volumes_bytes) + (report.volumes_complete ? '' : ' (mesure partielle)'));
+    setText(el('storage-unused'), report.candidates.length + (report.candidates.length === 1 ? ' image' : ' images'));
+    setText(el('storage-reclaimable'), !report.candidates.length ? memorySize(0) : report.reclaimable_bytes > 0 ? 'Au moins ' + memorySize(report.reclaimable_bytes) : 'À mesurer au nettoyage');
+    const rows = [];
     for (const image of report.candidates) {
       const li = document.createElement('li');
       li.textContent = image.references.join(', ') + ' · ' + memorySize(image.size_bytes) + ' · ' + image.id;
-      el('storage-list').append(li);
+      rows.push(li);
     }
+    setChildren(el('storage-list'), rows);
     el('storage-candidates').hidden = !report.candidates.length;
   } catch (error) {
-    for (const id of ['storage-images','storage-volumes','storage-unused','storage-reclaimable']) el(id).textContent = 'Non disponible';
-    el('storage-list').replaceChildren(); el('storage-candidates').hidden = true;
-    el('storage-error').textContent = error.message; el('storage-error').hidden = false;
+    for (const id of ['storage-images','storage-volumes','storage-unused','storage-reclaimable']) setText(el(id), 'Non disponible');
+    setChildren(el('storage-list')); el('storage-candidates').hidden = true;
+    setText(el('storage-error'), error.message); el('storage-error').hidden = false;
   } finally {
     storageLoading = false;
     if (storageStatus) renderStorage(storageStatus);

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const errors = [];
+let reads = 0, logReads = 0, hostname = 'jeedom-luna', cpu = 12.5, signal = 50, observation = false, log = 'Diagnostic terminé';
+const server = createServer(async (req, res) => {
+  const json = value => { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(value)); };
+  const task = {id:'diagnostic',kind:'diagnostic',status:'succeeded',started_at:'2026-10-23T08:00:00Z',step:log,logs:[log]};
+  if (req.url === '/api/v1/session') { json({csrf_token:'test'}); return; }
+  if (req.url === '/api/v1/tasks') { json([task]); return; }
+  if (req.url === '/api/v1/backups') { json({backups:[]}); return; }
+  if (req.url.startsWith('/api/v1/logs?')) { const sequence = ++logReads; json({logs:Array.from({length:300}, (_,i) => 'Snapshot ' + sequence + ' · ligne ' + i).join('\n')}); return; }
+  if (req.url === '/api/v1/storage') { json({images_bytes:2**30,volumes_bytes:2**20,volumes_complete:true,reclaimable_bytes:0,candidates:[]}); return; }
+  if (req.url.startsWith('/api/v1/host/time')) { json({current_time:new Date().toISOString(),timezone:'Europe/Paris',timezones:['Europe/Paris','UTC'],enabled:true,synchronized:true,servers:[]}); return; }
+  if (req.url === '/api/v1/status') {
+    reads++;
+    json({version:'0.11.0',started_at:'2026-10-23T08:00:00Z',observation,config:{web:{address:'0.0.0.0',port:81}},
+      host:{name:hostname,systemd:true,architecture:'arm64',distribution:'Debian 11',checked_at:new Date().toISOString(),docker:{state:'available'},resources:{cpu_percent:cpu}},
+      installation:{enabled:true,health:'healthy',container_status:'running',instance_status:'healthy',state:{id:'a'.repeat(32),phase:'ready',mode:'auto',desired:'running',settings:{image:'ghcr.io/jeedom/core:4.6.2'},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},
+      network:{interfaces:[{name:'wlan0',manager:'NetworkManager',mode:'dhcp',connected:true,wireless:true,ssid:'Maison',addresses:['192.168.1.22/24'],dns:['192.168.1.1'],signal}]},tasks:[task],self_update:{enabled:false}});
+    return;
+  }
+  const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-symbol.png':'jeedom-symbol.png','/jeedom-logo.png':'jeedom-logo.png'};
+  if (!files[req.url]) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, {'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});
+  res.end(await readFile('internal/web/static/' + files[req.url]));
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+try {
+  const page = await browser.newPage({viewport:{width:1280,height:1000}});
+  page.on('pageerror', error => errors.push(error.message));
+  const selected = () => page.evaluate(() => getSelection().toString());
+  const clear = () => page.evaluate(() => getSelection().removeAllRanges());
+  const select = async selector => {
+    await page.locator(selector).waitFor({state:'visible'});
+    await page.locator(selector).evaluate(node => {
+      const range = document.createRange(); range.selectNodeContents(node);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+    });
+    const text = await selected(); assert.ok(text, 'selection contains visible text'); return text;
+  };
+  await page.goto('http://127.0.0.1:' + server.address().port + '/#hote');
+  await page.waitForFunction(() => document.getElementById('hostname').textContent === 'jeedom-luna');
+  const original = await select('#hostname');
+  const before = reads; cpu = 18;
+  await page.waitForTimeout(5500);
+  assert.equal(await selected(), original, 'unchanged text stays selected across several status polls');
+  assert.ok(reads >= before + 2, 'status polling continues while selecting');
+  assert.match(await page.textContent('#host-cpu'), /18/, 'unselected metrics still update');
+  hostname = 'jeedom-bureau'; observation = true;
+  await page.waitForFunction(() => document.getElementById('hostname-input').disabled);
+  assert.equal(await selected(), original, 'changing selected text is deferred while controls still update');
+  await clear();
+  await page.waitForFunction(() => document.getElementById('hostname').textContent === 'jeedom-bureau');
+  observation = false;
+  await select('#host-cpu'); cpu = 30; await page.waitForTimeout(2700);
+  cpu = 40; await page.waitForTimeout(2700);
+  assert.match(await selected(), /18/, 'a selected changing value stays readable');
+  await clear();
+  await page.waitForFunction(() => document.getElementById('host-cpu').textContent.includes('40'));
+  await page.click('#tab-reseau');
+  const network = await select('.connection-card'); signal = 70;
+  await page.waitForTimeout(5500);
+  assert.equal(await selected(), network, 'a selection spanning network fields survives list updates');
+  await clear();
+  await page.waitForFunction(() => document.querySelector('.connection-card').textContent.includes('70 %'));
+  await page.click('#tab-historique');
+  await page.locator('#tasks summary').click();
+  const history = await select('#tasks pre'); log = 'Diagnostic actualisé';
+  await page.waitForTimeout(5500);
+  assert.equal(await selected(), history, 'history polling preserves selected logs');
+  await clear();
+  await page.waitForFunction(() => document.querySelector('#tasks pre').textContent === 'Diagnostic actualisé');
+  assert.equal(await page.locator('#tasks details').evaluate(node => node.open), true);
+  await page.click('#tab-logs');
+  await page.waitForFunction(() => document.getElementById('logs-output').textContent.startsWith('Snapshot'));
+  const logs = await select('#logs-output');
+  await page.waitForTimeout(2500);
+  assert.equal(await selected(), logs, 'live log snapshots preserve selected text');
+  await page.locator('#logs-output').evaluate(node => { node.scrollTop = 0; });
+  await page.locator('#logs-resume').waitFor({state:'visible'});
+  await clear(); await page.waitForTimeout(2500);
+  assert.equal(await page.textContent('#logs-output'), logs, 'deselection cannot apply a pending snapshot after scrolling froze the logs');
+  await page.setViewportSize({width:375,height:900});
+  await page.click('#tab-accueil');
+  const mobile = await select('#image-reference');
+  await page.waitForTimeout(5500);
+  assert.equal(await selected(), mobile, 'image references stay selected on mobile');
+  await clear();
+  assert.deepEqual(errors, []);
+  console.log('Selection: repeated polls, deferred changes, latest value on deselection, live metrics/controls, multi-node network selection, history and mobile passed.');
+} finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
