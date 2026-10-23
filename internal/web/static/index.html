@@ -22,20 +22,20 @@
       <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Logs</button>
       <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
     </nav>
-    <section class="intro"><div><p class="eyebrow">GESTIONNAIRE JEEDOM</p><h1 id="view-title">Votre installation Jeedom.</h1><p id="view-description" class="subtitle">Pilotez votre instance et maintenez son environnement.</p></div><span class="pill" id="manager-state">Connexion…</span></section>
+    <section class="intro"><div><h1 id="view-title">Vue d’ensemble</h1></div><span class="pill" id="manager-state">Connexion…</span></section>
     <div id="error" class="notice error" role="alert" hidden></div>
     <div id="warnings" class="notice" role="status" hidden></div>
     <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#historique">Voir le suivi <span aria-hidden="true">↗</span></a></div>
     <div id="panel-accueil" role="tabpanel" aria-labelledby="tab-accueil" tabindex="0">
-      <section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section>
+
     <section class="activity install-panel" aria-labelledby="install-title">
       <div class="jeedom-head">
-        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><p class="eyebrow">VOTRE INSTANCE</p><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
+        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
         <a id="jeedom-link" class="button-link" href="#" hidden>Ouvrir Jeedom <span aria-hidden="true">↗</span></a>
       </div>
-      <p id="core-version-row" class="core-version" hidden>Core Jeedom <strong id="core-version">Indisponible</strong></p>
+      <p id="core-version-row" class="core-version" hidden>Version <strong id="core-version">Indisponible</strong></p>
       <p id="install-message" class="muted install-message" aria-live="polite">Lecture de l’installation…</p>
-      <p id="install-hint" class="hint install-detail">Prépare Docker si nécessaire et déploie Jeedom sur le port 80, avec ses données persistantes.</p>
+      <p id="install-hint" class="hint install-detail">Installation de Jeedom avec ses données persistantes.</p>
       <div id="instance-resources" class="resource-grid" aria-label="Ressources utilisées par Jeedom" hidden>
         <div class="resource-card"><div class="resource-label"><span>Processeur</span><span class="resource-unit">100 % = 1 cœur</span></div><p id="instance-cpu" class="resource-value">—</p><p id="cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="memory-percent" class="resource-unit"></span></div><p id="instance-memory" class="resource-value">—</p><p id="memory-detail" class="muted">Mesure en cours…</p></div>
@@ -44,169 +44,179 @@
       <div id="instance-controls" hidden>
         <div class="instance-control-grid">
           <div class="mode-control"><div class="instance-toolbar"><label for="instance-mode">Supervision</label><select id="instance-mode" disabled><option value="auto">Auto</option><option value="manual">Manuel</option><option value="maintenance">Maintenance</option></select><button id="mode-resume" class="secondary" hidden disabled>Quitter la maintenance</button></div><p id="mode-description" class="muted"></p></div>
-          <div class="lifecycle-control"><div class="instance-actions"><button id="instance-start" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m7 4 9 6-9 6Z"/></svg>Démarrer</button><button id="instance-stop" class="secondary" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1"/></svg>Arrêter</button><button id="instance-restart" class="secondary" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M16 9a6 6 0 1 0-1 4M16 4v5h-5"/></svg>Redémarrer</button><button id="instance-retry" class="secondary" hidden disabled>Réessayer</button></div><p id="desired-state" class="hint"></p></div>
+          <div class="lifecycle-control"><div class="instance-actions"><button id="instance-start" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m7 4 9 6-9 6Z"/></svg>Démarrer</button><button id="instance-stop" class="secondary" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1"/></svg>Arrêter</button><button id="instance-restart" class="secondary" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M16 9a6 6 0 1 0-1 4M16 4v5h-5"/></svg>Redémarrer</button><button id="instance-retry" class="secondary" hidden disabled>Réessayer</button></div></div>
         </div>
         <p id="recovery-message" class="muted" aria-live="polite" hidden></p>
       </div>
       <div id="instance-error" class="notice error" role="alert" hidden></div>
       <div id="install-error" class="notice error" role="alert" hidden></div>
       <div class="instance-footer">
-        <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>Conteneur / santé</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai au plus tôt</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
+        <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>État attendu</dt><dd id="desired-state">…</dd></div><div><dt>Conteneur / santé</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai au plus tôt</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
         <button id="install-full" disabled>Installer Docker et Jeedom</button>
       </div>
     </section>
-    <section id="password-panel" class="activity" aria-labelledby="password-title" hidden>
-      <div class="section-head"><div><p class="eyebrow">ACCÈS JEEDOM</p><h2 id="password-title">Mot de passe d’un compte</h2></div><button id="password-open" class="secondary" type="button" disabled>Réinitialiser un mot de passe</button></div>
-      <p class="muted">Générez un nouveau mot de passe pour un compte existant. Jeedom doit être démarré.</p>
-      <p class="hint">Le nouveau mot de passe est affiché une seule fois après confirmation.</p>
-    </section>
-    <section class="activity" aria-labelledby="backups-title">
-      <div class="section-head"><div><p class="eyebrow">VOS DONNÉES</p><h2 id="backups-title">Sauvegardes Jeedom</h2></div><button id="backups-refresh" class="secondary" type="button">Actualiser</button></div>
-      <p class="muted">Récupérez les sauvegardes locales existantes, même lorsque Jeedom est arrêté.</p>
+    <div class="panel-grid account-grid">
+<section class="activity" aria-labelledby="backups-title">
+      <div class="section-head"><div><h2 id="backups-title">Sauvegardes</h2></div><button id="backups-refresh" class="secondary" type="button">Actualiser</button></div>
+
       <p id="backups-message" class="hint" role="status">Lecture des sauvegardes…</p>
       <div id="backups-error" class="notice error" role="alert" hidden></div>
       <ul id="backups-list" class="backups-list"></ul>
     </section>
+<section id="password-panel" class="activity" aria-labelledby="password-title" hidden>
+      <div class="section-head"><div><h2 id="password-title">Accès Jeedom</h2></div><button id="password-open" class="secondary" type="button" disabled>Nouveau mot de passe</button></div><p id="password-hint" class="hint" hidden>Démarrez Jeedom pour réinitialiser un mot de passe.</p>
+
+
+    </section>
+</div>
     <section class="activity image-panel" aria-labelledby="image-title">
-      <div class="section-head"><div><p class="eyebrow">ENVIRONNEMENT JEEDOM</p><h2 id="image-title">Image du conteneur</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button></div></div>
+      <div class="section-head"><div><h2 id="image-title">Environnement Jeedom</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button></div></div>
       <div class="image-summary"><div><span class="hint">Référence suivie</span><p id="image-reference" class="image-reference">…</p></div><p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p></div>
-      <form id="image-version-form" class="network-form image-version-form">
+
+      <details class="image-maintenance"><summary>Version et maintenance</summary><form id="image-version-form" class="network-form image-version-form">
         <label for="image-version">Installer une autre version</label>
         <div class="image-version-fields"><input id="image-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="4.6.2 ou sha256:…" aria-describedby="image-version-hint" disabled><button id="image-select" type="submit" disabled>Installer cette version</button></div>
         <p id="image-version-hint" class="hint">Tag de version ou digest SHA-256 du registre.</p>
-      </form>
-      <details class="image-maintenance"><summary>Détails et maintenance</summary><dl><div><dt>Dépôt</dt><dd id="image-repository" class="image-reference">…</dd></div><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl><div class="update-actions"><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></details>
+      </form><dl><div><dt>Dépôt</dt><dd id="image-repository" class="image-reference">…</dd></div><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl><div class="update-actions"><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></details>
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
-    <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><p class="eyebrow">GESTIONNAIRE</p><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Vérifier les mises à jour</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite">Vérifiez si une nouvelle version du gestionnaire est disponible.</p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
+    <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Rechercher</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div><details class="manager-details"><summary>Informations Jeego</summary><section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section></details></section>
     <section id="reset-panel" class="activity reset-panel" aria-labelledby="reset-title" hidden>
-      <div class="section-head"><div><p class="eyebrow">DONNÉES JEEDOM</p><h2 id="reset-title">Réinitialisation</h2></div><button id="reset-open" class="secondary danger" disabled>Réinitialiser Jeedom</button></div>
-      <p class="muted">Repartir avec un Jeedom vierge, en conservant l’image et le mode de supervision.</p>
-      <p id="reset-message" class="hint">Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.</p>
+      <div class="section-head"><div><h2 id="reset-title">Réinitialisation</h2></div><button id="reset-open" class="secondary danger" disabled>Réinitialiser Jeedom</button></div>
+
+      <p id="reset-message" class="hint">Efface toutes les données Jeedom.</p>
       <div id="reset-error" class="notice error" role="alert" hidden></div>
     </section>
     </div>
     <div id="panel-hote" role="tabpanel" aria-labelledby="tab-hote" tabindex="0" hidden>
-      <section class="cards host-cards" aria-label="Informations du serveur">
+      <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><h2 id="host-resources-title">Ressources</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
+        <div class="resource-card"><div class="resource-label"><span>Processeur</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
+      </div></section>
+<section class="cards host-cards" aria-label="Informations du serveur">
         <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><span class="pill" id="host-state">…</span></div><h2>Machine</h2><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
         <article><div class="card-head"><span class="symbol" aria-hidden="true">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
         <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
       </section>
-      <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><p class="eyebrow">RESSOURCES DU SERVEUR</p><h2 id="host-resources-title">Processeur et mémoire</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
-        <div class="resource-card"><div class="resource-label"><span>Processeur de l’hôte</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
-        <div class="resource-card"><div class="resource-label"><span>Mémoire RAM de l’hôte</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
-      </div></section>
-      <section class="activity" aria-labelledby="storage-title">
-        <div class="section-head"><div><p class="eyebrow">ESPACE DOCKER</p><h2 id="storage-title">Images et volumes</h2></div><div class="update-actions"><button id="storage-refresh" class="secondary" disabled>Analyser le stockage</button><button id="storage-clean" class="secondary danger" disabled>Nettoyer les anciennes images</button></div></div>
-        <dl class="service-details storage-totals"><div><dt>Images Docker · total</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes Docker</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Anciennes images inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div><div><dt>Gain estimé du nettoyage</dt><dd id="storage-reclaimable">Non mesuré</dd></div></dl>
+<section class="activity" aria-labelledby="storage-title">
+        <div class="section-head"><div><h2 id="storage-title">Images et volumes</h2></div><div class="update-actions"><button id="storage-refresh" class="secondary" disabled>Actualiser</button><button id="storage-clean" class="secondary danger" disabled>Nettoyer les images</button></div></div>
+        <dl class="service-details storage-totals"><div><dt>Total des images</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Images inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div><div><dt>Gain estimé</dt><dd id="storage-reclaimable">Non mesuré</dd></div></dl>
         <p id="storage-message" class="muted" role="status" hidden></p>
         <details id="storage-candidates" hidden><summary>Images proposées au nettoyage</summary><ul id="storage-list" class="storage-image-list"></ul></details>
         <div id="storage-error" class="notice error" role="alert" hidden></div>
       </section>
-      <section class="activity" aria-labelledby="hostname-title">
-        <div class="section-head"><div><p class="eyebrow">IDENTITÉ DU SERVEUR</p><h2 id="hostname-title">Nom d’hôte</h2></div></div>
+<div class="panel-grid host-settings"><div class="settings-stack">
+<section class="activity" aria-labelledby="hostname-title">
+        <div class="section-head"><div><h2 id="hostname-title">Nom d’hôte</h2></div></div>
         <p class="muted">Nom actuel : <strong id="hostname-current">—</strong></p>
         <form id="hostname-form" class="network-form">
-          <div><label for="hostname-input">Nom de la machine</label><input id="hostname-input" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jeedom-luna" aria-describedby="hostname-hint" disabled><p id="hostname-hint" class="hint">Lettres minuscules, chiffres, tirets et points. 64 caractères maximum. Appliqué immédiatement et conservé après redémarrage.</p></div>
-          <div class="update-actions"><button id="hostname-save" type="submit" disabled>Enregistrer le nom</button></div>
+          <div><label for="hostname-input">Nom d’hôte</label><input id="hostname-input" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jeedom-luna" aria-describedby="hostname-hint" disabled><p id="hostname-hint" class="hint">Lettres, chiffres, tirets et points.</p></div>
+          <div class="update-actions"><button id="hostname-save" type="submit" disabled>Enregistrer</button></div>
         </form>
-        <p class="hint">Si vous accédez à Jeego par son nom, utilisez ensuite le nouveau nom ou son adresse IP.</p>
+
         <p id="hostname-message" class="hint" role="status"></p><div id="hostname-error" class="notice error" role="alert" hidden></div>
       </section>
-    <section class="activity" aria-labelledby="host-title">
-      <div class="section-head"><div><p class="eyebrow">MACHINE DEBIAN</p><h2 id="host-title">Paquets de l’hôte</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher les paquets</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
-      <p id="host-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p><p class="hint">Docker et Jeedom peuvent être interrompus. La version majeure de Debian est conservée ; le redémarrage de la machine reste manuel.</p>
+<section class="activity" aria-labelledby="host-title">
+      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
+      <p id="host-message" class="muted" aria-live="polite" hidden></p>
       <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
       <div id="host-error" class="notice error" role="alert" hidden></div>
     </section>
-      <section class="activity" aria-labelledby="time-title">
-        <div class="section-head"><div><p class="eyebrow">HORLOGE DU SERVEUR</p><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
+</div>
+<section class="activity" aria-labelledby="time-title">
+        <div class="section-head"><div><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
         <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de l’hôte et synchronisation NTP.</p>
         <form id="time-form" class="network-form">
-          <div class="time-fields"><div><label for="time-servers">Serveurs NTP · nom DNS ou adresse IP</label><input id="time-servers" placeholder="0.fr.pool.ntp.org, 192.168.1.1" autocomplete="off" spellcheck="false" disabled><p class="hint">Séparez les serveurs par une virgule. Sans http:// ni chemin.</p></div><div><label for="time-zone">Fuseau horaire</label><select id="time-zone" required disabled><option value="">Chargement…</option></select></div></div>
-          <div class="update-actions"><button id="time-save" type="submit" disabled>Enregistrer</button><button id="time-sync" class="secondary" type="button" disabled>Synchroniser maintenant</button></div>
+          <div class="time-fields"><div><label for="time-servers">Serveurs NTP</label><input id="time-servers" placeholder="0.fr.pool.ntp.org, 192.168.1.1" autocomplete="off" spellcheck="false" disabled><p class="hint">Noms ou IP, séparés par des virgules.</p></div><div><label for="time-zone">Fuseau horaire</label><select id="time-zone" required disabled><option value="">Chargement…</option></select></div></div>
+          <div class="update-actions"><button id="time-save" type="submit" disabled>Enregistrer</button><button id="time-sync" class="secondary" type="button" disabled>Synchroniser</button></div>
         </form>
         <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
       </section>
-      <section class="activity" aria-labelledby="power-title">
-        <div class="section-head"><div><p class="eyebrow">ALIMENTATION</p><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer l’hôte</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter l’hôte</button></div></div>
-        <p id="power-message" class="muted" role="status">La machine et tous ses services, dont Jeedom et Mosquitto, seront interrompus.</p><div id="power-error" class="notice error" role="alert" hidden></div>
+</div>
+<div class="panel-grid host-tools">
+<section class="activity" aria-labelledby="power-title">
+        <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer l’hôte</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter l’hôte</button></div></div>
+        <p id="power-message" class="muted" role="status" hidden></p><div id="power-error" class="notice error" role="alert" hidden></div>
       </section>
-      <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><p class="eyebrow">VÉRIFICATION</p><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Lancer un diagnostic <span aria-hidden="true">↗</span></button></div><p class="muted">Relève l’état de la machine et vérifie l’accès aux fichiers de Jeego. Retrouvez le résultat dans l’historique.</p></section>
+<section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Diagnostiquer <span aria-hidden="true">↗</span></button></div></section>
+</div>
     </div>
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
       <section class="activity service-panel" aria-labelledby="mosquitto-title">
-        <div class="section-head"><div><p class="eyebrow">BROKER MQTT</p><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div></div></div>
-        <p class="muted">Un broker indépendant de Jeedom, avec la configuration et les liaisons gérées dans MQTT Manager.</p>
-        <div class="service-setup"><strong>Configuration dans Jeedom</strong><p id="mosquitto-config" class="muted">Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.</p><p class="hint">Après une modification des identifiants ou d’une liaison entre Jeedom, préparez la configuration puis redémarrez Mosquitto ici pour l’appliquer.</p></div>
-        <dl class="service-details"><div><dt>Image</dt><dd id="mosquitto-image" class="image-reference">eclipse-mosquitto:2.0</dd></div><div><dt>Configuration</dt><dd>Partagée avec MQTT Manager</dd></div><div><dt>Données</dt><dd>Conservées lors d’une recréation ou d’un retrait du conteneur</dd></div></dl>
-        <div class="network-form image-version-form"><div><label for="mosquitto-version">Tag ou digest SHA-256 à installer</label><input id="mosquitto-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="2.0.22 ou sha256:…" disabled><p class="hint">Dépôt : docker.io/library/eclipse-mosquitto. Référence suivie : <span id="mosquitto-reference" class="image-reference">2.0</span>. Laissez vide pour la conserver. Utilisez « Installer » ou « Mettre à jour l’image » pour appliquer votre choix.</p></div></div>
-        <div class="instance-actions service-actions">
+        <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div></div>
+        <div class="service-reference"><span class="hint">Image suivie</span><p id="mosquitto-reference" class="image-reference">eclipse-mosquitto:2.0</p></div>
+        <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
+        <div class="instance-actions service-actions service-lifecycle">
           <button id="mosquitto-install" disabled>Installer Mosquitto</button>
           <button id="mosquitto-start" hidden disabled>Démarrer</button>
           <button id="mosquitto-stop" class="secondary" hidden disabled>Arrêter</button>
-          <button id="mosquitto-restart" class="secondary" hidden disabled>Appliquer / redémarrer</button>
-          <button id="mosquitto-update" class="secondary" hidden disabled>Mettre à jour l’image</button>
-          <button id="mosquitto-recreate" class="secondary" hidden disabled>Recréer le conteneur</button>
-          <button id="mosquitto-remove" class="secondary danger" hidden disabled>Retirer le conteneur</button>
+          <button id="mosquitto-restart" class="secondary" hidden disabled>Redémarrer</button>
         </div>
-        <p class="hint">Mosquitto reste disponible pendant une recréation de Jeedom. Pour réinitialiser Jeedom, retirez d’abord le conteneur Mosquitto ; ses données restent conservées.</p>
+        <details class="service-maintenance"><summary>Version et maintenance</summary>
+          <div class="network-form image-version-form"><label for="mosquitto-version">Version de l’image</label><input id="mosquitto-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="2.0.22 ou sha256:…" disabled><p class="hint">Vide : conserver la version suivie.</p></div>
+          <dl class="service-details"><div><dt>Image active</dt><dd id="mosquitto-image" class="image-reference">…</dd></div></dl>
+          <div class="instance-actions service-actions">
+            <button id="mosquitto-update" class="secondary" hidden disabled>Mettre à jour l’image</button>
+            <button id="mosquitto-recreate" class="secondary" hidden disabled>Recréer le conteneur</button>
+            <button id="mosquitto-remove" class="secondary danger" hidden disabled>Retirer le conteneur</button>
+          </div>
+        </details>
         <div id="mosquitto-error" class="notice error" role="alert" hidden></div>
       </section>
-      <section class="activity" aria-labelledby="mosquitto-logs-title"><div class="section-head"><div><p class="eyebrow">DIAGNOSTIC DU BROKER</p><h2 id="mosquitto-logs-title">Journaux Mosquitto</h2></div><button id="mosquitto-logs-refresh" class="secondary" disabled>Lire les journaux</button></div><p class="hint">Les 100 dernières lignes du conteneur.</p><pre id="mosquitto-logs" class="service-logs" hidden></pre><p id="mosquitto-logs-error" class="notice error" role="alert" hidden></p></section>
+      <section class="activity" aria-labelledby="mosquitto-logs-title"><div class="section-head"><div><h2 id="mosquitto-logs-title">Journaux Mosquitto</h2></div><button id="mosquitto-logs-refresh" class="secondary" disabled>Lire les journaux</button></div><pre id="mosquitto-logs" class="service-logs" hidden></pre><p id="mosquitto-logs-error" class="notice error" role="alert" hidden></p></section>
     </div>
     <div id="panel-reseau" role="tabpanel" aria-labelledby="tab-reseau" tabindex="0" hidden>
       <section class="activity network-connections" aria-labelledby="connections-title">
-        <div class="section-head"><div><p class="eyebrow">ÉTAT DES CONNEXIONS</p><h2 id="connections-title">Réseaux connectés</h2></div><span id="connections-count" class="pill">Lecture…</span></div>
+        <div class="section-head"><div><h2 id="connections-title">Connexions</h2></div><span id="connections-count" class="pill">Lecture…</span></div>
         <div id="connections-list" class="connection-grid" aria-live="polite"><p class="empty">Lecture des connexions…</p></div>
       </section>
       <section class="activity network-panel" aria-labelledby="network-title">
-        <div class="section-head"><div><p class="eyebrow">CONNEXION DE LA BOX</p><h2 id="network-title">Réseau de l’hôte</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
-        <p class="muted">Configurez la connexion de votre box. Chaque changement doit être confirmé sous deux minutes ; sans confirmation, les réglages précédents sont rétablis.</p>
+        <div class="section-head"><div><h2 id="network-title">Réglages réseau</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
+
         <div id="network-error" class="notice error" role="alert" hidden></div>
         <div id="network-pending" class="notice" role="status" hidden><strong>Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
-        <label class="network-label" for="network-interface">Interface réseau</label><select id="network-interface"></select>
+        <label class="network-label" for="network-interface">Interface</label><select id="network-interface"></select>
         <p id="network-summary" class="network-summary muted" hidden></p>
         <p id="network-reason" class="hint"></p>
         <form id="network-form" class="network-form">
-          <div><label for="network-mode">Configuration IPv4</label><select id="network-mode"><option value="dhcp">Automatique (DHCP)</option><option value="static">Adresse IP fixe</option></select></div>
+          <div class="network-choice-grid"><div><label for="network-mode">Adresse IPv4</label><select id="network-mode"><option value="dhcp">Automatique (DHCP)</option><option value="static">Adresse IP fixe</option></select></div><div><label for="network-dns-mode">DNS IPv4</label><select id="network-dns-mode"><option value="auto">Automatique (DHCP)</option><option value="manual">Serveurs personnalisés</option></select></div></div>
           <div id="network-static" class="network-fields" hidden>
             <div><label for="network-address">Adresse IP / préfixe</label><input id="network-address" placeholder="192.168.1.20/24" autocomplete="off" spellcheck="false"></div>
             <div><label for="network-gateway">Passerelle</label><input id="network-gateway" placeholder="192.168.1.1" autocomplete="off" spellcheck="false"></div>
           </div>
-          <div><label for="network-dns-mode">Configuration DNS IPv4</label><select id="network-dns-mode"><option value="auto">Automatique (DHCP)</option><option value="manual">Serveurs personnalisés</option></select></div>
-          <div id="network-dns-fields" hidden><label for="network-dns">Serveurs DNS IPv4</label><input id="network-dns" placeholder="192.168.1.1, 1.1.1.1" autocomplete="off" spellcheck="false"><p class="hint">De 1 à 4 adresses, séparées par des virgules. Les réglages DNS IPv6 sont conservés.</p></div>
+
+          <div id="network-dns-fields" hidden><label for="network-dns">Serveurs DNS IPv4</label><input id="network-dns" placeholder="192.168.1.1, 1.1.1.1" autocomplete="off" spellcheck="false"><p class="hint">Adresses séparées par des virgules.</p></div>
           <p id="network-dns-hint" class="hint"></p>
-          <p id="network-preview" class="hint"></p><button id="network-apply" type="submit" disabled>Appliquer la configuration réseau</button>
+          <p id="network-preview" class="hint"></p><button id="network-apply" type="submit" disabled>Appliquer</button>
         </form>
       </section>
       <section id="wifi-panel" class="activity" aria-labelledby="wifi-title" hidden>
-        <div class="section-head"><div><p class="eyebrow">RÉSEAU SANS FIL</p><h2 id="wifi-title">Connexion Wi-Fi</h2></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher les réseaux</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter le Wi-Fi</button></div></div>
+        <div class="section-head"><div><h2 id="wifi-title">Connexion Wi-Fi</h2></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter</button></div></div>
         <p id="wifi-state" class="muted"></p><div id="wifi-networks" class="wifi-networks"></div>
         <form id="wifi-form" class="network-form">
           <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
-          <p class="hint">La connexion et les profils sont conservés sur la box. L’accès doit être confirmé depuis la nouvelle connexion. Ethernet reste disponible.</p><button id="wifi-connect" type="submit">Connecter au réseau</button>
+          <button id="wifi-connect" type="submit">Connecter</button>
         </form>
       </section>
     </div>
     <div id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
       <section class="activity logs-panel" aria-labelledby="logs-title">
-        <div class="section-head"><div><p class="eyebrow">DIAGNOSTIC</p><h2 id="logs-title">Journaux système et Docker</h2></div><button id="logs-refresh" class="secondary" type="button">Actualiser</button></div>
+        <div class="section-head"><div><h2 id="logs-title">Système et conteneurs</h2></div><button id="logs-refresh" class="secondary" type="button">Actualiser</button></div>
         <div class="logs-toolbar">
           <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><option value="mosquitto">Conteneur Mosquitto</option></select></div>
           <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
           <button id="logs-resume" type="button" hidden>Revenir au direct</button>
         </div>
         <div class="logs-status"><span id="logs-mode" class="muted" role="status"></span><span id="logs-updated" class="muted"></span></div>
-        <p id="logs-truncated" class="notice" hidden>Extrait tronqué pour respecter la limite de lecture.</p>
+        <p id="logs-truncated" class="notice" hidden>Dernières lignes disponibles.</p>
         <p id="logs-error" class="notice error" role="alert" hidden></p>
         <pre id="logs-output" class="logs-output" tabindex="0" aria-label="Contenu des journaux">Sélectionnez une source pour consulter ses journaux.</pre>
       </section>
     </div>
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
-      <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><p class="muted">Purge automatique : 30 jours, 500 opérations terminées et 10 Mio maximum. Les opérations en cours sont conservées.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
+      <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.11.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.12.0</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="password-dialog" aria-labelledby="password-dialog-title">
     <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>

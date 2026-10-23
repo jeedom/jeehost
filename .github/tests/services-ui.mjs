@@ -45,6 +45,7 @@ try{
  await page.screenshot({path:'/tmp/jeego-ui/services-mobile.png',fullPage:true});
  await page.click('#mosquitto-stop');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Arrêté');
  await page.click('#mosquitto-start');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Actif');
+ await page.locator('.service-maintenance summary').click();
  for(const action of ['restart','recreate','update']){await page.click('#mosquitto-'+action);await page.waitForFunction(()=>!document.getElementById('mosquitto-restart').disabled);}
  await page.click('#mosquitto-remove');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Conteneur absent');
  assert.equal(await page.isVisible('#mosquitto-install'),true);

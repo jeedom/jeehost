@@ -104,19 +104,19 @@ function renderUpdate(s) {
   if (!postingCheck) el('update-channel').value = u.channel || 'stable';
   el('update-channel').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
   el('update-check').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
-  setText(el('update-check'), u.state === 'checking' ? 'Vérification…' : 'Vérifier les mises à jour');
+  setText(el('update-check'), u.state === 'checking' ? 'Recherche…' : 'Rechercher');
   el('update-install').hidden = u.state !== 'available' && !updateBusy && !postingUpdate;
   el('update-install').disabled = !u.enabled || s.observation || busy || postingCheck || u.state !== 'available';
   setText(el('update-install'), updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeego');
   el('update-install').dataset.version = u.result?.latest || '';
   el('update-install').dataset.channel = u.channel || 'stable';
-  let text = 'Version installée : ' + s.version + '. Vérifiez si une nouvelle version est disponible.';
+  let text = '';
   if (!u.enabled) text = u.reason;
   else if (u.state === 'checking') text = 'Recherche de la dernière version publiée…';
-  else if (u.state === 'available') text = 'Version ' + u.result.latest + ' disponible · version installée : ' + s.version + '.';
-  else if (u.state === 'current') text = 'Jeego est à jour · version installée : ' + s.version + '.';
-  else if (worker?.status === 'succeeded') text = 'Opération terminée · version installée : ' + s.version + '.';
-  setText(el('update-message'), text);
+  else if (u.state === 'available') text = 'Version ' + u.result.latest + ' disponible.';
+  else if (u.state === 'current') text = 'Jeego est à jour.';
+  else if (worker?.status === 'succeeded') text = 'Opération terminée.';
+  setText(el('update-message'), text); el('update-message').hidden = !text;
   const error = u.error || (worker?.status === 'failed' ? worker.error : '');
   setText(el('update-error'), error || ''); el('update-error').hidden = !error;
   el('update-progress').hidden = !updateBusy && !postingUpdate;
@@ -166,11 +166,11 @@ function renderResources(i, ready) {
   setText(el('instance-cpu'), cpu ? number(r.cpu_percent) + ' %' : '—');
   setText(el('instance-memory'), memory ? memorySize(r.memory_bytes) : '—');
   const unavailable = ['exited','created'].includes(i.container_status) ? 'Jeedom est arrêté' : 'Mesure indisponible';
-  setText(el('cpu-detail'), cpu ? 'Utilisé par le conteneur Jeedom' : unavailable);
+  setText(el('cpu-detail'), cpu ? '' : unavailable); el('cpu-detail').hidden = cpu;
   const hasLimit = memory && r.memory_limit_bytes > 0;
   const hasPercent = memory && typeof r.memory_percent === 'number' && Number.isFinite(r.memory_percent);
   setText(el('memory-percent'), hasPercent ? number(r.memory_percent) + ' %' : '');
-  setText(el('memory-detail'), memory ? hasLimit ? 'sur ' + memorySize(r.memory_limit_bytes) + ' accessibles au conteneur' : 'Cache récupérable déduit' : unavailable);
+  setText(el('memory-detail'), memory ? hasLimit ? 'sur ' + memorySize(r.memory_limit_bytes) : 'Cache récupérable déduit' : unavailable);
   setText(el('resource-sampled-at'), r?.sampled_at && new Date(r.sampled_at).getFullYear() > 2000 ? date(r.sampled_at) : 'Non disponible');
   setText(el('resources-error'), i.resources_error || '');
   el('resources-error').hidden = !ready || !i.resources_error;
@@ -186,7 +186,7 @@ function renderSupervision(s, i, busy) {
   const engineUnavailable = i.container_status === 'unavailable';
   if (!postingAction) el('instance-mode').value = state?.mode || 'auto';
   el('instance-mode').disabled = disabled;
-  setText(el('mode-description'), {auto:'Récupération automatique après une panne confirmée.',manual:'Observation et actions manuelles. Aucune relance automatique.',maintenance:'Relances suspendues pendant votre intervention.'}[state?.mode] || '');
+  setText(el('mode-description'), {manual:'Relances manuelles',maintenance:'Relances suspendues'}[state?.mode] || ''); el('mode-description').hidden = state?.mode === 'auto';
   el('mode-resume').hidden = state?.mode !== 'maintenance' || !state?.previous_mode;
   el('mode-resume').disabled = disabled;
   for (const action of ['start','stop','restart','retry']) el('instance-'+action).disabled = disabled;
@@ -198,7 +198,7 @@ function renderSupervision(s, i, busy) {
   el('instance-stop').hidden = stopped && !state?.pending_stop;
   el('instance-restart').disabled = disabled || engineUnavailable || stopped;
   el('instance-retry').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
-  setText(el('desired-state'), 'État souhaité : ' + (state?.desired === 'running' ? 'démarré' : 'arrêté'));
+  setText(el('desired-state'), state?.desired === 'running' ? 'démarré' : 'arrêté');
   setText(el('recovery-message'), recovery.reason || 'Surveillance de Jeedom en cours.');
   el('recovery-message').className = recovery.suspended ? 'notice error' : 'muted';
   el('recovery-message').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
@@ -239,15 +239,16 @@ async function refresh() {
     setText(el('hostname'), s.host.name || 'Machine locale');
     setText(el('uptime'), 'Démarré le ' + date(s.started_at));
     setText(el('listen'), s.config.web.address + ':' + s.config.web.port);
-    pill('manager-state', s.observation ? 'Observation seule' : 'Gestionnaire disponible', s.observation ? 'warn' : '');
+    pill('manager-state', s.observation ? 'Observation seule' : 'En ligne', s.observation ? 'warn' : '');
     pill('jeego-state', s.observation ? 'À vérifier' : 'Actif', s.observation ? 'warn' : '');
     const docker = s.host.docker;
     pill('docker-state', {available:'Accessible',absent:'Non détecté',unavailable:'Indisponible',error:'À vérifier'}[docker.state] || 'À vérifier', docker.state === 'available' ? '' : 'warn');
     setText(el('docker-version'), docker.version ? 'Version ' + docker.version : 'Moteur local');
     setText(el('docker-detail'), docker.detail);
+    el('docker-detail').hidden = docker.state === 'available';
     setText(el('distribution'), s.host.distribution || 'Distribution inconnue');
     setText(el('architecture'), (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté'));
-    pill('host-state', s.host.supported ? 'Plateforme cible' : 'Hors cible', s.host.supported ? '' : 'warn');
+    pill('host-state', s.host.supported ? 'Compatible' : 'Non pris en charge', s.host.supported ? '' : 'warn');
     setText(el('reboot'), s.host.reboot_required ? 'Oui' : 'Non détecté');
     setText(el('warnings'), (s.warnings || []).join('\n')); el('warnings').hidden = !s.warnings?.length;
     renderOperation(s.tasks || []);
@@ -364,8 +365,8 @@ function renderMaintenance(s) {
   setText(el('image-available'), pendingImage?.target || image?.available || 'Non contrôlée');
   setText(el('image-checked'), image?.checked_at ? date(image.checked_at) : 'Non effectué');
   setText(el('image-error'), image?.error || ''); el('image-error').hidden = !image?.error;
-  setText(el('host-message'), hostTask?.step || (pendingHost ? 'Maintenance hôte en attente ; supervision suspendue. Consultez l’activité avant de reprendre.' : {current:'Paquets à jour selon les dépôts configurés.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'}[host?.status] || 'Aucun contrôle effectué.') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
-  setText(el('host-error'), host?.error || ''); el('host-error').hidden = !host?.error;
+  setText(el('host-message'), hostTask?.step || (pendingHost ? 'Maintenance hôte en attente ; supervision suspendue. Consultez l’activité avant de reprendre.' : {current:'Système à jour.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'}[host?.status] || '') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
+  setText(el('host-error'), host?.error || ''); el('host-error').hidden = !host?.error; el('host-message').hidden = !host?.status && !hostTask && !pendingHost;
   setChildren(el('host-packages'), (host?.packages || []).map(pkg => { const li = document.createElement('li'); li.textContent = pkg.name + ' → ' + pkg.version; return li; }));
   el('host-packages-details').hidden = !host?.packages?.length;
 }
@@ -421,7 +422,7 @@ function renderHost(h) {
 }
 function renderHistory(tasks) {
   renderTasks(tasks);
-  setText(el('history-summary'), tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations enregistrées' : ' opération enregistrée') + ' · les plus récentes en premier' : 'Aucune opération enregistrée');
+  setText(el('history-summary'), tasks.length ? number(tasks.length, 0) + (tasks.length > 1 ? ' opérations' : ' opération') : 'Aucune opération enregistrée');
   el('history-error').hidden = true;
 }
 async function refreshHistory(status) {
@@ -532,14 +533,7 @@ el('logs-output').addEventListener('scroll', () => {
 });
 document.addEventListener('visibilitychange', logsTabChanged);
 renderLogsMode();
-const views = {
-  accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
-  hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
-  services: ['Les services de votre box.', 'Installez et pilotez les services associés à Jeedom.'],
-  reseau: ['Le réseau de votre box.', 'Adresse IP, serveurs DNS et connexion Wi-Fi.'],
-  logs: ['Les journaux de votre box.', 'Consultez le système et les conteneurs, avec un suivi en direct.'],
-  historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
-};
+const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',historique:'Historique'};
 function revealActiveTab() {
   const tab = el('tab-' + activeTab);
   const nav = tab.parentElement;
@@ -557,8 +551,7 @@ function selectTab(name, focus = false) {
     el(tab.getAttribute('aria-controls')).hidden = !selected;
     if (selected && focus) tab.focus();
   }
-  setText(el('view-title'), views[activeTab][0]);
-  setText(el('view-description'), views[activeTab][1]);
+  setText(el('view-title'), views[activeTab]);
   document.title = 'Jeego · ' + el('tab-' + activeTab).textContent;
   revealActiveTab();
   if (activeTab === 'historique') refreshHistory();
@@ -626,6 +619,7 @@ function renderPasswords(s) {
   passwordAvailable = !!i?.enabled && !s.observation && state?.phase === 'ready' && !state.reset && !state.image_change && !state.host_change && !state.pending_stop && i.container_status === 'running';
   passwordBlocked = !passwordAvailable || operationBusy(s);
   el('password-panel').hidden = !state;
+  el('password-hint').hidden = i?.container_status === 'running';
   el('password-open').disabled = passwordBlocked || passwordLoading;
   if (passwordAccounts && state?.id !== passwordAccounts.instance_id && !passwordBusy) el('password-dialog').close();
   passwordControls();
@@ -734,7 +728,7 @@ function renderReset(s) {
   el('reset-panel').hidden = !resetState;
   el('reset-open').disabled = disabled;
   setText(el('reset-open'), pending ? 'Reprendre la réinitialisation' : 'Réinitialiser Jeedom');
-  setText(el('reset-message'), pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Les fichiers, plugins, réglages Jeedom, sauvegardes locales et la base SQL seront définitivement effacés. Aucune sauvegarde automatique.');
+  setText(el('reset-message'), pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Efface toutes les données Jeedom.');
   if (el('reset-dialog').open && (disabled || resetState?.id !== el('reset-form').dataset.instance)) el('reset-dialog').close();
 }
 function submitReset(body) {
@@ -786,7 +780,7 @@ function networkPreview() {
   const manual = el('network-dns-mode').value === 'manual';
   el('network-dns-fields').hidden = !manual;
   el('network-dns').required = manual;
-  setText(el('network-dns-hint'), selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : fixed ? 'Une IP fixe nécessite des serveurs DNS personnalisés.' : manual ? 'L’adresse IP reste en DHCP ; seuls les DNS IPv4 seront personnalisés.' : '');
+  setText(el('network-dns-hint'), selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : '');
   el('network-dns-hint').hidden = !el('network-dns-hint').textContent;
   const ip = el('network-address').value.trim().split('/')[0];
   setText(el('network-preview'), fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : '');
@@ -938,7 +932,8 @@ function renderServices(s) {
   setText(el('mosquitto-image'), broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0');
   setText(el('mosquitto-reference'), broker?.pending_image || broker?.image || 'docker.io/library/eclipse-mosquitto:2.0');
   el('mosquitto-version').disabled = s.observation || operationBusy(s) || !s.installation?.enabled || !!broker?.pending_image || ['unavailable','conflict'].includes(status);
-  setText(el('mosquitto-config'), broker?.config_ready ? 'Configuration MQTT Manager prête. Vous pouvez l’appliquer au broker.' : 'Sélectionnez « Broker géré par Jeego » dans MQTT Manager, sauvegardez et préparez la configuration.');
+  el('mosquitto-setup').hidden = !!broker?.config_ready;
+  setText(el('mosquitto-config'), 'Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration.');
   const busy = s.observation || !s.installation?.enabled || operationBusy(s);
   const blocked = busy || ['busy','unavailable','conflict'].includes(status);
   const present = broker?.installed && !['missing','not-installed'].includes(status);
@@ -1008,6 +1003,7 @@ function renderHostControls(s) {
     if (hostnameTask.status === 'failed') { setText(el('hostname-error'), hostnameTask.error); el('hostname-error').hidden = false; }
   }
   for (const id of ['host-reboot','host-poweroff']) el(id).disabled = disabled;
+  el('power-message').hidden = !s.power && !hostPowerPending;
   const report = hostTimeReport;
   for (const input of el('time-form').querySelectorAll('input,select,button')) input.disabled = disabled || !report || !!report.error;
   el('time-sync').disabled ||= !report?.enabled;
@@ -1028,7 +1024,7 @@ async function refreshHostTime() {
     clockSample = {time:Date.parse(r.current_time),received:performance.now(),zone:r.timezone || 'UTC'};
     tickHostClock();
     pill('time-state', r.synchronized ? 'Synchronisée' : r.enabled ? 'En attente NTP' : 'NTP arrêté', r.synchronized ? '' : 'warn');
-    setText(el('time-detail'), [r.timezone || 'Fuseau non identifié · affichage UTC', r.service?.replace('.service',''), r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · '));
+    setText(el('time-detail'), [r.timezone || 'Fuseau non identifié · affichage UTC', r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · '));
     setText(el('time-error'), r.error || ''); el('time-error').hidden = !r.error;
     if (!hostTimeDirty) {
       const zones = [...new Set(['UTC',...(r.timezones || [...el('time-zone').options].map(o => o.value)),r.timezone].filter(Boolean))];
