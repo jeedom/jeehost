@@ -80,7 +80,7 @@ func TestMachineContractAndServiceScope(t *testing.T) {
 		{"GET", "/health", "", 200}, {"GET", "/info", "", 200}, {"GET", "/services/catalog", "", 200}, {"GET", "/services", "", 200}, {"GET", "/services/mosquitto", "", 200}, {"GET", "/services/mosquitto/logs", "", 200}, {"GET", "/tasks", "", 200},
 		{"GET", "/tasks/missing", "", 404}, {"GET", "/services/unknown", "", 404}, {"POST", "/services/unknown/actions/start", "{}", 404},
 		{"POST", "/services/mosquitto/actions/shell", "{}", 400}, {"POST", "/services/mosquitto/actions/update", "{}", 400}, {"POST", "/services/mosquitto/actions/remove", "{}", 400}, {"POST", "/services/mosquitto/actions/recreate", "{}", 400},
-		{"POST", "/services/mosquitto/actions/start", `{"image":"evil"}`, 400}, {"POST", "/services/mosquitto/actions/start", "null", 400}, {"POST", "/services/mosquitto/actions/start", "{} {}", 400}, {"POST", "/services/mosquitto/actions/start", `{"confirm":` + strings.Repeat(" ", 17000) + `true}`, 400},
+		{"POST", "/services/mosquitto/actions/start", `{"image":"evil"}`, 400}, {"POST", "/services/mosquitto/actions/start", "null", 400}, {"POST", "/services/mosquitto/actions/start", "{} {}", 400}, {"POST", "/services/mosquitto/actions/start", `{"confirm":` + strings.Repeat(" ", 256<<10) + `true}`, 400},
 		{"POST", "/services", `{"type":"unknown"}`, 404}, {"POST", "/services", `{"type":"mosquitto","mounts":[]}`, 400},
 		{"GET", "/services/mosquitto/actions/start", "", 405}, {"DELETE", "/services/mosquitto", "", 405}, {"POST", "/instance/stop", "{}", 404}, {"POST", "/reset", "{}", 404}, {"GET", "/session", "", 404},
 	} {
@@ -192,6 +192,10 @@ func TestManifestParametersShareValidationAndReachServiceWork(t *testing.T) {
 		{"/services/redis/actions/start", `{"parameters":{"port":"6380"}}`, 400},
 		{"/services/redis/actions/revert", `{"confirm":true,"container":"wrong","image":"sha256:abc"}`, 400},
 		{"/services", `{"type":"redis","command":["shell"]}`, 400},
+		{"/services", `{"type":"redis","ports":{"other":[]}}`, 400},
+		{"/services", `{"type":"redis","ports":{"redis":[{"host":"6380","container":0}]}}`, 400},
+		{"/services", `{"type":"redis","ports":{"redis":[{"host":"6380","container":6379,"protocol":"sctp"}]}}`, 400},
+		{"/services/redis/actions/start", `{"ports":{"redis":[]}}`, 400},
 	} {
 		w := request(h, "POST", "/api/v1"+tc.path, tc.body, headers)
 		if w.Code != tc.code {
@@ -208,6 +212,15 @@ func TestManifestParametersShareValidationAndReachServiceWork(t *testing.T) {
 	manager.Wait()
 	r := <-received
 	if r.Parameters["port"] != "6380" || r.Version != "7.4" {
+		t.Fatal(r)
+	}
+	w = request(h, "POST", "/api/v1/services/redis/actions/configure", `{"confirm":true,"ports":{"redis":[{"host":"6381","container":6379,"protocol":"udp","address":"0.0.0.0"}]}}`, headers)
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	manager.Wait()
+	r = <-received
+	if len(r.Ports["redis"]) != 1 || r.Ports["redis"][0].Container != 6379 || r.Ports["redis"][0].Host != "6381" || r.Ports["redis"][0].Protocol != "udp" {
 		t.Fatal(r)
 	}
 	w = request(h, "GET", "/api/v1/services/catalog", "", headers)

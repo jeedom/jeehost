@@ -1364,7 +1364,78 @@ function collectParameters(fields) {
   for (const [key,input] of fields) { if (!input.reportValidity()) return null; values[key] = input.value; }
   return values;
 }
-let installFields = new Map(), installVersions = new Map();
+function serviceParameters(d) {
+  // A parameter used only as a published port is edited in the common port
+  // table. Keep the parameter API compatible without showing two controls.
+  return (d?.parameters || []).filter(p => p.type !== 'port' || !d.containers.some(c => c.ports?.some(port => port.host === '{{' + p.id + '}}')) || d.containers.some(c => JSON.stringify([c.user,c.command,c.environment]).includes('{{' + p.id + '}}')));
+}
+function portFields(parent, d, prefix) {
+  const groups = new Map();let disabled = false,dirty = false,serial = 0,signature = '';
+  const node = dockerElement('div','service-port-editors');
+  const migration = dockerElement('p','hint','Appliquer les ports fera passer ce conteneur du réseau hôte au réseau privé.');migration.hidden = true;node.append(migration);
+  function addRow(group, port = {}) {
+    if (group.rows.size >= 64) return;
+    const row = dockerElement('div','service-port-row'),fields = {};
+    for (const [key,label] of [['host','Port box'],['container','Port conteneur'],['protocol','Protocole'],['address','Accès']]) {
+      const cell = dockerElement('div'),caption = dockerElement('label','',label);
+      let input;
+      if (key === 'protocol' || key === 'address') {
+        input = document.createElement('select');
+        const options = key === 'protocol' ? [['tcp','TCP'],['udp','UDP']] : [['127.0.0.1','Local uniquement'],['0.0.0.0','Réseau local']];
+        if (key === 'address' && port.address && !options.some(([value]) => value === port.address)) options.push([port.address,port.address]);
+        for (const [value,text] of options) {const option = dockerElement('option','',text);option.value = value;input.append(option);}
+      } else {input = document.createElement('input');input.type = 'number';input.min = '1';input.max = '65535';input.step = '1';input.required = true;}
+      input.id = prefix + '-' + group.container.id + '-' + serial++ + '-' + key;caption.htmlFor = input.id;input.dataset.portField = key;
+      input.value = port[key] ?? (key === 'address' ? '127.0.0.1' : key === 'protocol' ? 'tcp' : '');input.disabled = disabled;
+      input.addEventListener('input',() => {dirty = true;});input.addEventListener('change',() => {dirty = true;});
+      fields[key] = input;cell.append(caption,input);row.append(cell);
+    }
+    const remove = dockerElement('button','secondary service-port-remove','Supprimer');remove.type = 'button';remove.disabled = disabled;remove.setAttribute('aria-label','Supprimer cette correspondance');
+    remove.addEventListener('click',() => {group.rows.delete(row);row.remove();dirty = true;group.add.disabled = disabled || group.rows.size >= 64;});row.append(remove);
+    group.rows.set(row,fields);group.list.append(row);group.add.disabled = disabled || group.rows.size >= 64;
+  }
+  for (const c of d?.containers || []) {
+    if (c.network === 'host') continue;
+    const section = dockerElement('fieldset','service-port-editor');section.dataset.container = c.id;
+    section.append(dockerElement('legend','',d.containers.length > 1 ? c.id + ' · Ports' : 'Ports'));
+    const list = dockerElement('div','service-port-list'),add = dockerElement('button','secondary service-port-add','Ajouter un port');add.type = 'button';
+    const group = {container:c,list,add,rows:new Map()};groups.set(c.id,group);
+    add.addEventListener('click',() => {dirty = true;addRow(group);});section.append(list,add);
+    if (c.local_ports?.length) section.append(dockerElement('p','hint','Accès locaux conservés : ' + c.local_ports.map(p => p.host + ' → ' + p.container).join(', ') + '.'));
+    node.append(section);
+  }
+  parent.append(node);
+  const editor = {
+    groups,
+    load(values = {}, overrides = {}, members = []) {
+      if (dirty) return;
+      const next = JSON.stringify([values,overrides]);if (signature === next) return;signature = next;
+      const defaults = Object.fromEntries((d?.parameters || []).map(p => [p.id,values[p.id] ?? p.default]));
+      for (const [id,group] of groups) {
+        group.list.replaceChildren();group.rows.clear();
+        const ports = overrides?.[id] ?? group.container.ports ?? [];
+        for (const port of ports) {let host = String(port.host);for (const [key,value] of Object.entries(defaults)) host = host.replaceAll('{{' + key + '}}',value);addRow(group,{...port,host});}
+        group.add.disabled = disabled || group.rows.size >= 64;
+      }
+      migration.hidden = !members.some(c => c.network === 'host' && groups.has(c.id));
+    },
+    observe(members = []) {migration.hidden = !members.some(c => c.network === 'host' && groups.has(c.id));},
+    collect() {
+      const ports = {};
+      for (const [id,group] of groups) {
+        ports[id] = [];
+        for (const fields of group.rows.values()) {
+          if (!Object.values(fields).every(input => input.reportValidity())) return null;
+          ports[id].push({host:fields.host.value,container:Number(fields.container.value),protocol:fields.protocol.value,address:fields.address.value});
+        }
+      }
+      return ports;
+    },
+    setDisabled(value) {disabled = value;for (const input of node.querySelectorAll('input,select,button')) input.disabled = value;for (const group of groups.values()) group.add.disabled = value || group.rows.size >= 64;}
+  };
+  editor.load();return editor;
+}
+let installFields = new Map(), installVersions = new Map(),installPorts = null;
 function selectedService() { return serviceCatalog.find(item => item.id === el('service-type').value); }
 function fillServiceInstall() {
   const selected = selectedService(), d = selected?.definition;
@@ -1372,7 +1443,8 @@ function fillServiceInstall() {
   el('service-setup').hidden = !selected?.setup_hint || !!status?.config_ready;
   setText(el('service-setup-text'),selected?.setup_hint || '');
   setText(el('service-error'),''); el('service-error').hidden = true;
-  installFields = parameterFields(el('service-parameters'),d?.parameters || [],{},'install');
+  installFields = parameterFields(el('service-parameters'),serviceParameters(d),{},'install');
+  el('service-ports').replaceChildren();installPorts = portFields(el('service-ports'),d,'install-ports');
   installVersions = new Map();
   const multiple = d?.containers?.length > 1;
   el('service-version').hidden = multiple;
@@ -1395,12 +1467,14 @@ function updateServiceInstallControls() {
   el('service-type').disabled = busy;
   el('service-version').disabled = blocked;
   for (const input of [...installFields.values(),...installVersions.values()]) input.disabled = blocked;
+  installPorts?.setDisabled(blocked);
   el('service-install').disabled = blocked;
 }
 async function installCatalogService() {
   const selected = selectedService(); if (!selected || actionPending()) return;
   const parameters = collectParameters(installFields); if (!parameters) return;
   const body = {};if (Object.keys(parameters).length) body.parameters = parameters;
+  const ports = installPorts?.collect();if (ports === null) return;if (ports && Object.keys(ports).length) body.ports = ports;
   if (installVersions.size) { body.versions = {}; for (const [key,input] of installVersions) if (input.value.trim()) body.versions[key] = input.value.trim(); }
   else if (el('service-version').value.trim()) body.version = el('service-version').value.trim();
   if (await runAction('/api/v1/services/' + encodeURIComponent(selected.id) + '/install',body,'service-error')) el('service-dialog').close();
@@ -1470,8 +1544,9 @@ function catalogCard(definition) {
     members.set(c.id,{...member,row,logs,history});
   }
   if (multiple) {card.reference.hidden = true;card.bottom.before(list);}
-  const form = dockerElement('form','network-form'),fields = parameterFields(form,d.parameters || [],{},'config-' + d.id);
-  const save = dockerElement('button','secondary','Appliquer la configuration');save.type = 'submit';form.append(save);form.hidden = !fields.size;card.details.insertBefore(form,card.advanced);
+  const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);
+  const ports = portFields(form,d,'config-ports-' + d.id);
+  const save = dockerElement('button','secondary','Appliquer la configuration');save.type = 'submit';form.append(save);form.hidden = (!fields.size && !ports.groups.size) || !(definition.actions || []).includes('configure');card.details.insertBefore(form,card.advanced);
   const buttons = new Map();
   for (const action of ['start','stop','restart','recreate','update','remove']) {
     if (!(definition.actions || []).includes(action)) continue;
@@ -1481,7 +1556,7 @@ function catalogCard(definition) {
     if (['recreate','update','remove'].includes(action)) card.advanced.append(button);else card.lifecycle.insertBefore(button,card.lifecycle.querySelector('button[id*="-logs-"]'));
   }
   form.addEventListener('submit',event => {event.preventDefault();catalogServiceAction(d.id,'configure');});
-  Object.assign(card,{members,buttons,fields,versionInputs,save,signature,loaded:false});catalogCards.set(d.id,card);return card;
+  Object.assign(card,{members,buttons,fields,ports,versionInputs,save,signature,loaded:false});catalogCards.set(d.id,card);return card;
 }
 async function catalogServiceAction(id,action,extra = {}) {
   if (actionPending()) return;
@@ -1489,9 +1564,9 @@ async function catalogServiceAction(id,action,extra = {}) {
   const confirm = ['recreate','update','remove','configure','revert'].includes(action);
   if (confirm && !window.confirm((serviceLabels[action] || 'Revenir à cette image') + ' ?\nLe service sera interrompu. Les données actuelles et les volumes sont conservés.')) return;
   const body = {...extra}; if (confirm) body.confirm = true;
-  if (action === 'configure') { body.parameters = collectParameters(card.fields); if (!body.parameters) return; }
+  if (action === 'configure' && !status?.pending) {const parameters = collectParameters(card.fields),ports = card.ports.collect();if (!parameters || !ports) return;if (Object.keys(parameters).length) body.parameters = parameters;if (Object.keys(ports).length) body.ports = ports;}
   if (action === 'update' && !status?.pending) { body.versions = {};for (const [key,input] of card.versionInputs) if (input.value.trim()) body.versions[key] = input.value.trim(); }
-  if (status?.pending) { delete body.parameters;delete body.versions;delete body.image;delete body.container; }
+  if (status?.pending) { delete body.parameters;delete body.ports;delete body.versions;delete body.image;delete body.container; }
   if (await runAction('/api/v1/services/' + encodeURIComponent(id) + '/' + action,body,card.error.id)) for (const input of card.versionInputs.values()) input.value = '';
 }
 function renderCatalogServices(s) {
@@ -1517,13 +1592,16 @@ function renderCatalogServices(s) {
     const members = status?.containers || (multiple ? [] : [{...status,id:d.containers[0].id}]);
     const pending = !!status?.pending || !!status?.pending_image;
     renderServiceFrame(card,{...status,name:d.name,image:multiple ? '' : status?.image || members[0]?.image,resources:multiple ? memberResources(members) : status?.resources || members[0]?.resources});
-    if (!card.loaded && status?.parameters) {for (const [key,input] of card.fields) input.value = status.parameters[key] ?? input.value;card.loaded = true;}
+    if (!card.loaded && status && !status.observation_busy) {for (const [key,input] of card.fields) input.value = status.parameters?.[key] ?? input.value;card.ports.load(status.parameters,status.ports,members);card.loaded = true;}
+    if (status && !status.observation_busy && !pending) card.ports.load(status.parameters,status.ports,members);
+    card.ports.observe(members);
     for (const input of [...card.fields.values(),...card.versionInputs.values()]) input.disabled = blocked || pending;
     card.save.disabled = blocked || pending;
+    card.ports.setDisabled(blocked || pending);
     for (const [action,button] of card.buttons) {button.disabled = blocked || (pending && !['recreate','update','remove'].includes(action)) || (!!definition.setup_hint && !status?.config_ready && !['stop','remove'].includes(action));button.hidden = action === 'start' ? status?.status === 'running' : action === 'stop' || action === 'restart' ? !['running','restarting'].includes(status?.status) : false;}
     for (const c of d.containers) {
       const member = members.find(item => item.id === c.id),row = card.members.get(c.id);
-      const ports = c.ports?.map(port => {let host = port.host;for (const [key,value] of Object.entries(status?.parameters || {})) host = host.replaceAll('{{' + key + '}}',value);return (port.address || '127.0.0.1') + ':' + host + ' → ' + port.container + '/' + (port.protocol || 'tcp');}).join(' · ') || '';
+      const ports = member?.network === 'host' ? 'Réseau hôte' : (member?.ports || status?.ports?.[c.id] || c.ports || []).map(port => {let host = String(port.host);for (const [key,value] of Object.entries(status?.parameters || {})) host = host.replaceAll('{{' + key + '}}',value);return (port.address || '127.0.0.1') + ':' + host + ' → ' + port.container + '/' + (port.protocol || 'tcp');}).join(' · ');
       renderServiceFrame(row,{...member,name:multiple ? c.id : d.name,status:multiple ? member?.status || 'missing' : status?.status,image:multiple ? member?.image || c.image : status?.image || member?.image || c.image,pending_image:status?.pending_image,pinned_image:member?.pinned_image || status?.pinned_image,resources:member?.resources || (!multiple ? status?.resources : null),disk:multiple ? null : status?.disk,ports,observation_busy:status?.observation_busy,error:multiple ? '' : status?.error});
       row.logs.disabled = blocked || !member || member.status === 'missing';
       const option = dockerElement('option','',d.name + (multiple ? ' / ' + c.id : ''));option.value = 'service:' + d.id + ':' + c.id;logOptions.push(option);

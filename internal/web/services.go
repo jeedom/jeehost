@@ -36,7 +36,7 @@ func (a *API) serviceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request *deploy.ServiceRequest
-	if !readBodyLimit(w, r, &request, 16<<10) {
+	if !readBodyLimit(w, r, &request, 256<<10) {
 		return
 	}
 	if request == nil {

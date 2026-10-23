@@ -108,10 +108,10 @@ func body(w http.ResponseWriter, r *http.Request, data any) bool {
 		fail(w, 415, "unsupported_media_type", "Content-Type application/json requis")
 		return false
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
 	raw = bytes.TrimSpace(raw)
 	if err != nil || len(raw) == 0 || raw[0] != '{' {
-		fail(w, 400, "invalid_request", "Objet JSON requis, limité à 16 Kio")
+		fail(w, 400, "invalid_request", "Objet JSON requis, limité à 256 Kio")
 		return false
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))

@@ -20,8 +20,12 @@ Les identifiants des services embarqués ne peuvent pas être remplacés.
 
 Dans Services, **Ajouter un service** propose les services absents et génère le
 formulaire avec les paramètres déclarés. Pour un service installé, **Images et
-configuration** permet de modifier ses paramètres, de choisir une version par
-conteneur et de revenir aux deux images précédentes. Les journaux s’ouvrent dans
+configuration** permet de modifier ses paramètres et ses ports, de choisir une
+version par conteneur et de revenir aux deux images précédentes. Chaque
+conteneur en réseau privé possède le même éditeur : ajouter ou supprimer une
+correspondance, choisir le port de la box, le port du conteneur, TCP/UDP et un
+accès local uniquement ou depuis le réseau local. Les paramètres servant
+uniquement de port publié sont intégrés à cet éditeur. Les journaux s’ouvrent dans
 l’onglet Logs sur le conteneur choisi. CPU/RAM sont affichés par conteneur ; le
 disque additionne les volumes persistants appartenant au service, sans compter
 les montages hôte ou les couches d’image.
@@ -63,6 +67,7 @@ montre le réseau privé, les noms DNS et l’ordre de démarrage.
 | `depends_on` | Identifiants des dépendances, à déclarer plus haut dans `containers`. Les cycles et références absentes sont refusés. |
 | `network` | `bridge` par défaut : réseau privé commun au service. `host` est disponible sans publication de ports. |
 | `ports` | `container` (entier), `host` (chaîne), `address` et `protocol` (`tcp` par défaut ou `udp`). |
+| `local_ports` | Accès TCP locaux nécessaires à une intégration : `container` et `host`, sans variable. Ces correspondances sur `127.0.0.1` restent présentes même si l’utilisateur supprime les ports éditables. Une publication équivalente sur `0.0.0.0` les couvre déjà. |
 | `mounts` | `type` (`volume`, `bind`, `tmpfs`), `source`, `target` absolu et `read_only` facultatif. |
 
 Les valeurs des paramètres sont des **chaînes JSON**, y compris les ports,
@@ -84,6 +89,12 @@ réseau local, déclarer explicitement une adresse appropriée (par exemple
 publiés sont contrôlés avant l’interruption des conteneurs existants ; Docker
 vérifie à nouveau leur disponibilité au démarrage.
 
+Les correspondances utilisateur sont enregistrées séparément de la description.
+Elles peuvent viser tout port du conteneur et sont conservées lors des changements
+d’image. Publier un port ne change pas la configuration d’écoute du logiciel :
+`1884 → 1883` ne fonctionne que si le processus écoute déjà sur `1883` dans le
+conteneur. Les conteneurs en réseau `host` n’ont pas de correspondances Docker.
+
 Pour `volume`, `source` est une clé locale au service, telle que `data` : le
 volume réel s’appelle `jeego-<service>-data`. Il peut être partagé entre les
 conteneurs du même service. Pour `bind`, la source est un chemin hôte absolu,
@@ -96,7 +107,8 @@ Les noms générés sont `jeego-<service>-<conteneur>` ; le réseau privé s’a
 Le démarrage suit l’ordre de la description et attend le HEALTHCHECK de l’image
 lorsqu’il existe (60 secondes maximum par conteneur). L’arrêt suit l’ordre inverse.
 
-Limites : 64 fichiers locaux, 64 Kio par fichier, 64 ports et 64 montages par
+Limites : 64 fichiers locaux, 64 Kio par fichier, 64 correspondances éditables,
+64 accès locaux réservés et 64 montages par
 conteneur. Les paramètres et leurs valeurs sont validés avant la création de la
 tâche puis vérifiés dans le contexte de l’état persistant sous verrou.
 
@@ -127,9 +139,25 @@ précédentes et en attente restent protégées du nettoyage.
 Mosquitto utilise lui aussi une description JSON pour sa spécification Docker.
 L’intégration privée `mqtt2` conserve le cycle de vie et l’état des installations
 antérieures (`mosquitto.json`), ainsi que les contrôles du partage en lecture
-seule des fichiers MQTT Manager. Elle ne provoque aucune migration de conteneur
-ou de données à la mise à jour de Jeego. Le port MQTT reste configuré par MQTT
-Manager, qui fournit `mosquitto.conf` ; il n’est pas dupliqué dans un réglage Jeego.
+seule des fichiers MQTT Manager. Depuis 0.15.2, les nouvelles installations
+utilisent un réseau privé et l’éditeur de ports commun. Les brokers existants
+restent en réseau hôte jusqu’à l’application explicite de ports depuis l’UI ou
+l’API ; une mise à jour de Jeego ou d’image ne provoque aucune migration.
+
+MQTT Manager fournit toujours `mosquitto.conf`, les certificats et les
+identifiants. Les accès TCP locaux `127.0.0.1:1883 → 1883` et
+`127.0.0.1:8883 → 8883` sont réservés pour Jeedom et ses plugins. Ils sont ajoutés
+automatiquement lorsque les publications éditables ne les couvrent pas déjà.
+Il est donc possible de publier `1884 → 1883` pour le LAN en conservant l’accès
+local sur `1883`. Une tentative de rediriger ces ports locaux vers une autre
+cible est refusée. Les listeners doivent écouter sur les interfaces du conteneur,
+pas sur une adresse liée à l’ancien hôte. La configuration et les données ne
+sont pas réécrites par Jeego.
+
+Lors d’une migration depuis le réseau hôte, les listeners de l’ancien broker
+doivent être libérés pour contrôler les correspondances. Si ce contrôle échoue,
+Jeego redémarre l’ancien broker avant de renvoyer l’erreur ; son conteneur et ses
+données sont conservés. Le plan enregistré se reprend avec `recreate` sans ports.
 `integration` et les sources `jeedom:` sont réservées à cette description intégrée.
 
 ## API machine
@@ -137,16 +165,21 @@ Manager, qui fournit `mosquitto.conf` ; il n’est pas dupliqué dans un réglag
 Les routes sont décrites dans [api.md](api.md). Exemples de corps JSON :
 
 ```json
-{"type":"redis","parameters":{"port":"6380"},"version":"7-alpine"}
+{"type":"redis","ports":{"redis":[{"host":"6380","container":6379,"protocol":"tcp","address":"127.0.0.1"}]},"version":"7-alpine"}
 ```
 
 À envoyer à `POST /api/v1/services`. Pour changer le port :
 
 ```json
-{"confirm":true,"parameters":{"port":"6381"}}
+{"confirm":true,"ports":{"redis":[{"host":"6381","container":6379,"protocol":"tcp","address":"0.0.0.0"}]}}
 ```
 
-À envoyer à `POST /api/v1/services/redis/actions/configure`. Pour plusieurs
+À envoyer à `POST /api/v1/services/redis/actions/configure`. Chaque clé fournie
+dans `ports` remplace les correspondances éditables de ce conteneur ; `[]` les
+supprime, une clé omise conserve le réglage actuel. Les `local_ports` restent
+obligatoires. Les anciens paramètres de type port restent acceptés par l’API,
+mais une correspondance explicite enregistrée prend priorité sur le paramètre.
+Les requêtes sont limitées à 256 Kio. Pour plusieurs
 conteneurs, `versions` remplace `version` :
 
 ```json

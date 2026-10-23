@@ -65,6 +65,8 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
 | `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
+| `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
+| `internal/deploy/mosquitto_network.go` | Réseau privé MQTT2 et migration explicite des anciens brokers hôte ; accès locaux conservés et restauration après conflit de port. |
 | `internal/deploy/external.go` | Découverte des conteneurs existants, regroupement Compose, révisions, actions web, recréation via les fichiers Compose et journaux bornés. |
 | `internal/deploy/external_recreate.go` | Remplacement des conteneurs indépendants, plan privé, reprise et restauration de l’ancien conteneur en cas d’échec. |
 | `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
@@ -359,6 +361,17 @@ volumes. Une reprise réutilise le plan exact et ses images. Les deux images
 précédentes de chaque conteneur et les cibles en attente sont protégées du
 nettoyage. Un volume manquant après préparation exige une intervention explicite.
 Les paramètres sont des réglages publics, sans prise en charge des secrets.
+
+Les requêtes `install` et `configure` peuvent fournir `ports`, indexé par
+identifiant de conteneur. Une clé remplace ses correspondances éditables ; un
+tableau vide les supprime, une clé omise les conserve. Les plans persistants
+conservent ces choix. `local_ports` dans le JSON réserve des accès TCP sur
+127.0.0.1 ; une publication équivalente sur toutes les interfaces suffit aussi.
+Mosquitto conserve les accès locaux 1883/8883 de MQTT2. Un état Mosquitto sans
+`network` désigne un ancien broker hôte : ne jamais le migrer implicitement lors
+d’un relevé, d’un redémarrage ou d’une mise à jour d’image. Seule une requête
+explicite de ports déclenche cette migration. Les champs UI dérivent des
+descriptions et de l’état, sans branche JavaScript propre à Mosquitto.
 
 Les cartes de services utilisent toutes `serviceCardFrame` et
 `renderServiceFrame` dans `app.js`, y compris Mosquitto, les conteneurs externes

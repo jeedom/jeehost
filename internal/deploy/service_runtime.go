@@ -21,12 +21,13 @@ import (
 )
 
 type ServiceRequest struct {
-	Confirm    bool              `json:"confirm,omitempty"`
-	Parameters map[string]string `json:"parameters,omitempty"`
-	Version    string            `json:"version,omitempty"`
-	Versions   map[string]string `json:"versions,omitempty"`
-	Container  string            `json:"container,omitempty"`
-	Image      string            `json:"image,omitempty"`
+	Ports      map[string][]ServicePort `json:"ports,omitempty"`
+	Confirm    bool                     `json:"confirm,omitempty"`
+	Parameters map[string]string        `json:"parameters,omitempty"`
+	Version    string                   `json:"version,omitempty"`
+	Versions   map[string]string        `json:"versions,omitempty"`
+	Container  string                   `json:"container,omitempty"`
+	Image      string                   `json:"image,omitempty"`
 }
 type ServiceMember struct {
 	Key          string          `json:"key"`
@@ -37,10 +38,11 @@ type ServiceMember struct {
 	ImageHistory []PreviousImage `json:"image_history,omitempty"`
 }
 type ServicePlan struct {
-	Definition  ServiceManifest   `json:"definition"`
-	Parameters  map[string]string `json:"parameters"`
-	Members     []ServiceMember   `json:"members"`
-	PreviousIDs map[string]string `json:"previous_ids,omitempty"`
+	Ports       map[string][]ServicePort `json:"ports,omitempty"`
+	Definition  ServiceManifest          `json:"definition"`
+	Parameters  map[string]string        `json:"parameters"`
+	Members     []ServiceMember          `json:"members"`
+	PreviousIDs map[string]string        `json:"previous_ids,omitempty"`
 }
 type ServiceState struct {
 	SchemaVersion   int             `json:"schema_version"`
@@ -51,6 +53,8 @@ type ServiceState struct {
 	Removed         bool            `json:"removed,omitempty"`
 }
 type ServiceContainerStatus struct {
+	Network      string            `json:"network,omitempty"`
+	Ports        []ServicePort     `json:"ports,omitempty"`
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
 	Status       string            `json:"status"`
@@ -77,6 +81,9 @@ func (p ServicePlan) validate(id string) error {
 	values, err := p.Definition.Values(p.Parameters)
 	if err != nil || !reflect.DeepEqual(values, p.Parameters) {
 		return errors.New("paramètres du plan de service invalides")
+	}
+	if _, err := serviceWithPorts(p.Definition, values, p.Ports); err != nil {
+		return err
 	}
 	for i, member := range p.Members {
 		c := p.Definition.Containers[i]
@@ -124,7 +131,8 @@ func (m *Manager) loadServiceState(id string) (ServiceState, error) {
 	return s, nil
 }
 func serviceMemberSpec(s ServiceState, plan ServicePlan, i int) docker.Create {
-	return serviceSpec(plan.Definition, plan.Definition.Containers[i], s.ID, plan.Members[i].PinnedImage, "", plan.Parameters)
+	d := plan.portDefinition()
+	return serviceSpec(d, d.Containers[i], s.ID, plan.Members[i].PinnedImage, "", plan.Parameters)
 }
 func validateServiceContainer(actual docker.Container, s ServiceState, plan ServicePlan, i int) error {
 	c, member := plan.Definition.Containers[i], plan.Members[i]
@@ -388,7 +396,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			if !slices.Contains([]string{"install", "update", "recreate", "configure", "revert", "stop", "remove"}, action) {
 				return errors.New("remplacement en attente ; reprenez la création ou mise à jour")
 			}
-			if len(request.Parameters) > 0 || len(request.Versions) > 0 || request.Version != "" || request.Image != "" {
+			if len(request.Parameters) > 0 || len(request.Versions) > 0 || request.Version != "" || request.Image != "" || request.Ports != nil {
 				return errors.New("remplacement en attente ; reprenez sans nouvelle cible ni paramètres")
 			}
 		}
@@ -477,6 +485,18 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 				return err
 			}
 			target := ServicePlan{Definition: definition, Parameters: values, PreviousIDs: map[string]string{}}
+			target.Ports = map[string][]ServicePort{}
+			if !fresh && !(s.Removed && action == "install") {
+				for key, bindings := range s.Current.Ports {
+					target.Ports[key] = slices.Clone(bindings)
+				}
+			}
+			for key, bindings := range request.Ports {
+				target.Ports[key] = slices.Clone(bindings)
+			}
+			if _, err := serviceWithPorts(definition, values, target.Ports); err != nil {
+				return err
+			}
 			for name, c := range existing {
 				target.PreviousIDs[name] = c.ID
 			}
@@ -688,6 +708,7 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 		return r
 	}
 	r.Parameters = s.Current.Parameters
+	r.Ports = editableServicePorts(s.Current.Definition, s.Current.Parameters, s.Current.Ports)
 	r.Installed = !s.Removed
 	r.Pending = s.Pending != nil
 	r.Removed = s.Removed
@@ -721,7 +742,8 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 	}
 	for i, c := range d.Containers {
 		member := s.Current.Members[i]
-		cs := ServiceContainerStatus{ID: c.ID, Name: serviceName(d, c), Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory}
+		spec := serviceMemberSpec(s, s.Current, i)
+		cs := ServiceContainerStatus{ID: c.ID, Name: serviceName(d, c), Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory, Network: spec.HostConfig.NetworkMode, Ports: resolvedServicePorts(s.Current.portDefinition().Containers[i], s.Current.Parameters)}
 		if actual, ok := all[cs.Name]; ok {
 			cs.Status = actual.State.Status
 			if actual.State.Running {
@@ -738,6 +760,8 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 					if target.ID == c.ID && validateServiceContainer(actual, s, *s.Pending, j) == nil {
 						cs.Image = s.Pending.Members[j].Reference
 						cs.PinnedImage = s.Pending.Members[j].PinnedImage
+						cs.Ports = resolvedServicePorts(s.Pending.portDefinition().Containers[j], s.Pending.Parameters)
+						cs.Network = serviceMemberSpec(s, *s.Pending, j).HostConfig.NetworkMode
 					}
 				}
 			}
@@ -822,6 +846,9 @@ func (m *Manager) checkServicePorts(plan ServicePlan, existing map[string]docker
 	type port struct{ address, number, protocol string }
 	old := map[port]bool{}
 	for _, c := range existing {
+		if !c.State.Running {
+			continue
+		}
 		for key, bindings := range c.HostConfig.PortBindings {
 			_, protocol, _ := strings.Cut(key, "/")
 			for _, binding := range bindings {
@@ -829,8 +856,8 @@ func (m *Manager) checkServicePorts(plan ServicePlan, existing map[string]docker
 			}
 		}
 	}
-	for _, c := range plan.Definition.Containers {
-		for _, p := range c.Ports {
+	for _, c := range plan.portDefinition().Containers {
+		for _, p := range resolvedServicePorts(c, plan.Parameters) {
 			address := p.Address
 			if address == "" {
 				address = "127.0.0.1"
@@ -840,7 +867,13 @@ func (m *Manager) checkServicePorts(plan ServicePlan, existing map[string]docker
 				protocol = "tcp"
 			}
 			number := expandService(p.Host, plan.Parameters)
-			if old[port{address, number, protocol}] {
+			ownedBinding := false
+			for binding := range old {
+				if binding.number == number && binding.protocol == protocol && serviceAddressesOverlap(binding.address, address) {
+					ownedBinding = true
+				}
+			}
+			if ownedBinding {
 				continue
 			}
 			endpoint := net.JoinHostPort(address, number)

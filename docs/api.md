@@ -126,16 +126,17 @@ leurs valeurs sont des réglages publics ; les secrets ne sont pas pris en charg
 par ce format.
 
 Les requêtes de mutation portent un objet JSON et `Content-Type: application/json`.
-Le corps est limité à 16 Kio et les champs inconnus sont refusés. `install`,
+Le corps est limité à 256 Kio et les champs inconnus sont refusés. `install`,
 `start`, `stop`, `restart`, `recreate`, `update` et `remove` sont communs.
-Les services génériques proposent aussi `configure` et `revert` ; Mosquitto
-propose `revert` et garde sa configuration MQTT Manager. Pour `update`,
+Les services du catalogue proposent aussi `configure` et `revert` ; Mosquitto
+garde sa configuration d’écoute MQTT Manager et permet de modifier ses
+correspondances de ports. Pour `update`,
 `recreate`, `remove`, `configure` et `revert`, fournir `"confirm":true`.
 `remove` conserve les volumes, y compris pour un déploiement partiel.
 `install` sur un service générique déjà installé est refusé : utiliser
 `configure`, `recreate` ou `update`. Mosquitto conserve son comportement historique.
 
-`POST /services` accepte `type`, `parameters` et soit `version` pour un seul
+`POST /services` accepte `type`, `parameters`, `ports` et soit `version` pour un seul
 conteneur, soit `versions` indexé par identifiant de conteneur :
 
 ```json
@@ -148,6 +149,29 @@ paramètres fournis avec les valeurs enregistrées et recrée le service :
 ```json
 {"confirm":true,"parameters":{"port":"6381"}}
 ```
+
+`ports` remplace les correspondances éditables des seuls conteneurs nommés.
+`host` est une chaîne numérique de 1 à 65535, `container` un entier de 1 à 65535,
+`protocol` vaut `tcp` (défaut) ou `udp`, `address` est une adresse IP (défaut
+`127.0.0.1`). Par exemple, pour publier Redis sur le LAN :
+
+```json
+{"confirm":true,"ports":{"redis":[{"host":"6381","container":6379,"protocol":"tcp","address":"0.0.0.0"}]}}
+```
+
+Une liste vide supprime les publications éditables du conteneur ; une clé omise
+les conserve. Les correspondances enregistrées prennent priorité sur les ports
+du fichier et les paramètres associés. Elles sont autorisées seulement à
+l’installation ou avec `configure`. Les conteneurs en réseau hôte les refusent.
+Le processus doit écouter sur le port cible : la correspondance ne modifie pas
+sa configuration interne. Voir [services.md](services.md) pour le format complet.
+
+Mosquitto (`ports.broker`) utilise un réseau privé pour les nouvelles
+installations. Pour un broker existant en réseau hôte, fournir explicitement
+`ports.broker` à `configure` déclenche la migration. Sans cette clé, ses appels historiques
+MQTT2 conservent le réseau et les correspondances actuels. Les accès locaux TCP
+1883/8883 restent réservés pour MQTT Manager et les plugins ; ils sont ajoutés
+automatiquement si les publications choisies ne les couvrent pas déjà.
 
 Pour `update`, `version`/`versions` choisissent uniquement un tag ou digest dans
 le dépôt du conteneur décrit. Sans version, la référence suivie est conservée.
@@ -168,6 +192,8 @@ Les états des services peuvent rester anciens jusqu'au prochain relevé périod
 Lorsqu’une opération prend le verrou, le dernier état et les mesures sont
 conservés avec `observation_busy:true`, sans transformer cette attente en erreur.
 Le tableau `containers` a le même format pour Mosquitto et les services génériques.
+Chaque membre indique `network` et ses `ports` effectifs. Le champ `ports` du
+service contient les seules correspondances éditables, indexées par conteneur.
 
 Les erreurs ont un format stable :
 

@@ -8,7 +8,15 @@
     "image": "docker.io/library/eclipse-mosquitto:2.0",
     "user": "33:33",
     "command": ["/usr/sbin/mosquitto", "-c", "/var/www/html/plugins/mqtt2/data/mosquitto.conf"],
-    "network": "host",
+    "network": "bridge",
+    "ports": [
+      {"container": 1883, "host": "1883", "address": "0.0.0.0"},
+      {"container": 8883, "host": "8883", "address": "0.0.0.0"}
+    ],
+    "local_ports": [
+      {"container": 1883, "host": "1883"},
+      {"container": 8883, "host": "8883"}
+    ],
     "mounts": [
       {"type": "bind", "source": "jeedom:plugins/mqtt2/data", "target": "/var/www/html/plugins/mqtt2/data", "read_only": true},
       {"type": "bind", "source": "jeedom:plugins/mqtt2/core/config", "target": "/var/www/html/plugins/mqtt2/core/config", "read_only": true},

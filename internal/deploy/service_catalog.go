@@ -58,6 +58,7 @@ type ServiceContainer struct {
 	Network     string            `json:"network,omitempty"` // bridge (private network) or host
 	DependsOn   []string          `json:"depends_on,omitempty"`
 	Ports       []ServicePort     `json:"ports,omitempty"`
+	LocalPorts  []ServicePort     `json:"local_ports,omitempty"`
 	Mounts      []ServiceMount    `json:"mounts,omitempty"`
 }
 type ServicePort struct {
@@ -187,7 +188,7 @@ func (d ServiceManifest) Validate() error {
 	}
 	seenContainers := map[string]bool{}
 	for _, c := range d.Containers {
-		if !serviceKey.MatchString(c.ID) || seenContainers[c.ID] || !referencePattern.MatchString(c.Image) || strings.Contains(c.Image, "..") || len(c.Image) > 512 || !slices.Contains([]string{"", "bridge", "host"}, c.Network) || len(c.Ports) > 64 || len(c.Mounts) > 64 || len(c.Environment) > 128 || len(c.Command) > 128 || !check(c.User) {
+		if !serviceKey.MatchString(c.ID) || seenContainers[c.ID] || !referencePattern.MatchString(c.Image) || strings.Contains(c.Image, "..") || len(c.Image) > 512 || !slices.Contains([]string{"", "bridge", "host"}, c.Network) || len(c.Ports) > 64 || len(c.LocalPorts) > 64 || len(c.Mounts) > 64 || len(c.Environment) > 128 || len(c.Command) > 128 || !check(c.User) {
 			return bad()
 		}
 		for _, dep := range c.DependsOn {
@@ -258,6 +259,11 @@ func (d ServiceManifest) Validate() error {
 				return bad()
 			}
 		}
+		for _, p := range c.LocalPorts {
+			if c.Network == "host" || validateServiceBinding(p) != nil || (p.Address != "" && p.Address != "127.0.0.1") || (p.Protocol != "" && p.Protocol != "tcp") {
+				return bad()
+			}
+		}
 	}
 	return d.validatePorts(values)
 }
@@ -306,7 +312,7 @@ func (d ServiceManifest) validatePorts(values map[string]string) error {
 	}
 	var used []binding
 	for _, c := range d.Containers {
-		for _, p := range c.Ports {
+		for _, p := range resolvedServicePorts(c, values) {
 			n, err := strconv.Atoi(expandService(p.Host, values))
 			if err != nil || n < 1 || n > 65535 {
 				return errors.New("port publié invalide")
@@ -320,7 +326,7 @@ func (d ServiceManifest) validatePorts(values map[string]string) error {
 				address = "127.0.0.1"
 			}
 			for _, b := range used {
-				if b.port == n && b.protocol == protocol && (b.address == address || b.address == "0.0.0.0" || address == "0.0.0.0" || b.address == "::" || address == "::") {
+				if b.port == n && b.protocol == protocol && serviceAddressesOverlap(b.address, address) {
 					return errors.New("ports publiés en conflit dans le service")
 				}
 			}
@@ -372,7 +378,7 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 	spec.HostConfig.RestartPolicy = docker.RestartPolicy{Name: "unless-stopped"}
 	spec.HostConfig.LogConfig.Type = "json-file"
 	spec.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
-	for _, p := range c.Ports {
+	for _, p := range resolvedServicePorts(c, values) {
 		protocol := p.Protocol
 		if protocol == "" {
 			protocol = "tcp"

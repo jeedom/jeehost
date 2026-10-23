@@ -382,5 +382,15 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .catalog-image input { width: 100%; min-width: 0; }
 #service-parameters, #service-versions { margin: 12px 0; }
 #catalog-services .network-form { margin: 14px 0; }
+.service-port-editor { min-width: 0; margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.service-port-editor legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+.service-port-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1.5fr) auto; gap: 8px; align-items: end; }
+.service-port-row > div { min-width: 0; }
+.service-port-row label { margin-top: 8px; }
+.service-port-row .service-port-remove { margin: 0; padding: 11px 9px; }
+@media (max-width: 700px) {
+  .service-port-row { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .service-port-row .service-port-remove { grid-column: 1 / -1; justify-self: end; }
+}
 .service-ports { margin: 4px 0 8px; overflow-wrap: anywhere; }
 .pill.neutral { color: var(--muted); background: var(--soft); }

@@ -26,7 +26,7 @@ type ServiceDefinition struct {
 	Logs          func(context.Context) (string, error)                `json:"-"`
 }
 
-var mosquittoActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove"}
+var mosquittoActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure"}
 var genericServiceActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure", "revert"}
 
 func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) error {
@@ -46,8 +46,15 @@ func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) 
 	if len(r.Parameters) > 0 && action != "install" && action != "configure" {
 		return errors.New("paramètres réservés à l’installation et à la configuration")
 	}
+	if r.Ports != nil && action != "install" && action != "configure" {
+		return errors.New("ports réservés à l’installation et à la configuration")
+	}
 	// Partial configuration is merged with the persisted values inside the task.
-	if _, err := d.Values(r.Parameters); err != nil {
+	values, err := d.Values(r.Parameters)
+	if err != nil {
+		return err
+	}
+	if _, err := serviceWithPorts(d, values, r.Ports); err != nil {
 		return err
 	}
 	for _, c := range d.Containers {
@@ -83,7 +90,7 @@ func PrepareServiceWork(service ServiceDefinition, action string, request Servic
 	if service.Prepare != nil {
 		return service.Prepare(action, request)
 	}
-	if len(request.Parameters) > 0 || request.Version != "" || len(request.Versions) > 0 || request.Image != "" || request.Container != "" {
+	if len(request.Parameters) > 0 || request.Version != "" || len(request.Versions) > 0 || request.Image != "" || request.Container != "" || request.Ports != nil {
 		return nil, errors.New("paramètres non pris en charge")
 	}
 	return service.Work(action), nil
@@ -127,8 +134,7 @@ func (m *Manager) Services() []ServiceDefinition {
 			service.SetupHint = "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration."
 			service.Status = func(ctx context.Context) ServiceStatus {
 				status := m.MosquittoStatus(ctx)
-				status.Pending = status.PendingImage != ""
-				status.Containers = []ServiceContainerStatus{{ID: d.Containers[0].ID, Name: serviceName(d, d.Containers[0]), Status: status.Status, Image: status.Image, PinnedImage: status.PinnedImage, ImageHistory: status.ImageHistory, Resources: status.Resources}}
+				status.Pending = status.Pending || status.PendingImage != ""
 				return status
 			}
 			service.Work = m.MosquittoWork
@@ -150,7 +156,7 @@ func (m *Manager) Services() []ServiceDefinition {
 				if v := r.Versions[d.Containers[0].ID]; v != "" {
 					version = v
 				}
-				return m.MosquittoVersionWork(action, version), nil
+				return m.mosquittoWork(action, version, "", r.Ports), nil
 			}
 		} else {
 			service.Status = func(ctx context.Context) ServiceStatus { return m.ServiceStatus(ctx, d) }

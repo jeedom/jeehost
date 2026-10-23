@@ -17,9 +17,23 @@ import (
 
 type brokerEngine struct {
 	*fakeEngine
+	networks                     map[string]docker.Network
 	broker                       *docker.Container
 	dataPath                     string
 	createFailure, removeFailure bool
+	loseCreateResponse           bool
+}
+
+func (e *brokerEngine) Network(_ context.Context, name string) (docker.Network, error) {
+	n, ok := e.networks[name]
+	if !ok {
+		return n, docker.ErrNotFound
+	}
+	return n, nil
+}
+func (e *brokerEngine) CreateNetwork(_ context.Context, name string, labels map[string]string) error {
+	e.networks[name] = docker.Network{Name: name, Driver: "bridge", Labels: labels}
+	return nil
 }
 
 func (e *brokerEngine) ResolvePlatform(ctx context.Context, ref, arch string) (docker.Manifest, error) {
@@ -70,6 +84,10 @@ func (e *brokerEngine) CreateContainer(_ context.Context, name string, spec dock
 		c.Mounts = append(c.Mounts, actual)
 	}
 	e.broker = &c
+	if e.loseCreateResponse {
+		e.loseCreateResponse = false
+		return "", errors.New("lost create response")
+	}
 	return c.ID, nil
 }
 func (e *brokerEngine) Start(context.Context, string) error {
@@ -109,6 +127,7 @@ func setupBroker(t *testing.T) (*Manager, *brokerEngine, State) {
 	m.Arch = "amd64" // Match fakeEngine’s deterministic image/platform fixtures.
 	m.PollInterval = time.Millisecond
 	m.PrepareServiceData = func(string) error { return nil }
+	m.CheckServicePorts = func(ServicePlan, map[string]docker.Container) error { return nil }
 	s := State{SchemaVersion: 1, ID: strings.Repeat("a", 32), Settings: DefaultSettings(), Phase: "ready", PinnedImage: Repository(DefaultImage) + "@" + testDigest, ImageID: testImageID, ContainerID: strings.Repeat("c", 64), Mode: "manual", Desired: "stopped"}
 	if err := SaveState(m.StatePath, s); err != nil {
 		t.Fatal(err)
@@ -122,7 +141,7 @@ func setupBroker(t *testing.T) (*Manager, *brokerEngine, State) {
 	if err := os.WriteFile(filepath.Join(root, "plugins/mqtt2/data/mosquitto.conf"), []byte(mqttConfigHeader+"listener 1883\n"), 0640); err != nil {
 		t.Fatal(err)
 	}
-	e := &brokerEngine{fakeEngine: &fakeEngine{arch: "amd64", pulled: true, volumes: map[string]docker.Volume{}}, dataPath: filepath.Join(base, "mqtt-data")}
+	e := &brokerEngine{fakeEngine: &fakeEngine{arch: "amd64", pulled: true, volumes: map[string]docker.Volume{}}, dataPath: filepath.Join(base, "mqtt-data"), networks: map[string]docker.Network{}}
 	if err := os.MkdirAll(e.dataPath, 0700); err != nil {
 		t.Fatal(err)
 	}
