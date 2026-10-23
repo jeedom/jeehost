@@ -75,6 +75,54 @@ func TestTimeStatusAndTimesyncConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestTimeStatusMissingTimezone(t *testing.T) {
+	for _, tc := range []struct {
+		name, link, file, local, utc, want string
+	}{
+		{name: "absolute link", link: "/usr/share/zoneinfo/Europe/Paris", want: "Europe/Paris"},
+		{name: "relative link", link: "../usr/share/zoneinfo/Etc/UTC", want: "Etc/UTC"},
+		{name: "timezone file", file: "Europe/Paris\n", want: "Europe/Paris"},
+		{name: "copied UTC", local: "TZif UTC", utc: "TZif UTC", want: "Etc/UTC"},
+		{name: "unidentified copy", local: "TZif other", utc: "TZif UTC"},
+		{name: "invalid file", file: "../etc/passwd\n"},
+		{name: "no timezone information"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := timeFixture(t, "ntp.service")
+			run := c.Run
+			c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if name == "timedatectl" && args[0] == "show" {
+					return []byte("Timezone=\nNTP=yes\nNTPSynchronized=no\n"), nil
+				}
+				return run(ctx, name, args...)
+			}
+			if err := os.MkdirAll(filepath.Join(c.Root, "etc"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.link != "" {
+				if err := os.Symlink(tc.link, filepath.Join(c.Root, "etc/localtime")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for path, value := range map[string]string{"etc/timezone": tc.file, "etc/localtime": tc.local, "usr/share/zoneinfo/Etc/UTC": tc.utc} {
+				if value == "" {
+					continue
+				}
+				path = filepath.Join(c.Root, path)
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(value), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r := c.TimeStatus(context.Background()); r.Error != "" || r.Timezone != tc.want {
+				t.Fatal(r)
+			}
+		})
+	}
+}
 func TestTimeConfigurationPreservesSettingsAndRollsBack(t *testing.T) {
 	for _, service := range timeServices[1:] {
 		t.Run(service.unit, func(t *testing.T) {

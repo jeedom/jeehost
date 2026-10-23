@@ -42,6 +42,13 @@ try{
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  assert.match(await page.textContent('#host-clock'),/14:30:/,'host timezone, independent from browser');
  assert.equal(await page.inputValue('#time-servers'),'0.fr.pool.ntp.org');
+ zone='';await page.waitForFunction(()=>document.getElementById('time-detail').textContent.includes('Fuseau non identifié'));
+ assert.equal(await page.locator('#time-zone option:checked').textContent(),'Fuseau non identifié — choisir…','unknown timezone has an explicit label');
+ assert.equal(await page.locator('#time-zone').evaluate(e=>e.checkValidity()),false,'unknown timezone cannot be silently saved');
+ assert.match(await page.textContent('#host-clock'),/12:30:/,'unknown timezone explicitly displays UTC');
+ zone='Etc/UTC';await page.waitForFunction(()=>document.getElementById('time-zone').value==='Etc/UTC');
+ assert.equal(await page.locator('#time-zone option:checked').textContent(),'Etc/UTC','timezone absent from the initial list is still selected');
+ zone='Europe/Paris';await page.waitForFunction(()=>document.getElementById('time-zone').value==='Europe/Paris');
  await page.fill('#time-servers','192.168.1.1, 2001:db8::1');
  await page.waitForTimeout(5500);
  assert.equal(await page.inputValue('#time-servers'),'192.168.1.1, 2001:db8::1','poll preserves unsaved input');

@@ -175,9 +175,6 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if err = m.checkStorage(ctx, e, s); err != nil {
 				return err
 			}
-			if err = p.Step("Sauvegarde cohérente HTML et SQL requise avant remplacement ; aucun retour arrière SQL automatique"); err != nil {
-				return err
-			}
 			target, imageID := s.PinnedImage, s.ImageID
 			if !options.local {
 				remote, err := e.ResolvePlatform(ctx, reference, m.Arch)

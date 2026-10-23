@@ -27,7 +27,7 @@
     <div id="warnings" class="notice" role="status" hidden></div>
     <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#historique">Voir le suivi <span aria-hidden="true">↗</span></a></div>
     <div id="panel-accueil" role="tabpanel" aria-labelledby="tab-accueil" tabindex="0">
-      <section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div><div><dt>Configuration</dt><dd id="config-source">…</dd></div></dl></section>
+      <section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section>
     <section class="activity install-panel" aria-labelledby="install-title">
       <div class="jeedom-head">
         <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><p class="eyebrow">VOTRE INSTANCE</p><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
@@ -67,15 +67,15 @@
       <div id="backups-error" class="notice error" role="alert" hidden></div>
       <ul id="backups-list" class="backups-list"></ul>
     </section>
-    <section class="activity" aria-labelledby="image-title">
-      <div class="section-head"><div><p class="eyebrow">ENVIRONNEMENT JEEDOM</p><h2 id="image-title">Image du conteneur</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></div>
+    <section class="activity image-panel" aria-labelledby="image-title">
+      <div class="section-head"><div><p class="eyebrow">ENVIRONNEMENT JEEDOM</p><h2 id="image-title">Image du conteneur</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button></div></div>
+      <div class="image-summary"><div><span class="hint">Référence suivie</span><p id="image-reference" class="image-reference">…</p></div><p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p></div>
       <form id="image-version-form" class="network-form image-version-form">
-        <div><label for="image-version">Tag ou digest SHA-256 à installer</label><input id="image-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="4.6.2 ou sha256:…" aria-describedby="image-version-hint" disabled><p id="image-version-hint" class="hint">Dépôt : <span id="image-repository" class="image-reference">…</span>. Laissez vide pour suivre la référence configurée : <span id="image-reference" class="image-reference">…</span>. Le digest doit être celui du registre.</p></div>
-        <div class="update-actions"><button id="image-select" type="submit" disabled>Appliquer cette version</button></div>
+        <label for="image-version">Installer une autre version</label>
+        <div class="image-version-fields"><input id="image-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="4.6.2 ou sha256:…" aria-describedby="image-version-hint" disabled><button id="image-select" type="submit" disabled>Installer cette version</button></div>
+        <p id="image-version-hint" class="hint">Tag de version ou digest SHA-256 du registre.</p>
       </form>
-      <p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p>
-      <p class="hint">Avant de continuer, conservez une sauvegarde cohérente des fichiers Jeedom et de SQL hors de ces volumes. Aucun retour arrière automatique de MariaDB. Le Core et les dépendances des plugins ne sont pas mis à jour.</p>
-      <details><summary>Références de l’image</summary><dl><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl></details>
+      <details class="image-maintenance"><summary>Détails et maintenance</summary><dl><div><dt>Dépôt</dt><dd id="image-repository" class="image-reference">…</dd></div><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl><div class="update-actions"><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></details>
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
     <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><p class="eyebrow">GESTIONNAIRE</p><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Vérifier les mises à jour</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite">Vérifiez si une nouvelle version du gestionnaire est disponible.</p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
@@ -92,11 +92,14 @@
         <article><div class="card-head"><span class="symbol" aria-hidden="true">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
         <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
       </section>
+      <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><p class="eyebrow">RESSOURCES DU SERVEUR</p><h2 id="host-resources-title">Processeur et mémoire</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
+        <div class="resource-card"><div class="resource-label"><span>Processeur de l’hôte</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Mémoire RAM de l’hôte</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
+      </div></section>
       <section class="activity" aria-labelledby="storage-title">
         <div class="section-head"><div><p class="eyebrow">ESPACE DOCKER</p><h2 id="storage-title">Images et volumes</h2></div><div class="update-actions"><button id="storage-refresh" class="secondary" disabled>Analyser le stockage</button><button id="storage-clean" class="secondary danger" disabled>Nettoyer les anciennes images</button></div></div>
-        <dl class="service-details"><div><dt>Images Docker</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes Docker</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Anciennes images Jeego inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div></dl>
-        <p class="hint">Total du moteur Docker. Les couches partagées des images sont comptées une seule fois. Le nettoyage concerne les anciennes images des dépôts gérés par Jeego ; les images utilisées, les cibles enregistrées et tous les volumes sont conservés.</p>
-        <p id="storage-message" class="muted" role="status">Analyse à l’ouverture de cet onglet, puis à la demande.</p>
+        <dl class="service-details storage-totals"><div><dt>Images Docker · total</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes Docker</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Anciennes images inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div><div><dt>Gain estimé du nettoyage</dt><dd id="storage-reclaimable">Non mesuré</dd></div></dl>
+        <p id="storage-message" class="muted" role="status" hidden></p>
         <details id="storage-candidates" hidden><summary>Images proposées au nettoyage</summary><ul id="storage-list" class="storage-image-list"></ul></details>
         <div id="storage-error" class="notice error" role="alert" hidden></div>
       </section>
@@ -110,10 +113,6 @@
         <p class="hint">Si vous accédez à Jeego par son nom, utilisez ensuite le nouveau nom ou son adresse IP.</p>
         <p id="hostname-message" class="hint" role="status"></p><div id="hostname-error" class="notice error" role="alert" hidden></div>
       </section>
-      <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><p class="eyebrow">RESSOURCES DU SERVEUR</p><h2 id="host-resources-title">Processeur et mémoire</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
-        <div class="resource-card"><div class="resource-label"><span>Processeur de l’hôte</span><span class="resource-unit">100 % = tout le CPU</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
-        <div class="resource-card"><div class="resource-label"><span>Mémoire RAM de l’hôte</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
-      </div></section>
     <section class="activity" aria-labelledby="host-title">
       <div class="section-head"><div><p class="eyebrow">MACHINE DEBIAN</p><h2 id="host-title">Paquets de l’hôte</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher les paquets</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
       <p id="host-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p><p class="hint">Docker et Jeedom peuvent être interrompus. La version majeure de Debian est conservée ; le redémarrage de la machine reste manuel.</p>
@@ -160,7 +159,6 @@
       <section class="activity network-connections" aria-labelledby="connections-title">
         <div class="section-head"><div><p class="eyebrow">ÉTAT DES CONNEXIONS</p><h2 id="connections-title">Réseaux connectés</h2></div><span id="connections-count" class="pill">Lecture…</span></div>
         <div id="connections-list" class="connection-grid" aria-live="polite"><p class="empty">Lecture des connexions…</p></div>
-        <p id="connections-note" class="hint">Les vitesses de liaison sont affichées lorsqu’elles sont fournies par le matériel.</p>
       </section>
       <section class="activity network-panel" aria-labelledby="network-title">
         <div class="section-head"><div><p class="eyebrow">CONNEXION DE LA BOX</p><h2 id="network-title">Réseau de l’hôte</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
@@ -168,7 +166,7 @@
         <div id="network-error" class="notice error" role="alert" hidden></div>
         <div id="network-pending" class="notice" role="status" hidden><strong>Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
         <label class="network-label" for="network-interface">Interface réseau</label><select id="network-interface"></select>
-        <p id="network-summary" class="network-summary muted"></p>
+        <p id="network-summary" class="network-summary muted" hidden></p>
         <p id="network-reason" class="hint"></p>
         <form id="network-form" class="network-form">
           <div><label for="network-mode">Configuration IPv4</label><select id="network-mode"><option value="dhcp">Automatique (DHCP)</option><option value="static">Adresse IP fixe</option></select></div>
@@ -199,7 +197,6 @@
           <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
           <button id="logs-resume" type="button" hidden>Revenir au direct</button>
         </div>
-        <p class="hint">Les 300 dernières lignes, avec un extrait limité à 256 Kio. Remonter dans les logs fige la lecture ; revenir en bas reprend le suivi.</p>
         <div class="logs-status"><span id="logs-mode" class="muted" role="status"></span><span id="logs-updated" class="muted"></span></div>
         <p id="logs-truncated" class="notice" hidden>Extrait tronqué pour respecter la limite de lecture.</p>
         <p id="logs-error" class="notice error" role="alert" hidden></p>
@@ -209,7 +206,7 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><p class="eyebrow">SUIVI DES OPÉRATIONS</p><h2 id="history-title">Historique</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><p class="muted">Purge automatique : 30 jours, 500 opérations terminées et 10 Mio maximum. Les opérations en cours sont conservées.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.10.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.11.0</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="password-dialog" aria-labelledby="password-dialog-title">
     <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>

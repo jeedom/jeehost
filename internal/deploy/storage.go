@@ -185,7 +185,20 @@ func (m *Manager) CleanImagesWork(revision string) tasks.Work {
 				return err
 			}
 		}
-		return p.Step(fmt.Sprintf("Nettoyage terminé : %d image(s) supprimée(s) ; volumes conservés", len(r.Candidates)))
+		result := fmt.Sprintf("Nettoyage terminé : %d image(s) supprimée(s)", len(r.Candidates))
+		// Unique layer sizes are only a lower bound: layers shared solely by
+		// cleanup candidates can also disappear when the last image is removed.
+		if after, err := cleaner.DiskUsage(ctx); err == nil && r.ImagesBytes >= 0 && after.LayersSize >= 0 && after.LayersSize <= r.ImagesBytes {
+			freed := r.ImagesBytes - after.LayersSize
+			if freed == 0 {
+				result += " · aucun espace disque libéré (couches encore partagées)"
+			} else {
+				result += fmt.Sprintf(" · %.1f Mio libérés", float64(freed)/(1024*1024))
+			}
+		} else {
+			result += " · gain disque indisponible"
+		}
+		return p.Step(result)
 	}
 }
 

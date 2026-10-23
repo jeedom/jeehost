@@ -250,7 +250,6 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .connection-card dl>div { padding: 6px 0; align-items: baseline; }
 .connection-card dd { font-size: 12px; font-weight: 600; }
 .connection-card .connection-address { font-family: ui-monospace,monospace; }
-#connections-note { margin-top: 14px; }
 #wifi-form input,#wifi-form select { min-height: 46px; padding: 12px 14px; font-size: 14px; }
 #wifi-form .network-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr); }
 @media(max-width:640px) { #wifi-form .network-fields { grid-template-columns: 1fr; } }
@@ -285,6 +284,19 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .image-version-form { margin: 18px 0; }
 .image-version-form input { width: 100%; min-width: 0; }
 .image-version-form .hint { overflow-wrap: anywhere; }
+.image-summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 20px 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.image-summary>div { min-width: 0; }
+.image-summary .image-reference { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.image-panel .image-version-form { margin: 20px 0; }
+.image-version-fields { display: flex; align-items: stretch; gap: 12px; }
+.image-version-fields input { flex: 1; }
+.image-version-fields button { margin: 0; flex-shrink: 0; }
+.image-maintenance { padding-top: 16px; border-top: 1px solid var(--line); }
+.image-maintenance summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.image-maintenance dl { margin-top: 14px; }
+.image-maintenance .update-actions { margin-top: 16px; justify-content: flex-start; }
+.storage-totals div { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+@media(max-width:640px) { .image-summary { align-items: flex-start; flex-direction: column; gap: 10px; } .image-version-fields { flex-direction: column; } .storage-totals div { grid-template-columns: 1fr; } }
 .storage-image-list { padding-left: 20px; overflow-wrap: anywhere; }
 .storage-image-list li { margin: 12px 0; }
 

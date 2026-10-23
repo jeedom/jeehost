@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -126,7 +127,10 @@ func (c *Controller) TimeStatus(ctx context.Context) TimeStatus {
 		return r
 	}
 	p := properties(out)
-	r.Timezone = p["Timezone"]
+	r.Timezone = strings.TrimSpace(p["Timezone"])
+	if r.Timezone == "" {
+		r.Timezone = c.systemTimezone()
+	}
 	r.Synchronized = p["NTPSynchronized"] == "yes"
 	s, err := c.timeService(ctx)
 	if err != nil {
@@ -151,6 +155,33 @@ func (c *Controller) TimeStatus(ctx context.Context) TimeStatus {
 	r.CurrentTime = time.Now().UTC()
 	return r
 }
+
+// timedatectl can leave Timezone empty on older images, especially when
+// /etc/localtime is a copied file instead of a zoneinfo symlink.
+func (c *Controller) systemTimezone() string {
+	if target, err := os.Readlink(filepath.Join(c.Root, "etc/localtime")); err == nil {
+		if _, zone, ok := strings.Cut(target, "zoneinfo/"); ok && (TimeRequest{Timezone: zone}).Validate() == nil {
+			return zone
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(c.Root, "etc/timezone")); err == nil {
+		if zone := strings.TrimSpace(string(b)); (TimeRequest{Timezone: zone}).Validate() == nil {
+			return zone
+		}
+	}
+	// Recognize UTC even without /etc/timezone. Other copied zones cannot be
+	// named reliably, so leave them unknown for the user to choose explicitly.
+	local, err := os.ReadFile(filepath.Join(c.Root, "etc/localtime"))
+	if err == nil && len(local) > 0 {
+		for _, zone := range []string{"Etc/UTC", "UTC"} {
+			if b, err := os.ReadFile(filepath.Join(c.Root, "usr/share/zoneinfo", zone)); err == nil && bytes.Equal(local, b) {
+				return zone
+			}
+		}
+	}
+	return ""
+}
+
 func sourceServers(b string, timesyncd bool) []string {
 	result := []string{}
 	inTime := false

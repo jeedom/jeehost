@@ -53,7 +53,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/supervise.go` | Décision de récupération automatique et tentatives bornées, confirmation des pannes, délais et suspension. |
 | `internal/deploy/boot_linux.go` | Détection d’un nouveau démarrage Linux et reprise distincte d’une récupération après panne. |
 | `internal/deploy/version.go` | Sélection d’un tag ou digest dans le dépôt configuré ; première installation et remplacement. |
-| `internal/deploy/storage.go` | Mesure Docker images/volumes, protection des images actives et plans persistés, aperçu révisé et nettoyage confirmé sans volumes. |
+| `internal/deploy/storage.go` | Mesure Docker images/volumes, estimation minimale hors couches partagées, gain mesuré après nettoyage, protection des images actives et plans persistés, aperçu révisé et nettoyage confirmé sans volumes. |
 | `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
@@ -133,7 +133,7 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/host/resources_linux.go` | Échantillonnage CPU/RAM de l’hôte à partir de `/proc`. |
 | `internal/host/control_linux.go` | Contrôleur injectable de commandes hôte ; arrêt/redémarrage normal programmé par systemd. |
 | `internal/host/hostname_linux.go` | Validation du hostname, application immédiate/persistante avec hostnamectl, mise à jour ciblée de `/etc/hosts` et restauration en cas d’échec. |
-| `internal/host/time_linux.go` | Validation des noms/IP NTP et fuseaux, détection timesyncd/chrony/ntpsec/ntp, configuration et confirmation d’une nouvelle synchronisation. |
+| `internal/host/time_linux.go` | Validation des noms/IP NTP et fuseaux, repli sur les fichiers système si timedatectl ne fournit pas le fuseau, détection timesyncd/chrony/ntpsec/ntp, configuration et confirmation d’une nouvelle synchronisation. |
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
 | `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; scan Wi-Fi et vérification de la cible. |

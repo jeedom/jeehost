@@ -289,6 +289,7 @@ try {
   await waitFor(() => document.getElementById('image-message').textContent.includes('Image à jour') && !document.getElementById('image-force').disabled);
   assert.equal(maintenanceCalls.filter(x => x.scope === 'image' && x.action === 'update').length,1);
   page.once('dialog', d => d.accept());
+  await page.locator('.image-maintenance summary').click();
   await page.click('#image-force');
   await waitFor(() => !document.getElementById('image-force').disabled);
   assert.equal(maintenanceCalls.at(-1).force,true);

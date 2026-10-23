@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const digest='sha256:'+'a'.repeat(64),nextDigest='sha256:'+'b'.repeat(64);
-let core='ghcr.io/jeedom/core:4.6.2',broker='docker.io/library/eclipse-mosquitto:2.0',installed=false,cleaned=false,storageError=false,tasks=[];
+let core='ghcr.io/jeedom/core:4.6.2',broker='docker.io/library/eclipse-mosquitto:2.0',installed=false,cleaned=false,storageError=false,sharedOnly=false,tasks=[];
 const calls=[],errors=[];
 const server=createServer(async(req,res)=>{
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
@@ -17,7 +17,7 @@ const server=createServer(async(req,res)=>{
  }
  if(req.url==='/api/v1/storage'){
   if(storageError){json({error:'Docker inaccessible'},409);return;}
-  json({images_bytes:cleaned?2**30:2*2**30,volumes_bytes:3*2**30,volumes_complete:true,reclaimable_bytes:cleaned?0:2**30,revision:'c'.repeat(64),candidates:cleaned?[]:[{id:nextDigest,references:['ghcr.io/jeedom/core@'+nextDigest],size_bytes:2**30}]});return;
+  json({images_bytes:cleaned?2**30:2*2**30,volumes_bytes:3*2**30,volumes_complete:true,reclaimable_bytes:cleaned||sharedOnly?0:2**30,revision:'c'.repeat(64),candidates:cleaned?[]:[{id:nextDigest,references:['ghcr.io/jeedom/core@'+nextDigest],size_bytes:2**30}]});return;
  }
  if(req.method==='POST'){
   assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push([req.url,body]);
@@ -50,6 +50,8 @@ try{
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/update',{confirm:true,version:nextDigest}]);
  await page.click('#tab-hote');await page.waitForFunction(()=>!document.getElementById('storage-clean').disabled);
  assert.equal(await page.textContent('#storage-images'),'2 Gio');assert.equal(await page.textContent('#storage-volumes'),'3 Gio');
+ assert.equal(await page.textContent('#storage-reclaimable'),'Au moins 1 Gio');
+ sharedOnly=true;await page.click('#storage-refresh');await page.waitForFunction(()=>document.getElementById('storage-reclaimable').textContent==='À mesurer au nettoyage');
  await page.locator('#storage-candidates summary').click();
  const before=calls.length;page.once('dialog',d=>d.dismiss());await page.click('#storage-clean');assert.equal(calls.length,before,'cancel does not clean images');
  await page.screenshot({path:'/tmp/jeego-ui/images-storage-desktop.png',fullPage:true});

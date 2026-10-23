@@ -13,11 +13,13 @@ type diskEngine struct {
 	*fakeEngine
 	usage   docker.DiskUsage
 	deleted []string
+	freed   int64
 }
 
 func (e *diskEngine) DiskUsage(context.Context) (docker.DiskUsage, error) { return e.usage, nil }
 func (e *diskEngine) RemoveImage(_ context.Context, id string) error {
 	e.deleted = append(e.deleted, id)
+	e.usage.LayersSize -= e.freed
 	return nil
 }
 func diskID(char string) string { return "sha256:" + strings.Repeat(char, 64) }
@@ -100,6 +102,32 @@ func TestStorageVolumeTotalsAndUnknownMeasurements(t *testing.T) {
 	r, err := m.Storage(context.Background())
 	if err != nil || r.VolumesBytes != 300 || r.VolumesComplete || r.ReclaimableBytes != nil {
 		t.Fatal(r, err)
+	}
+}
+
+func TestCleanupMeasuresSpaceFreedFromSharedLayers(t *testing.T) {
+	for _, freed := range []int64{0, 1024 * 1024} {
+		m, f := fixture(t)
+		run(t, m)
+		image := diskImage("1", Repository(DefaultImage))
+		image.SharedSize = image.Size // No unique layers, but cleanup can still free space.
+		e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{LayersSize: 2 * 1024 * 1024, Images: []docker.DiskImage{image}}, freed: freed}
+		m.Engine = func() (Engine, error) { return e, nil }
+		r, err := m.Storage(context.Background())
+		if err != nil || r.ReclaimableBytes == nil || *r.ReclaimableBytes != 0 {
+			t.Fatal(r, err)
+		}
+		task, err := m.Tasks.Run(context.Background(), "images-clean", m.CleanImagesWork(r.Revision))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "aucun espace disque libéré (couches encore partagées)"
+		if freed > 0 {
+			want = "1.0 Mio libérés"
+		}
+		if !strings.Contains(task.Step, want) || len(e.deleted) != 1 {
+			t.Fatal(task.Step, e.deleted)
+		}
 	}
 }
 

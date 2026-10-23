@@ -204,7 +204,6 @@ async function refresh() {
     el('hostname').textContent = s.host.name || 'Machine locale';
     el('uptime').textContent = 'Démarré le ' + date(s.started_at);
     el('listen').textContent = s.config.web.address + ':' + s.config.web.port;
-    el('config-source').textContent = s.config_source;
     pill('manager-state', s.observation ? 'Observation seule' : 'Gestionnaire disponible', s.observation ? 'warn' : '');
     pill('jeego-state', s.observation ? 'À vérifier' : 'Actif', s.observation ? 'warn' : '');
     const docker = s.host.docker;
@@ -338,7 +337,7 @@ function renderMaintenance(s) {
 }
 async function maintenanceAction(scope, action, force = false) {
   if (actionPending()) return;
-  if (action === 'update' && !window.confirm(scope === 'image' ? 'Avez-vous une sauvegarde cohérente des fichiers Jeedom et de SQL ? Le conteneur sera recréé avec les mêmes volumes, sans retour arrière MariaDB automatique.' : 'Mettre à jour les paquets de la machine ? Docker et Jeedom peuvent être interrompus. Aucun redémarrage automatique de la machine.')) return;
+  if (action === 'update' && !window.confirm(scope === 'image' ? 'Remplacer le conteneur Jeedom en conservant ses données ? Jeedom sera temporairement interrompu.' : 'Mettre à jour les paquets de la machine ? Docker et Jeedom peuvent être interrompus. Aucun redémarrage automatique de la machine.')) return;
   return runAction('/api/v1/' + scope + '/' + action, action === 'update' ? {confirm:true,force} : {}, scope+'-error');
 }
 for (const scope of ['image','host']) for (const action of ['check','update']) el(scope+'-'+action).addEventListener('click', () => maintenanceAction(scope,action));
@@ -347,7 +346,7 @@ el('image-version-form').addEventListener('submit', async event => {
   event.preventDefault();
   const version = el('image-version').value.trim();
   if (!version || actionPending() || el('image-select').disabled) return;
-  if (!window.confirm('Installer l’image Jeedom ' + version + ' ? Le conteneur sera remplacé avec les mêmes volumes. Conservez une sauvegarde cohérente HTML et SQL ; aucun retour arrière MariaDB automatique.')) return;
+  if (!window.confirm('Installer l’image Jeedom ' + version + ' ? Le conteneur sera remplacé en conservant ses données. Jeedom sera temporairement interrompu.')) return;
   if (await runAction('/api/v1/image/update', {confirm:true,version}, 'image-error')) el('image-version').value = '';
 });
 el('image-force').addEventListener('click', () => maintenanceAction('image','update',true));
@@ -420,7 +419,8 @@ function logsAtBottom() {
 function renderLogsMode() {
   const live = el('logs-live').checked;
   el('logs-resume').hidden = logsFollow;
-  el('logs-mode').textContent = !logsFollow ? 'Lecture figée · revenez en bas pour reprendre le direct.' : live ? 'Direct · actualisation toutes les 2 secondes' : 'Actualisation automatique en pause';
+  el('logs-mode').textContent = !logsFollow ? 'Lecture figée' : live ? '' : 'Suivi en pause';
+  el('logs-mode').hidden = !el('logs-mode').textContent;
 }
 function logsTabChanged() {
   stopLogs();
@@ -750,9 +750,11 @@ function networkPreview() {
   const manual = el('network-dns-mode').value === 'manual';
   el('network-dns-fields').hidden = !manual;
   el('network-dns').required = manual;
-  el('network-dns-hint').textContent = selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : fixed ? 'Une IP fixe nécessite des serveurs DNS personnalisés.' : manual ? 'L’adresse IP reste en DHCP ; seuls les DNS IPv4 seront personnalisés.' : 'Les DNS IPv4 seront fournis automatiquement par le serveur DHCP.';
+  el('network-dns-hint').textContent = selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : fixed ? 'Une IP fixe nécessite des serveurs DNS personnalisés.' : manual ? 'L’adresse IP reste en DHCP ; seuls les DNS IPv4 seront personnalisés.' : '';
+  el('network-dns-hint').hidden = !el('network-dns-hint').textContent;
   const ip = el('network-address').value.trim().split('/')[0];
-  el('network-preview').textContent = fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : 'L’adresse sera attribuée par votre serveur DHCP.';
+  el('network-preview').textContent = fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : '';
+  el('network-preview').hidden = !el('network-preview').textContent;
 }
 function renderNetwork(s) {
   networkReport = s.network || {interfaces:[]};
@@ -771,9 +773,10 @@ function renderNetwork(s) {
   const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending;
   for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
-  el('network-summary').textContent = i ? [i.manager || 'Gestionnaire inconnu', i.mode === 'static' ? 'IP fixe' : i.mode === 'dhcp' ? 'DHCP' : 'Mode indéterminé', (i.addresses || []).join(' · '), i.gateway ? 'Passerelle : ' + i.gateway : '', 'DNS actifs : ' + (i.dns?.length ? i.dns.join(', ') : 'Indisponibles'), i.dns_configured?.length ? 'DNS IPv4 configurés : ' + i.dns_configured.join(', ') : ''].filter(Boolean).join(' — ') : 'Aucune interface réseau prise en charge disponible.';
+  el('network-summary').textContent = i ? '' : 'Aucune interface réseau prise en charge disponible.';
   el('network-reason').textContent = networkReport.error || i?.reason || '';
-  if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) el('network-summary').textContent += ' — Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'; }
+  if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) el('network-summary').textContent = 'Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'; }
+  el('network-summary').hidden = !el('network-summary').textContent;
   el('wifi-panel').hidden = !i?.wireless;
   el('wifi-state').textContent = i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté';
   for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager';
@@ -986,13 +989,13 @@ async function refreshHostTime() {
     clockSample = {time:Date.parse(r.current_time),received:performance.now(),zone:r.timezone || 'UTC'};
     tickHostClock();
     pill('time-state', r.synchronized ? 'Synchronisée' : r.enabled ? 'En attente NTP' : 'NTP arrêté', r.synchronized ? '' : 'warn');
-    el('time-detail').textContent = [r.timezone, r.service?.replace('.service',''), r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · ');
+    el('time-detail').textContent = [r.timezone || 'Fuseau non identifié · affichage UTC', r.service?.replace('.service',''), r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · ');
     el('time-error').textContent = r.error || ''; el('time-error').hidden = !r.error;
     if (!hostTimeDirty) {
-      if (r.timezones?.length) {
-        const zones = [...new Set(['UTC',...r.timezones,r.timezone].filter(Boolean))];
-        el('time-zone').replaceChildren(...zones.map(z => { const o = document.createElement('option'); o.value = z; o.textContent = z; return o; }));
-      }
+      const zones = [...new Set(['UTC',...(r.timezones || [...el('time-zone').options].map(o => o.value)),r.timezone].filter(Boolean))];
+      const options = zones.map(z => { const o = document.createElement('option'); o.value = z; o.textContent = z; return o; });
+      if (!r.timezone) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Fuseau non identifié — choisir…'; o.disabled = true; options.unshift(o); }
+      el('time-zone').replaceChildren(...options);
       el('time-zone').value = r.timezone || '';
       el('time-servers').value = (r.servers || []).join(', ');
       el('time-servers').placeholder = r.service === 'systemd-timesyncd.service' ? 'Vide : serveurs par défaut du système' : '0.fr.pool.ntp.org, 192.168.1.1';
@@ -1036,7 +1039,8 @@ function renderStorage(s) {
   const blocked = s.observation || !s.installation?.enabled || operationBusy(s);
   el('storage-refresh').disabled = storageLoading || operationBusy(s);
   el('storage-clean').disabled = blocked || storageLoading || !storageReport?.candidates?.length;
-  el('storage-message').textContent = storageLoading ? 'Analyse du stockage Docker…' : task?.step || 'Analyse à l’ouverture de cet onglet, puis à la demande.';
+  el('storage-message').textContent = storageLoading ? 'Analyse du stockage Docker…' : task?.step || '';
+  el('storage-message').hidden = !el('storage-message').textContent;
   if (task?.error) { el('storage-error').textContent = task.error; el('storage-error').hidden = false; }
   if (activeTab === 'hote' && !storageLoaded && !storageLoading && !operationBusy(s)) refreshStorage();
 }
@@ -1050,7 +1054,8 @@ async function refreshStorage() {
     storageReport = report;
     el('storage-images').textContent = report.images_bytes >= 0 ? memorySize(report.images_bytes) : 'Non disponible';
     el('storage-volumes').textContent = memorySize(report.volumes_bytes) + (report.volumes_complete ? '' : ' (mesure partielle)');
-    el('storage-unused').textContent = report.candidates.length + ' image(s)' + (typeof report.reclaimable_bytes === 'number' ? ' · ' + memorySize(report.reclaimable_bytes) + ' hors couches partagées' : ' · espace récupérable non estimé');
+    el('storage-unused').textContent = report.candidates.length + (report.candidates.length === 1 ? ' image' : ' images');
+    el('storage-reclaimable').textContent = !report.candidates.length ? memorySize(0) : report.reclaimable_bytes > 0 ? 'Au moins ' + memorySize(report.reclaimable_bytes) : 'À mesurer au nettoyage';
     el('storage-list').replaceChildren();
     for (const image of report.candidates) {
       const li = document.createElement('li');
@@ -1059,7 +1064,7 @@ async function refreshStorage() {
     }
     el('storage-candidates').hidden = !report.candidates.length;
   } catch (error) {
-    for (const id of ['storage-images','storage-volumes','storage-unused']) el(id).textContent = 'Non disponible';
+    for (const id of ['storage-images','storage-volumes','storage-unused','storage-reclaimable']) el(id).textContent = 'Non disponible';
     el('storage-list').replaceChildren(); el('storage-candidates').hidden = true;
     el('storage-error').textContent = error.message; el('storage-error').hidden = false;
   } finally {
