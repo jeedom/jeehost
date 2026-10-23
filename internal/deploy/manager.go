@@ -55,6 +55,7 @@ type Manager struct {
 	BootID                                func() (string, error)
 	PrepareServiceData                    func(string) error
 	APIURL                                string
+	ComposeRun                            func(context.Context, string, ...string) ([]byte, error)
 	disk                                  *diskSampler
 }
 

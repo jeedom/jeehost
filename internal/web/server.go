@@ -48,6 +48,7 @@ type Status struct {
 	ImageUpdate    *deploy.ImageStatus    `json:"image_update,omitempty"`
 	HostUpdate     *deploy.HostStatus     `json:"host_update,omitempty"`
 	Services       []deploy.ServiceStatus `json:"services,omitempty"`
+	DockerServices deploy.ExternalReport  `json:"docker_services"`
 }
 
 type Options struct {
@@ -118,6 +119,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/host/time/sync", a.hostTimeSync)
 	mux.HandleFunc("POST /api/v1/services/mosquitto/{action}", a.mosquittoAction)
 	mux.HandleFunc("GET /api/v1/services/mosquitto/logs", a.mosquittoLogs)
+	mux.HandleFunc("POST /api/v1/docker-services/{action}", a.externalAction)
+	mux.HandleFunc("GET /api/v1/docker-services/{id}/logs", a.externalLogs)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
 	mux.HandleFunc("POST /api/v1/update", a.startUpdate)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })

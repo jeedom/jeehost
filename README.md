@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.13.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.14.0`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -115,7 +115,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.13.0 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.14.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
@@ -164,6 +164,27 @@ et **Paquets de l’hôte**. Aucun Core, plugin, volume ou version majeure de De
 n'est réinitialisé ou mis à jour par ces actions. Le reboot reste manuel.
 
 ## Services complémentaires (développement sur main)
+
+Depuis la 0.14, **Services** détecte aussi les conteneurs Docker déjà présents,
+avec une carte par conteneur, son état, son image, CPU/RAM et ses journaux.
+Les projets Compose comportant plusieurs conteneurs sont regroupés avec des
+actions individuelles et collectives. Un Compose à un conteneur garde une seule
+carte identifiée par son projet. Jeedom et Mosquitto conservent leur gestion dédiée.
+
+Les actions permettent de démarrer, arrêter, redémarrer, supprimer, recréer et
+mettre à jour les images. Supprimer conserve les volumes ; les conteneurs retirés
+disparaissent de la liste, sans suppression du YAML Compose. Pour recréer un
+projet, les fichiers d’origine et le plugin `docker compose` doivent être présents
+sur l’hôte. Sans ces fichiers, les autres actions restent accessibles. Les
+réplicas d’un même service se recréent depuis les actions du projet.
+
+Un conteneur indépendant est recréé depuis sa configuration Docker complète,
+avec réutilisation de ses volumes et retour à l’ancien conteneur si la création
+ou le démarrage échoue. Le plan privé permet une reprise explicite après
+interruption. Les configurations à suppression automatique, liens historiques
+ou IP Docker fixe nécessitent leur outil d’origine pour être recréées. Les
+conteneurs Swarm/Kubernetes et les tâches Compose ponctuelles restent en lecture
+seule. L’API machine Jeedom conserve uniquement son catalogue de services connus.
 
 L’onglet **Services** gère un broker **Mosquitto** séparé : installation,
 démarrage, arrêt, application de la configuration, recréation, mise à jour de
@@ -214,3 +235,4 @@ un réseau local maîtrisé, sans exposition Internet.
 Le support de Debian 11 demande une validation particulière de la version Docker
 et ne prolonge pas le support de sécurité de cette distribution. Voir le
 [cahier des charges](docs/cahier-des-charges.md#3-plateformes-et-prerequis).
+

@@ -143,6 +143,8 @@
 </div>
     </div>
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
+      <div id="docker-services" class="docker-services"></div>
+      <p id="docker-services-error" class="notice error" role="alert" hidden></p>
       <section class="activity service-panel" aria-labelledby="mosquitto-title">
         <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div></div>
         <div class="service-reference"><div class="service-reference-head"><span class="hint">Image suivie</span><dl id="mosquitto-resources" class="service-resources" aria-label="Ressources utilisées par Mosquitto" hidden><div title="100 % = un cœur logique"><dt>CPU</dt><dd id="mosquitto-cpu">—</dd></div><div title="Mémoire utilisée, cache récupérable déduit"><dt>RAM</dt><dd id="mosquitto-memory">—</dd></div><div title="Données persistantes du broker, hors configuration partagée et image Docker"><dt>Disque</dt><dd id="mosquitto-disk">—</dd></div></dl></div><p id="mosquitto-reference" class="image-reference">eclipse-mosquitto:2.0</p></div>
@@ -218,7 +220,7 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.13.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.14.0</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="password-dialog" aria-labelledby="password-dialog-title">
     <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>
@@ -251,3 +253,4 @@
   </dialog>
 </body>
 </html>
+

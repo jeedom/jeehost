@@ -298,6 +298,21 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .manager-details { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .manager-details .manager-strip { margin-top: 12px; padding: 14px 16px; background: var(--bg); border: 0; }
 .service-logs { max-height: 420px; overflow: auto; }
+.docker-services { display: grid; gap: 20px; }
+.docker-services:empty { display: none; }
+.docker-services:not(:empty) { margin-bottom: 20px; }
+.compose-project { min-width: 0; margin: 0; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.compose-project>.service-actions { justify-content: flex-start; margin-bottom: 16px; }
+.compose-project>.section-head .instance-title { min-width: 0; flex-wrap: wrap; }
+.compose-project>.section-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.compose-containers { display: grid; gap: 14px; }
+.external-container { min-width: 0; margin: 0; }
+.external-container h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.external-container>.hint { margin: 4px 0 0; overflow-wrap: anywhere; }
+.external-controls>.service-actions { justify-content: flex-start; margin-top: 18px; }
+.external-resources { flex-shrink: 0; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.external-reason { margin-top: 12px !important; }
+@media(max-width:400px) { .compose-project { padding: 12px; } .external-resources { font-size: 10px; } }
 @media(max-width:640px) { .tabs { overflow-x: auto; } .tabs button { flex-shrink: 0; padding: 12px 16px; } .service-details div { grid-template-columns: 1fr; gap: 4px; } }
 
 .host-clock { font-size: clamp(22px, 2.5vw, 28px); font-weight: 650; letter-spacing: -.5px; margin: 20px 0 8px; font-variant-numeric: tabular-nums; }
@@ -344,3 +359,4 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .image-history .image-reference { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .image-history button { flex-shrink: 0; margin: 0; }
 @media(max-width:640px) { .image-history li { align-items: flex-start; flex-direction: column; gap: 10px; } }
+

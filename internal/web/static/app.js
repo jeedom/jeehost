@@ -283,7 +283,7 @@ async function refresh() {
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
-    for (const button of document.querySelectorAll('.image-history button')) button.disabled = true;
+    for (const button of document.querySelectorAll('.image-history button, #docker-services button')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -973,6 +973,7 @@ function renderServiceResources(id, service) {
   el(id + '-disk').title = diskAvailable(service?.disk) ? 'Mesuré le ' + date(service.disk.sampled_at) : 'Mesure indisponible';
 }
 function renderServices(s) {
+  renderExternalServices(s);
   const broker = (s.services || []).find(item => item.name === 'Mosquitto');
   const status = broker?.status || 'unavailable';
   renderServiceResources('mosquitto', broker);
@@ -1018,6 +1019,116 @@ el('mosquitto-logs-refresh').addEventListener('click', async () => {
     el('mosquitto-logs').hidden = false;
   } catch (error) { setText(el('mosquitto-logs-error'), error.message); el('mosquitto-logs-error').hidden = false; }
   finally { el('mosquitto-logs-refresh').disabled = false; }
+});
+
+let externalReport = {containers:[],projects:[]};
+const externalCards = new Map();
+const externalGroups = new Map();
+const externalLabels = {start:'Démarrer',stop:'Arrêter',restart:'Redémarrer',recreate:'Recréer',update:'Mettre à jour l’image',remove:'Supprimer'};
+for (const [action,label] of Object.entries(externalLabels)) kinds['docker-'+action] = label + ' — Docker';
+function dockerElement(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function dockerActions(target, project = false) {
+  const row = dockerElement('div','instance-actions service-actions');
+  for (const action of ['start','stop','restart','recreate','update','remove']) {
+    const button = dockerElement('button',action === 'start' ? '' : action === 'remove' ? 'secondary danger' : 'secondary',externalLabels[action]);
+    button.dataset.target = target; button.dataset.action = action;
+    if (project) button.title = 'Tous les conteneurs de ce projet';
+    row.append(button);
+  }
+  return row;
+}
+function externalCard(id) {
+  if (externalCards.has(id)) return externalCards.get(id);
+  const node = dockerElement('section','activity external-container'); node.dataset.container = id;
+  const head = dockerElement('div','section-head');
+  const title = dockerElement('div','instance-title');
+  const name = dockerElement('h3'); const state = dockerElement('span','pill'); title.append(name,state); head.append(title);
+  const origin = dockerElement('p','hint');
+  const reference = dockerElement('div','service-reference'); const referenceHead = dockerElement('div','service-reference-head');
+  const resource = dockerElement('span','external-resources'); referenceHead.append(dockerElement('span','hint','Image'),resource);
+  const image = dockerElement('p','image-reference'); reference.append(referenceHead,image);
+  const controls = dockerElement('div','external-controls');
+  const lifecycle = dockerActions(id);
+  const maintenance = dockerElement('details','service-maintenance'); maintenance.append(dockerElement('summary','','Maintenance'));
+  const maintenanceActions = dockerElement('div','instance-actions service-actions');
+  for (const button of lifecycle.querySelectorAll('button')) if (['recreate','update','remove'].includes(button.dataset.action)) maintenanceActions.append(button);
+  maintenance.append(maintenanceActions);
+  const logsButton = dockerElement('button','secondary','Journaux'); logsButton.dataset.logs = id; lifecycle.append(logsButton);
+  controls.append(lifecycle,maintenance);
+  const reason = dockerElement('p','hint external-reason');
+  const output = dockerElement('pre','service-logs'); output.hidden = true;
+  node.append(head,origin,reference,controls,reason,output);
+  const card = {node,name,state,origin,image,resource,controls,reason,output}; externalCards.set(id,card); return card;
+}
+function renderExternalServices(s) {
+  externalReport = s.docker_services || {containers:[],projects:[]};
+  const containers = externalReport.containers || [], projects = externalReport.projects || [];
+  const blocked = s.observation || operationBusy(s) || !s.installation?.enabled || !!externalReport.error;
+  setText(el('docker-services-error'),externalReport.error || ''); el('docker-services-error').hidden = !externalReport.error;
+  const names = {running:'Actif',exited:'Arrêté',created:'Prêt',paused:'En pause',restarting:'Redémarrage',dead:'En erreur',interrupted:'À reprendre'};
+  for (const c of containers) {
+    const card = externalCard(c.id);
+    setText(card.name,c.name); setText(card.state,names[c.status] || c.status);
+    card.state.className = 'pill' + (c.status === 'running' ? '' : ' warn');
+    setText(card.origin,c.project ? 'Compose · ' + c.project + (c.service ? ' / ' + c.service : '') : 'Conteneur indépendant');
+    setText(card.image,c.image);
+    const cpu = c.status === 'running' && Number.isFinite(c.resources?.cpu_percent) ? number(c.resources.cpu_percent) + ' %' : '—';
+    const memory = c.status === 'running' && Number.isFinite(c.resources?.memory_bytes) ? memorySize(c.resources.memory_bytes) : '—';
+    setText(card.resource,'CPU ' + cpu + ' · RAM ' + memory);
+    setText(card.reason,c.reason || ''); card.reason.hidden = !c.reason;
+    for (const button of card.controls.querySelectorAll('button[data-action]')) {
+      const action = button.dataset.action;
+      button.disabled = blocked || !(c.actions || []).includes(action);
+      button.hidden = action === 'start' ? c.status === 'running' : ['stop','restart'].includes(action) ? !['running','restarting'].includes(c.status) : false;
+      button.title = ['recreate','update'].includes(action) && button.disabled ? c.reason || '' : '';
+    }
+    card.controls.querySelector('[data-logs]').disabled = !!externalReport.error || !!externalReport.busy || c.status === 'interrupted';
+  }
+  const nodes = [], grouped = new Set();
+  for (const project of projects) {
+    const members = containers.filter(c => c.project_id === project.id);
+    if (members.length < 2) continue;
+    let group = externalGroups.get(project.id);
+    if (!group) {
+      const node = dockerElement('section','activity compose-project'); node.dataset.project = project.id;
+      const head = dockerElement('div','section-head'); const title = dockerElement('div','instance-title');
+      const name = dockerElement('h2'), count = dockerElement('span','pill'); title.append(name,count); head.append(title);
+      const controls = dockerActions(project.id,true); const reason = dockerElement('p','hint'); const list = dockerElement('div','compose-containers');
+      node.append(head,controls,reason,list); group = {node,name,count,controls,reason,list}; externalGroups.set(project.id,group);
+    }
+    setText(group.name,project.name); setText(group.count,'Compose · ' + members.length + ' conteneurs');
+    setText(group.reason,project.reason || ''); group.reason.hidden = !project.reason;
+    for (const button of group.controls.querySelectorAll('button')) button.disabled = blocked || !(project.actions || []).includes(button.dataset.action);
+    setChildren(group.list,members.map(c => externalCard(c.id).node));
+    members.forEach(c => grouped.add(c.id)); nodes.push(group.node);
+  }
+  for (const c of containers) if (!grouped.has(c.id)) nodes.push(externalCard(c.id).node);
+  setChildren(el('docker-services'),nodes);
+  for (const id of externalCards.keys()) if (!containers.some(c => c.id === id)) externalCards.delete(id);
+  for (const id of externalGroups.keys()) if (!projects.some(p => p.id === id)) externalGroups.delete(id);
+}
+el('docker-services').addEventListener('click',async event => {
+  const button = event.target.closest('button'); if (!button || button.disabled) return;
+  if (button.dataset.logs) {
+    const card = externalCards.get(button.dataset.logs); if (!card) return;
+    button.disabled = true;
+    try { const result = await request('/api/v1/docker-services/' + button.dataset.logs + '/logs'); setText(card.output,result.logs || 'Aucun journal disponible.'); card.output.hidden = false; }
+    catch(error) { setText(el('docker-services-error'),error.message); el('docker-services-error').hidden = false; }
+    finally { button.disabled = false; }
+    return;
+  }
+  if (actionPending()) return;
+  const target = [...(externalReport.containers || []),...(externalReport.projects || [])].find(item => item.id === button.dataset.target);
+  const action = button.dataset.action; if (!target || !(target.actions || []).includes(action)) return;
+  const project = target.id.startsWith('project-');
+  const name = project ? 'le projet « ' + target.name + ' » et tous ses conteneurs' : 'le conteneur « ' + target.name + ' »';
+  if (['remove','recreate','update'].includes(action) && !window.confirm(externalLabels[action] + ' : ' + name + ' ?\nLes services concernés seront interrompus. Les volumes sont conservés.')) return;
+  await runAction('/api/v1/docker-services/' + action,{target:target.id,revision:target.revision,confirm:['remove','recreate','update'].includes(action)},'docker-services-error');
 });
 
 Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
@@ -1166,3 +1277,4 @@ el('storage-clean').addEventListener('click', async () => {
   if (!window.confirm('Supprimer ces ' + report.candidates.length + ' anciennes images inutilisées ?\n\n' + list + '\n\nLes volumes et les images actives ou réservées sont conservés.')) return;
   await runAction('/api/v1/storage/clean-images', {confirm:true,revision:report.revision}, 'storage-error');
 });
+

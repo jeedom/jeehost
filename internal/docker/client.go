@@ -255,6 +255,10 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	var summaries []struct {
 		ID      string `json:"Id"`
 		ImageID string `json:"ImageID"`
+		Image   string
+		Names   []string
+		Labels  map[string]string
+		State   string
 		Mounts  []Mount
 	}
 	e := c.json(ctx, "GET", c.API+"/containers/json?all=true", nil, &summaries)
@@ -263,7 +267,14 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	}
 	result := make([]Container, 0, len(summaries))
 	for _, s := range summaries {
-		result = append(result, Container{ID: s.ID, Image: s.ImageID, Mounts: s.Mounts})
+		c := Container{ID: s.ID, Image: s.ImageID, Mounts: s.Mounts}
+		if len(s.Names) > 0 {
+			c.Name = s.Names[0]
+		}
+		c.Config.Image, c.Config.Labels = s.Image, s.Labels
+		c.State.Status = s.State
+		c.State.Running, c.State.Paused, c.State.Restarting = s.State == "running", s.State == "paused", s.State == "restarting"
+		result = append(result, c)
 	}
 	return result, nil
 }

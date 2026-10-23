@@ -62,10 +62,13 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute ; cache borné à deux minutes, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue des services connus : identifiant, actions autorisées, observation, tâches et journaux. Point d’extension pour un nouveau type de service. |
+| `internal/deploy/external.go` | Découverte des conteneurs existants, regroupement Compose, révisions, actions web, recréation via les fichiers Compose et journaux bornés. |
+| `internal/deploy/external_recreate.go` | Remplacement des conteneurs indépendants, plan privé, reprise et restauration de l’ancien conteneur en cas d’échec. |
 | `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
 | `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
 | `internal/deploy/api_boot.go` | Rotation automatique de clé après reboot, notamment pour les images disque clonées, avec reprise et budget de tentatives. |
 | `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
+| `internal/docker/snapshot.go` | Configuration complète pour recréer un conteneur indépendant, volumes anonymes réutilisés et filtrage des métadonnées réseau dynamiques. |
 | `internal/docker/registry.go` | Résolution des références et manifestes par plateforme. |
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
@@ -90,6 +93,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
 | `internal/web/services.go` | Actions et journaux Mosquitto depuis l’interface humaine. |
+| `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
 | `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
@@ -175,6 +179,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/api-key.json` | Secret API privé, mode 0600 ; `internal/apikey`. |
 | `/var/lib/jeego/api-boot.json`, `/var/lib/jeego/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
 | `/var/lib/jeego/mosquitto.json` | État et plan de remplacement Mosquitto ; `internal/deploy/mosquitto.go`. |
+| `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
 | `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
 | `/var/lib/jeego/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
@@ -222,6 +227,14 @@ ou le frontend.
 - Un service ajouté au catalogue possède une image, des montages et des actions
   définis côté Jeego. L’API n’accepte pas de spécification Docker ou commande
   shell arbitraire fournie par le client.
+- Les déploiements existants sont distincts de ce catalogue : uniquement dans
+  l’interface humaine, identifiés par ID et révision avant mutation. Ne jamais
+  les convertir implicitement depuis Compose. Exclure les ressources Jeego et
+  préserver les contrôleurs Swarm/Kubernetes et tâches ponctuelles. Compose
+  utilise ses fichiers locaux d’origine avec des arguments séparés, le moteur
+  local explicite, sans build, suppression d’orphelins ni suppression de volumes.
+  Une recréation indépendante conserve une copie privée de la configuration,
+  réutilise les volumes anonymes et garde l’ancien conteneur jusqu’à réussite.
 - Conserver les confirmations des opérations destructives et les verrous pendant
   les téléchargements. Un reset efface aussi les sauvegardes locales du volume.
 - Réutiliser les points d’injection (`Engine`, `Runner`, chemins, horloge) pour
@@ -254,7 +267,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
-| `services-ui.mjs` | Cycle de vie Mosquitto, métriques compactes CPU/RAM/disque et journaux. |
+| `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 | `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique et mobile. |
@@ -315,4 +328,5 @@ mode de livraison demandés par l’utilisateur.
 
 `dist/` et le binaire local `jeego` sont des sorties de compilation ignorées par
 Git. Ne pas les ajouter au dépôt.
+
 

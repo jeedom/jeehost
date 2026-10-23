@@ -239,9 +239,13 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
 		services := installation.ObserveServices(ctx)
+		external := installation.ObserveExternal(ctx)
 		mu.Lock()
 		status.Installation = deployment
 		status.Services = services
+		if !external.Busy {
+			status.DockerServices = external
+		}
 		status.Host = h
 		status.Network = networkReport
 		mu.Unlock()
