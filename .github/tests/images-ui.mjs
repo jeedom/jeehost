@@ -54,15 +54,15 @@ try{
  page.once('dialog',d=>d.accept());await page.click('#image-select');await page.waitForFunction(()=>document.getElementById('image-reference').textContent.endsWith(':4.6.3'));
  assert.deepEqual(calls.at(-1),['/api/v1/image/update',{confirm:true,version:'4.6.3'}]);
  await page.click('#tab-services');await page.click('#services-add-open');await page.fill('#service-version','2.0.22');await page.click('#service-install');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
- assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/install',{version:'2.0.22'}]);
+ assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/install',{version:'2.0.22',ports:{broker:manifest.containers[0].ports.map(port=>({...port,protocol:port.protocol||'tcp'}))}}]);
  await page.locator('.service-maintenance summary').click();
- await page.fill('#version-mosquitto-broker',nextDigest);page.once('dialog',d=>d.accept());await page.click('#mosquitto-update');await page.waitForFunction(()=>document.getElementById('mosquitto-reference').textContent.includes('@sha256:'));
+ await page.fill('#version-mosquitto-broker',nextDigest);page.once('dialog',d=>d.accept());await page.click('#mosquitto-update');await page.waitForFunction(()=>document.getElementById('mosquitto-title').title.startsWith('docker.io/library/eclipse-mosquitto@sha256:'));
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/update',{confirm:true,versions:{broker:nextDigest}}]);
  pendingBroker=true;await page.waitForFunction(()=>document.querySelector('#history-mosquitto-broker button').disabled);
  pendingBroker=false;await page.waitForFunction(()=>!document.querySelector('#history-mosquitto-broker button').disabled);
  const beforeRevert=calls.length;page.once('dialog',d=>d.dismiss());await page.click('#history-mosquitto-broker button');assert.equal(calls.length,beforeRevert,'cancel does not revert');
  page.once('dialog',d=>{assert.match(d.message(),/données actuelles/);return d.accept();});await page.click('#history-mosquitto-broker button');
- await page.waitForFunction(()=>document.getElementById('mosquitto-reference').textContent.endsWith(':2.0.22'));
+ await page.waitForFunction(()=>document.getElementById('mosquitto-title').title.split('\n')[0].endsWith(':2.0.22'));
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/revert',{container:'broker',image:'docker.io/library/eclipse-mosquitto@'+digest,confirm:true}]);
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'service history fits mobile');
  await page.screenshot({path:'/tmp/jeego-ui/image-history-service-mobile.png',fullPage:true});

@@ -406,6 +406,14 @@ fournit le même tableau `containers` et un `setup_hint` lorsque la configuratio
 préalable est nécessaire. Les descriptions de catalogue ne sont pas affichées
 sur les cartes ni dans le dialogue d’installation.
 
+Les images des services sont dans l’attribut `title` du nom du conteneur, avec
+le digest épinglé lorsqu’il est connu ; ne pas réintroduire de ligne d’image.
+`serviceMembersDisclosure` ajoute le même bouton « Conteneurs (N) » aux services
+multi-conteneurs et projets Compose. Les membres sont initialement masqués ; le
+polling ne réinitialise ni `hidden` ni `aria-expanded`. Les commandes et totaux
+du groupe restent visibles. Déplier est une action d’interface locale, sans appel
+API ni blocage par le verrou des mutations Docker.
+
 Une contention du verrou d’observation n’est pas une panne Docker : conserver
 le dernier relevé et ses mesures avec `observation_busy`, désactiver les actions
 et reprendre les relevés après l’opération. Ne jamais convertir cette attente

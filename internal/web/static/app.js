@@ -90,7 +90,7 @@ async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
   for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
-  for (const button of document.querySelectorAll('.service-actions button, .image-history button')) button.disabled = true;
+  for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
   try { await post(path, body); }
@@ -290,7 +290,7 @@ async function refresh() {
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
-    for (const button of document.querySelectorAll('.image-history button, #docker-services button')) button.disabled = true;
+    for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle)')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -1111,7 +1111,7 @@ function dockerControls(target, project = false, frame = null) {
 function externalCard(id) {
   if (externalCards.has(id)) return externalCards.get(id);
   const card = serviceCardFrame(id,'h3');card.node.classList.add('external-container');card.node.dataset.container = id;
-  const origin = dockerElement('p','hint');card.reference.before(origin);
+  const origin = dockerElement('p','hint external-origin');card.ports.before(origin);
   const {controls,lifecycle} = dockerControls(id,false,card);
   const logsButton = dockerElement('button','secondary','Lire les journaux');logsButton.dataset.logs = id;lifecycle.append(logsButton);
   const reason = dockerElement('p','hint external-reason');card.bottom.after(reason);
@@ -1143,17 +1143,18 @@ function renderExternalServices(s) {
     let group = externalGroups.get(project.id);
     if (!group) {
       const frame = serviceCardFrame(project.id);frame.node.classList.add('compose-project');frame.node.dataset.project = project.id;
-      const count = dockerElement('span','hint');frame.name.parentElement.append(count);
+      frame.name.parentElement.append(dockerElement('span','hint','Compose'));
       const {controls} = dockerControls(project.id,true,frame),reason = dockerElement('p','hint'),list = dockerElement('div','compose-containers');
-      frame.bottom.before(list,reason);group = {...frame,count,controls,reason,list};externalGroups.set(project.id,group);
+      frame.bottom.after(reason);const toggle = serviceMembersDisclosure(frame,list);
+      group = {...frame,controls,reason,list,toggle};externalGroups.set(project.id,group);
     }
     const groupRunning = members.every(c => c.status === 'running');
     renderServiceFrame(group,{name:project.name,status:groupRunning ? 'running' : 'partial',resources:memberResources(members),observation_busy:externalReport.busy});
-    setText(group.count,'Compose · ' + members.length + ' conteneurs');
+    setText(group.toggle,'Conteneurs (' + members.length + ')');
     setText(group.reason,project.reason || '');group.reason.hidden = !project.reason;
     const anyRunning = members.some(c => ['running','restarting'].includes(c.status));
     const allRunning = members.every(c => c.status === 'running');
-    for (const button of group.controls.querySelectorAll('button')) {
+    for (const button of group.controls.querySelectorAll('button[data-action]')) {
       const action = button.dataset.action;
       button.disabled = blocked || !(project.actions || []).includes(action);
       button.hidden = action === 'start' ? allRunning : ['stop','restart'].includes(action) ? !anyRunning : false;
@@ -1493,21 +1494,28 @@ function serviceCardFrame(key, heading = 'h2') {
     row.append(dockerElement('dt','',label),detail);resource.append(row);return {value,bar};
   }
   const cpu = metric('CPU','cpu',true),memory = metric('RAM','memory',true),disk = metric('Disque','disk',false);head.append(resource);
-  const reference = dockerElement('div','service-reference'),image = dockerElement('p','image-reference');image.id = key + '-reference';reference.append(dockerElement('span','hint','Image'),image);
   const ports = dockerElement('p','hint service-ports');ports.hidden = true;
   const bottom = dockerElement('div','service-bottom'),lifecycle = dockerElement('div','instance-actions service-actions service-lifecycle');
   const details = dockerElement('details','service-maintenance'),advanced = dockerElement('div','instance-actions service-actions');details.append(dockerElement('summary','','Images et configuration'),advanced);bottom.append(lifecycle,details);
   const error = dockerElement('p','notice error');error.id = 'service-error-' + key;error.setAttribute('role','alert');error.hidden = true;
-  node.append(head,reference,ports,bottom,error);
-  return {node,head,name,state,resource,cpu,memory,disk,reference,image,ports,bottom,lifecycle,details,advanced,error};
+  node.append(head,ports,bottom,error);
+  return {node,head,name,state,resource,cpu,memory,disk,ports,bottom,lifecycle,details,advanced,error};
+}
+function serviceMembersDisclosure(card, list) {
+  const button = dockerElement('button','secondary service-members-toggle');button.type = 'button';
+  list.id = card.node.id + '-containers';list.hidden = true;
+  button.setAttribute('aria-controls',list.id);button.setAttribute('aria-expanded','false');
+  button.addEventListener('click',() => {list.hidden = !list.hidden;button.setAttribute('aria-expanded',String(!list.hidden));});
+  card.lifecycle.append(button);card.node.append(list);return button;
 }
 function renderServiceFrame(card, service) {
   const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',paused:'En pause',missing:'Conteneur absent',partial:'Partiellement actif',pending:'Opération à reprendre',busy:'Actualisation en attente',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage',dead:'En erreur',interrupted:'À reprendre'};
   setText(card.name,service.name);setText(card.state,names[service.status] || service.status || 'Indisponible');
   card.state.className = 'pill' + (service.status === 'busy' ? ' neutral' : service.status === 'running' ? '' : ' warn');
   card.state.title = service.observation_busy ? 'Dernier relevé ; actualisation après l’opération en cours' : '';
-  setText(card.image,service.pending_image || service.image || '');card.image.title = service.pinned_image || '';
-  card.reference.hidden = !service.image && !service.pending_image;
+  const image = service.pending_image || service.image || '';
+  const tooltip = image ? [...new Set([image,service.pinned_image].filter(Boolean))].join('\n') : '';
+  if (card.name.title !== tooltip) card.name.title = tooltip;
   setText(card.ports,service.ports || '');card.ports.hidden = !service.ports;
   const r = service.resources,running = service.status === 'running';
   setText(card.cpu.value,running && Number.isFinite(r?.cpu_percent) ? number(r.cpu_percent) + ' %' : '—');
@@ -1535,7 +1543,7 @@ function catalogCard(definition) {
     const member = multiple ? serviceCardFrame('member:' + d.id + ':' + c.id,'h3') : card;
     const row = multiple ? member.node : dockerElement('div','catalog-member');row.dataset.member = c.id;
     if (multiple) {row.classList.add('catalog-member');member.details.hidden = true;list.append(row);}
-    else {card.reference.before(row);row.append(card.reference,card.ports);}
+    else {card.ports.before(row);row.append(card.ports);}
     const logs = dockerElement('button','secondary','Lire les journaux');logs.id = d.id + '-logs-' + c.id;
     logs.addEventListener('click',() => openServiceLogs('service:' + d.id + ':' + c.id));member.lifecycle.append(logs);
     const config = dockerElement('div','network-form catalog-image');
@@ -1544,7 +1552,6 @@ function catalogCard(definition) {
     config.append(label,input,history);card.details.insertBefore(config,card.advanced);versionInputs.set(c.id,input);
     members.set(c.id,{...member,row,logs,history});
   }
-  if (multiple) {card.reference.hidden = true;card.bottom.before(list);}
   const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);
   const ports = portFields(form,d,'config-ports-' + d.id);
   const save = dockerElement('button','secondary','Appliquer la configuration');save.type = 'submit';form.append(save);form.hidden = (!fields.size && !ports.groups.size) || !(definition.actions || []).includes('configure');card.details.insertBefore(form,card.advanced);
@@ -1557,6 +1564,7 @@ function catalogCard(definition) {
     if (['recreate','update','remove'].includes(action)) card.advanced.append(button);else card.lifecycle.insertBefore(button,card.lifecycle.querySelector('button[id*="-logs-"]'));
   }
   form.addEventListener('submit',event => {event.preventDefault();catalogServiceAction(d.id,'configure');});
+  if (multiple) setText(serviceMembersDisclosure(card,list),'Conteneurs (' + d.containers.length + ')');
   Object.assign(card,{members,buttons,fields,ports,versionInputs,save,signature,loaded:false});catalogCards.set(d.id,card);return card;
 }
 async function catalogServiceAction(id,action,extra = {}) {
@@ -1592,7 +1600,7 @@ function renderCatalogServices(s) {
     const multiple = d.containers.length > 1;
     const members = status?.containers || (multiple ? [] : [{...status,id:d.containers[0].id}]);
     const pending = !!status?.pending || !!status?.pending_image;
-    renderServiceFrame(card,{...status,name:d.name,image:multiple ? '' : status?.image || members[0]?.image,resources:multiple ? memberResources(members) : status?.resources || members[0]?.resources});
+    renderServiceFrame(card,{...status,name:d.name,image:multiple ? '' : status?.image || members[0]?.image,pending_image:multiple ? '' : status?.pending_image,resources:multiple ? memberResources(members) : status?.resources || members[0]?.resources});
     if (!card.loaded && status && !status.observation_busy) {for (const [key,input] of card.fields) input.value = status.parameters?.[key] ?? input.value;card.ports.load(status.parameters,status.ports,members);card.loaded = true;}
     if (status && !status.observation_busy && !pending) card.ports.load(status.parameters,status.ports,members);
     card.ports.observe(members);

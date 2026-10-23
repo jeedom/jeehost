@@ -5,9 +5,10 @@ import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const redis = JSON.parse(await readFile('internal/deploy/services/redis.json','utf8'));
 const mqtt = JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
+const lns = JSON.parse(await readFile('internal/deploy/services/lns.json','utf8'));
 const stack = {schema_version:1,id:'stack',name:'Application & Redis',description:'Service à deux conteneurs <script>unsafe</script>',parameters:[{id:'port',label:'Port HTTP',type:'port',default:'8080'},{id:'mode',label:'Mode',type:'string',default:'normal',choices:['normal','debug']}],containers:[{id:'db',image:'docker.io/library/redis:7-alpine'},{id:'app',image:'docker.io/library/nginx:alpine',ports:[{container:80,host:'{{port}}'}],depends_on:['db']}]};
 const actions = ['install','start','stop','restart','recreate','update','remove','configure','revert'];
-const catalog = [mqtt,redis,stack].map(definition=>({id:definition.id,name:definition.name,definition,actions}));
+const catalog = [mqtt,redis,stack,lns].map(definition=>({id:definition.id,name:definition.name,definition,actions}));
 let observingBusy=false;
 const states = new Map();const calls = [], logCalls = [], errors = [];
 const metrics = {cpu_percent:6,cpu_count:2,memory_bytes:16*1024**2,memory_limit_bytes:256*1024**2,memory_percent:6.25};
@@ -54,7 +55,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
  const page = await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
- await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===3);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===4);
  await page.click('#services-add-open');await page.selectOption('#service-type','redis');
  const portInput=(scope,id,field,index=0)=>scope.locator('.service-port-editor[data-container="'+id+'"] .service-port-row').nth(index).locator('[data-port-field="'+field+'"]');
  assert.equal(await portInput(page.locator('#service-ports'),'redis','host').inputValue(),'6379');assert.equal(await page.isVisible('#service-setup'),false);
@@ -62,10 +63,12 @@ try {
  await page.click('#service-install');await page.waitForSelector('[data-service="redis"]',{timeout:10000}).catch(async error=>{console.error('Calls',calls,'Errors',errors,'UI',await page.textContent('#error'));throw error;});assert.deepEqual(calls.at(-1),{id:'redis',action:'install',body:{ports:{redis:[{host:'6380',container:6379,protocol:'tcp',address:'127.0.0.1'}]}}});
  await page.click('#services-add-open');await page.selectOption('#service-type','mosquitto');await page.click('#service-install');await page.waitForSelector('[data-service="mosquitto"]');
  for(const id of ['redis','mosquitto']){assert.equal(await page.locator('[data-service="'+id+'"] > .section-head .service-resources > div').count(),3);assert.equal(await page.locator('[data-service="'+id+'"] > .service-bottom > .service-lifecycle').count(),1);assert.equal(await page.locator('[data-service="'+id+'"] > .service-bottom > .service-maintenance').count(),1);assert.equal(await page.locator('[data-service="'+id+'"] > p.hint').count(),0,'no service description');}
- const before=await page.locator('#redis-resources').textContent(),image=await page.textContent('#redis-reference');
+ assert.equal(await page.locator('.service-reference').count(),0,'image rows have been removed');
+ assert.match(await page.getAttribute('#redis-title','title'),/^docker.io\/library\/redis:7-alpine\n.*@sha256:/,'image and pinned digest appear on the container name');
+ const before=await page.locator('#redis-resources').textContent(),image=await page.getAttribute('#redis-title','title');
  observingBusy=true;await page.waitForFunction(()=>document.querySelector('#redis-state').title.includes('Dernier relevé'));
  for(const id of ['redis','mosquitto']){assert.equal(await page.textContent('#'+id+'-state'),'Actif');assert.equal(await page.isDisabled('#'+id+'-stop'),true);assert.equal(await page.isVisible('#service-error-'+id),false);}
- assert.equal(await page.textContent('#redis-resources'),before);assert.equal(await page.textContent('#redis-reference'),image);
+ assert.equal(await page.textContent('#redis-resources'),before);assert.equal(await page.getAttribute('#redis-title','title'),image);
  observingBusy=false;await page.waitForFunction(()=>!document.querySelector('#redis-stop').disabled);
  states.get('redis').status='unavailable';states.get('redis').error='Docker inaccessible';await page.waitForFunction(()=>!document.querySelector('#service-error-redis').hidden);
  states.get('redis').status='running';delete states.get('redis').error;await page.waitForFunction(()=>document.querySelector('#service-error-redis').hidden);
@@ -77,7 +80,7 @@ try {
  await page.waitForTimeout(2200);assert.equal(await portInput(card,'redis','host',1).inputValue(),'6382');await card.getByText('Appliquer la configuration',{exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('[data-service="redis"] .catalog-member .service-ports').textContent.includes('6381'));
  assert.deepEqual(calls.at(-1).body,{confirm:true,ports:{redis:[{host:'6381',container:6378,protocol:'tcp',address:'127.0.0.1'},{host:'6382',container:6379,protocol:'udp',address:'0.0.0.0'}]}});
- await page.fill('#version-redis-redis','7.4');await card.getByText('Mettre à jour l’image',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('[data-service="redis"] .image-reference').textContent.includes('7.4'));
+ await page.fill('#version-redis-redis','7.4');await card.getByText('Mettre à jour l’image',{exact:true}).click();await page.waitForFunction(()=>document.getElementById('redis-title').title.includes('7.4'));
  assert.deepEqual(calls.at(-1).body,{confirm:true,versions:{redis:'7.4'}});
  await Promise.all([page.waitForResponse(response=>response.url().endsWith('/redis/revert')&&response.status()===202),card.getByText('Revenir à cette image',{exact:true}).click()]);assert.equal(calls.at(-1).action,'revert');assert.equal(calls.at(-1).body.container,'redis');
  await card.getByText('Lire les journaux',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#logs-output').textContent.includes('unsafe'));
@@ -87,7 +90,14 @@ try {
  await portInput(page.locator('#service-ports'),'app','host').fill('8090');await page.selectOption('#install-mode','debug');await page.fill('#install-version-app','stable');await page.click('#service-install');
  await page.waitForSelector('[data-service="stack"]');assert.deepEqual(calls.at(-1).body,{parameters:{mode:'debug'},ports:{db:[],app:[{host:'8090',container:80,protocol:'tcp',address:'127.0.0.1'}]},versions:{app:'stable'}});
  const multi = page.locator('[data-service="stack"]');assert.equal(await multi.locator('.catalog-member').count(),2);assert.equal(await multi.locator('script').count(),0);
+ const toggle = multi.locator(':scope > .service-bottom .service-members-toggle');
+ assert.equal(await toggle.textContent(),'Conteneurs (2)');assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+ assert.equal(await multi.locator('.service-members').isVisible(),false,'multi-container services start collapsed');
  assert.equal(await multi.locator(':scope > .section-head progress').first().evaluate(n=>n.value),12,'stack CPU adds the normalized usage of both members');
+ const foldedCalls=calls.length;await toggle.press('Enter');assert.equal(calls.length,foldedCalls,'expanding does not send an action');
+ await page.waitForTimeout(2200);assert.equal(await toggle.getAttribute('aria-expanded'),'true','polling preserves expanded containers');
+ assert.equal(await multi.locator('.service-members').isVisible(),true);
+ assert.match(await multi.locator('[data-member="app"] h3').getAttribute('title'),/^docker.io\/library\/nginx:alpine/);
  for(const member of ['db','app'])assert.equal(await multi.locator('[data-member="'+member+'"] progress').first().evaluate(n=>n.value),6,'member CPU is not divided by its core count again');
  await multi.locator('[data-member="app"]').getByText('Lire les journaux',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#logs-source').value==='service:stack:app');await page.waitForTimeout(200);assert.match(logCalls.at(-1),/services\/stack\/logs\?container=app$/);
  await page.click('#tab-services');await multi.locator(':scope > .service-bottom > .service-maintenance > summary').click();await portInput(multi,'app','host').fill('8091');await page.waitForTimeout(2200);assert.equal(await portInput(multi,'app','host').inputValue(),'8091');
@@ -101,5 +111,22 @@ try {
  assert.equal(calls.at(-1).body.ports.broker[0].host,'1884');assert.match(await broker.locator('.service-ports').textContent(),/127.0.0.1:1883/,'local MQTT2 access preserved');
  const redisCard=page.locator('#service-redis');await redisCard.locator('summary').click();for(let i=0;i<2;i++)await redisCard.locator('.service-port-remove').first().click();
  await redisCard.getByText('Appliquer la configuration',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#service-redis .service-ports').hidden);assert.deepEqual(calls.at(-1).body.ports,{redis:[]});
+ // The real seven-container LNS manifest stays compact until explicitly expanded.
+ const openMaintenance=page.locator('#catalog-services > .service-card > .service-bottom > .service-maintenance[open] > summary');
+ while(await openMaintenance.count())await openMaintenance.first().click();
+ await page.click('#services-add-open');await page.selectOption('#service-type','lns');await page.click('#service-install');await page.waitForSelector('#service-lns');
+ const lnsCard=page.locator('#service-lns'),lnsToggle=lnsCard.locator(':scope > .service-bottom .service-members-toggle');
+ assert.equal(await lnsToggle.textContent(),'Conteneurs (7)');assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false');
+ assert.equal(await lnsCard.locator('.catalog-member').count(),7);assert.equal(await lnsCard.locator('.service-members').isVisible(),false);
+ await page.setViewportSize({width:1280,height:1000});assert.ok((await lnsCard.boundingBox()).height<220,'a folded seven-container service remains compact');
+ await lnsCard.screenshot({path:'/tmp/jeego-ui/lns-collapsed-desktop.png'});
+ await lnsCard.locator(':scope > .service-bottom #lns-stop').click();await page.waitForFunction(()=>document.getElementById('lns-state').textContent==='Arrêté');
+ assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false','global controls work without expanding');
+ await page.click('#lns-start');await page.waitForFunction(()=>document.getElementById('lns-state').textContent==='Actif');
+ assert.equal(await lnsToggle.isEnabled(),true,'container disclosure remains available after a Docker action');
+ await lnsToggle.click();await page.waitForTimeout(2200);assert.equal(await lnsToggle.getAttribute('aria-expanded'),'true');
+ assert.equal(await lnsCard.locator('[data-member="chirpstack"] h3').getAttribute('title'),states.get('lns').containers.find(c=>c.id==='chirpstack').image+'\n'+states.get('lns').containers.find(c=>c.id==='chirpstack').pinned_image);
+ for(const width of [1280,375,320]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'seven-container layout at '+width);if(width!==320)await lnsCard.screenshot({path:'/tmp/jeego-ui/lns-expanded-'+width+'.png'});}
+ await lnsToggle.press('Space');assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false');
  assert.equal(errors.length,0,errors.join('\n'));console.log('Service catalog UI: generated forms, ports, multi-container versions/logs, input preservation, confirmations and mobile passed.');
 } finally {await browser.close();server.close();}

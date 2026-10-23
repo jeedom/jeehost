@@ -33,6 +33,13 @@ l’onglet Logs sur le conteneur choisi. CPU/RAM sont affichés par conteneur ; 
 disque additionne les volumes persistants appartenant au service, sans compter
 les montages hôte ou les couches d’image.
 
+L’image et son digest sont accessibles en infobulle au survol du nom du
+conteneur. Les services à plusieurs conteneurs et les projets Compose sont
+repliés par défaut : **Conteneurs (N)** affiche ou masque leurs membres. L’état,
+les consommations totales et les commandes du groupe restent visibles. Le choix
+d’affichage est conservé pendant les rafraîchissements et les changements
+d’onglet ; recharger la page rétablit la présentation repliée.
+
 Le CPU utilise la même échelle que l’hôte et Jeedom : 100 % correspond à tous
 les cœurs logiques de la machine. La valeur et la jauge utilisent le même
 pourcentage ; le total d’un service ou d’un projet Compose additionne les mesures
@@ -200,8 +207,8 @@ une version d’un autre dépôt ou une spécification Docker libre sont refusé
 ## Présentation et observation
 
 La présentation est commune à tous les services, conteneurs indépendants et
-membres Compose : état et CPU/RAM/Disque en tête, image et ports, commandes et
-journaux sur la même ligne, puis volet de configuration et maintenance. Les
+membres Compose : état et CPU/RAM/Disque en tête, image en infobulle sur le nom,
+ports, commandes et journaux, puis volet de configuration et maintenance. Les
 fonctions disponibles dépendent des actions du catalogue. Une mesure absente
 reste affichée comme indisponible, sans inventer une taille de disque.
 
