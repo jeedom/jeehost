@@ -166,6 +166,155 @@ collect_packages "$1"
             saved.restore([path])
             self.assertEqual(path.read_text(), 'original')
 
+    def wmsgd_fixture(self, directory, running=False, packaged=False, owner=None, native=False):
+        luna = self.luna
+        luna.UNIT_DIR = directory / 'systemd'
+        luna.UNIT_DIR.mkdir()
+        luna.WMSGD_FILES = (directory / 'init.d/wmsgd', directory / 'usr/bin/wmsgd')
+        for path in luna.WMSGD_FILES:
+            path.parent.mkdir(parents=True)
+            path.write_text('vendor ' + path.name)
+            path.chmod(0o755)
+        unit = luna.UNIT_DIR / luna.WMSGD_UNIT
+        if native:
+            unit.write_text('[Service]\nExecStart=/usr/bin/wmsgd\n')
+        state = {'running': running, 'packaged': packaged, 'owner': 'wmsgd' if packaged else owner}
+        commands = []
+
+        def command(*arguments, check=True):
+            arguments = tuple(str(value) for value in arguments)
+            commands.append(arguments)
+            code, output = 0, ''
+            if arguments[0] == 'dpkg-query':
+                if arguments[1] == '--show':
+                    code, output = (0, state['packaged'] if isinstance(state['packaged'], str) else 'installed') if state['packaged'] else (1, '')
+                elif arguments[1] == '--search':
+                    code, output = (0, state['owner'] + ': ' + arguments[-1]) if state['owner'] else (1, '')
+                else:
+                    self.fail('Unexpected dpkg-query command: ' + str(arguments))
+            elif arguments[:2] == ('dpkg', '--purge'):
+                self.assertFalse(state['running'], 'Never run maintainer scripts while the network daemon is active')
+                self.assertEqual(arguments, ('dpkg', '--purge', 'wmsgd'))
+                state['packaged'], state['owner'] = False, None
+                for path in luna.WMSGD_FILES:
+                    path.unlink(missing_ok=True)
+                # A package postrm may also delete the local mask.
+                unit.unlink(missing_ok=True)
+            elif arguments[:2] == ('systemctl', 'show'):
+                output = 'masked' if unit.is_symlink() else 'loaded' if any(path.exists() for path in luna.WMSGD_FILES) else 'not-found'
+            elif arguments[:2] == ('systemctl', 'is-active'):
+                code = 0 if state['running'] else 3
+            elif arguments[:2] == ('systemctl', 'mask'):
+                unit.symlink_to('/dev/null')
+            elif arguments not in (('dpkg', '--no-act', '--purge', 'wmsgd'), ('systemctl', 'disable', 'wmsgd.service'), ('systemctl', 'daemon-reload')):
+                self.fail('Unexpected command: ' + str(arguments))
+            result = types.SimpleNamespace(returncode=code, stdout=output, stderr='')
+            if check and code:
+                raise RuntimeError('mock command failed')
+            return output if check else result
+
+        return command, commands, state, unit
+
+    def test_wmsgd_preview_preserves_files_service_and_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state, unit = self.wmsgd_fixture(directory, packaged=True, native=True)
+            original = unit.read_text()
+            saved = self.luna.SavedFiles(directory)
+            with patch.object(self.luna, 'command', command):
+                self.luna.fix_network(True, saved)
+            self.assertEqual(unit.read_text(), original)
+            self.assertTrue(state['packaged'])
+            self.assertIsNone(saved.directory)
+            self.assertTrue(all(args[0] == 'dpkg-query' or args[:2] == ('systemctl', 'show') or args[:2] == ('systemctl', 'is-active') or args == ('dpkg', '--no-act', '--purge', 'wmsgd') for args in commands))
+
+    def test_active_wmsgd_is_blocked_at_boot_without_running_stop_hooks(self):
+        for packaged in (False, True):
+            with self.subTest(packaged=packaged), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                command, commands, state, unit = self.wmsgd_fixture(directory, running=True, packaged=packaged, native=True)
+                original = unit.read_text()
+                saved = self.luna.SavedFiles(directory)
+                with patch.object(self.luna, 'command', command):
+                    self.luna.fix_network(False, saved)
+                    self.luna.fix_network(False, saved)
+                self.assertEqual(unit.readlink(), Path('/dev/null'))
+                self.assertTrue(state['running'])
+                self.assertTrue(all(path.exists() for path in self.luna.WMSGD_FILES))
+                self.assertFalse(any(args[0] == 'dpkg' for args in commands))
+                backup = saved.directory / str(unit).lstrip('/')
+                self.assertEqual(backup.read_text(), original)
+
+    def test_unowned_wmsgd_cleanup_is_backed_up_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state, unit = self.wmsgd_fixture(directory)
+            saved = self.luna.SavedFiles(directory)
+            with patch.object(self.luna, 'command', command):
+                self.luna.fix_network(False, saved)
+                self.luna.fix_network(False, saved)
+            self.assertEqual(unit.readlink(), Path('/dev/null'))
+            self.assertTrue(all(not path.exists() for path in self.luna.WMSGD_FILES))
+            for path in self.luna.WMSGD_FILES:
+                backup = saved.directory / str(path).lstrip('/')
+                self.assertEqual(backup.read_text(), 'vendor wmsgd')
+                self.assertEqual(backup.stat().st_mode & 0o777, 0o755)
+            self.assertFalse(any(args[0] == 'dpkg' for args in commands))
+
+    def test_inactive_wmsgd_package_is_purged_and_mask_restored(self):
+        for status in ('installed', 'config-files'):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                command, commands, state, unit = self.wmsgd_fixture(directory, packaged=status)
+                with patch.object(self.luna, 'command', command):
+                    self.luna.fix_network(False, self.luna.SavedFiles(directory))
+                self.assertFalse(state['packaged'])
+                self.assertEqual(unit.readlink(), Path('/dev/null'))
+                self.assertLess(commands.index(('dpkg', '--no-act', '--purge', 'wmsgd')), commands.index(('dpkg', '--purge', 'wmsgd')))
+                self.assertTrue(all(args in (('dpkg', '--no-act', '--purge', 'wmsgd'), ('dpkg', '--purge', 'wmsgd')) for args in commands if args[0] == 'dpkg'))
+
+    def test_wmsgd_files_in_another_vendor_package_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state, unit = self.wmsgd_fixture(directory, owner='vendor-hardware-bundle')
+            with patch.object(self.luna, 'command', command):
+                self.luna.fix_network(False, self.luna.SavedFiles(directory))
+            self.assertTrue(all(path.exists() for path in self.luna.WMSGD_FILES))
+            self.assertEqual(unit.readlink(), Path('/dev/null'))
+            self.assertFalse(any(args[0] == 'dpkg' for args in commands))
+
+    def test_wmsgd_purge_refusal_and_unknown_ownership_make_no_changes(self):
+        for failure in ('purge', 'ownership'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                command, commands, state, unit = self.wmsgd_fixture(directory, packaged=True)
+
+                def failing(*arguments, check=True):
+                    if failure == 'purge' and arguments[0] == 'dpkg':
+                        raise RuntimeError('reverse dependency')
+                    if failure == 'ownership' and arguments[:2] == ('dpkg-query', '--search'):
+                        return types.SimpleNamespace(returncode=2, stdout='', stderr='unreadable database')
+                    return command(*arguments, check=check)
+
+                with patch.object(self.luna, 'command', failing), self.assertRaises(RuntimeError):
+                    self.luna.fix_network(False, self.luna.SavedFiles(directory))
+                self.assertFalse(unit.is_symlink())
+                self.assertTrue(all(path.exists() for path in self.luna.WMSGD_FILES))
+                self.assertFalse(any(args[:2] in (('systemctl', 'disable'), ('systemctl', 'mask')) for args in commands))
+
+    def test_absent_wmsgd_is_a_noop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state, unit = self.wmsgd_fixture(directory)
+            for path in self.luna.WMSGD_FILES:
+                path.unlink()
+            with patch.object(self.luna, 'command', command):
+                saved = self.luna.SavedFiles(directory)
+                self.luna.fix_network(False, saved)
+            self.assertFalse(unit.is_symlink())
+            self.assertIsNone(saved.directory)
+            self.assertTrue(all(args[0] == 'dpkg-query' or args[:2] == ('systemctl', 'show') for args in commands))
+
     def test_fstab_adopts_manual_fix_and_rejects_conflicts(self):
         initial = '/swapfile none swap defaults 0 0\n'
         updated = self.luna.render_fstab(initial, '/dev/mmcblk1p9', 'abcd-1234')

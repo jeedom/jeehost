@@ -295,7 +295,7 @@ mode de livraison demandés par l’utilisateur.
 | Chemin | Rôle |
 | --- | --- |
 | `install.sh` | Téléchargement de la release adaptée à l’architecture, vérification et installation du service. |
-| `luna-fix-docker.sh` | Préparation/correction des dépôts et du stockage Docker d’une Luna, notamment le problème d’overlay. |
+| `luna-fix-docker.sh` | Préparation/correction des dépôts, du DHCP constructeur concurrent `wmsgd` et du stockage Docker d’une Luna, notamment le problème d’overlay. `--network-only` traite uniquement `wmsgd` ; aucun arrêt ni purge à chaud si ce service est actif. |
 | `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
 | `README.md` | Présentation, capacités et premiers accès. |
 | `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |

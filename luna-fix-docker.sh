@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Répare les dépôts Bullseye et le stockage Docker des Luna à racine OverlayFS.
+# Prépare les dépôts, le réseau et le stockage Docker des Luna à racine OverlayFS.
 set -Eeuo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
@@ -26,6 +26,8 @@ ROOTS = (Path('/var/lib/docker'), Path('/var/lib/containerd'))
 FSTAB = Path('/etc/fstab')
 UNIT_DIR = Path('/etc/systemd/system')
 BEGIN, END = '# BEGIN JEEGO LUNA STORAGE', '# END JEEGO LUNA STORAGE'
+WMSGD_UNIT = 'wmsgd.service'
+WMSGD_FILES = (Path('/etc/init.d/wmsgd'), Path('/usr/bin/wmsgd'))
 
 
 def say(message):
@@ -107,14 +109,11 @@ class SavedFiles:
     def __init__(self, backup_parent=Path('/root')):
         self.parent, self.directory, self.originals = backup_parent, None, {}
 
-    def save(self, path, text):
+    def backup(self, path):
         path = Path(path)
         if path.is_symlink():
             raise RuntimeError('Configuration symbolique refusée : %s' % path)
-        content = text.encode()
         original = path.read_bytes() if path.exists() else None
-        if original == content:
-            return False
         if path not in self.originals:
             metadata = path.stat() if original is not None else None
             self.originals[path] = (original, metadata)
@@ -126,7 +125,22 @@ class SavedFiles:
                 shutil.copy2(path, backup)
             else:
                 backup.with_name(backup.name + '.absent').touch()
+
+    def save(self, path, text):
+        path = Path(path)
+        content = text.encode()
+        if not path.is_symlink() and path.exists() and path.read_bytes() == content:
+            return False
+        self.backup(path)
         self.write(path, content, self.originals[path][1])
+        return True
+
+    def remove(self, path):
+        path = Path(path)
+        if not path.exists() and not path.is_symlink():
+            return False
+        self.backup(path)
+        path.unlink()
         return True
 
     @staticmethod
@@ -258,6 +272,81 @@ def active(unit):
     return command('systemctl', 'is-active', '--quiet', unit, check=False).returncode == 0
 
 
+def wmsgd_package():
+    result = command('dpkg-query', '--show', '--showformat=${db:Status-Status}', 'wmsgd', check=False)
+    if result.returncode == 1:
+        return False
+    if result.returncode:
+        raise RuntimeError('Impossible de vérifier le paquet wmsgd : %s' % result.stderr.strip())
+    return result.stdout.strip() not in ('', 'not-installed')
+
+
+def unowned_wmsgd_files():
+    files = []
+    for path in WMSGD_FILES:
+        if not path.exists() and not path.is_symlink():
+            continue
+        result = command('dpkg-query', '--search', path, check=False)
+        if result.returncode == 1:
+            if path.is_symlink() or not path.is_file():
+                raise RuntimeError('Fichier wmsgd non régulier : %s ; examen manuel requis.' % path)
+            files.append(path)
+        elif result.returncode:
+            raise RuntimeError('Impossible de vérifier le propriétaire de %s.' % path)
+        else:
+            say('wmsgd : fichier géré par un paquet, conservé hors purge dédiée : %s (%s).' % (path, result.stdout.strip()))
+    return files
+
+
+def fix_network(check, saved):
+    # The vendor daemon runs another dhclient on eth0 alongside NetworkManager.
+    # Never stop it or run its package hooks while active: dhclient's STOP hook
+    # can flush all IPv4 addresses, including the one used to reach this script.
+    unit_file = UNIT_DIR / WMSGD_UNIT
+    packaged = wmsgd_package()
+    exists = service_exists(WMSGD_UNIT)
+    masked = unit_file.is_symlink() and os.readlink(unit_file) == '/dev/null'
+    if not packaged and not exists and not any(path.exists() or path.is_symlink() for path in WMSGD_FILES) and not unit_file.exists() and not unit_file.is_symlink():
+        say('Réseau : aucun wmsgd à retirer.')
+        return
+    if unit_file.is_symlink() and not masked:
+        raise RuntimeError('Unité wmsgd symbolique personnalisée : examen manuel requis.')
+    running = active(WMSGD_UNIT)
+    files = unowned_wmsgd_files()
+    say('Réseau : wmsgd sera désactivé et masqué pour éviter un second client DHCP.')
+    if running:
+        say('wmsgd est actif : aucun arrêt ni purge à chaud. Redémarrer la Luna, puis relancer --network-only pour terminer le nettoyage.')
+    elif packaged:
+        say('Paquet dédié wmsgd présent : purge sans retrait automatique des dépendances.')
+        # dpkg refuses reverse dependencies instead of removing other packages.
+        command('dpkg', '--no-act', '--purge', 'wmsgd')
+    if check:
+        for path in files:
+            say('Fichier constructeur à retirer après arrêt de wmsgd : %s' % path)
+        return
+    if exists:
+        command('systemctl', 'disable', WMSGD_UNIT)
+    if not masked:
+        saved.remove(unit_file)
+        command('systemctl', 'mask', WMSGD_UNIT)
+    command('systemctl', 'daemon-reload')
+    if running:
+        return
+    if packaged:
+        command('dpkg', '--purge', 'wmsgd')
+    # Recheck ownership after purge, including vendor files left by its scripts.
+    for path in unowned_wmsgd_files():
+        saved.remove(path)
+        say('Fichier constructeur retiré : %s' % path)
+    # Package maintainer scripts can remove a mask placed in /etc/systemd/system.
+    if not unit_file.is_symlink() or os.readlink(unit_file) != '/dev/null':
+        if unit_file.exists():
+            saved.remove(unit_file)
+        command('systemctl', 'mask', WMSGD_UNIT)
+    command('systemctl', 'daemon-reload')
+    say('Réseau : wmsgd neutralisé ; NetworkManager et les clients DHCP système sont conservés.')
+
+
 def verify_default_roots():
     daemon = Path('/etc/docker/daemon.json')
     if daemon.exists() and json.loads(daemon.read_text()).get('data-root', '/var/lib/docker') != '/var/lib/docker':
@@ -387,11 +476,12 @@ def fix_storage(args, saved):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog='luna-fix-docker.sh', description='Corrige les dépôts Debian 11 archivés et place le stockage Docker de la Luna directement sur userdata/ext4. Peut être exécuté avant l’installation de Docker.')
+    parser = argparse.ArgumentParser(prog='luna-fix-docker.sh', description='Corrige les dépôts Debian 11 archivés, neutralise le DHCP concurrent wmsgd et place le stockage Docker de la Luna directement sur userdata/ext4. Peut être exécuté avant l’installation de Docker.')
     parser.add_argument('--check', action='store_true', help='Vérifier et afficher les corrections, sans modification.')
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--apt-only', action='store_true', help='Réparer uniquement les sources APT.')
     scope.add_argument('--docker-only', action='store_true', help='Réparer uniquement le stockage Docker.')
+    scope.add_argument('--network-only', action='store_true', help='Neutraliser et nettoyer uniquement le service constructeur wmsgd.')
     parser.add_argument('--device', help='Partition userdata ext4 explicite ; sinon détection par PARTLABEL.')
     args = parser.parse_args()
     if os.geteuid() != 0:
@@ -415,9 +505,11 @@ def main():
             except BlockingIOError:
                 raise RuntimeError('Une opération Jeego est en cours ; attendre sa fin avant la correction.') from None
         try:
-            if not args.docker_only:
+            if not args.docker_only and not args.network_only:
                 fix_apt(release['VERSION_ID'], args.check, saved)
-            if not args.apt_only:
+            if not args.apt_only and not args.docker_only:
+                fix_network(args.check, saved)
+            if not args.apt_only and not args.network_only:
                 fix_storage(args, saved)
         finally:
             if saved.directory:

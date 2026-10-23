@@ -67,6 +67,18 @@ sudo bash luna-fix-docker.sh
   préparer ces chemins avant même que Docker soit installé.
 - Une installation déjà corrigée par ce script ou par la procédure manuelle
   Jeego est reconnue ; les données ne sont pas recopiées à chaque exécution.
+- Le service constructeur `wmsgd`, qui peut lancer un deuxième client DHCP sur
+  Ethernet en parallèle de NetworkManager, est désactivé et masqué. S'il tourne
+  encore, le script ne l'arrête pas à chaud : redémarrer la Luna, puis relancer
+  avec `--network-only` pour finaliser le nettoyage. Son script d'arrêt DHCP
+  pourrait sinon retirer aussi l'adresse utilisée pour l'accès distant.
+- Après arrêt de `wmsgd`, un paquet dédié nommé exactement `wmsgd` est purgé
+  s'il existe, après simulation avec `dpkg`. Aucun autre paquet ni dépendance
+  n'est retiré ; une dépendance inverse bloque la purge. En l'absence de paquet,
+  les fichiers constructeur `/etc/init.d/wmsgd` et `/usr/bin/wmsgd` non gérés
+  par dpkg sont sauvegardés puis supprimés. Les fichiers appartenant à un autre
+  paquet constructeur restent présents, avec le service masqué. Les composants
+  réseau système, dont NetworkManager et le client DHCP, sont conservés.
 
 Python 3 est requis. Les configurations modifiées sont sauvegardées sous
 `/root/jeego-luna-fix-*`. Les chemins Docker personnalisés, les montages étrangers
@@ -83,10 +95,13 @@ Pour limiter le périmètre ou choisir une partition déjà vérifiée :
 sudo bash luna-fix-docker.sh --apt-only
 sudo bash luna-fix-docker.sh --docker-only
 sudo bash luna-fix-docker.sh --docker-only --device /dev/mmcblk1p9
+sudo bash luna-fix-docker.sh --network-only --check
+sudo bash luna-fix-docker.sh --network-only
 ```
 
-Le correctif traite le stockage ; il ne remplace pas le noyau constructeur et
-ne constitue pas une qualification complète de Docker sur tous les modèles Luna.
+Le correctif traite les dépôts, le conflit DHCP constructeur et le stockage ;
+il ne remplace pas le noyau constructeur et ne constitue pas une qualification
+complète de Docker sur tous les modèles Luna.
 
 ## Installer Jeego
 
@@ -122,7 +137,9 @@ installer Docker et Jeedom depuis l'interface, ou lancer `sudo jeego install ful
 
 La CI vérifie la syntaxe Bash, les transformations APT, les protections de la
 purge, les sauvegardes de configuration, la préparation/réexécution des montages
-sur fixtures et le téléchargement/extraction vérifiés pour les deux architectures.
+sur fixtures, le nettoyage de `wmsgd` (aperçu, absence, activité, purge dédiée,
+propriété des fichiers et réexécution) et le téléchargement/extraction vérifiés
+pour les deux architectures.
 Ces tests n'effectuent aucune purge ni aucun montage réel sur les runners.
 
 Références : [archives Debian](https://archive.debian.org/),
