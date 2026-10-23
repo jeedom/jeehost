@@ -24,7 +24,18 @@ func timeFixture(t *testing.T, unit string) (*Controller, *[]string) {
 		case name == "timedatectl" && args[0] == "list-timezones":
 			return []byte("Europe/Paris\nEtc/UTC\n"), nil
 		case name == "timedatectl" && args[0] == "show":
-			return []byte("Timezone=Europe/Paris\nNTP=yes\nNTPSynchronized=yes\n"), nil
+			// Unlike systemctl, timedatectl treats each --property value as one
+			// name. A comma-separated filter succeeds but prints no properties.
+			values := map[string]string{"Timezone": "Europe/Paris", "NTP": "yes", "NTPSynchronized": "yes"}
+			var out []string
+			for _, arg := range args[1:] {
+				if name, ok := strings.CutPrefix(arg, "--property="); ok {
+					if value, exists := values[name]; exists {
+						out = append(out, name+"="+value)
+					}
+				}
+			}
+			return []byte(strings.Join(out, "\n")), nil
 		case name == "timedatectl" && args[0] == "show-timesync":
 			return []byte("SystemNTPServers=0.fr.pool.ntp.org 192.168.1.1\nServerName=0.fr.pool.ntp.org\n"), nil
 		}
@@ -72,6 +83,28 @@ func TestTimeStatusAndTimesyncConfiguration(t *testing.T) {
 	for _, call := range (*calls)[before:] {
 		if strings.Contains(call, "restart") || strings.Contains(call, "set-timezone") {
 			t.Fatal("mutated invalid timezone", call)
+		}
+	}
+}
+
+func TestTimeStatusSynchronizationForEachDaemon(t *testing.T) {
+	for _, service := range timeServices {
+		for _, synchronized := range []string{"yes", "no"} {
+			t.Run(service.unit+"/"+synchronized, func(t *testing.T) {
+				c, _ := timeFixture(t, service.unit)
+				run := c.Run
+				c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+					out, err := run(ctx, name, args...)
+					if name == "timedatectl" && args[0] == "show" {
+						out = []byte(strings.ReplaceAll(string(out), "NTPSynchronized=yes", "NTPSynchronized="+synchronized))
+					}
+					return out, err
+				}
+				r := c.TimeStatus(context.Background())
+				if r.Error != "" || r.Service != service.unit || !r.Enabled || r.Timezone != "Europe/Paris" || r.Synchronized != (synchronized == "yes") {
+					t.Fatal(r)
+				}
+			})
 		}
 	}
 }

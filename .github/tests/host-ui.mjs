@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
+let timeEnabled=true,timeSynchronized=true;
 let now=Date.parse('2026-10-22T12:30:00Z');
 const server=createServer(async(req,res)=>{
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
@@ -15,7 +16,7 @@ const server=createServer(async(req,res)=>{
   json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
  }
  if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){
-  json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:'systemd-timesyncd.service',servers,enabled:true,synchronized:true,server:servers[0],error:timeError});return;
+  json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:'systemd-timesyncd.service',servers,enabled:timeEnabled,synchronized:timeSynchronized,server:servers[0],error:timeError});return;
  }
  if(req.method==='POST'&&req.url.startsWith('/api/v1/host/')){
   assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
@@ -54,12 +55,25 @@ try{
  assert.equal(await page.inputValue('#time-servers'),'192.168.1.1, 2001:db8::1','poll preserves unsaved input');
  await page.selectOption('#time-zone','America/New_York');
  await page.click('#time-save');
- await page.waitForFunction(()=>document.getElementById('time-message').textContent==='Configuration enregistrée');
+ await page.waitForFunction(()=>document.getElementById('time-message').textContent==='Dernière opération : Configuration enregistrée');
  assert.deepEqual(actions[0],['/api/v1/host/time',{timezone:'America/New_York',servers:['192.168.1.1','2001:db8::1']}]);
  await page.waitForFunction(()=>document.getElementById('host-clock').textContent.includes('08:30:'));
  await page.click('#time-sync');
  await page.waitForFunction(()=>document.getElementById('time-error').textContent==='Serveur NTP inaccessible');
  assert.equal(await page.isVisible('#time-error'),true);
+ tasks=[{id:'sync-ok',kind:'host-time-sync',status:'succeeded',step:'Synchronisation NTP confirmée',logs:[],started_at:new Date().toISOString()}];
+ timeSynchronized=false;
+ await page.waitForFunction(()=>document.getElementById('time-state').textContent==='En attente NTP');
+ assert.equal(await page.textContent('#time-message'),'Dernière opération : Synchronisation NTP confirmée','past task success is explicitly distinct from current NTP state');
+ timeSynchronized=true;
+ await page.waitForFunction(()=>document.getElementById('time-state').textContent==='Synchronisée');
+ assert.equal(await page.isDisabled('#time-sync'),false);
+ timeEnabled=false;timeSynchronized=false;
+ await page.waitForFunction(()=>document.getElementById('time-state').textContent==='NTP arrêté');
+ assert.equal(await page.isDisabled('#time-sync'),true,'a previous successful task does not imply the NTP service is running');
+ timeEnabled=true;tasks=[];
+ await page.waitForFunction(()=>!document.getElementById('time-sync').disabled);
+ assert.equal(await page.textContent('#time-message'),'','removed task clears its feedback');
  assert.equal(await page.inputValue('#hostname-input'),'jeedom-luna');
  assert.equal(await page.isDisabled('#hostname-save'),true,'unchanged hostname cannot be submitted');
  await page.fill('#hostname-input','Jeedom-Bureau');

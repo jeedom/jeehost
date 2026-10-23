@@ -1011,9 +1011,9 @@ function renderHostControls(s) {
   const task = (s.tasks || []).find(t => ['host-time-configure','host-time-sync'].includes(t.kind));
   if (task) {
     if (task.kind === 'host-time-configure' && task.status === 'succeeded' && hostTimeConfiguredTask !== task.id) { hostTimeConfiguredTask = task.id; hostTimeDirty = false; hostTimeChecked = -Infinity; }
-    setText(el('time-message'), task.status === 'failed' ? '' : task.step);
+    setText(el('time-message'), task.status === 'failed' ? '' : task.status === 'succeeded' ? 'Dernière opération : ' + task.step : task.step);
     if (task.status === 'failed') { setText(el('time-error'), task.error); el('time-error').hidden = false; }
-  }
+  } else setText(el('time-message'), '');
   if (s.power) setText(el('power-message'), s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…');
 }
 async function refreshHostTime() {

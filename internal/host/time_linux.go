@@ -121,7 +121,9 @@ func (c *Controller) TimeStatus(ctx context.Context) TimeStatus {
 		r.Error = err.Error()
 		return r
 	}
-	out, err := c.command(ctx, "timedatectl", "show", "--property=Timezone,NTP,NTPSynchronized")
+	// timedatectl requires one property per option, including on Debian 11.
+	// A comma-separated value silently matches no properties.
+	out, err := c.command(ctx, "timedatectl", "show", "--property=Timezone", "--property=NTP", "--property=NTPSynchronized")
 	if err != nil {
 		r.Error = err.Error()
 		return r
