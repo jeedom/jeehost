@@ -101,6 +101,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
 | `internal/console/console_linux.go` | PTY root et WebSocket authentifié, tickets à usage unique, contrôle de flux borné et fermeture avec la session. |
 | `internal/web/auth.go` | Connexion/déconnexion/PAM, cookie sécurisé, protection de toutes les routes privées et accès Unix root séparé. |
+| `internal/web/cookies.go` | Politique commune des cookies privés de session/récupération et rejet des cookies dupliqués. |
 | `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle et terminal xterm.js. |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |

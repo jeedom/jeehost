@@ -128,3 +128,30 @@ func TestKeyInputRejectsPrivateKeysOptionsMultipleKeysAndSymlinks(t *testing.T) 
 		t.Fatal("unrelated target modified")
 	}
 }
+
+func BenchmarkKeysList(b *testing.B) {
+	m := &Manager{Home: b.TempDir(), LockPath: filepath.Join(b.TempDir(), "keys.lock")}
+	var content []byte
+	for i := 0; i < 64; i++ {
+		public, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			b.Fatal(err)
+		}
+		key, _ := ssh.NewPublicKey(public)
+		content = append(content, ssh.MarshalAuthorizedKey(key)...)
+	}
+	if err := os.Mkdir(filepath.Dir(m.path()), 0700); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(m.path(), content, 0600); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		keys, err := m.List()
+		if err != nil || len(keys) != 64 {
+			b.Fatal("cannot list fixture keys", err)
+		}
+	}
+}

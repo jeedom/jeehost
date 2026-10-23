@@ -143,6 +143,15 @@ func TestLoginOriginCookieIsolationAndPageCSP(t *testing.T) {
 	if w.Code != 401 {
 		t.Fatal("API bearer accepted as web session")
 	}
+	for _, first := range []string{"", "other-token"} {
+		r = httptest.NewRequest("GET", "https://127.0.0.1:81/api/v1/session", nil)
+		r.Header.Set("Cookie", sessionCookie+"="+first+"; "+sessionCookie+"="+token)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), `"authenticated":false`) {
+			t.Fatal("duplicate session cookie accepted")
+		}
+	}
 	r = httptest.NewRequest("GET", "https://127.0.0.1:81/", nil)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)

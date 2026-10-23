@@ -108,18 +108,25 @@ func (m *Manager) save() error {
 	}
 	return atomicfile.WriteJSON(m.path, data)
 }
+
+// revokeAll requires m.mu. Sessions and their console contexts share this
+// invalidation path for account changes, password updates and shutdown.
+func (m *Manager) revokeAll() {
+	for _, s := range m.sessions {
+		s.cancel()
+	}
+	clear(m.sessions)
+}
 func (m *Manager) prune() {
 	if m.account != nil {
 		if stamp := m.account(); stamp != m.stamp {
-			for _, s := range m.sessions {
-				s.cancel()
-			}
-			clear(m.sessions)
+			m.revokeAll()
 			m.stamp = stamp
 		}
 	}
+	now := m.now()
 	for id, s := range m.sessions {
-		if !s.Expires.After(m.now()) {
+		if !s.Expires.After(now) {
 			s.cancel()
 			delete(m.sessions, id)
 		}
@@ -129,45 +136,72 @@ func (m *Manager) Lookup(token string) (Session, bool) {
 	if len(token) != 64 {
 		return Session{}, false
 	}
+	return m.lookupID(digest(token))
+}
+func (m *Manager) lookupID(id string) (Session, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, ok := m.sessions[id]; !ok {
+		return Session{}, false
+	}
 	m.prune()
-	s, ok := m.sessions[digest(token)]
+	s, ok := m.sessions[id]
 	return s, ok
 }
-func (m *Manager) permit(peer string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := m.now()
-	for k, a := range m.attempts {
+
+// permitAttempt is shared by login and physical recovery. The caller owns the
+// map's lock; each path keeps its own quota and bounded table.
+func permitAttempt(attempts map[string]attempt, peer string, now time.Time, limit int) bool {
+	for key, a := range attempts {
 		if !a.Until.After(now) {
-			delete(m.attempts, k)
+			delete(attempts, key)
 		}
 	}
-	a := m.attempts[peer]
-	if a.Count >= 5 || len(m.attempts) >= 1024 {
+	a := attempts[peer]
+	if a.Count >= limit || len(attempts) >= 1024 {
 		return false
 	}
 	if a.Count == 0 {
 		a.Until = now.Add(time.Minute)
 	}
 	a.Count++
-	m.attempts[peer] = a
+	attempts[peer] = a
 	return true
+}
+func (m *Manager) permit(peer string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return permitAttempt(m.attempts, peer, m.now(), 5)
+}
+func (m *Manager) acquireWorker(peer string) (func(), error) {
+	if !m.permit(peer) {
+		return nil, ErrLimited
+	}
+	select {
+	case m.workers <- struct{}{}:
+		return func() { <-m.workers }, nil
+	default:
+		return nil, ErrLimited
+	}
+}
+func (m *Manager) passwordChanged() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revokeAll()
+	if m.account != nil {
+		m.stamp = m.account()
+	}
+	return m.save()
 }
 func (m *Manager) Login(ctx context.Context, password, peer string) (string, Session, error) {
 	if !validSecret(password) {
 		return "", Session{}, ErrCredentials
 	}
-	if !m.permit(peer) {
-		return "", Session{}, ErrLimited
+	release, err := m.acquireWorker(peer)
+	if err != nil {
+		return "", Session{}, err
 	}
-	select {
-	case m.workers <- struct{}{}:
-		defer func() { <-m.workers }()
-	default:
-		return "", Session{}, ErrLimited
-	}
+	defer release()
 	m.credentials.RLock()
 	defer m.credentials.RUnlock()
 	if err := m.backend.Authenticate(ctx, password); err != nil {
@@ -214,38 +248,22 @@ func (m *Manager) ChangePassword(ctx context.Context, session Session, current, 
 	if !validSecret(current) || !validSecret(next) || len(next) < 8 || current == next {
 		return errors.New("Saisissez le mot de passe actuel et un nouveau mot de passe différent d’au moins 8 caractères")
 	}
-	if !m.permit(peer) {
-		return ErrLimited
+	release, err := m.acquireWorker(peer)
+	if err != nil {
+		return err
 	}
-	select {
-	case m.workers <- struct{}{}:
-		defer func() { <-m.workers }()
-	default:
-		return ErrLimited
-	}
+	defer release()
 	m.credentials.Lock()
 	defer m.credentials.Unlock()
 	// Recheck after waiting for another password operation.
-	m.mu.Lock()
-	m.prune()
-	_, ok := m.sessions[session.ID]
-	m.mu.Unlock()
+	_, ok := m.lookupID(session.ID)
 	if !ok {
 		return ErrCredentials
 	}
 	if err := m.backend.ChangePassword(ctx, current, next); err != nil {
 		return err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.sessions {
-		s.cancel()
-	}
-	clear(m.sessions)
-	if m.account != nil {
-		m.stamp = m.account()
-	}
-	return m.save()
+	return m.passwordChanged()
 }
 
 // IsFactoryPassword checks known public image credentials, never a shadow hash
@@ -258,21 +276,14 @@ func (m *Manager) Authorize(ctx context.Context, session Session, password, peer
 	if !validSecret(password) {
 		return ErrCredentials
 	}
-	if !m.permit(peer) {
-		return ErrLimited
+	release, err := m.acquireWorker(peer)
+	if err != nil {
+		return err
 	}
-	select {
-	case m.workers <- struct{}{}:
-		defer func() { <-m.workers }()
-	default:
-		return ErrLimited
-	}
+	defer release()
 	m.credentials.RLock()
 	defer m.credentials.RUnlock()
-	m.mu.Lock()
-	m.prune()
-	s, ok := m.sessions[session.ID]
-	m.mu.Unlock()
+	s, ok := m.lookupID(session.ID)
 	if !ok || s.MustChangePassword {
 		return ErrCredentials
 	}
@@ -299,21 +310,10 @@ func (m *Manager) resetPassword(ctx context.Context, next, expectedAccount strin
 	if err := backend.ResetPassword(ctx, next); err != nil {
 		return err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.sessions {
-		s.cancel()
-	}
-	clear(m.sessions)
-	if m.account != nil {
-		m.stamp = m.account()
-	}
-	return m.save()
+	return m.passwordChanged()
 }
 func (m *Manager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, s := range m.sessions {
-		s.cancel()
-	}
+	m.revokeAll()
 }

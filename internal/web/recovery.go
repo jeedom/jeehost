@@ -10,28 +10,10 @@ import (
 
 const recoveryCookie = "__Host-jeego_recovery"
 
-func recoveryToken(r *http.Request) string {
-	var token string
-	for _, c := range r.Cookies() {
-		if c.Name == recoveryCookie {
-			if token != "" {
-				return ""
-			}
-			token = c.Value
-		}
-	}
-	return token
-}
-func setRecoveryCookie(w http.ResponseWriter, token string, expires time.Time) {
-	age := int(time.Until(expires).Seconds())
-	if token == "" {
-		age = -1
-		expires = time.Unix(1, 0)
-	}
-	http.SetCookie(w, &http.Cookie{Name: recoveryCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age, Expires: expires})
-}
 func recoveryFailure(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, auth.ErrRecoveryUnavailable):
+		fail(w, 404, err.Error())
 	case errors.Is(err, auth.ErrRecovery):
 		fail(w, 403, err.Error())
 	case errors.Is(err, auth.ErrRecoveryBusy):
@@ -45,7 +27,7 @@ func (a *API) recoveryStart(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &body) {
 		return
 	}
-	if !a.options.Recovery.Enabled() {
+	if a.options.Recovery == nil {
 		fail(w, 404, "Récupération par bouton indisponible sur cette box")
 		return
 	}
@@ -54,15 +36,15 @@ func (a *API) recoveryStart(w http.ResponseWriter, r *http.Request) {
 		recoveryFailure(w, err)
 		return
 	}
-	setRecoveryCookie(w, token, status.Expires)
+	setPrivateCookie(w, recoveryCookie, token, status.Expires.Add(auth.RecoveryGrantLifetime))
 	reply(w, 200, status)
 }
 func (a *API) recoveryStatus(w http.ResponseWriter, r *http.Request) {
-	if !a.options.Recovery.Enabled() {
+	if a.options.Recovery == nil {
 		fail(w, 404, "Récupération par bouton indisponible sur cette box")
 		return
 	}
-	status, err := a.options.Recovery.Status(recoveryToken(r))
+	status, err := a.options.Recovery.Status(cookieToken(r, recoveryCookie))
 	if err != nil {
 		recoveryFailure(w, err)
 		return
@@ -74,18 +56,18 @@ func (a *API) recoveryFinish(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &body) {
 		return
 	}
-	if !a.options.Recovery.Enabled() {
+	if a.options.Recovery == nil {
 		fail(w, 404, "Récupération par bouton indisponible sur cette box")
 		return
 	}
 	// A disconnected browser must not interrupt a password update already begun.
-	password, err := a.options.Recovery.Finish(a.options.Context, recoveryToken(r), r.Header.Get("X-Jeego-Recovery"))
+	password, err := a.options.Recovery.Finish(a.options.Context, cookieToken(r, recoveryCookie), r.Header.Get("X-Jeego-Recovery"))
 	if err != nil {
 		recoveryFailure(w, err)
 		return
 	}
-	setRecoveryCookie(w, "", time.Time{})
-	setSessionCookie(w, "", time.Time{})
+	setPrivateCookie(w, recoveryCookie, "", time.Time{})
+	setPrivateCookie(w, sessionCookie, "", time.Time{})
 	reply(w, 200, map[string]string{"password": password})
 }
 func (a *API) recoveryCancel(w http.ResponseWriter, r *http.Request) {
@@ -97,11 +79,11 @@ func (a *API) recoveryCancel(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Récupération indisponible")
 		return
 	}
-	if err := a.options.Recovery.Cancel(recoveryToken(r), r.Header.Get("X-Jeego-Recovery")); err != nil {
+	if err := a.options.Recovery.Cancel(cookieToken(r, recoveryCookie), r.Header.Get("X-Jeego-Recovery")); err != nil {
 		recoveryFailure(w, err)
 		return
 	}
-	setRecoveryCookie(w, "", time.Time{})
+	setPrivateCookie(w, recoveryCookie, "", time.Time{})
 	reply(w, 200, map[string]bool{"cancelled": true})
 }
 func (a *API) recoveryButton(w http.ResponseWriter, r *http.Request) {

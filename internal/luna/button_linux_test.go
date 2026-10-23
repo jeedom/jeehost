@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ func TestButtonRequiresPositiveIdentityAndExistingHandler(t *testing.T) {
 	if err := os.WriteFile(b.ProfilePath, []byte("luna\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if b.identified() {
+	if _, _, ok := b.identified(); ok {
 		t.Fatal("Luna without a button")
 	}
 	original := "#!/bin/sh\n# manufacturer\necho untouched\n"
@@ -55,12 +56,12 @@ func TestButtonRequiresPositiveIdentityAndExistingHandler(t *testing.T) {
 		t.Fatal("handler alone identifies a Luna")
 	}
 	os.WriteFile(b.ProfilePath, []byte("other\n"), 0600)
-	if b.identified() {
+	if _, _, ok := b.identified(); ok {
 		t.Fatal("other model detected as Luna")
 	}
 	os.WriteFile(b.ProfilePath, []byte("luna\n"), 0666)
 	os.Chmod(b.ProfilePath, 0666)
-	if b.identified() {
+	if _, _, ok := b.identified(); ok {
 		t.Fatal("untrusted profile accepted")
 	}
 }
@@ -100,12 +101,56 @@ func TestButtonRefusesSymlinksAndUnknownHooks(t *testing.T) {
 	os.WriteFile(profile, []byte("luna"), 0600)
 	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: profile, Executable: "/usr/local/bin/jeego"}
 	os.Symlink(target, b.HandlerPath)
-	if b.identified() {
+	if _, _, ok := b.identified(); ok {
 		t.Fatal("symlink handler accepted")
 	}
 	os.Remove(b.HandlerPath)
 	os.WriteFile(b.HandlerPath, []byte("#!/bin/sh\n"+hookStart+"unknown\n"+hookEnd), 0700)
 	if err := b.Ensure(); err == nil {
 		t.Fatal("unknown existing hook overwritten")
+	}
+}
+
+func TestButtonRejectsNonExecutableAndNonRegularHandlers(t *testing.T) {
+	dir := t.TempDir()
+	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeego"}
+	if err := os.WriteFile(b.ProfilePath, []byte("luna\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.HandlerPath, []byte("#!/bin/sh\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := b.identified(); ok {
+		t.Fatal("non-executable button accepted")
+	}
+	if err := os.Remove(b.HandlerPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(b.HandlerPath, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := b.identified(); ok {
+		t.Fatal("FIFO accepted as button handler")
+	}
+}
+
+func BenchmarkButtonAvailable(b *testing.B) {
+	dir := b.TempDir()
+	button := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeego"}
+	if err := os.WriteFile(button.HandlerPath, []byte("#!/bin/sh\n"+strings.Repeat("# manufacturer handler\n", 150)), 0700); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(button.ProfilePath, []byte("luna\n"), 0600); err != nil {
+		b.Fatal(err)
+	}
+	if err := button.Ensure(); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if !button.Available() {
+			b.Fatal("button unavailable")
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/sshkeys"
@@ -66,6 +67,16 @@ func TestRecoveryHTTPRequiresOwningBrowserAndRootOnlyButton(t *testing.T) {
 	}
 	var status auth.RecoveryStatus
 	json.Unmarshal(w.Body.Bytes(), &status)
+	if cookie.Expires.Before(status.Expires.Add(auth.RecoveryGrantLifetime - time.Second)) {
+		t.Fatal("recovery cookie expires before a late physical grant can finish")
+	}
+	duplicate := httptest.NewRequest("GET", "https://127.0.0.1:81/api/v1/auth/recovery/status", nil)
+	duplicate.Header.Set("Cookie", recoveryCookie+"=; "+recoveryCookie+"="+cookie.Value)
+	duplicateResult := httptest.NewRecorder()
+	h.ServeHTTP(duplicateResult, duplicate)
+	if duplicateResult.Code != 403 {
+		t.Fatal("duplicate recovery cookie accepted")
+	}
 	if w = call("/api/v1/auth/recovery/button", `{"action":"pressed","seen":0}`, "", cookie, false); w.Code != 401 {
 		t.Fatal("remote button accepted", w.Code)
 	}

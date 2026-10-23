@@ -163,7 +163,7 @@ func New(options Options) (http.Handler, error) {
 	static, _ := fs.Sub(assets, "static")
 	files := http.FileServer(http.FS(static))
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/style.css" && r.URL.Path != "/auth.js" && r.URL.Path != "/access.js" && r.URL.Path != "/console.js" && r.URL.Path != "/xterm.js" && r.URL.Path != "/xterm-fit.js" && r.URL.Path != "/xterm.css" && r.URL.Path != "/jeedom-logo.png" && r.URL.Path != "/jeedom-symbol.png" {
+		if !staticPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}

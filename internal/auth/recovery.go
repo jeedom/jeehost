@@ -12,8 +12,10 @@ import (
 
 var ErrRecovery = errors.New("Récupération absente, expirée ou non autorisée")
 var ErrRecoveryBusy = errors.New("Une récupération est déjà en cours ; attendez son expiration")
+var ErrRecoveryUnavailable = errors.New("Récupération par bouton indisponible sur cette box")
 
 const RecoveryLifetime = 2 * time.Minute
+const RecoveryGrantLifetime = 30 * time.Second
 
 type RecoveryStatus struct {
 	CSRF     string    `json:"csrf_token,omitempty"`
@@ -51,8 +53,8 @@ func (r *Recovery) account() string {
 	}
 	return ""
 }
-func (r *Recovery) prune() {
-	if r.request != nil && (!r.request.Expires.After(r.now()) || r.request.Account != r.account()) {
+func (r *Recovery) prune(now time.Time) {
+	if r.request != nil && (!r.request.Expires.After(now) || r.request.Account != r.account()) {
 		r.request = nil
 	}
 }
@@ -60,26 +62,16 @@ func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.Enabled() {
-		return "", RecoveryStatus{}, ErrUnavailable
+		return "", RecoveryStatus{}, ErrRecoveryUnavailable
 	}
-	r.prune()
+	now := r.now()
+	r.prune(now)
 	if r.request != nil || r.busy || r.pressed {
 		return "", RecoveryStatus{}, ErrRecoveryBusy
 	}
-	for key, a := range r.attempts {
-		if !a.Until.After(r.now()) {
-			delete(r.attempts, key)
-		}
-	}
-	a := r.attempts[peer]
-	if a.Count >= 3 || len(r.attempts) >= 1024 {
+	if !permitAttempt(r.attempts, peer, now, 3) {
 		return "", RecoveryStatus{}, ErrLimited
 	}
-	if a.Count == 0 {
-		a.Until = r.now().Add(time.Minute)
-	}
-	a.Count++
-	r.attempts[peer] = a
 	token, err := Random()
 	if err != nil {
 		return "", RecoveryStatus{}, ErrUnavailable
@@ -88,21 +80,27 @@ func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
 	if err != nil {
 		return "", RecoveryStatus{}, ErrUnavailable
 	}
-	s := RecoveryStatus{CSRF: csrf, Expires: r.now().Add(RecoveryLifetime)}
+	s := RecoveryStatus{CSRF: csrf, Expires: now.Add(RecoveryLifetime)}
 	r.request = &recoveryRequest{ID: digest(token), RecoveryStatus: s, Account: r.account()}
 	// An appui started before this request can never approve it.
 	r.pressed = false
 	return token, s, nil
 }
 func (r *Recovery) lookup(token string) bool {
-	r.prune()
-	return len(token) == 64 && r.request != nil && subtle.ConstantTimeCompare([]byte(digest(token)), []byte(r.request.ID)) == 1
+	if len(token) != 64 || r.request == nil || subtle.ConstantTimeCompare([]byte(digest(token)), []byte(r.request.ID)) != 1 {
+		return false
+	}
+	r.prune(r.now())
+	return r.request != nil
 }
 func (r *Recovery) Status(token string) (RecoveryStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.Enabled() || !r.lookup(token) {
+	if !r.lookup(token) {
 		return RecoveryStatus{}, ErrRecovery
+	}
+	if !r.Enabled() {
+		return RecoveryStatus{}, ErrRecoveryUnavailable
 	}
 	return r.request.RecoveryStatus, nil
 }
@@ -125,21 +123,23 @@ func sameRecoveryCSRF(a, b string) bool {
 func (r *Recovery) Button(action string, seen int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.prune()
+	now := r.now()
+	r.prune(now)
 	if action == "released" && r.pressed {
 		r.pressed = false
-		if r.Enabled() && r.request != nil && !r.request.Approved && seen == 0 && r.now().Sub(r.pressTime) >= 0 && r.now().Sub(r.pressTime) < time.Second {
+		elapsed := now.Sub(r.pressTime)
+		if r.request != nil && !r.request.Approved && seen == 0 && elapsed >= 0 && elapsed < time.Second && r.Enabled() {
 			r.request.Approved = true
-			r.request.Expires = r.now().Add(30 * time.Second)
+			r.request.Expires = now.Add(RecoveryGrantLifetime)
 		}
 		return true
 	}
-	if !r.Enabled() || r.request == nil {
+	if r.request == nil || !r.Enabled() {
 		return false
 	}
 	if action == "pressed" {
 		if !r.pressed {
-			r.pressTime = r.now()
+			r.pressTime = now
 		}
 		r.pressed = true
 		return true
@@ -151,9 +151,13 @@ func (r *Recovery) Button(action string, seen int) bool {
 // returned only by this call, never by Status, a task, or a subsequent retry.
 func (r *Recovery) Finish(ctx context.Context, token, csrf string) (string, error) {
 	r.mu.Lock()
-	if !r.Enabled() || !r.lookup(token) || !r.request.Approved || !sameRecoveryCSRF(csrf, r.request.CSRF) {
+	if !r.lookup(token) || !r.request.Approved || !sameRecoveryCSRF(csrf, r.request.CSRF) {
 		r.mu.Unlock()
 		return "", ErrRecovery
+	}
+	if !r.Enabled() {
+		r.mu.Unlock()
+		return "", ErrRecoveryUnavailable
 	}
 	account := r.request.Account
 	r.request = nil

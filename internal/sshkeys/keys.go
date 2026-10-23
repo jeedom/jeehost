@@ -74,10 +74,10 @@ func (m *Manager) read() ([]byte, error) {
 	}
 	return data, nil
 }
-func parseLine(line []byte) (ssh.PublicKey, Key, bool) {
+func parseLine(line []byte) (Key, bool) {
 	public, comment, _, _, err := ssh.ParseAuthorizedKey(line)
 	if err != nil {
-		return nil, Key{}, false
+		return Key{}, false
 	}
 	key := Key{Fingerprint: ssh.FingerprintSHA256(public), Name: comment, Type: public.Type()}
 	if parts := strings.SplitN(comment, ":", 3); len(parts) == 3 && parts[0] == "jeego" && len(parts[1]) == 16 {
@@ -86,7 +86,7 @@ func parseLine(line []byte) (ssh.PublicKey, Key, bool) {
 			key.Name = parts[2]
 		}
 	}
-	return public, key, true
+	return key, true
 }
 func (m *Manager) List() ([]Key, error) {
 	l, err := lock.AcquireRead(m.LockPath)
@@ -99,8 +99,8 @@ func (m *Manager) List() ([]Key, error) {
 		return nil, err
 	}
 	keys := []Key{}
-	for _, line := range bytes.Split(data, []byte{'\n'}) {
-		if _, key, ok := parseLine(line); ok {
+	for line := range bytes.Lines(data) {
+		if key, ok := parseLine(line); ok {
 			keys = append(keys, key)
 		}
 	}
@@ -156,8 +156,8 @@ func (m *Manager) add(name string, public ssh.PublicKey) (Key, error) {
 	}
 	fingerprint := ssh.FingerprintSHA256(public)
 	count := 0
-	for _, line := range bytes.Split(data, []byte{'\n'}) {
-		if _, key, ok := parseLine(line); ok {
+	for line := range bytes.Lines(data) {
+		if key, ok := parseLine(line); ok {
 			if key.Fingerprint == fingerprint {
 				return Key{}, errors.New("Cette clé publique est déjà autorisée")
 			}
@@ -207,10 +207,10 @@ func (m *Manager) Remove(fingerprint string) error {
 	if err != nil {
 		return err
 	}
-	var output []byte
+	output := make([]byte, 0, len(data))
 	found := false
-	for _, line := range bytes.SplitAfter(data, []byte{'\n'}) {
-		if _, key, ok := parseLine(line); ok && key.Fingerprint == fingerprint && key.Managed {
+	for line := range bytes.Lines(data) {
+		if key, ok := parseLine(line); ok && key.Fingerprint == fingerprint && key.Managed {
 			found = true
 			continue
 		}

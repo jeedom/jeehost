@@ -24,16 +24,7 @@ func trustedLocal(r *http.Request) bool {
 	return ok && addr.Network() == "unix"
 }
 func (a *API) requestSession(r *http.Request) (auth.Session, bool) {
-	var token string
-	for _, cookie := range r.Cookies() {
-		if cookie.Name == sessionCookie {
-			if token != "" {
-				return auth.Session{}, false
-			}
-			token = cookie.Value
-		}
-	}
-	return a.options.Auth.Lookup(token)
+	return a.options.Auth.Lookup(cookieToken(r, sessionCookie))
 }
 func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	s := currentSession(r)
@@ -52,14 +43,6 @@ func peer(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
-}
-func setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
-	age := int(time.Until(expires).Seconds())
-	if token == "" {
-		age = -1
-		expires = time.Unix(1, 0)
-	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age, Expires: expires})
 }
 func authFailure(w http.ResponseWriter, err error) {
 	switch {
@@ -100,7 +83,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	setSessionCookie(w, token, s.Expires)
+	setPrivateCookie(w, sessionCookie, token, s.Expires)
 	reply(w, 200, a.sessionInfo(s))
 }
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +92,7 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.options.Auth.Logout(currentSession(r).ID)
-	setSessionCookie(w, "", time.Time{})
+	setPrivateCookie(w, sessionCookie, "", time.Time{})
 	if err != nil {
 		fail(w, 500, "Impossible d’enregistrer la déconnexion")
 		return
@@ -137,7 +120,7 @@ func (a *API) changeRootPassword(w http.ResponseWriter, r *http.Request) {
 		authFailure(w, err)
 		return
 	}
-	setSessionCookie(w, "", time.Time{})
+	setPrivateCookie(w, sessionCookie, "", time.Time{})
 	reply(w, 200, map[string]bool{"authenticated": false})
 }
 func (a *API) consoleTicket(w http.ResponseWriter, r *http.Request) {
@@ -175,12 +158,23 @@ func (a *API) tlsCertificate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="Jeego-CA.crt"`)
 	_, _ = w.Write(a.options.TLS.Public())
 }
+
+// The embedded public assets have one allowlist for both the file server and
+// the authentication boundary. Adding a file must not accidentally expose APIs.
+func staticPath(path string) bool {
+	switch path {
+	case "/", "/app.js", "/style.css", "/auth.js", "/access.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png":
+		return true
+	}
+	return false
+}
+
 func publicPath(path string) bool {
-	if recoveryPublicPath(path) {
+	if staticPath(path) || recoveryPublicPath(path) {
 		return true
 	}
 	switch path {
-	case "/", "/app.js", "/style.css", "/auth.js", "/access.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
+	case "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
 		return true
 	}
 	return false
