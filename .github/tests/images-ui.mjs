@@ -51,8 +51,9 @@ try{
  page.once('dialog',d=>d.dismiss());await page.click('#image-select');assert.equal(calls.length,0,'cancel does not replace core');
  page.once('dialog',d=>d.accept());await page.click('#image-select');await page.waitForFunction(()=>document.getElementById('image-reference').textContent.endsWith(':4.6.3'));
  assert.deepEqual(calls.at(-1),['/api/v1/image/update',{confirm:true,version:'4.6.3'}]);
- await page.click('#tab-services');await page.locator('.service-maintenance summary').click();await page.fill('#mosquitto-version','2.0.22');await page.click('#mosquitto-install');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Actif');
+ await page.click('#tab-services');await page.click('#services-add-open');await page.fill('#service-version','2.0.22');await page.click('#mosquitto-install');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Actif');
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/install',{version:'2.0.22'}]);
+ await page.locator('.service-maintenance summary').click();
  await page.fill('#mosquitto-version',nextDigest);page.once('dialog',d=>d.accept());await page.click('#mosquitto-update');await page.waitForFunction(()=>document.getElementById('mosquitto-reference').textContent.includes('@sha256:'));
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/update',{confirm:true,version:nextDigest}]);
  pendingBroker=true;await page.waitForFunction(()=>document.querySelector('#mosquitto-history button').disabled);

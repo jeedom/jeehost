@@ -27,7 +27,8 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .tabs button:hover { background: #f6f8f1; color: var(--ink); }
 .tabs button[aria-selected="true"] { background: var(--soft); color: #354b00; box-shadow: inset 0 -3px var(--brand); }
 .tabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.intro { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 26px 0 20px; }
+.intro { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 26px 0 20px; }
+.intro-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-left: auto; }
 h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.8px; font-weight: 650; margin: 0; }
 h2 { font-size: 17px; font-weight: 650; line-height: 1.4; margin: 0 0 8px; }
 .muted,.hint { color: var(--muted); font-size: 12px; margin: 0; }
@@ -276,6 +277,7 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 @media (max-width:600px) { .backups-list li { align-items:flex-start; flex-direction:column; gap:12px; } }
 
 .service-card { padding: 16px 18px; }
+.intro-actions .button-link { margin-left: 0; cursor: pointer; background: var(--paper); color: var(--green); border-color: var(--line); }
 #panel-services>.service-panel { margin-top: 0; }
 .service-card>.section-head { flex-wrap: wrap; gap: 6px 16px; }
 .service-card .instance-title { gap: 8px; min-width: 0; }
@@ -291,11 +293,11 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .service-lifecycle { justify-content: flex-start; margin: 0; flex: 1; }
 .service-reference { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-top: 6px; }
 .service-reference>.hint { flex-shrink: 0; }
-.service-resources { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; margin: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
-.service-resources div { display: flex; gap: 4px; padding: 0; white-space: nowrap; }
-.service-resources dt { color: var(--muted); }
-.service-resources dd { margin: 0; font-weight: 600; }
-@media(max-width:400px) { .service-resources { font-size: 10px; column-gap: 8px; } }
+.service-resources { display: flex; flex: 0 1 46%; min-width: 280px; max-width: 480px; gap: 24px; margin: 0; font-variant-numeric: tabular-nums; }
+.service-resources div { display: block; flex: 1; min-width: 0; padding: 0; }
+.service-resources dt { color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+.service-resources dd { margin: 0; text-align: left; font-size: 18px; font-weight: 650; line-height: 1.3; }
+.service-resources progress { height: 4px; margin: 6px 0 0; }
 .service-reference p { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 11px; }
 .service-maintenance { min-width: 0; margin-left: auto; }
 .service-maintenance[open] { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -315,11 +317,11 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .external-container { min-width: 0; margin: 0; }
 .external-container h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
 .external-container>.hint { margin: 3px 0 0; overflow-wrap: anywhere; }
-.external-resources { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .external-reason { margin-top: 8px !important; }
 @media(max-width:560px) {
   .service-card { padding: 14px; }
-  .service-resources { justify-content: flex-start; }
+  .service-resources { flex-basis: 100%; min-width: 0; max-width: none; gap: 14px; margin-top: 6px; }
+  .service-resources dd { font-size: 17px; }
   .service-lifecycle { flex-basis: 100%; gap: 6px; }
   .service-card .service-actions button,.compose-project>.service-bottom .service-actions button { flex: 0 1 auto; }
   .service-maintenance { margin-left: 0; }

@@ -74,7 +74,7 @@ function pill(id, text, level = '') { setText(el(id), text); el(id).className = 
 async function request(path, options) {
   const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error || 'Requête impossible');
+  if (!response.ok) throw Object.assign(new Error(body.error || 'Requête impossible'), {status:response.status});
   return body;
 }
 async function post(path, body = {}, options = {}) {
@@ -86,7 +86,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['password-open','storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','mosquitto-install','password-open','storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button, .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -131,9 +131,9 @@ function renderInstallation(s) {
   el('core-version-row').hidden = !i.state;
   setText(el('core-version'), i.core_version || 'Indisponible');
   el('core-version').title = i.core_version_error || '';
-  if (activeTab === 'accueil' && Date.now() - backupsCheckedAt > 30000) refreshBackups();
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
   const busy = operationBusy(s);
+  renderBackups(s, busy);
   el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
   const ready = i.state?.phase === 'ready';
   setText(el('install-full'), running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom');
@@ -272,6 +272,10 @@ async function refresh() {
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
+    stopBackups();
+    backupsBlocked = true;
+    el('backups-refresh').disabled = true;
+    el('backups-error').hidden = true;
     setChildren(el('backups-list'));
     setText(el('backups-message'), 'Sauvegardes indisponibles tant que la connexion au gestionnaire est interrompue.');
     backupsCheckedAt = 0;
@@ -282,7 +286,7 @@ async function refresh() {
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['services-add-open','service-type','service-version','mosquitto-install','storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     for (const button of document.querySelectorAll('.image-history button, #docker-services button')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
@@ -424,9 +428,12 @@ function renderOperation(tasks) {
   setText(el('operation-step'), task?.step || '');
 }
 function meter(id, value) {
+  setMeter(el(id), value);
+}
+function setMeter(node, value) {
   const visible = typeof value === 'number' && Number.isFinite(value);
-  el(id).hidden = !visible;
-  if (visible) el(id).value = Math.max(0, Math.min(100, value));
+  node.hidden = !visible;
+  if (visible) node.value = Math.max(0, Math.min(100, value));
 }
 function renderHost(h) {
   setText(el('docker-api'), h.docker.api_version || 'Non disponible');
@@ -619,6 +626,7 @@ function selectTab(name, focus = false) {
     if (selected && focus) tab.focus();
   }
   setText(el('view-title'), views[activeTab]);
+  el('services-add-open').hidden = activeTab !== 'services';
   document.title = 'Jeego · ' + el('tab-' + activeTab).textContent;
   revealActiveTab();
   if (activeTab === 'historique') refreshHistory();
@@ -644,14 +652,46 @@ window.addEventListener('hashchange', () => selectTab(window.location.hash.slice
 el('history-refresh').addEventListener('click', refreshHistory);
 let backupsBusy = false;
 let backupsCheckedAt = 0;
+let backupsRetryAt = 0;
+let backupsBlocked = false;
+let backupsController = null;
+let backupsGeneration = 0;
+function stopBackups() {
+  backupsGeneration++;
+  backupsController?.abort();
+  backupsController = null;
+  backupsBusy = false;
+  backupsCheckedAt = 0;
+  backupsRetryAt = 0;
+}
+function renderBackups(s, busy) {
+  const state = s.installation?.state;
+  const blocked = busy || !!state?.image_change || !!state?.host_change || !!state?.reset;
+  if (blocked) {
+    if (!backupsBlocked) stopBackups();
+    backupsBlocked = true;
+    el('backups-refresh').disabled = true;
+    el('backups-error').hidden = true;
+    setChildren(el('backups-list'));
+    setText(el('backups-message'), 'Lecture des sauvegardes après l’opération en cours…');
+    return;
+  }
+  if (backupsBlocked) { backupsBlocked = false; backupsCheckedAt = 0; }
+  el('backups-refresh').disabled = backupsBusy;
+  if (activeTab === 'accueil' && Date.now() >= backupsRetryAt && Date.now() - backupsCheckedAt > 30000) refreshBackups();
+}
 async function refreshBackups() {
-  if (backupsBusy) return;
+  if (backupsBusy || backupsBlocked) return;
+  const generation = ++backupsGeneration;
+  const controller = new AbortController();
+  backupsController = controller;
   backupsBusy = true;
   backupsCheckedAt = Date.now();
   el('backups-refresh').disabled = true;
   el('backups-error').hidden = true;
   try {
-    const report = await request('/api/v1/backups');
+    const report = await request('/api/v1/backups', {signal:AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])});
+    if (generation !== backupsGeneration) return;
     const rows = [];
     for (const item of report.backups || []) {
       const row = document.createElement('li');
@@ -667,10 +707,22 @@ async function refreshBackups() {
     const count = report.backups?.length || 0;
     setText(el('backups-message'), count ? count + (count > 1 ? ' sauvegardes disponibles.' : ' sauvegarde disponible.') : 'Aucune sauvegarde locale disponible.');
   } catch (error) {
+    if (generation !== backupsGeneration) return;
     setChildren(el('backups-list'));
-    setText(el('backups-message'), 'Sauvegardes indisponibles.');
-    setText(el('backups-error'), error.message); el('backups-error').hidden = false;
-  } finally { backupsBusy = false; el('backups-refresh').disabled = false; }
+    if (error.status === 409) {
+      backupsCheckedAt = 0;
+      backupsRetryAt = Date.now() + 2000;
+      setText(el('backups-message'), 'Lecture des sauvegardes après l’opération en cours…');
+    } else {
+      setText(el('backups-message'), 'Sauvegardes indisponibles.');
+      setText(el('backups-error'), error.message); el('backups-error').hidden = false;
+    }
+  } finally {
+    if (generation === backupsGeneration) {
+      backupsBusy = false; backupsController = null;
+      el('backups-refresh').disabled = backupsBlocked;
+    }
+  }
 }
 el('backups-refresh').addEventListener('click', refreshBackups);
 
@@ -994,6 +1046,15 @@ for (const [action, label] of Object.entries({install:'Installation de Mosquitto
 function diskAvailable(disk) {
   return typeof disk?.bytes === 'number' && Number.isFinite(disk.bytes) && disk.bytes >= 0;
 }
+function renderServiceMeters(cpu, memory, service) {
+  const r = service?.resources;
+  const running = service?.status === 'running';
+  const cores = r?.cpu_count > 0 ? r.cpu_count : 1;
+  setMeter(cpu, running && Number.isFinite(r?.cpu_percent) ? r.cpu_percent / cores : null);
+  cpu.title = '100 % = un cœur logique. Jauge : ' + cores + (cores > 1 ? ' cœurs.' : ' cœur.');
+  setMeter(memory, running && Number.isFinite(r?.memory_bytes) && Number.isFinite(r?.memory_percent) ? r.memory_percent : null);
+  memory.title = r?.memory_limit_bytes > 0 ? 'Limite : ' + memorySize(r.memory_limit_bytes) : '';
+}
 function renderServiceResources(id, service) {
   const running = service?.status === 'running';
   const resources = service?.resources;
@@ -1007,7 +1068,9 @@ function renderServiceResources(id, service) {
   el(id + '-cpu').title = cpu ? '' : unavailable;
   el(id + '-memory').title = memory ? '' : unavailable;
   el(id + '-disk').title = diskAvailable(service?.disk) ? 'Mesuré le ' + date(service.disk.sampled_at) : 'Mesure indisponible';
+  renderServiceMeters(el(id + '-cpu-meter'),el(id + '-memory-meter'),service);
 }
+let mosquittoPresent = false;
 function renderServices(s) {
   renderExternalServices(s);
   const broker = (s.services || []).find(item => item.name === 'Mosquitto');
@@ -1022,12 +1085,20 @@ function renderServices(s) {
   setText(el('mosquitto-config'), 'Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration.');
   const busy = s.observation || !s.installation?.enabled || operationBusy(s);
   const blocked = busy || ['busy','unavailable','conflict'].includes(status);
-  const present = broker?.installed && !['missing','not-installed'].includes(status);
+  if (!['busy','unavailable'].includes(status)) mosquittoPresent = !!broker?.installed && !['missing','not-installed'].includes(status);
+  const present = mosquittoPresent;
+  el('service-mosquitto').hidden = !present;
+  el('services-add-open').disabled = busy || present || status === 'busy';
+  el('service-type').disabled = blocked || present;
+  el('service-type').querySelector('[value="mosquitto"]').disabled = present;
+  el('service-version').disabled = blocked || present;
+  el('service-close').disabled = actionPending();
+  setText(el('service-error'), broker?.error || ''); el('service-error').hidden = !broker?.error;
   renderImageHistory('mosquitto', broker?.image_history, blocked || !present || !broker?.config_ready || !!broker?.pending_image);
   for (const action of ['install','start','stop','restart','update','recreate','remove']) {
     const button = el('mosquitto-'+action);
-    button.hidden = action === 'install' ? present : !present;
-    button.disabled = blocked || (!['stop','remove'].includes(action) && !broker?.config_ready);
+    button.hidden = action === 'install' ? false : !present;
+    button.disabled = blocked || (action === 'install' && present) || (!['stop','remove'].includes(action) && !broker?.config_ready);
   }
   el('mosquitto-start').hidden = !present || status === 'running';
   el('mosquitto-stop').hidden = !present || status !== 'running';
@@ -1041,9 +1112,20 @@ async function mosquittoAction(action) {
   const messages = {remove:'Retirer le conteneur Mosquitto ? Les connexions MQTT seront interrompues. La configuration MQTT Manager et les données du broker sont conservées.',update:'Mettre à jour l’image Mosquitto ? Les connexions MQTT seront brièvement interrompues ; les données sont conservées.',recreate:'Recréer le conteneur Mosquitto avec la même image ? Les connexions MQTT seront interrompues ; les données sont conservées.'};
   if (messages[action] && !window.confirm(messages[action])) return;
   const body = messages[action] ? {confirm:true} : {};
-  if (['install','update'].includes(action) && !el('mosquitto-version').disabled && el('mosquitto-version').value.trim()) body.version = el('mosquitto-version').value.trim();
-  if (await runAction('/api/v1/services/mosquitto/'+action, body, 'mosquitto-error') && body.version) el('mosquitto-version').value = '';
+  const version = el(action === 'install' ? 'service-version' : 'mosquitto-version');
+  if (['install','update'].includes(action) && !version.disabled && version.value.trim()) body.version = version.value.trim();
+  if (await runAction('/api/v1/services/mosquitto/'+action, body, action === 'install' ? 'service-error' : 'mosquitto-error')) {
+    if (body.version) version.value = '';
+    if (action === 'install') el('service-dialog').close();
+  }
 }
+el('services-add-open').addEventListener('click', () => {
+  el('service-type').value = 'mosquitto';
+  el('service-version').value = '';
+  el('service-dialog').showModal();
+});
+el('service-close').addEventListener('click', () => el('service-dialog').close());
+el('service-dialog').addEventListener('cancel', event => { if (actionPending()) event.preventDefault(); });
 for (const action of ['install','start','stop','restart','update','recreate','remove']) el('mosquitto-'+action).addEventListener('click', () => mosquittoAction(action));
 el('mosquitto-logs-refresh').addEventListener('click', () => openServiceLogs('mosquitto'));
 
@@ -1088,13 +1170,20 @@ function externalCard(id) {
   const name = dockerElement('h3'); const state = dockerElement('span','pill'); title.append(name,state); head.append(title);
   const origin = dockerElement('p','hint');
   const reference = dockerElement('div','service-reference');
-  const resource = dockerElement('span','external-resources'); head.append(resource);
+  const resource = dockerElement('dl','service-resources'); resource.setAttribute('aria-label','Ressources du conteneur');
+  function metric(label) {
+    const row = dockerElement('div'), detail = dockerElement('dd'), value = dockerElement('span','','—'), bar = dockerElement('progress');
+    bar.max = 100; bar.value = 0; bar.hidden = true; bar.setAttribute('aria-label','Utilisation ' + label);
+    detail.append(value,bar); row.append(dockerElement('dt','',label),detail); resource.append(row);
+    return {value,bar};
+  }
+  const cpu = metric('CPU'), memory = metric('RAM'); head.append(resource);
   const image = dockerElement('p','image-reference'); reference.append(dockerElement('span','hint','Image'),image);
   const {controls,lifecycle} = dockerControls(id);
   const logsButton = dockerElement('button','secondary','Lire les journaux'); logsButton.dataset.logs = id; lifecycle.append(logsButton);
   const reason = dockerElement('p','hint external-reason');
   node.append(head,origin,reference,controls,reason);
-  const card = {node,name,state,origin,image,resource,controls,reason}; externalCards.set(id,card); return card;
+  const card = {node,name,state,origin,image,resource,cpu,memory,controls,reason}; externalCards.set(id,card); return card;
 }
 function renderExternalServices(s) {
   externalReport = s.docker_services || {containers:[],projects:[]};
@@ -1111,7 +1200,8 @@ function renderExternalServices(s) {
     setText(card.image,c.image);
     const cpu = c.status === 'running' && Number.isFinite(c.resources?.cpu_percent) ? number(c.resources.cpu_percent) + ' %' : '—';
     const memory = c.status === 'running' && Number.isFinite(c.resources?.memory_bytes) ? memorySize(c.resources.memory_bytes) : '—';
-    setText(card.resource,'CPU ' + cpu + ' · RAM ' + memory);
+    setText(card.cpu.value,cpu); setText(card.memory.value,memory);
+    renderServiceMeters(card.cpu.bar,card.memory.bar,c);
     setText(card.reason,c.reason || ''); card.reason.hidden = !c.reason;
     for (const button of card.controls.querySelectorAll('button[data-action]')) {
       const action = button.dataset.action;

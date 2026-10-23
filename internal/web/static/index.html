@@ -22,7 +22,7 @@
       <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Logs</button>
       <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
     </nav>
-    <section class="intro"><div><h1 id="view-title">Vue d’ensemble</h1></div><span class="pill" id="manager-state">Connexion…</span></section>
+    <section class="intro"><div><h1 id="view-title">Vue d’ensemble</h1></div><div class="intro-actions"><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" class="button-link secondary" type="button" hidden disabled>Ajouter un service</button></div></section>
     <div id="error" class="notice error" role="alert" hidden></div>
     <div id="warnings" class="notice" role="status" hidden></div>
     <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#historique">Voir le suivi <span aria-hidden="true">↗</span></a></div>
@@ -145,12 +145,10 @@
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
       <div id="docker-services" class="docker-services"></div>
       <p id="docker-services-error" class="notice error" role="alert" hidden></p>
-      <section class="activity service-panel service-card" aria-labelledby="mosquitto-title">
-        <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div><dl id="mosquitto-resources" class="service-resources" aria-label="Ressources utilisées par Mosquitto" hidden><div title="100 % = un cœur logique"><dt>CPU</dt><dd id="mosquitto-cpu">—</dd></div><div title="Mémoire utilisée, cache récupérable déduit"><dt>RAM</dt><dd id="mosquitto-memory">—</dd></div><div title="Données persistantes du broker, hors configuration partagée et image Docker"><dt>Disque</dt><dd id="mosquitto-disk">—</dd></div></dl></div>
+      <section id="service-mosquitto" class="activity service-panel service-card" aria-labelledby="mosquitto-title" hidden>
+        <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div><dl id="mosquitto-resources" class="service-resources" aria-label="Ressources utilisées par Mosquitto" hidden><div title="100 % = un cœur logique"><dt>CPU</dt><dd><span id="mosquitto-cpu">—</span><progress id="mosquitto-cpu-meter" max="100" value="0" aria-label="Utilisation CPU de Mosquitto" hidden></progress></dd></div><div title="Mémoire utilisée, cache récupérable déduit"><dt>RAM</dt><dd><span id="mosquitto-memory">—</span><progress id="mosquitto-memory-meter" max="100" value="0" aria-label="Utilisation RAM de Mosquitto" hidden></progress></dd></div><div title="Données persistantes du broker, hors configuration partagée et image Docker"><dt>Disque</dt><dd id="mosquitto-disk">—</dd></div></dl></div>
         <div class="service-reference"><span class="hint">Image</span><p id="mosquitto-reference" class="image-reference">eclipse-mosquitto:2.0</p></div>
-        <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
         <div class="service-bottom"><div class="instance-actions service-actions service-lifecycle">
-          <button id="mosquitto-install" disabled>Installer Mosquitto</button>
           <button id="mosquitto-start" hidden disabled>Démarrer</button>
           <button id="mosquitto-stop" class="secondary" hidden disabled>Arrêter</button>
           <button id="mosquitto-restart" class="secondary" hidden disabled>Redémarrer</button>
@@ -220,8 +218,18 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.14.1</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.14.2</span><span id="updated">Actualisation automatique</span></footer>
   </main>
+  <dialog id="service-dialog" aria-labelledby="service-dialog-title">
+    <h2 id="service-dialog-title">Ajouter un service</h2>
+    <label for="service-type">Service</label>
+    <select id="service-type"><option value="mosquitto">Mosquitto</option></select>
+    <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
+    <label for="service-version">Version de l’image</label>
+    <input id="service-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Version par défaut, tag ou sha256:…">
+    <div id="service-error" class="notice error" role="alert" hidden></div>
+    <div class="update-actions"><button id="service-close" type="button" class="secondary">Annuler</button><button id="mosquitto-install" type="button" disabled>Installer</button></div>
+  </dialog>
   <dialog id="password-dialog" aria-labelledby="password-dialog-title">
     <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>
     <p id="password-message" class="hint" role="status"></p>

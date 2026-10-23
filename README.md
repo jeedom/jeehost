@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.14.1`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.14.2`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -117,7 +117,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.14.1 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.14.2 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
@@ -172,6 +172,10 @@ avec une carte par conteneur, son état, son image, CPU/RAM et ses journaux.
 Les projets Compose comportant plusieurs conteneurs sont regroupés avec des
 actions individuelles et collectives. Un Compose à un conteneur garde une seule
 carte identifiée par son projet. Jeedom et Mosquitto conservent leur gestion dédiée.
+
+Les services non installés n’apparaissent pas dans la liste. **Ajouter un service**
+ouvre le sélecteur d’installation (Mosquitto actuellement). CPU et RAM disposent
+de jauges ; le disque affiche le volume des données persistantes lorsqu’il est mesuré.
 
 Les actions permettent de démarrer, arrêter, redémarrer, supprimer, recréer et
 mettre à jour les images. Supprimer conserve les volumes ; les conteneurs retirés

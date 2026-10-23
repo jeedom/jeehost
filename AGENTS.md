@@ -132,6 +132,14 @@ la source correspondante. Les conteneurs externes sont proposés dans le sélect
 et utilisent leur route de journaux existante, toujours liée à leur ID Docker.
 Ne pas réintroduire de lecteurs ou de polling propres aux cartes Services.
 
+Un service non installé n’a pas de carte : « Ajouter un service » ouvre le
+sélecteur et le formulaire d’installation. Une observation temporairement occupée
+ne doit pas faire disparaître une carte connue. Les jauges CPU sont rapportées
+au nombre de cœurs, la RAM à la limite Docker ; le disque reste une taille.
+Les sauvegardes attendent la fin des opérations et réessaient automatiquement
+après un conflit de verrou HTTP 409. Annuler les lectures devenues obsolètes
+pour qu’une réponse tardive ne remplace pas l’état courant.
+
 L’onglet Logs remplace un extrait borné toutes les deux secondes ; il ne conserve
 aucun historique en mémoire et ne lance pas de flux serveur persistant. Remonter
 fige le contenu et arrête les requêtes ; revenir en bas ou au direct les reprend.
