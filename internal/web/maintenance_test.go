@@ -67,6 +67,16 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 			t.Fatal(w.Code)
 		}
 	}
+	for _, path := range []string{"image/revert", "services/mosquitto/revert"} {
+		for _, body := range []string{`{}`, `{"confirm":true}`, `{"image":"sha256:previous"}`, `{"confirm":true,"image":"sha256:previous","version":"latest"}`, `{"confirm":true,"image":"sha256:previous","force":true}`} {
+			if w = call("POST", path, body, session["csrf_token"]); w.Code != 400 {
+				t.Fatal(path, body, w.Code, w.Body)
+			}
+		}
+		if w = call("POST", path, `{"confirm":true,"image":"sha256:previous"}`, ""); w.Code != 403 {
+			t.Fatal(path, w.Code)
+		}
+	}
 	if w = call("POST", "host/update", `{"confirm":true,"force":true}`, session["csrf_token"]); w.Code != 400 {
 		t.Fatal(w.Code)
 	}

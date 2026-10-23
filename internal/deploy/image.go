@@ -121,6 +121,7 @@ func (m *Manager) RecreateAPIWork(rotate bool) tasks.Work {
 type replacementOptions struct {
 	force, local, rotate, boot bool
 	version                    string
+	revert                     string
 }
 
 func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
@@ -140,6 +141,17 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		reference, err := ImageReference(s.Settings.Image, options.version)
 		if err != nil {
 			return err
+		}
+		var previous PreviousImage
+		if options.revert != "" {
+			previous, err = findPreviousImage(s.ImageHistory, options.revert)
+			if err != nil {
+				return err
+			}
+			reference = previous.Reference
+			if s.ImageChange != nil && s.ImageChange.Target != previous.PinnedImage {
+				return errors.New("remplacement en attente : reprenez la cible enregistrée")
+			}
 		}
 		if s.ImageChange != nil && options.version != "" {
 			chosen := s.ImageChange.Reference
@@ -176,7 +188,16 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				return err
 			}
 			target, imageID := s.PinnedImage, s.ImageID
-			if !options.local {
+			if options.revert != "" {
+				image, err := m.preparePreviousImage(ctx, e, previous, p)
+				if err != nil {
+					return err
+				}
+				if len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+					return errors.New("image précédente sans contrôle de santé")
+				}
+				target, imageID = previous.PinnedImage, previous.ImageID
+			} else if !options.local {
 				remote, err := e.ResolvePlatform(ctx, reference, m.Arch)
 				if err != nil {
 					return err
@@ -396,6 +417,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		candidate.Mode, candidate.PreviousMode = change.Mode, change.PreviousMode
 		candidate.ImageChange = nil
+		candidate.ImageHistory = rememberImage(s.ImageHistory, PreviousImage{Reference: s.Settings.Image, PinnedImage: s.PinnedImage, ImageID: s.ImageID}, candidate.PinnedImage)
 		candidate.Recovery = Recovery{GraceUntil: m.Now().Add(time.Duration(s.Settings.HealthTimeout) * time.Second), LastResult: "Image remplacée ; données et état souhaité conservés"}
 		if change.APIBootRotation {
 			candidate.Recovery = s.Recovery

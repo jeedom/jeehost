@@ -35,6 +35,7 @@ type MosquittoChange struct {
 }
 
 type MosquittoState struct {
+	ImageHistory  []PreviousImage  `json:"image_history,omitempty"`
 	Reference     string           `json:"reference,omitempty"`
 	DataReady     bool             `json:"data_ready"`
 	Replacement   *MosquittoChange `json:"replacement,omitempty"`
@@ -48,6 +49,7 @@ type MosquittoState struct {
 }
 
 type ServiceStatus struct {
+	ImageHistory   []PreviousImage   `json:"image_history,omitempty"`
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
 	Status         string            `json:"status"`
@@ -75,6 +77,9 @@ func (m *Manager) loadMosquitto() (MosquittoState, error) {
 	}
 	if ref, err := ImageReference(MosquittoImage, s.Reference); err != nil || ref != s.Reference {
 		return s, errors.New("référence Mosquitto invalide")
+	}
+	if err := validateImageHistory(MosquittoImage, s.ImageHistory); err != nil {
+		return s, err
 	}
 	if change := s.Replacement; change != nil {
 		if change.Reference == "" {
@@ -259,6 +264,7 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 		return r
 	}
 	r.Installed, r.PinnedImage, r.Image = true, s.PinnedImage, s.Reference
+	r.ImageHistory = s.ImageHistory
 	if s.Replacement != nil {
 		r.PendingImage = s.Replacement.Reference
 	}
@@ -310,6 +316,19 @@ func (m *Manager) MosquittoWork(action string) tasks.Work {
 }
 
 func (m *Manager) MosquittoVersionWork(action, version string) tasks.Work {
+	return m.mosquittoVersionWork(action, version, "")
+}
+
+func (m *Manager) MosquittoRevertWork(target string) tasks.Work {
+	return func(ctx context.Context, p *tasks.Progress) error {
+		if target == "" {
+			return errors.New("image précédente requise")
+		}
+		return m.mosquittoVersionWork("update", "", target)(ctx, p)
+	}
+}
+
+func (m *Manager) mosquittoVersionWork(action, version, revert string) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
 		if err := ValidateServiceAction(action); err != nil {
 			return err
@@ -339,6 +358,17 @@ func (m *Manager) MosquittoVersionWork(action, version string) tasks.Work {
 		reference, err := ImageReference(currentReference, version)
 		if err != nil {
 			return err
+		}
+		var previous PreviousImage
+		if revert != "" {
+			previous, err = findPreviousImage(s.ImageHistory, revert)
+			if err != nil {
+				return err
+			}
+			reference = previous.Reference
+			if s.Replacement != nil && s.Replacement.PinnedImage != previous.PinnedImage {
+				return errors.New("remplacement Mosquitto en attente : reprenez la cible enregistrée")
+			}
 		}
 		if s.Replacement != nil && version != "" && reference != s.Replacement.Reference {
 			return errors.New("remplacement Mosquitto en attente : reprenez la cible enregistrée")
@@ -400,7 +430,15 @@ func (m *Manager) MosquittoVersionWork(action, version string) tasks.Work {
 		}
 		// Pull and persist the target before stopping the existing broker. An
 		// interrupted replacement retains its chosen image and existing data.
-		if (fresh || action == "update") && s.Replacement == nil {
+		if revert != "" && s.Replacement == nil {
+			if _, err = m.preparePreviousImage(ctx, e, previous, p); err != nil {
+				return err
+			}
+			s.Replacement = &MosquittoChange{Reference: previous.Reference, PinnedImage: previous.PinnedImage, ImageID: previous.ImageID}
+			if err = atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
+				return err
+			}
+		} else if (fresh || action == "update") && s.Replacement == nil {
 			if err = p.Step("Téléchargement de l’image Mosquitto pour linux/" + m.Arch); err != nil {
 				return err
 			}
@@ -444,6 +482,7 @@ func (m *Manager) MosquittoVersionWork(action, version string) tasks.Work {
 				}
 				lookup = docker.ErrNotFound
 			}
+			s.ImageHistory = rememberImage(s.ImageHistory, PreviousImage{Reference: s.Reference, PinnedImage: s.PinnedImage, ImageID: s.ImageID}, s.Replacement.PinnedImage)
 			s.Reference, s.PinnedImage, s.ImageID, s.ContainerID = s.Replacement.Reference, s.Replacement.PinnedImage, s.Replacement.ImageID, ""
 			s.Replacement = nil
 		}

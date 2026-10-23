@@ -68,7 +68,7 @@ function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } cat
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
-Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
+Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','mosquitto-revert':'Retour à une image Mosquitto précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const date = value => new Date(value).toLocaleString('fr-FR');
 function pill(id, text, level = '') { setText(el(id), text); el(id).className = 'pill ' + level; }
 async function request(path, options) {
@@ -87,7 +87,7 @@ async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
   for (const id of ['password-open','storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
-  for (const button of document.querySelectorAll('.service-actions button')) button.disabled = true;
+  for (const button of document.querySelectorAll('.service-actions button, .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
   try { await post(path, body); }
@@ -283,6 +283,7 @@ async function refresh() {
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     for (const id of ['storage-refresh','storage-clean','image-version','image-select','mosquitto-version','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const button of document.querySelectorAll('.image-history button')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -338,6 +339,31 @@ el('update-install').addEventListener('click', async () => {
   finally { postingUpdate = false; await refresh(); }
 });
 
+function renderImageHistory(id, history, disabled) {
+  const rows = (history || []).map(image => {
+    const row = document.createElement('li');
+    const identity = document.createElement('div');
+    const reference = document.createElement('strong'); reference.textContent = image.reference.includes('@') ? 'Image par digest' : image.reference.slice(image.reference.lastIndexOf('/') + 1);
+    const digest = document.createElement('span'); digest.className = 'image-reference hint'; digest.textContent = image.pinned_image;
+    identity.append(reference, digest);
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary';
+    button.textContent = 'Revenir à cette image'; button.dataset.image = image.pinned_image; button.disabled = disabled;
+    button.setAttribute('aria-label', 'Revenir à ' + image.reference + ' · ' + image.pinned_image);
+    row.append(identity, button); return row;
+  });
+  if (!rows.length) { const row = document.createElement('li'); row.className = 'hint'; row.textContent = 'Aucune image précédente.'; rows.push(row); }
+  setChildren(el(id + '-history'), rows);
+  for (const button of el(id + '-history').querySelectorAll('button')) button.disabled = disabled;
+}
+for (const id of ['image','mosquitto']) el(id + '-history').addEventListener('click', async event => {
+  const button = event.target.closest('button[data-image]');
+  if (!button || button.disabled || actionPending()) return;
+  const target = button.dataset.image;
+  const name = id === 'image' ? 'Jeedom' : 'Mosquitto';
+  if (!window.confirm('Revenir à cette image ' + name + ' ?\n' + target + '\nLe service sera temporairement interrompu. Les données actuelles sont conservées, sans restauration.')) return;
+  await runAction(id === 'image' ? '/api/v1/image/revert' : '/api/v1/services/mosquitto/revert', {confirm:true,image:target}, id + '-error');
+});
+
 function renderMaintenance(s) {
   const state = s.installation?.state;
   const image = s.image_update;
@@ -357,6 +383,7 @@ function renderMaintenance(s) {
   el('image-check').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
   el('image-update').disabled = disabled || !ready || !!pendingHost || (!pendingImage && image?.status !== 'available');
   el('image-force').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
+  renderImageHistory('image', state?.image_history, disabled || !ready || !!pendingImage || !!pendingHost);
   setText(el('image-update'), pendingImage ? 'Reprendre le remplacement' : 'Mettre à jour l’image');
   el('host-check').disabled = disabled || !!pendingImage;
   el('host-update').disabled = disabled || !!pendingImage || (!pendingHost && host?.status !== 'available');
@@ -959,6 +986,7 @@ function renderServices(s) {
   const busy = s.observation || !s.installation?.enabled || operationBusy(s);
   const blocked = busy || ['busy','unavailable','conflict'].includes(status);
   const present = broker?.installed && !['missing','not-installed'].includes(status);
+  renderImageHistory('mosquitto', broker?.image_history, blocked || !present || !broker?.config_ready || !!broker?.pending_image);
   for (const action of ['install','start','stop','restart','update','recreate','remove']) {
     const button = el('mosquitto-'+action);
     button.hidden = action === 'install' ? present : !present;

@@ -12,7 +12,7 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 		return
 	}
 	action := r.PathValue("action")
-	if action != "check" && action != "update" {
+	if action != "check" && action != "update" && !(scope == "image" && action == "revert") {
 		fail(w, 400, "action de maintenance inconnue")
 		return
 	}
@@ -20,8 +20,13 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 		Confirm bool   `json:"confirm"`
 		Force   bool   `json:"force"`
 		Version string `json:"version"`
+		Image   string `json:"image"`
 	}
 	if !readBody(w, r, &body) {
+		return
+	}
+	if (action == "revert" && body.Image == "") || (action != "revert" && body.Image != "") {
+		fail(w, 400, "image de l’historique requise uniquement pour un retour arrière")
 		return
 	}
 	if body.Version != "" && (scope != "image" || action != "update" || body.Force) {
@@ -32,7 +37,7 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 		fail(w, 400, "recréation forcée réservée à la mise à jour d'image")
 		return
 	}
-	if action == "update" && !body.Confirm {
+	if (action == "update" || action == "revert") && !body.Confirm {
 		fail(w, 400, "confirmation de la sauvegarde et de l'interruption possible requise")
 		return
 	}
@@ -44,6 +49,9 @@ func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) 
 			if body.Version != "" {
 				work = a.options.Installation.ImageVersionWork(body.Version)
 			}
+		}
+		if action == "revert" {
+			work = a.options.Installation.ImageRevertWork(body.Image)
 		}
 	} else {
 		work = a.options.Installation.HostWork(action == "update")

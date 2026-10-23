@@ -54,6 +54,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/boot_linux.go` | Détection d’un nouveau démarrage Linux et reprise distincte d’une récupération après panne. |
 | `internal/deploy/version.go` | Sélection d’un tag ou digest dans le dépôt configuré ; première installation et remplacement. |
 | `internal/deploy/storage.go` | Mesure Docker images/volumes, estimation minimale hors couches partagées, gain mesuré après nettoyage, protection des images actives et plans persistés, aperçu révisé et nettoyage confirmé sans volumes. |
+| `internal/deploy/image_history.go` | Deux images précédentes par conteneur, validation, retour par digest exact et protection contre le nettoyage ; historique conservé dans les états Jeedom et services. |
 | `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
@@ -217,7 +218,7 @@ ou le frontend.
 - Garder les clés et identifiants hors des images Docker, états publics et journaux.
   La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
   confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
-- La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un état ou un plan de remplacement. Il ne supprime jamais de volume et ne force pas Docker.
+- La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Les deux images précédentes sont conservées par digest et protégées du nettoyage ; une recréation sans changement d’image ne remplit pas l’historique. Le retour remplace le conteneur et conserve les données actuelles. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un état ou un plan de remplacement. Il ne supprime jamais de volume et ne force pas Docker.
 - Un service ajouté au catalogue possède une image, des montages et des actions
   définis côté Jeego. L’API n’accepte pas de spécification Docker ou commande
   shell arbitraire fournie par le client.

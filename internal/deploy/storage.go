@@ -70,6 +70,9 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 	if err == nil {
 		repositories[imageRepository(s.Settings.Image)] = true
 		protect(s.ImageID, s.PinnedImage)
+		for _, image := range s.ImageHistory {
+			protect(image.ImageID, image.PinnedImage)
+		}
 		if s.ImageChange != nil {
 			protect(s.ImageChange.ImageID, s.ImageChange.Target)
 		}
@@ -81,6 +84,9 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 	if err == nil {
 		repositories[imageRepository(MosquittoImage)] = true
 		protect(broker.ImageID, broker.PinnedImage)
+		for _, image := range broker.ImageHistory {
+			protect(image.ImageID, image.PinnedImage)
+		}
 		if broker.Replacement != nil {
 			protect(broker.Replacement.ImageID, broker.Replacement.PinnedImage)
 		}
