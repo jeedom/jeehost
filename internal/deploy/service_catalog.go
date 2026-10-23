@@ -336,7 +336,10 @@ func (d ServiceManifest) validatePorts(values map[string]string) error {
 	return nil
 }
 func expandService(value string, values map[string]string) string {
-	return serviceVariable.ReplaceAllStringFunc(value, func(match string) string { return values[serviceVariable.FindStringSubmatch(match)[1]] })
+	if !strings.Contains(value, "{{") {
+		return value
+	}
+	return serviceVariable.ReplaceAllStringFunc(value, func(match string) string { return values[match[2:len(match)-2]] })
 }
 func serviceName(d ServiceManifest, c ServiceContainer) string {
 	if d.Integration == "mqtt2" {

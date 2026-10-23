@@ -62,6 +62,7 @@ type Manager struct {
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
+	stats := &docker.StatsHistory{}
 	binds := []string{"/dev:/dev:rw"}
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
@@ -74,6 +75,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 			}
 			c := docker.New("/var/run/docker.sock")
 			c.Auth = auth
+			c.StatsHistory = stats
 			return c, nil
 		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second, Now: func() time.Time { return time.Now().UTC() }, StartDocker: startDocker, BootID: currentBootID}
 }

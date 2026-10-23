@@ -105,13 +105,14 @@ type Info struct {
 type Client struct {
 	HTTP            *http.Client
 	Base, API, Auth string
+	StatsHistory    *StatsHistory
 }
 
 func New(socket string) *Client {
 	tr := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}}
-	return &Client{HTTP: &http.Client{Transport: tr}, Base: "http://docker"}
+	return &Client{HTTP: &http.Client{Transport: tr}, Base: "http://docker", StatsHistory: &StatsHistory{}}
 }
 func (c *Client) Close() { c.HTTP.CloseIdleConnections() }
 func (c *Client) do(ctx context.Context, method, path string, body any, acceptedStatuses ...int) (*http.Response, error) {

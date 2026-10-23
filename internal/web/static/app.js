@@ -18,6 +18,9 @@ function updateContent(node, render) {
 }
 function setText(node, value) {
   const text = value == null ? '' : String(value);
+  // Most fields are unchanged between polls. Skip selection work as well as DOM
+  // writes, and discard a deferred value when the latest value returns to this text.
+  if (node.textContent === text) { deferredContent.delete(node); return; }
   updateContent(node, () => { if (node.textContent !== text) node.textContent = text; });
 }
 function setChildren(node, children = []) {

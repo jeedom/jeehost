@@ -44,6 +44,27 @@ try {
   };
   await page.goto('http://127.0.0.1:' + server.address().port + '/#hote');
   await page.waitForFunction(() => document.getElementById('hostname').textContent === 'jeedom-luna');
+  const unchangedSelectionReads = await page.evaluate(() => {
+    const node = document.getElementById('hostname');
+    const current = node.textContent;
+    const getSelection = window.getSelection;
+    let reads = 0;
+    window.getSelection = function() { reads++; return getSelection.call(window); };
+    try { for (let i = 0; i < 1000; i++) setText(node, current); }
+    finally { window.getSelection = getSelection; }
+    return reads;
+  });
+  assert.equal(unchangedSelectionReads, 0, 'unchanged text avoids selection checks during polling');
+  await select('#hostname');
+  await page.evaluate(() => {
+    const node = document.getElementById('hostname');
+    const current = node.textContent;
+    setText(node, 'obsolete deferred value');
+    setText(node, current);
+    getSelection().removeAllRanges();
+  });
+  await page.waitForTimeout(100);
+  assert.equal(await page.textContent('#hostname'), 'jeedom-luna', 'returning to the current value cancels a deferred update');
   const original = await select('#hostname');
   const before = reads; cpu = 18;
   await page.waitForTimeout(5500);

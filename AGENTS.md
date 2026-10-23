@@ -79,6 +79,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
+| `internal/docker/stats_history.go` | Compteurs CPU partagés entre les clients éphémères du même moteur pour les lectures `one-shot` ; historique concurrent borné à 512 conteneurs, expiration après deux minutes. |
 | `internal/docker/logs.go` | Extraits Docker bornés en lignes, octets et durée ; décodage multiplexé et TTY. |
 | `internal/docker/exec.go` | Exécution à arguments séparés comme www-data ; sortie multiplexée bornée, contrôle stderr/code de sortie et erreurs sans contenu de commande. |
 | `internal/logs/logs.go` | Tampon de fin borné et format commun des extraits système/Docker : 300 lignes et 256 Kio. |
@@ -124,6 +125,19 @@ Les rendus périodiques utilisent `setText` et `setChildren` pour conserver les
 nœuds inchangés et différer les seuls contenus sélectionnés. Les mises à jour
 différées sont remplacées par la dernière valeur, puis appliquées à la
 désélection ; le polling et l’état des contrôles restent actifs.
+`setText` court-circuite aussi les contrôles de sélection pour un texte inchangé
+et annule alors une éventuelle ancienne valeur différée.
+
+L’observation applicative appelle `ObserveServiceCatalog` pour partager un seul
+chargement entre catalogue et états des services. Ne pas mémoriser les descriptions
+locales entre les relevés : elles restent relues, et les services installés gardent
+leur description persistée. Les actions revalident toujours leur état sous verrou.
+
+Les statistiques Docker utilisent `stream=false&one-shot=true` (API 1.41 minimum).
+`Manager.New` partage un `StatsHistory` entre ses clients Docker. La RAM est disponible
+au premier relevé ; le CPU requiert deux relevés successifs par ID. Les compteurs
+expirés, remis à zéro ou désordonnés ne doivent jamais donner un faux zéro. Aucune
+ancienne réponse CPU/RAM ne remplace une erreur de lecture courante.
 
 Les comptes Jeedom sont lus uniquement au clic sur « Réinitialiser un mot de
 passe », jamais dans `Observe`, au démarrage ou pendant le rafraîchissement web.

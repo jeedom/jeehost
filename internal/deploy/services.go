@@ -27,14 +27,10 @@ type ServiceDefinition struct {
 }
 
 var mosquittoActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure"}
-var genericServiceActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure", "revert"}
+var genericServiceActions = append(slices.Clone(mosquittoActions), "revert")
 
 func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) error {
-	actions := genericServiceActions
-	if d.Integration == "mqtt2" {
-		actions = append(slices.Clone(mosquittoActions), "revert")
-	}
-	if !slices.Contains(actions, action) {
+	if !slices.Contains(genericServiceActions, action) {
 		return errors.New("action de service inconnue")
 	}
 	if (r.Version != "" || len(r.Versions) > 0) && action != "install" && action != "update" {
@@ -130,7 +126,6 @@ func (m *Manager) Services() []ServiceDefinition {
 	for _, d := range definitions {
 		service := ServiceDefinition{ID: d.ID, Name: d.Name, Definition: &d, Actions: slices.Clone(genericServiceActions)}
 		if d.Integration == "mqtt2" {
-			service.Actions = append(slices.Clone(mosquittoActions), "revert")
 			service.SetupHint = "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration."
 			service.Status = func(ctx context.Context) ServiceStatus {
 				status := m.MosquittoStatus(ctx)
@@ -183,8 +178,16 @@ func (m *Manager) Services() []ServiceDefinition {
 	return result
 }
 func (m *Manager) ObserveServices(ctx context.Context) []ServiceStatus {
-	result := make([]ServiceStatus, 0)
-	for _, service := range m.Services() {
+	_, result := m.ObserveServiceCatalog(ctx)
+	return result
+}
+
+// ObserveServiceCatalog uses one catalogue for both definitions and observations.
+// Actions still reload current persisted state under the operation lock.
+func (m *Manager) ObserveServiceCatalog(ctx context.Context) ([]ServiceDefinition, []ServiceStatus) {
+	catalog := m.Services()
+	result := make([]ServiceStatus, 0, len(catalog))
+	for _, service := range catalog {
 		if service.Error != "" {
 			result = append(result, ServiceStatus{ID: service.ID, Name: "Catalogue de services", Status: "conflict", Error: service.Error})
 			continue
@@ -193,5 +196,5 @@ func (m *Manager) ObserveServices(ctx context.Context) []ServiceStatus {
 		status.ID = service.ID
 		result = append(result, status)
 	}
-	return result
+	return catalog, result
 }

@@ -68,13 +68,18 @@ func (s containerStats) resources() Resources {
 
 func (c *Client) Stats(ctx context.Context, id string) (Resources, error) {
 	var s containerStats
-	// stream=false waits for two sampling cycles so precpu_stats is meaningful.
-	// No permanent stream or per-browser request is created.
-	err := c.jsonTimeout(ctx, "GET", c.API+"/containers/"+url.PathEscape(id)+"/stats?stream=false", nil, &s, 2*time.Second)
+	// API >= 1.41 supports one-shot: avoid Docker's two-cycle wait for every
+	// container. CPU is calculated from successive observations instead.
+	err := c.jsonTimeout(ctx, "GET", c.API+"/containers/"+url.PathEscape(id)+"/stats?stream=false&one-shot=true", nil, &s, 2*time.Second)
 	if err != nil {
 		return Resources{}, err
 	}
-	r := s.resources()
+	var r Resources
+	if c.StatsHistory != nil {
+		r = c.StatsHistory.resources(id, s, time.Now())
+	} else {
+		r = s.resources()
+	}
 	if r.CPUPercent == nil && r.MemoryBytes == nil {
 		return Resources{}, errors.New("mesures CPU/RAM non fournies par Docker")
 	}

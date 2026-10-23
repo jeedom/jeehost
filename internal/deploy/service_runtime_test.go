@@ -343,6 +343,58 @@ func TestServiceCatalogValidationAndPersistence(t *testing.T) {
 		t.Fatal("invalid state accepted")
 	}
 }
+
+func TestObservedCatalogReloadsLocalDefinitionsAndKeepsInstalledDefinition(t *testing.T) {
+	m, _, d := catalogFixture(t)
+	if err := os.MkdirAll(m.ServiceCatalogPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(m.ServiceCatalogPath, "stack.json")
+	check := func(want string) {
+		t.Helper()
+		catalog, statuses := m.ObserveServiceCatalog(context.Background())
+		if len(catalog) != len(statuses) {
+			t.Fatal("catalogue and observations disagree", catalog, statuses)
+		}
+		found := false
+		for i, service := range catalog {
+			if service.ID != statuses[i].ID {
+				t.Fatal("status does not match its definition", service.ID, statuses[i].ID)
+			}
+			if service.ID == d.ID {
+				found = true
+				if service.Name != want || statuses[i].Name != want {
+					t.Fatal("definition and status are stale or inconsistent", service.Name, statuses[i].Name, want)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("local service missing")
+		}
+	}
+	if err := atomicfile.WriteJSON(path, d); err != nil {
+		t.Fatal(err)
+	}
+	check(d.Name)
+	d.Name = "New local name"
+	if err := atomicfile.WriteJSON(path, d); err != nil {
+		t.Fatal(err)
+	}
+	check(d.Name)
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	changed := d
+	changed.Name = "Do not apply to installed service"
+	if err := atomicfile.WriteJSON(path, changed); err != nil {
+		t.Fatal(err)
+	}
+	check(d.Name)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check(d.Name)
+}
 func TestServiceRequestRejectsUnknownAndInvalidConfiguration(t *testing.T) {
 	_, _, d := catalogFixture(t)
 	for _, r := range []ServiceRequest{{Parameters: map[string]string{"unknown": "1"}}, {Parameters: map[string]string{"port": "0"}}, {Parameters: map[string]string{"port": "65536"}}, {Parameters: map[string]string{"port": "8080; touch /tmp/pwn"}}, {Versions: map[string]string{"unknown": "latest"}}, {Version: "latest"}, {Versions: map[string]string{"app": "evil.io/image:latest"}}, {Image: "x"}, {Container: "app"}} {
