@@ -29,6 +29,7 @@ type Report struct {
 	StartedAt        time.Time            `json:"container_started_at"`
 	Error            string               `json:"error,omitempty"`
 	CheckedAt        time.Time            `json:"checked_at"`
+	Disk             *DiskResources       `json:"disk,omitempty"`
 	Resources        *docker.Resources    `json:"resources,omitempty"`
 	ResourcesError   string               `json:"resources_error,omitempty"`
 }
@@ -53,9 +54,11 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		return r
 	}
 	r.State = &state
+	r.Disk = m.volumeResources(state.ID, map[string]string{HTMLVolume: "html", SQLVolume: "mysql"})
 	coreContext := ctx
 	defer func() {
 		if r.ContainerStatus == "conflict" || r.ContainerStatus == "unavailable" {
+			r.Disk = nil
 			r.CoreVersionError = "Version du Core indisponible"
 			return
 		}

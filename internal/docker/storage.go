@@ -16,6 +16,7 @@ type DiskImage struct {
 
 type DiskVolume struct {
 	Name      string
+	Labels    map[string]string
 	UsageData *struct{ Size int64 }
 }
 

@@ -36,9 +36,10 @@
       <p id="core-version-row" class="core-version" hidden>Version <strong id="core-version">Indisponible</strong></p>
       <p id="install-message" class="muted install-message" aria-live="polite">Lecture de l’installation…</p>
       <p id="install-hint" class="hint install-detail">Installation de Jeedom avec ses données persistantes.</p>
-      <div id="instance-resources" class="resource-grid" aria-label="Ressources utilisées par Jeedom" hidden>
+      <div id="instance-resources" class="resource-grid instance-resources" aria-label="Ressources utilisées par Jeedom" hidden>
         <div class="resource-card"><div class="resource-label"><span>Processeur</span><span class="resource-unit">100 % = 1 cœur</span></div><p id="instance-cpu" class="resource-value">—</p><p id="cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="memory-percent" class="resource-unit"></span></div><p id="instance-memory" class="resource-value">—</p><p id="memory-detail" class="muted">Mesure en cours…</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Disque</span><span class="resource-unit">Données persistantes</span></div><p id="instance-disk" class="resource-value">—</p><p id="disk-detail" class="muted">HTML et base MySQL</p></div>
       </div>
       <p id="resources-error" class="hint resources-note" role="status" hidden></p>
       <div id="instance-controls" hidden>
@@ -144,7 +145,7 @@
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
       <section class="activity service-panel" aria-labelledby="mosquitto-title">
         <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div></div>
-        <div class="service-reference"><span class="hint">Image suivie</span><p id="mosquitto-reference" class="image-reference">eclipse-mosquitto:2.0</p></div>
+        <div class="service-reference"><div class="service-reference-head"><span class="hint">Image suivie</span><dl id="mosquitto-resources" class="service-resources" aria-label="Ressources utilisées par Mosquitto" hidden><div title="100 % = un cœur logique"><dt>CPU</dt><dd id="mosquitto-cpu">—</dd></div><div title="Mémoire utilisée, cache récupérable déduit"><dt>RAM</dt><dd id="mosquitto-memory">—</dd></div><div title="Données persistantes du broker, hors configuration partagée et image Docker"><dt>Disque</dt><dd id="mosquitto-disk">—</dd></div></dl></div><p id="mosquitto-reference" class="image-reference">eclipse-mosquitto:2.0</p></div>
         <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
         <div class="instance-actions service-actions service-lifecycle">
           <button id="mosquitto-install" disabled>Installer Mosquitto</button>

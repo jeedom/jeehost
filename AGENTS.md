@@ -59,6 +59,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
+| `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute ; cache borné à deux minutes, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue des services connus : identifiant, actions autorisées, observation, tâches et journaux. Point d’extension pour un nouveau type de service. |
 | `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
 | `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
@@ -252,7 +253,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
-| `services-ui.mjs` | Cycle de vie Mosquitto et journaux. |
+| `services-ui.mjs` | Cycle de vie Mosquitto, métriques compactes CPU/RAM/disque et journaux. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 | `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique et mobile. |
@@ -313,3 +314,4 @@ mode de livraison demandés par l’utilisateur.
 
 `dist/` et le binaire local `jeego` sont des sorties de compilation ignorées par
 Git. Ne pas les ajouter au dépôt.
+

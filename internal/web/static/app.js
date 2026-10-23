@@ -165,6 +165,10 @@ function renderResources(i, ready) {
   el('instance-resources').hidden = !ready;
   setText(el('instance-cpu'), cpu ? number(r.cpu_percent) + ' %' : '—');
   setText(el('instance-memory'), memory ? memorySize(r.memory_bytes) : '—');
+  const disk = diskAvailable(i.disk);
+  setText(el('instance-disk'), disk ? memorySize(i.disk.bytes) : '—');
+  setText(el('disk-detail'), disk ? 'HTML et base MySQL' : 'Mesure indisponible');
+  el('instance-disk').title = disk ? 'Mesuré le ' + date(i.disk.sampled_at) + ' · Hors images et journaux Docker' : '';
   const unavailable = ['exited','created'].includes(i.container_status) ? 'Jeedom est arrêté' : 'Mesure indisponible';
   setText(el('cpu-detail'), cpu ? '' : unavailable); el('cpu-detail').hidden = cpu;
   const hasLimit = memory && r.memory_limit_bytes > 0;
@@ -924,10 +928,28 @@ function renderConnections(report) {
 
 Object.assign(kinds, {'api-enable':'Activation de l’API Jeego', 'api-rotate':'Rotation de la clé API Jeego', 'api-boot-rotate':'Renouvellement de la clé API au démarrage de la box'});
 for (const [action, label] of Object.entries({install:'Installation de Mosquitto',start:'Démarrage de Mosquitto',stop:'Arrêt de Mosquitto',restart:'Application de la configuration Mosquitto',recreate:'Recréation de Mosquitto',update:'Mise à jour de Mosquitto',remove:'Retrait du conteneur Mosquitto'})) kinds['mosquitto-'+action] = label;
+function diskAvailable(disk) {
+  return typeof disk?.bytes === 'number' && Number.isFinite(disk.bytes) && disk.bytes >= 0;
+}
+function renderServiceResources(id, service) {
+  const running = service?.status === 'running';
+  const resources = service?.resources;
+  el(id + '-resources').hidden = !service?.installed;
+  const cpu = running && typeof resources?.cpu_percent === 'number' && Number.isFinite(resources.cpu_percent);
+  const memory = running && typeof resources?.memory_bytes === 'number' && Number.isFinite(resources.memory_bytes);
+  setText(el(id + '-cpu'), cpu ? number(resources.cpu_percent) + ' %' : '—');
+  setText(el(id + '-memory'), memory ? memorySize(resources.memory_bytes) : '—');
+  setText(el(id + '-disk'), diskAvailable(service?.disk) ? memorySize(service.disk.bytes) : '—');
+  const unavailable = running ? service?.resources_error || 'Mesure indisponible' : 'Service arrêté ou indisponible';
+  el(id + '-cpu').title = cpu ? '' : unavailable;
+  el(id + '-memory').title = memory ? '' : unavailable;
+  el(id + '-disk').title = diskAvailable(service?.disk) ? 'Mesuré le ' + date(service.disk.sampled_at) : 'Mesure indisponible';
+}
 function renderServices(s) {
   const broker = (s.services || []).find(item => item.name === 'Mosquitto');
   const status = broker?.status || 'unavailable';
-  const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',missing:'Conteneur absent',busy:'Opération en cours',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage en cours'};
+  renderServiceResources('mosquitto', broker);
+  const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',paused:'En pause',missing:'Conteneur absent',busy:'Opération en cours',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage en cours'};
   pill('mosquitto-state', names[status] || status, status === 'running' ? '' : 'warn');
   setText(el('mosquitto-image'), broker?.pinned_image || broker?.image || 'eclipse-mosquitto:2.0');
   setText(el('mosquitto-reference'), broker?.pending_image || broker?.image || 'docker.io/library/eclipse-mosquitto:2.0');

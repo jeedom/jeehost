@@ -111,6 +111,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 	installation := deploy.New(m, installationReason)
 	installation.APIURL = loaded.Config.APIURL()
+	go installation.RunDiskSampling(serviceCtx)
 	if loaded.Observation {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}

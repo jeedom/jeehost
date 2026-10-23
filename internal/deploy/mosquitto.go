@@ -48,15 +48,18 @@ type MosquittoState struct {
 }
 
 type ServiceStatus struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Status       string `json:"status"`
-	Image        string `json:"image"`
-	PinnedImage  string `json:"pinned_image,omitempty"`
-	PendingImage string `json:"pending_image,omitempty"`
-	Installed    bool   `json:"installed"`
-	ConfigReady  bool   `json:"config_ready"`
-	Error        string `json:"error,omitempty"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Status         string            `json:"status"`
+	Image          string            `json:"image"`
+	PinnedImage    string            `json:"pinned_image,omitempty"`
+	PendingImage   string            `json:"pending_image,omitempty"`
+	Installed      bool              `json:"installed"`
+	ConfigReady    bool              `json:"config_ready"`
+	Error          string            `json:"error,omitempty"`
+	Resources      *docker.Resources `json:"resources,omitempty"`
+	ResourcesError string            `json:"resources_error,omitempty"`
+	Disk           *DiskResources    `json:"disk,omitempty"`
 }
 
 func (m *Manager) mosquittoPath() string {
@@ -259,21 +262,38 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 	if s.Replacement != nil {
 		r.PendingImage = s.Replacement.Reference
 	}
+	r.Disk = m.volumeResources(s.ID, map[string]string{MosquittoVolume: "mosquitto-data"})
 	if errors.Is(containerErr, docker.ErrNotFound) {
 		r.Status = "missing"
 		return r
 	}
 	if containerErr != nil {
+		r.Disk = nil
 		r.Status, r.Error = "unavailable", containerErr.Error()
 		return r
 	}
 	if err = validateMosquitto(c, s); err != nil {
+		r.Disk = nil
 		r.Status, r.Error = "conflict", err.Error()
 		return r
 	}
 	r.Status = c.State.Status
 	if c.State.Running {
 		r.Status = "running"
+	}
+	if c.State.Paused {
+		r.Status = "paused"
+	}
+	if c.State.Restarting {
+		r.Status = "restarting"
+	}
+	if c.State.Running && !c.State.Paused && !c.State.Restarting {
+		resources, err := e.Stats(ctx, c.ID)
+		if err != nil {
+			r.ResourcesError = "Mesures CPU/RAM temporairement indisponibles"
+		} else {
+			r.Resources = &resources
+		}
 	}
 	return r
 }

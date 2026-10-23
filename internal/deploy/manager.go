@@ -55,6 +55,7 @@ type Manager struct {
 	BootID                                func() (string, error)
 	PrepareServiceData                    func(string) error
 	APIURL                                string
+	disk                                  *diskSampler
 }
 
 func New(m *tasks.Manager, reason string) *Manager {
@@ -62,7 +63,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
 	}
-	return &Manager{Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+	return &Manager{disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
 		Engine: func() (Engine, error) {
 			auth, e := RegistryAuth(RegistryAuthPath)
 			if e != nil {
