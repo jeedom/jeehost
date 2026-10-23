@@ -8,7 +8,8 @@ let metrics={cpu_percent:2.5,memory_bytes:12*1024**2}, disk={bytes:3*1024**2,sam
 let jeedomDisk={bytes:2*1024**3,sampled_at:new Date().toISOString()};
 const actions=[], errors=[];
 let external={containers:[],projects:[]};
-const externalCalls=[];
+const externalCalls=[],logReads=[];
+let logDelay=0;
 const server=createServer(async(req,res)=>{
  const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({csrf_token:'test'});return;}
@@ -17,7 +18,13 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/status'){
   json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{disk:jeedomDisk,enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:external,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk}]});return;
  }
- if(req.url.startsWith('/api/v1/docker-services/')&&req.url.endsWith('/logs')){json({logs:'Container <script>unsafe</script>\n'});return;}
+ if(req.url.startsWith('/api/v1/docker-services/')&&req.url.endsWith('/logs')){
+  const id=req.url.split('/')[4];logReads.push(id);const wait=logDelay;
+  await new Promise(r=>setTimeout(r,wait));
+  if(!external.containers.some(c=>c.id===id)){json({error:'Conteneur absent'},409);return;}
+  json({logs:id+' Container <script>unsafe</script>\n'});return;
+ }
+ if(req.url.startsWith('/api/v1/logs?source=')){const source=new URL(req.url,'http://localhost').searchParams.get('source');logReads.push(source);json({logs:source==='mosquitto'?'Broker actif <script>test</script>\n':'Journal '+source});return;}
  if(req.method==='POST'&&req.url.startsWith('/api/v1/docker-services/')){
   assert.equal(req.headers['x-jeego-csrf'],'test');
   let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);
@@ -65,9 +72,17 @@ try{
  jeedomDisk=null;
  await page.waitForFunction(()=>document.getElementById('instance-disk').textContent==='—');
  await page.click('#tab-services');
- await page.click('#mosquitto-logs-refresh');await page.waitForFunction(()=>!document.getElementById('mosquitto-logs').hidden);
- assert.match(await page.textContent('#mosquitto-logs'),/<script>test<\/script>/);
- assert.equal(await page.locator('#mosquitto-logs script').count(),0);
+ assert.equal(logReads.length,0,'opening Services does not load logs');
+ assert.equal(await page.locator('.service-panel #mosquitto-logs-refresh').count(),1);
+ assert.equal(await page.locator('#mosquitto-logs').count(),0,'no separate log panel');
+ assert.ok(withMetrics.height<200,'collapsed service card is compact');
+ await page.click('#mosquitto-logs-refresh');
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
+ assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
+ assert.equal(await page.inputValue('#logs-source'),'mosquitto');
+ assert.match(await page.textContent('#logs-output'),/<script>test<\/script>/);
+ assert.equal(await page.locator('#logs-output script').count(),0);
+ await page.click('#tab-services');
  await page.screenshot({path:'/tmp/jeego-ui/services-desktop.png',fullPage:true});
  for(const width of [320,375,640]){
   await page.setViewportSize({width,height:900});
@@ -112,12 +127,41 @@ try{
  assert.equal(await single.locator('[data-action="recreate"]').isDisabled(),true);
  await single.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>document.querySelector('[data-container="'+'b'.repeat(64)+'"] .pill').textContent==='Actif');
- await solo.locator('[data-logs]').click();await solo.locator('pre').waitFor({state:'visible'});assert.match(await solo.locator('pre').textContent(),/<script>unsafe<\/script>/);
- assert.equal(await solo.locator('pre script').count(),0);
+ assert.equal(await page.locator('#logs-containers option').count(),4);
+ assert.equal(await page.locator('.compose-project>.service-bottom details[open]').count(),0,'advanced project actions are collapsed');
+ const advanced=page.locator('.compose-project>.service-bottom details');
+ await advanced.locator('summary').click();
+ assert.equal(await advanced.locator('[data-action="remove"]').isVisible(),true);
+ await advanced.locator('summary').click();
+ for(const [id,card] of [['a',solo],['b',single],['c',page.locator('[data-container="'+'c'.repeat(64)+'"]')]]){
+  await card.locator('[data-logs]').click();
+  await page.waitForFunction(id=>document.getElementById('logs-output').textContent.startsWith(id.repeat(64)),id);
+  assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
+  assert.equal(await page.inputValue('#logs-source'),'container:'+id.repeat(64));
+  assert.match(await page.textContent('#logs-output'),/<script>unsafe<\/script>/);
+  assert.equal(await page.locator('#logs-output script').count(),0);
+  const count=logReads.length;
+  await page.waitForFunction(()=>!document.getElementById('logs-refresh').disabled);
+  if(id==='a'){
+   await page.waitForTimeout(2400);assert.ok(logReads.length>count,'external journal follows live');
+   await page.uncheck('#logs-live');
+  }
+  await page.click('#tab-services');
+  const paused=logReads.length;await page.waitForTimeout(2200);assert.equal(logReads.length,paused,'leaving Logs stops reads');
+ }
+ // A pending external response cannot overwrite the next service journal.
+ logDelay=1200;
+ const pending=page.waitForRequest(r=>r.url().endsWith('/'+ 'a'.repeat(64)+'/logs'));
+ await solo.locator('[data-logs]').click();await pending;
+ await page.selectOption('#logs-source','mosquitto');
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
+ await page.waitForTimeout(1400);assert.match(await page.textContent('#logs-output'),/^Broker actif/);
+ logDelay=0;
+ await page.click('#tab-services');
  await solo.locator('summary').click();await solo.locator('[data-action="recreate"]').click();
  await page.waitForFunction(()=>!document.querySelector('[data-container="'+'a'.repeat(64)+'"] [data-action="recreate"]').disabled);
  assert.equal(await solo.locator('details').getAttribute('open'),'','polling retains maintenance state');
- await page.locator('.compose-project>.service-actions [data-action="stop"]').click();
+ await page.locator('.compose-project>.service-bottom [data-action="stop"]').click();
  await page.waitForFunction(()=>[...document.querySelectorAll('.compose-project .external-container .pill')].every(n=>n.textContent==='Arrêté'));
  for(const width of [320,375,640,1280]){
   await page.setViewportSize({width,height:1050});
@@ -127,6 +171,17 @@ try{
  await page.setViewportSize({width:375,height:950});await page.screenshot({path:'/tmp/jeego-ui/docker-services-mobile.png',fullPage:true});
  await solo.locator('[data-action="remove"]').click();
  await page.waitForFunction(()=>document.querySelectorAll('.external-container').length===3);
+ // A source removed by another client remains selected and reports its absence.
+ await page.click('#tab-logs');await page.selectOption('#logs-source','container:'+'b'.repeat(64));
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('b'.repeat(64)));
+ external.containers=external.containers.filter(c=>c.id!=='b'.repeat(64));
+ await page.waitForFunction(()=>document.getElementById('logs-source').selectedOptions[0].textContent.endsWith(' · absent'));
+ assert.equal(await page.inputValue('#logs-source'),'container:'+'b'.repeat(64));
+ await page.waitForFunction(()=>!document.getElementById('logs-error').hidden);
+ assert.match(await page.textContent('#logs-error'),/absent/);
+ await page.selectOption('#logs-source','mosquitto');
+ await page.waitForFunction(()=>!document.querySelector('#logs-containers option[value="container:'+ 'b'.repeat(64)+'"]'));
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
  assert.deepEqual(externalCalls.map(c=>c.action),['start','recreate','stop','remove']);
  assert.equal(externalCalls[2].target,projectID);
  assert.deepEqual(errors,[]);console.log('Services web: prepared configuration, broker lifecycle, confirmations, escaped logs, foreign resources and mobile layout passed.');

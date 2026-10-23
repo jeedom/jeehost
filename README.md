@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-**Version : `0.14.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.14.1`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -70,7 +70,9 @@ application immédiate et conservation après reboot. L’entrée locale dans
 `/etc/hosts` est mise à jour en conservant les autres adresses et alias.
 
 L’onglet **Logs** affiche le journal système, le noyau, Jeego, le moteur Docker
-et les conteneurs Jeedom/Mosquitto reconnus. Le suivi en direct actualise un
+et les conteneurs Jeedom/Mosquitto reconnus ainsi que les conteneurs détectés
+dans Services. Le bouton « Lire les journaux » de chaque service ouvre directement
+la bonne source dans cet onglet. Le suivi en direct actualise un
 extrait toutes les deux secondes (300 lignes et 256 Kio maximum). Remonter
 dans les journaux fige la lecture ; revenir en bas ou cliquer sur « Revenir au
 direct » la reprend. Le suivi peut aussi être mis en pause manuellement.
@@ -115,7 +117,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.14.0 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.14.1 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la

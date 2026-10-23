@@ -127,6 +127,11 @@ nouvelle action explicite. Le CLI gère le hash selon la version du Core ; ne pa
 écrire directement dans SQL. Son code de sortie peut être nul en cas d’erreur :
 une réinitialisation réussie n’émet rien sur stdout/stderr.
 
+Les boutons « Lire les journaux » des cartes Services ouvrent l’onglet Logs avec
+la source correspondante. Les conteneurs externes sont proposés dans le sélecteur
+et utilisent leur route de journaux existante, toujours liée à leur ID Docker.
+Ne pas réintroduire de lecteurs ou de polling propres aux cartes Services.
+
 L’onglet Logs remplace un extrait borné toutes les deux secondes ; il ne conserve
 aucun historique en mémoire et ne lance pas de flux serveur persistant. Remonter
 fige le contenu et arrête les requêtes ; revenir en bas ou au direct les reprend.

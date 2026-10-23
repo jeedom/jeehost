@@ -275,44 +275,57 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .backups-list a:hover { background:var(--soft); }
 @media (max-width:600px) { .backups-list li { align-items:flex-start; flex-direction:column; gap:12px; } }
 
-.service-setup { margin: 18px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.service-card { padding: 16px 18px; }
+#panel-services>.service-panel { margin-top: 0; }
+.service-card>.section-head { flex-wrap: wrap; gap: 6px 16px; }
+.service-card .instance-title { gap: 8px; min-width: 0; }
+.service-card .instance-title h2 { font-size: 17px; }
+.service-setup { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
 .service-setup p:last-child { margin-bottom: 0; }
 .service-details { margin: 20px 0; }
 .service-details div { display: grid; grid-template-columns: 130px minmax(0,1fr); gap: 18px; padding: 8px 0; }
 .service-details dt { color: var(--muted); }
 .service-details dd { margin: 0; overflow-wrap: anywhere; }
 .service-actions { flex-wrap: wrap; }
-.service-lifecycle { justify-content: flex-start; margin: 20px 0; }
-.service-reference { margin-top: 18px; }
-.service-reference-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.service-reference-head>.hint { flex-shrink: 0; }
+.service-bottom { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; }
+.service-lifecycle { justify-content: flex-start; margin: 0; flex: 1; }
+.service-reference { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-top: 6px; }
+.service-reference>.hint { flex-shrink: 0; }
 .service-resources { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; margin: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .service-resources div { display: flex; gap: 4px; padding: 0; white-space: nowrap; }
 .service-resources dt { color: var(--muted); }
 .service-resources dd { margin: 0; font-weight: 600; }
 @media(max-width:400px) { .service-resources { font-size: 10px; column-gap: 8px; } }
-.service-reference p { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 12px; }
-.service-maintenance { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; }
+.service-reference p { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 11px; }
+.service-maintenance { min-width: 0; margin-left: auto; }
+.service-maintenance[open] { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 10px; }
+.service-maintenance summary { padding: 8px 0; }
 .service-maintenance summary,.manager-details summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
-.service-maintenance .service-actions { justify-content: flex-start; }
+.service-maintenance .service-actions { justify-content: flex-start; margin-top: 8px; }
 .manager-details { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .manager-details .manager-strip { margin-top: 12px; padding: 14px 16px; background: var(--bg); border: 0; }
-.service-logs { max-height: 420px; overflow: auto; }
-.docker-services { display: grid; gap: 20px; }
+.docker-services { display: grid; gap: 12px; }
 .docker-services:empty { display: none; }
-.docker-services:not(:empty) { margin-bottom: 20px; }
-.compose-project { min-width: 0; margin: 0; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
-.compose-project>.service-actions { justify-content: flex-start; margin-bottom: 16px; }
+.docker-services:not(:empty) { margin-bottom: 12px; }
+.compose-project { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.compose-project>.service-bottom { margin: 10px 0 12px; }
 .compose-project>.section-head .instance-title { min-width: 0; flex-wrap: wrap; }
-.compose-project>.section-head h2 { min-width: 0; overflow-wrap: anywhere; }
-.compose-containers { display: grid; gap: 14px; }
+.compose-project>.section-head h2 { min-width: 0; overflow-wrap: anywhere; font-size: 17px; }
+.compose-containers { display: grid; gap: 8px; }
 .external-container { min-width: 0; margin: 0; }
-.external-container h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
-.external-container>.hint { margin: 4px 0 0; overflow-wrap: anywhere; }
-.external-controls>.service-actions { justify-content: flex-start; margin-top: 18px; }
-.external-resources { flex-shrink: 0; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.external-reason { margin-top: 12px !important; }
-@media(max-width:400px) { .compose-project { padding: 12px; } .external-resources { font-size: 10px; } }
+.external-container h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.external-container>.hint { margin: 3px 0 0; overflow-wrap: anywhere; }
+.external-resources { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.external-reason { margin-top: 8px !important; }
+@media(max-width:560px) {
+  .service-card { padding: 14px; }
+  .service-resources { justify-content: flex-start; }
+  .service-lifecycle { flex-basis: 100%; gap: 6px; }
+  .service-card .service-actions button,.compose-project>.service-bottom .service-actions button { flex: 0 1 auto; }
+  .service-maintenance { margin-left: 0; }
+  .service-maintenance summary { padding: 2px 0; }
+  .compose-project { padding: 12px; }
+}
 @media(max-width:640px) { .tabs { overflow-x: auto; } .tabs button { flex-shrink: 0; padding: 12px 16px; } .service-details div { grid-template-columns: 1fr; gap: 4px; } }
 
 .host-clock { font-size: clamp(22px, 2.5vw, 28px); font-weight: 650; letter-spacing: -.5px; margin: 20px 0 8px; font-variant-numeric: tabular-nums; }
