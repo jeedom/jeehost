@@ -119,8 +119,8 @@ Toutes les routes ci-dessous sont relatives à `JEEGO_API_URL`.
 | GET | `/tasks/{id}` | État, étapes, journaux et résultat d'une tâche. |
 
 Les réponses d'observation utilisent les relevés partagés du service. Sans
-navigateur authentifié actif, ils sont renouvelés chaque minute (cinq minutes
-pour la taille des volumes), avec leurs horodatages réels. Les appels machine
+navigateur authentifié actif, ils sont renouvelés toutes les cinq minutes,
+y compris la taille des volumes, avec leurs horodatages réels. Les appels machine
 ne maintiennent pas la cadence rapide de l'interface ; ils n'interrompent pas
 la collecte périodique ni la supervision de Jeedom.
 

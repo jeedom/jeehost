@@ -179,7 +179,7 @@ func TestOneShotStatsShareCountersAcrossClientsWithoutCachingResponses(t *testin
 }
 
 func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
-	for _, scenario := range []string{"valid", "minute-interval", "expired", "cpu-reset", "system-reset", "same-read", "older-read", "missing-read", "missing-system"} {
+	for _, scenario := range []string{"valid", "minute-interval", "idle-interval", "idle-delayed", "expired", "cpu-reset", "system-reset", "same-read", "older-read", "missing-read", "missing-system"} {
 		t.Run(scenario, func(t *testing.T) {
 			var history StatsHistory
 			now := time.Now()
@@ -193,6 +193,12 @@ func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
 			switch scenario {
 			case "minute-interval":
 				received = now.Add(time.Minute)
+				s.Read = received
+			case "idle-interval", "idle-delayed":
+				received = now.Add(5 * time.Minute)
+				if scenario == "idle-delayed" {
+					received = received.Add(15 * time.Second)
+				}
 				s.Read = received
 			case "expired":
 				received = now.Add(statsLifetime + time.Second)
@@ -210,7 +216,7 @@ func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
 				s.CPU.System = 0
 			}
 			r := history.resources("id", s, received)
-			if scenario == "valid" || scenario == "minute-interval" {
+			if scenario == "valid" || scenario == "minute-interval" || scenario == "idle-interval" || scenario == "idle-delayed" {
 				if r.CPUPercent == nil || *r.CPUPercent != 50 {
 					t.Fatal(r)
 				}

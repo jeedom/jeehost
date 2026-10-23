@@ -8,9 +8,8 @@ import (
 )
 
 const (
-	viewerLifetime      = 30 * time.Second
-	idleObservation     = time.Minute
-	idleDiskObservation = 5 * time.Minute
+	viewerLifetime  = 30 * time.Second
+	idleObservation = 5 * time.Minute
 )
 
 // Browser status polling renews one bounded lease shared by all viewers. Hidden
@@ -53,7 +52,7 @@ func (v *viewers) diskInterval() time.Duration {
 	if v.active() {
 		return time.Minute
 	}
-	return idleDiskObservation
+	return idleObservation
 }
 
 type observationPlan struct {

@@ -96,9 +96,9 @@ avec l'état du service, généralement toutes les quinze secondes avec le servi
 systemd fourni lorsqu'un navigateur consulte l'interface, et partagées par
 tous les navigateurs ; ouvrir plusieurs pages ne crée pas plusieurs collecteurs.
 
-Sans consultation, la collecte continue chaque **minute** pour le CPU, la RAM,
-les états des conteneurs et le réseau, et toutes les **cinq minutes** pour la
-taille des volumes Docker. Les requêtes de statut d'un navigateur authentifié
+Sans consultation, la collecte continue toutes les **cinq minutes** pour le CPU,
+la RAM, les états des conteneurs, le réseau et la taille des volumes Docker.
+Les requêtes de statut d'un navigateur authentifié
 maintiennent la cadence rapide pendant trente secondes. Une page fermée,
 masquée ou déconnectée cesse de la renouveler ; le retour à l'interface réveille
 les relevés. Les sondes de santé, le CLI et l'API machine ne maintiennent pas ce
@@ -184,7 +184,7 @@ n’est autorisée : la récupération ordinaire reste applicable. Un fichier
 | Paramètre initial | Valeur | Rôle |
 | --- | --- | --- |
 | Supervision | Environ 15 secondes avec le service systemd fourni | Surveillance indépendante de la présence d'un navigateur et des tâches longues. |
-| Mesures CPU/RAM/réseau et états Docker | Environ 15 secondes avec l'interface, une minute au repos | Collecte périodique partagée entre tous les lecteurs. |
+| Mesures CPU/RAM/réseau et états Docker | Environ 15 secondes avec l'interface, cinq minutes au repos | Collecte périodique partagée entre tous les lecteurs. |
 | Taille des volumes Docker | Une minute avec l'interface, cinq minutes au repos | Collecte indépendante du watchdog ; un retour à l'interface peut avancer le prochain relevé, sans deux scans à moins d'une minute. |
 | Grâce de démarrage | `health_timeout_seconds`, 600 secondes par défaut | Même enveloppe que l'installation ; couvre aussi le dernier `StartedAt` Docker. |
 | Confirmation de panne | 3 observations et au moins 20 secondes | Un échec isolé n'entraîne pas de relance. |

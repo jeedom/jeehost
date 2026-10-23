@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// Five-minute idle observations need a little scheduling margin between samples.
+const trafficLifetime = 6 * time.Minute
+
 // Traffic is the observed transfer rate, distinct from negotiated link speeds.
 // A nil Traffic means two usable counter samples are not yet available.
 type Traffic struct {
@@ -60,7 +63,7 @@ func (m *Manager) sampleTraffic(report Report, now time.Time) Report {
 		current.index, current.at = index, now
 		previous, found := m.traffic[i.Name]
 		elapsed := now.Sub(previous.at)
-		if found && previous.index == index && elapsed > 0 && elapsed <= 2*time.Minute && current.received >= previous.received && current.transmitted >= previous.transmitted {
+		if found && previous.index == index && elapsed > 0 && elapsed <= trafficLifetime && current.received >= previous.received && current.transmitted >= previous.transmitted {
 			if elapsed < time.Second {
 				// A manual refresh must not replace the common sampling window
 				// with a tiny interval (or turn an idle moment into a false zero).

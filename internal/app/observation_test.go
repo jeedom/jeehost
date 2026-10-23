@@ -10,7 +10,7 @@ func TestIdleObservationContinuesWhileSafetyKeepsItsCadence(t *testing.T) {
 	var schedule observationSchedule
 	start := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
 	metrics, networks := 0, 0
-	for tick := 0; tick <= 40; tick++ {
+	for tick := 0; tick <= 240; tick++ {
 		plan := schedule.next(start.Add(time.Duration(tick)*15*time.Second), false, true)
 		if !plan.supervision || !plan.networkRecovery {
 			t.Fatal("idle telemetry delayed safety work", tick, plan)
@@ -21,11 +21,11 @@ func TestIdleObservationContinuesWhileSafetyKeepsItsCadence(t *testing.T) {
 		if plan.network {
 			networks++
 		}
-		if plan.metrics != (tick%4 == 0) || plan.network != plan.metrics {
-			t.Fatal("idle samples are not regular minute intervals", tick, plan)
+		if plan.metrics != (tick%20 == 0) || plan.network != plan.metrics {
+			t.Fatal("idle samples are not regular five-minute intervals", tick, plan)
 		}
 	}
-	if metrics != 11 || networks != 11 {
+	if metrics != 13 || networks != 13 {
 		t.Fatal("background collection stopped", metrics, networks)
 	}
 }
@@ -47,7 +47,10 @@ func TestReturningViewerWakesTelemetryWithoutExtraSafetyWork(t *testing.T) {
 	if plan = schedule.next(start.Add(44*time.Second), false, true); plan.metrics || plan.network {
 		t.Fatal("closed page kept live sampling", plan)
 	}
-	if plan = schedule.next(start.Add(89*time.Second), false, true); !plan.metrics || !plan.network {
+	if plan = schedule.next(start.Add(328*time.Second), false, true); plan.metrics || plan.network {
+		t.Fatal("idle collection ran before five minutes elapsed", plan)
+	}
+	if plan = schedule.next(start.Add(329*time.Second), false, true); !plan.metrics || !plan.network {
 		t.Fatal("idle collection did not continue", plan)
 	}
 }

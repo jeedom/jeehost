@@ -62,16 +62,16 @@ func TestTrafficKeepsUsableAveragesAcrossIdleAndLiveCadences(t *testing.T) {
 	at := time.Now()
 	trafficCounters(t, m, 1000, 2000, "2")
 	report = m.sampleTraffic(report, at)
-	for minute := 1; minute <= 10; minute++ {
-		trafficCounters(t, m, 1000+uint64(minute)*60000, 2000+uint64(minute)*120000, "2")
-		report = m.sampleTraffic(report, at.Add(time.Duration(minute)*time.Minute))
+	for sample := 1; sample <= 12; sample++ {
+		trafficCounters(t, m, 1000+uint64(sample)*300000, 2000+uint64(sample)*600000, "2")
+		report = m.sampleTraffic(report, at.Add(time.Duration(sample)*5*time.Minute))
 		rate := report.Interfaces[0].Traffic
-		if rate == nil || rate.ReceiveBytesPerSecond != 1000 || rate.TransmitBytesPerSecond != 2000 || rate.IntervalSeconds != 60 {
-			t.Fatal("idle collection lost its baseline or averaging interval", minute, rate)
+		if rate == nil || rate.ReceiveBytesPerSecond != 1000 || rate.TransmitBytesPerSecond != 2000 || rate.IntervalSeconds != 300 {
+			t.Fatal("idle collection lost its baseline or averaging interval", sample, rate)
 		}
 	}
-	trafficCounters(t, m, 616000, 1232000, "2")
-	report = m.sampleTraffic(report, at.Add(10*time.Minute+15*time.Second))
+	trafficCounters(t, m, 3616000, 7232000, "2")
+	report = m.sampleTraffic(report, at.Add(time.Hour+15*time.Second))
 	rate := report.Interfaces[0].Traffic
 	if rate == nil || rate.ReceiveBytesPerSecond != 1000 || rate.TransmitBytesPerSecond != 2000 || rate.IntervalSeconds != 15 {
 		t.Fatal("returning to live collection lost the baseline", rate)
@@ -104,7 +104,7 @@ func TestTrafficResetsAndFailuresNeverReuseOldRates(t *testing.T) {
 			case "malformed":
 				writeFixture(t, m, "/proc/net/dev", "eth0: 100 0 0\n")
 			case "stale":
-				next = at.Add(3 * time.Minute)
+				next = at.Add(trafficLifetime + 11*time.Second)
 			case "clock":
 				next = at
 			case "disconnected":

@@ -33,7 +33,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
 | `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
 | `internal/app/services.go` | Conservation du dernier relevé des services pendant le verrou global ; les erreurs Docker réelles remplacent normalement le cache. |
-| `internal/app/observation.go` | Activité web partagée et cadence de collecte : une minute au repos, cadence normale avec un navigateur ; supervision et retour réseau indépendants. |
+| `internal/app/observation.go` | Activité web partagée et cadence de collecte : cinq minutes au repos, cadence normale avec un navigateur ; supervision et retour réseau indépendants. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
 | `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
@@ -81,7 +81,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
-| `internal/docker/stats_history.go` | Compteurs CPU partagés entre les clients éphémères du même moteur pour les lectures `one-shot` ; historique concurrent borné à 512 conteneurs, expiration après deux minutes. |
+| `internal/docker/stats_history.go` | Compteurs CPU partagés entre les clients éphémères du même moteur pour les lectures `one-shot` ; historique concurrent borné à 512 conteneurs, expiration après six minutes pour couvrir la collecte au repos. |
 | `internal/docker/logs.go` | Extraits Docker bornés en lignes, octets et durée ; décodage multiplexé et TTY. |
 | `internal/docker/exec.go` | Exécution à arguments séparés comme www-data ; sortie multiplexée bornée, contrôle stderr/code de sortie et erreurs sans contenu de commande. |
 | `internal/logs/logs.go` | Tampon de fin borné et format commun des extraits système/Docker : 300 lignes et 256 Kio. |
@@ -152,7 +152,7 @@ Seul un GET web authentifié de `/api/v1/status` renouvelle l'activité de colle
 pendant trente secondes. Les sondes publiques, le socket root et l'API machine
 ne la renouvellent pas. Le retour d'un navigateur réveille les collecteurs sans
 multiplier les requêtes par onglet. Sans consultation, CPU/RAM, états Docker et
-réseau restent collectés chaque minute, les volumes toutes les cinq minutes.
+réseau restent collectés toutes les cinq minutes, comme les volumes.
 La supervision Jeedom, le retour automatique réseau et le watchdog conservent
 leurs échéances indépendantes. Les horodatages réels et les compteurs CPU/RX/TX
 restent utilisables avec cette cadence ; aucun historique de métriques n'est
