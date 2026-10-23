@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -235,6 +236,63 @@ func TestMosquittoBridgeRejectsHostBoundListenerBeforeStopping(t *testing.T) {
 	_, err = m.Tasks.Run(context.Background(), "mosquitto-configure", m.mosquittoWork("configure", "", "", map[string][]ServicePort{"broker": {}}))
 	if err == nil || e.stops != stops || !e.broker.State.Running {
 		t.Fatal("incompatible listener interrupted broker", err)
+	}
+}
+
+func TestLegacyMosquittoAcceptsDockerEmptyPortBindings(t *testing.T) {
+	m, e := legacyBroker(t)
+	// Docker inspect serializes a host-network broker's empty port bindings as
+	// an object. JSON decoding creates a non-nil empty map, unlike our spec.
+	if err := json.Unmarshal([]byte(`{"PortBindings":{}}`), &e.broker.HostConfig); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.loadMosquitto()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateMosquitto(*e.broker, s); err != nil {
+		t.Fatal("valid pre-0.15.2 broker rejected", err)
+	}
+	if status := m.MosquittoStatus(context.Background()); status.Status != "running" || status.Error != "" {
+		t.Fatal(status)
+	}
+	if err := runBroker(m, "restart"); err != nil {
+		t.Fatal(err)
+	}
+	if e.broker.HostConfig.NetworkMode != "host" {
+		t.Fatal("restart migrated the broker")
+	}
+	e.broker.HostConfig.PortBindings["1883/tcp"] = []docker.PortBinding{{HostIP: "0.0.0.0", HostPort: "1884"}}
+	if err := validateMosquitto(*e.broker, s); err == nil {
+		t.Fatal("unexpected published ports accepted")
+	}
+}
+
+func TestServiceAcceptsDockerEmptyBindingsAndRejectsModifiedPorts(t *testing.T) {
+	m, e, d := catalogFixture(t)
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	db := e.members["jeego-stack-db"]
+	if err := json.Unmarshal([]byte(`{"PortBindings":{}}`), &db.HostConfig); err != nil {
+		t.Fatal(err)
+	}
+	e.members["jeego-stack-db"] = db
+	if status := m.ServiceStatus(context.Background(), d); status.Status != "running" || status.Error != "" {
+		t.Fatal(status)
+	}
+	if err := runCatalog(m, d, "restart", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	app := e.members["jeego-stack-app"]
+	app.HostConfig.PortBindings["80/tcp"][0].HostPort = "8081"
+	e.members["jeego-stack-app"] = app
+	stops := e.stops
+	if status := m.ServiceStatus(context.Background(), d); status.Status != "conflict" {
+		t.Fatal(status)
+	}
+	if err := runCatalog(m, d, "restart", ServiceRequest{}); err == nil || e.stops != stops {
+		t.Fatal("modified bindings accepted", err)
 	}
 }
 

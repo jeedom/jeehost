@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -42,6 +43,13 @@ func validateServiceBinding(p ServicePort) error {
 		return errors.New("correspondance de ports invalide (ports 1–65535, adresse IP et TCP/UDP requis)")
 	}
 	return nil
+}
+
+func equalServicePortBindings(a, b map[string][]docker.PortBinding) bool {
+	// Docker inspect may return {} instead of null for absent publications.
+	// Keep checking every actual binding without treating that representation
+	// difference as a foreign or modified container.
+	return maps.EqualFunc(a, b, func(a, b []docker.PortBinding) bool { return slices.Equal(a, b) })
 }
 
 func resolvedServicePorts(c ServiceContainer, values map[string]string) []ServicePort {

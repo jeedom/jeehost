@@ -201,7 +201,7 @@ func mosquittoSpec(s MosquittoState) docker.Create {
 
 func validateMosquitto(c docker.Container, s MosquittoState) error {
 	want := mosquittoSpec(s)
-	if c.Name != "/"+MosquittoName || !owned(c.Config.Labels, s.ID, "mosquitto") || c.Config.Image != s.PinnedImage || c.Image != s.ImageID || (s.ContainerID != "" && c.ID != s.ContainerID) || c.Config.User != want.User || !reflect.DeepEqual(c.Config.Cmd, want.Cmd) || c.Config.StopTimeout != 30 || c.HostConfig.Privileged || len(c.HostConfig.Binds) != 0 || c.HostConfig.NetworkMode != want.HostConfig.NetworkMode || !reflect.DeepEqual(c.HostConfig.PortBindings, want.HostConfig.PortBindings) || c.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || !reflect.DeepEqual(c.HostConfig.LogConfig, want.HostConfig.LogConfig) || len(c.Mounts) != len(want.HostConfig.Mounts) {
+	if c.Name != "/"+MosquittoName || !owned(c.Config.Labels, s.ID, "mosquitto") || c.Config.Image != s.PinnedImage || c.Image != s.ImageID || (s.ContainerID != "" && c.ID != s.ContainerID) || c.Config.User != want.User || !reflect.DeepEqual(c.Config.Cmd, want.Cmd) || c.Config.StopTimeout != 30 || c.HostConfig.Privileged || len(c.HostConfig.Binds) != 0 || c.HostConfig.NetworkMode != want.HostConfig.NetworkMode || !equalServicePortBindings(c.HostConfig.PortBindings, want.HostConfig.PortBindings) || c.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || !reflect.DeepEqual(c.HostConfig.LogConfig, want.HostConfig.LogConfig) || len(c.Mounts) != len(want.HostConfig.Mounts) {
 		return conflict("conteneur", MosquittoName)
 	}
 	for _, expected := range want.HostConfig.Mounts {

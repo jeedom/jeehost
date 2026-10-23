@@ -373,6 +373,10 @@ d’un relevé, d’un redémarrage ou d’une mise à jour d’image. Seule une
 explicite de ports déclenche cette migration. Les champs UI dérivent des
 descriptions et de l’état, sans branche JavaScript propre à Mosquitto.
 
+Comparer les publications Docker avec `equalServicePortBindings` : Docker peut
+renvoyer `{}` ou `null` lorsqu’aucun port n’est publié. Ces représentations sont
+équivalentes ; une différence réelle de clé ou de binding reste un conflit.
+
 Les cartes de services utilisent toutes `serviceCardFrame` et
 `renderServiceFrame` dans `app.js`, y compris Mosquitto, les conteneurs externes
 et les membres Compose. Les contrôles sont dérivés du catalogue et des capacités,
