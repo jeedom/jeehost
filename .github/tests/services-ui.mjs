@@ -3,6 +3,8 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
+const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:['install','start','stop','restart','recreate','update','remove','revert'],setup_hint:'Préparez la configuration dans MQTT Manager.'}];
 let status='not-installed', installed=false, ready=false;
 let metrics={cpu_percent:2.5,cpu_count:2,memory_bytes:12*1024**2,memory_limit_bytes:96*1024**2,memory_percent:12.5}, disk={bytes:3*1024**2,sampled_at:new Date().toISOString()};
 let jeedomDisk={bytes:2*1024**3,sampled_at:new Date().toISOString()};
@@ -16,7 +18,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{disk:jeedomDisk,enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:external,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk}]});return;
+  json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{disk:jeedomDisk,enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:external,service_catalog:catalog,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk,error:status==='busy'?'Une opération est en cours':status==='conflict'?'Configuration Docker modifiée':undefined}]});return;
  }
  if(req.url.startsWith('/api/v1/docker-services/')&&req.url.endsWith('/logs')){
   const id=req.url.split('/')[4];logReads.push(id);const wait=logDelay;
@@ -36,13 +38,13 @@ const server=createServer(async(req,res)=>{
   if(action==='remove')external.containers=external.containers.filter(c=>!selected.includes(c));
   json({id:'docker-task'},202);return;
  }
- if(req.url==='/api/v1/services/mosquitto/logs'){json({logs:'Broker actif <script>test</script>\n'});return;}
+ if(req.url.startsWith('/api/v1/services/mosquitto/logs')){json({logs:'Broker actif <script>test</script>\n'});return;}
  if(req.method==='POST'&&req.url.startsWith('/api/v1/services/mosquitto/')){
   assert.equal(req.headers['x-jeego-csrf'],'test');
   let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);
   const action=req.url.split('/').at(-1);actions.push(action);
   if(['update','recreate','remove'].includes(action))assert.equal(body.confirm,true);
-  installed=true;status=action==='stop'?'exited':action==='remove'?'missing':'running';json({id:'service-task'},202);return;
+  installed=action!=='remove';status=action==='stop'?'exited':action==='remove'?'missing':'running';json({id:'service-task'},202);return;
  }
  const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
@@ -54,14 +56,14 @@ try{
  const page=await browser.newPage({viewport:{width:1280,height:1050}});
  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
  await page.goto('http://127.0.0.1:'+server.address().port+'/#services');
- await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Non installé');
+ await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===1);
  assert.equal(await page.getAttribute('#tab-services','aria-selected'),'true');
- assert.equal(await page.isVisible('#service-mosquitto'),false,'uninstalled broker is absent from the list');
+ assert.equal(await page.locator('#service-mosquitto').isVisible(),false,'uninstalled broker is absent from the list');
  assert.equal(await page.isEnabled('#services-add-open'),true);
  await page.click('#services-add-open');
  assert.equal(await page.inputValue('#service-type'),'mosquitto');
- assert.equal(await page.isDisabled('#mosquitto-install'),true,'configuration must be prepared first');
- assert.equal(await page.isVisible('#mosquitto-setup'),true);
+ assert.equal(await page.isDisabled('#service-install'),true,'configuration must be prepared first');
+ assert.equal(await page.isVisible('#service-setup'),true);
  await page.screenshot({path:'/tmp/jeego-ui/service-picker-desktop.png',fullPage:true});
  await page.setViewportSize({width:320,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'service picker fits mobile');
@@ -70,8 +72,8 @@ try{
  await page.click('#service-close');
  assert.equal(await page.isVisible('#service-dialog'),false);
  await page.click('#services-add-open');
- ready=true;await page.waitForFunction(()=>!document.getElementById('mosquitto-install').disabled);
- await page.click('#mosquitto-install');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Actif');
+ ready=true;await page.waitForFunction(()=>!document.getElementById('service-install').disabled);
+ await page.click('#service-install');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
  assert.match(await page.textContent('#mosquitto-cpu'),/2,5\s%/);
  assert.equal(await page.textContent('#mosquitto-memory'),'12 Mio');
  assert.equal(await page.textContent('#mosquitto-disk'),'3 Mio');
@@ -87,13 +89,13 @@ try{
  await page.waitForFunction(()=>document.getElementById('instance-disk').textContent==='—');
  await page.click('#tab-services');
  assert.equal(logReads.length,0,'opening Services does not load logs');
- assert.equal(await page.locator('.service-panel #mosquitto-logs-refresh').count(),1);
+ assert.equal(await page.locator('.service-panel #mosquitto-logs-broker').count(),1);
  assert.equal(await page.locator('#mosquitto-logs').count(),0,'no separate log panel');
  assert.ok(withMetrics.height<220,'collapsed service card is compact');
- await page.click('#mosquitto-logs-refresh');
+ await page.click('#mosquitto-logs-broker');
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
  assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
- assert.equal(await page.inputValue('#logs-source'),'mosquitto');
+ assert.equal(await page.inputValue('#logs-source'),'service:mosquitto:broker');
  assert.match(await page.textContent('#logs-output'),/<script>test<\/script>/);
  assert.equal(await page.locator('#logs-output script').count(),0);
  await page.click('#tab-services');
@@ -105,13 +107,13 @@ try{
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'services and navigation fit mobile');
  await page.screenshot({path:'/tmp/jeego-ui/services-mobile.png',fullPage:true});
- await page.click('#mosquitto-stop');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Arrêté');
+ await page.click('#mosquitto-stop');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Arrêté');
  assert.equal(await page.textContent('#mosquitto-cpu'),'—','stopped service hides old CPU');
  assert.equal(await page.textContent('#mosquitto-memory'),'—','stopped service hides old memory');
  assert.equal(await page.isVisible('#mosquitto-cpu-meter'),false);
  assert.equal(await page.isVisible('#mosquitto-memory-meter'),false);
  assert.equal(await page.textContent('#mosquitto-disk'),'3 Mio','stopped service keeps persistent disk');
- await page.click('#mosquitto-start');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Actif');
+ await page.click('#mosquitto-start');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
  metrics={cpu_percent:250,cpu_count:2,memory_bytes:0,memory_percent:0};
  await page.waitForFunction(()=>document.getElementById('mosquitto-cpu').textContent.startsWith('250'));
  assert.equal(await page.locator('#mosquitto-cpu-meter').evaluate(n=>n.value),100,'high CPU cannot overflow its bar');
@@ -128,13 +130,17 @@ try{
  await page.locator('.service-maintenance summary').click();
  for(const action of ['restart','recreate','update']){await page.click('#mosquitto-'+action);await page.waitForFunction(()=>!document.getElementById('mosquitto-restart').disabled);}
  status='busy';
- await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Opération en cours');
+ await page.waitForFunction(()=>document.getElementById('mosquitto-state').title.includes('Dernier relevé'));
+ assert.equal(await page.textContent('#mosquitto-state'),'Actif','contention preserves the active service');
+ assert.equal(await page.isVisible('#service-error-mosquitto'),false,'contention is not an error');
+ assert.equal(await page.isVisible('#mosquitto-start'),false,'an active service never looks stopped');
+ assert.equal(await page.isDisabled('#mosquitto-stop'),true,'commands remain blocked');
  assert.equal(await page.isVisible('#service-mosquitto'),true,'temporary contention keeps an existing card');
  status='running';await page.waitForFunction(()=>!document.getElementById('mosquitto-remove').disabled);
- await page.click('#mosquitto-remove');await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='Conteneur absent');
- assert.equal(await page.isVisible('#service-mosquitto'),false,'removed broker disappears');
+ await page.click('#mosquitto-remove');await page.waitForFunction(()=>!document.querySelector('#service-mosquitto'));
+ assert.equal(await page.locator('#service-mosquitto').isVisible(),false,'removed broker disappears');
  assert.equal(await page.isEnabled('#services-add-open'),true,'removed broker can be installed again');
- status='conflict';await page.waitForFunction(()=>document.getElementById('mosquitto-state').textContent==='À vérifier');
+ installed=true;status='conflict';await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='À vérifier');
  assert.equal(await page.isDisabled('#mosquitto-start'),true);
  assert.deepEqual(actions,['install','stop','start','restart','recreate','update','remove']);
  const allActions=['start','stop','restart','recreate','update','remove'];
@@ -179,7 +185,7 @@ try{
  logDelay=1200;
  const pending=page.waitForRequest(r=>r.url().endsWith('/'+ 'a'.repeat(64)+'/logs'));
  await solo.locator('[data-logs]').click();await pending;
- await page.selectOption('#logs-source','mosquitto');
+ await page.selectOption('#logs-source','service:mosquitto:broker');
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
  await page.waitForTimeout(1400);assert.match(await page.textContent('#logs-output'),/^Broker actif/);
  logDelay=0;
@@ -205,7 +211,7 @@ try{
  assert.equal(await page.inputValue('#logs-source'),'container:'+'b'.repeat(64));
  await page.waitForFunction(()=>!document.getElementById('logs-error').hidden);
  assert.match(await page.textContent('#logs-error'),/absent/);
- await page.selectOption('#logs-source','mosquitto');
+ await page.selectOption('#logs-source','service:mosquitto:broker');
  await page.waitForFunction(()=>!document.querySelector('#logs-containers option[value="container:'+ 'b'.repeat(64)+'"]'));
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
  assert.deepEqual(externalCalls.map(c=>c.action),['start','recreate','stop','remove']);

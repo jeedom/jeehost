@@ -120,7 +120,8 @@ Toutes les routes ci-dessous sont relatives à `JEEGO_API_URL`.
 
 Le catalogue embarque `mosquitto` et `redis` et inclut les descriptions locales
 valides dans `/etc/jeego/services.d`. Voir [le format des services](services.md).
-Chaque entrée expose `id`, `name`, `definition` et `actions`. Les paramètres et
+Chaque entrée expose `id`, `name`, `definition` et `actions`. Un `setup_hint`
+facultatif explique un prérequis lorsque `config_ready` est faux. Les paramètres et
 leurs valeurs sont des réglages publics ; les secrets ne sont pas pris en charge
 par ce format.
 
@@ -164,6 +165,9 @@ est partagé avec la CLI, le web, la supervision et les changements réseau.
 Un 202 signifie « accepté », le succès est indiqué par `status: succeeded`
 dans la tâche. Les états terminaux sont `succeeded`, `failed` et `interrupted`.
 Les états des services peuvent rester anciens jusqu'au prochain relevé périodique.
+Lorsqu’une opération prend le verrou, le dernier état et les mesures sont
+conservés avec `observation_busy:true`, sans transformer cette attente en erreur.
+Le tableau `containers` a le même format pour Mosquitto et les services génériques.
 
 Les erreurs ont un format stable :
 

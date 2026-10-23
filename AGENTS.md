@@ -32,6 +32,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/cli/network.go` | Commandes IP et Wi-Fi, confirmation ou annulation d’un changement réseau. |
 | `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
 | `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
+| `internal/app/services.go` | Conservation du dernier relevé des services pendant le verrou global ; les erreurs Docker réelles remplacent normalement le cache. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
 | `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
@@ -358,3 +359,18 @@ volumes. Une reprise réutilise le plan exact et ses images. Les deux images
 précédentes de chaque conteneur et les cibles en attente sont protégées du
 nettoyage. Un volume manquant après préparation exige une intervention explicite.
 Les paramètres sont des réglages publics, sans prise en charge des secrets.
+
+Les cartes de services utilisent toutes `serviceCardFrame` et
+`renderServiceFrame` dans `app.js`, y compris Mosquitto, les conteneurs externes
+et les membres Compose. Les contrôles sont dérivés du catalogue et des capacités,
+sans branche de présentation par identifiant de service. L’adaptation MQTT2
+fournit le même tableau `containers` et un `setup_hint` lorsque la configuration
+préalable est nécessaire. Les descriptions de catalogue ne sont pas affichées
+sur les cartes ni dans le dialogue d’installation.
+
+Une contention du verrou d’observation n’est pas une panne Docker : conserver
+le dernier relevé et ses mesures avec `observation_busy`, désactiver les actions
+et reprendre les relevés après l’opération. Ne jamais convertir cette attente
+en alerte rouge ni remplacer un service actif par un bouton Démarrer. Les vraies
+erreurs restent visibles. Le cache côté application conserve ce comportement
+après rechargement du navigateur.

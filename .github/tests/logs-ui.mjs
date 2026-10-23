@@ -3,6 +3,8 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
+const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:[]}];
 const errors=[],reads=[];
 let sequence=0,failure=false,delay=0,large=false;
 const server=createServer(async(req,res)=>{
@@ -12,10 +14,10 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/v1/backups'){json({backups:[]});return;}
  if(url.pathname==='/api/v1/tasks'){json([]);return;}
  if(url.pathname==='/api/v1/status'){
-  json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},services:[]});return;
+  json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},service_catalog:catalog,services:[{id:"mosquitto",name:"Mosquitto",installed:true,status:"running",image:manifest.containers[0].image,config_ready:true}]});return;
  }
- if(url.pathname==='/api/v1/logs'){
-  const source=url.searchParams.get('source'),id=++sequence;reads.push(source);
+ if(url.pathname==='/api/v1/logs'||url.pathname==='/api/v1/services/mosquitto/logs'){
+  const source=url.pathname.includes('/services/')?'mosquitto':url.searchParams.get('source'),id=++sequence;reads.push(source);
   const wait=delay;await new Promise(r=>setTimeout(r,wait));
   if(failure){json({error:'Journal temporairement indisponible'},409);return;}
   const logs=large?'x'.repeat(256*1024):Array.from({length:300},(_,i)=>`${source} ${id} line ${i} <script>test</script>`).join('\n');
@@ -69,7 +71,7 @@ try{
  await page.selectOption('#logs-source','jeedom');
  await jeedomRead;
  delay=0;
- await page.selectOption('#logs-source','mosquitto');
+ await page.selectOption('#logs-source','service:mosquitto:broker');
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('mosquitto '));
  await page.waitForTimeout(1400);
  assert.match(await page.textContent('#logs-output'),/^mosquitto /);

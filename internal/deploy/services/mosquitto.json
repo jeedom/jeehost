@@ -2,7 +2,6 @@
   "schema_version": 1,
   "id": "mosquitto",
   "name": "Mosquitto",
-  "description": "Broker MQTT configuré par MQTT Manager dans Jeedom.",
   "integration": "mqtt2",
   "containers": [{
     "id": "broker",

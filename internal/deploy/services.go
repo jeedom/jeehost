@@ -13,6 +13,7 @@ import (
 )
 
 type ServiceDefinition struct {
+	SetupHint     string                                               `json:"setup_hint,omitempty"`
 	ContainerLogs func(context.Context, string) (logs.Snapshot, error) `json:"-"`
 	ID            string                                               `json:"id"`
 	Name          string                                               `json:"name,omitempty"`
@@ -123,7 +124,13 @@ func (m *Manager) Services() []ServiceDefinition {
 		service := ServiceDefinition{ID: d.ID, Name: d.Name, Definition: &d, Actions: slices.Clone(genericServiceActions)}
 		if d.Integration == "mqtt2" {
 			service.Actions = append(slices.Clone(mosquittoActions), "revert")
-			service.Status = m.MosquittoStatus
+			service.SetupHint = "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration."
+			service.Status = func(ctx context.Context) ServiceStatus {
+				status := m.MosquittoStatus(ctx)
+				status.Pending = status.PendingImage != ""
+				status.Containers = []ServiceContainerStatus{{ID: d.Containers[0].ID, Name: serviceName(d, d.Containers[0]), Status: status.Status, Image: status.Image, PinnedImage: status.PinnedImage, ImageHistory: status.ImageHistory, Resources: status.Resources}}
+				return status
+			}
 			service.Work = m.MosquittoWork
 			service.Logs = m.MosquittoLogs
 			service.ContainerLogs = func(ctx context.Context, member string) (logs.Snapshot, error) {

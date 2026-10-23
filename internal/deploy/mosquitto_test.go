@@ -242,3 +242,24 @@ func TestMosquittoRefusesForeignResourcesAndMissingInitializedData(t *testing.T)
 		t.Fatal("invalid state accepted")
 	}
 }
+
+func TestMQTTIntegrationReportsCommonServiceContainerShape(t *testing.T) {
+	m, _, _ := setupBroker(t)
+	if err := runBroker(m, "install"); err != nil {
+		t.Fatal(err)
+	}
+	var definition ServiceDefinition
+	for _, d := range m.Services() {
+		if d.ID == "mosquitto" {
+			definition = d
+			break
+		}
+	}
+	if definition.Definition == nil || definition.SetupHint == "" {
+		t.Fatal("missing integration metadata", definition)
+	}
+	status := definition.Status(context.Background())
+	if len(status.Containers) != 1 || status.Containers[0].ID != definition.Definition.Containers[0].ID || status.Containers[0].Status != "running" || status.Containers[0].PinnedImage != status.PinnedImage {
+		t.Fatal("service renderer needs a special case", status)
+	}
+}

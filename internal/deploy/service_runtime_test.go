@@ -14,6 +14,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logs"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -464,5 +465,22 @@ func TestServiceExampleManifestIsValid(t *testing.T) {
 	d, err := decodeService(b)
 	if err != nil || len(d.Containers) != 2 {
 		t.Fatal(d, err)
+	}
+}
+
+func TestServiceLockContentionIsNotAServiceError(t *testing.T) {
+	m, _, d := catalogFixture(t)
+	held, err := lock.Acquire(m.Tasks.LockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	status := m.ServiceStatus(context.Background(), d)
+	if status.Status != "busy" || !status.ObservationBusy || status.Error != "" {
+		t.Fatal(status)
+	}
+	broker := m.MosquittoStatus(context.Background())
+	if broker.Status != "busy" || !broker.ObservationBusy || broker.Error != "" {
+		t.Fatal(broker)
 	}
 }

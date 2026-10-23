@@ -376,11 +376,11 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 @media(max-width:640px) { .image-history li { align-items: flex-start; flex-direction: column; gap: 10px; } }
 
 
-.catalog-member { padding: 12px 0; border-top: 1px solid var(--border, #ddd); }
-.catalog-member .image-reference { margin: 8px 0; }
-.catalog-member .service-resources { margin: 0; }
+.service-members { display: grid; gap: 10px; margin: 12px 0; }
+.service-members > .service-card { border: 1px solid var(--line); border-radius: 10px; margin: 0; padding: 14px; background: var(--paper); }
 .catalog-image { display: grid; gap: 8px; margin: 14px 0; }
 .catalog-image input { width: 100%; min-width: 0; }
 #service-parameters, #service-versions { margin: 12px 0; }
-#catalog-services .service-maintenance > button { margin: 8px 8px 0 0; }
 #catalog-services .network-form { margin: 14px 0; }
+.service-ports { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.pill.neutral { color: var(--muted); background: var(--soft); }

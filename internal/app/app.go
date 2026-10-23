@@ -243,11 +243,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		external := installation.ObserveExternal(ctx)
 		mu.Lock()
 		status.Installation = deployment
-		status.Services = services
+		status.Services = retainServiceObservations(status.Services, services)
 		status.ServiceCatalog = catalog
 		if !external.Busy {
 			status.DockerServices = external
 		}
+		status.DockerServices.Busy = external.Busy
 		status.Host = h
 		status.Network = networkReport
 		mu.Unlock()

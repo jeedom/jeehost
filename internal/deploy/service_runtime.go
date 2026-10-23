@@ -669,7 +669,11 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 	r := ServiceStatus{ID: d.ID, Name: d.Name, Status: "not-installed", Image: d.Containers[0].Image, ConfigReady: true}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
-		r.Status, r.Error = "busy", "Une opération est en cours"
+		if errors.Is(err, lock.ErrBusy) {
+			r.Status, r.ObservationBusy = "busy", true
+		} else {
+			r.Status, r.Error = "unavailable", err.Error()
+		}
 		return r
 	}
 	defer l.Close()

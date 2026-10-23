@@ -147,27 +147,6 @@
  <p id="service-catalog-error" class="notice error" role="alert" hidden></p>
  <div id="docker-services" class="docker-services"></div>
       <p id="docker-services-error" class="notice error" role="alert" hidden></p>
-      <section id="service-mosquitto" class="activity service-panel service-card" aria-labelledby="mosquitto-title" hidden>
-        <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div><dl id="mosquitto-resources" class="service-resources" aria-label="Ressources utilisées par Mosquitto" hidden><div title="100 % = un cœur logique"><dt>CPU</dt><dd><span id="mosquitto-cpu">—</span><progress id="mosquitto-cpu-meter" max="100" value="0" aria-label="Utilisation CPU de Mosquitto" hidden></progress></dd></div><div title="Mémoire utilisée, cache récupérable déduit"><dt>RAM</dt><dd><span id="mosquitto-memory">—</span><progress id="mosquitto-memory-meter" max="100" value="0" aria-label="Utilisation RAM de Mosquitto" hidden></progress></dd></div><div title="Données persistantes du broker, hors configuration partagée et image Docker"><dt>Disque</dt><dd id="mosquitto-disk">—</dd></div></dl></div>
-        <div class="service-reference"><span class="hint">Image</span><p id="mosquitto-reference" class="image-reference">eclipse-mosquitto:2.0</p></div>
-        <div class="service-bottom"><div class="instance-actions service-actions service-lifecycle">
-          <button id="mosquitto-start" hidden disabled>Démarrer</button>
-          <button id="mosquitto-stop" class="secondary" hidden disabled>Arrêter</button>
-          <button id="mosquitto-restart" class="secondary" hidden disabled>Redémarrer</button>
-          <button id="mosquitto-logs-refresh" class="secondary" disabled>Lire les journaux</button>
-        </div>
-        <details class="service-maintenance"><summary>Images et maintenance</summary>
-          <div class="network-form image-version-form"><label for="mosquitto-version">Version de l’image</label><input id="mosquitto-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="2.0.22 ou sha256:…" disabled><p class="hint">Vide : conserver la version suivie.</p></div>
-          <div class="image-history-section"><h3>Images précédentes</h3><ul id="mosquitto-history" class="image-history"></ul></div>
-          <dl class="service-details"><div><dt>Image active</dt><dd id="mosquitto-image" class="image-reference">…</dd></div></dl>
-          <div class="instance-actions service-actions">
-            <button id="mosquitto-update" class="secondary" hidden disabled>Mettre à jour l’image</button>
-            <button id="mosquitto-recreate" class="secondary" hidden disabled>Recréer le conteneur</button>
-            <button id="mosquitto-remove" class="secondary danger" hidden disabled>Retirer le conteneur</button>
-          </div>
-        </details></div>
-        <div id="mosquitto-error" class="notice error" role="alert" hidden></div>
-      </section>
     </div>
     <div id="panel-reseau" role="tabpanel" aria-labelledby="tab-reseau" tabindex="0" hidden>
       <section class="activity network-connections" aria-labelledby="connections-title">
@@ -207,7 +186,7 @@
       <section class="activity logs-panel" aria-labelledby="logs-title">
         <div class="section-head"><div><h2 id="logs-title">Système et conteneurs</h2></div><button id="logs-refresh" class="secondary" type="button">Actualiser</button></div>
         <div class="logs-toolbar">
-          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><option value="mosquitto">Conteneur Mosquitto</option><optgroup id="logs-services" label="Services Jeego" hidden></optgroup><optgroup id="logs-containers" label="Autres conteneurs" hidden></optgroup></select></div>
+          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><optgroup id="logs-services" label="Services Jeego" hidden></optgroup><optgroup id="logs-containers" label="Autres conteneurs" hidden></optgroup></select></div>
           <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
           <button id="logs-resume" type="button" hidden>Revenir au direct</button>
         </div>
@@ -220,18 +199,18 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.15.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.15.1</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
     <h2 id="service-dialog-title">Ajouter un service</h2>
     <label for="service-type">Service</label>
-    <select id="service-type"><option value="mosquitto">Mosquitto</option></select>
-    <p id="service-description" class="hint"></p><div id="service-parameters" class="network-form"></div><div id="service-versions" class="network-form"></div>
- <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
+    <select id="service-type"></select>
+    <div id="service-parameters" class="network-form"></div><div id="service-versions" class="network-form"></div>
+ <div id="service-setup" class="service-setup"><p id="service-setup-text" class="muted"></p></div>
     <label for="service-version">Version de l’image</label>
     <input id="service-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Version par défaut, tag ou sha256:…">
     <div id="service-error" class="notice error" role="alert" hidden></div>
-    <div class="update-actions"><button id="service-close" type="button" class="secondary">Annuler</button><button id="mosquitto-install" type="button" disabled>Installer</button></div>
+    <div class="update-actions"><button id="service-close" type="button" class="secondary">Annuler</button><button id="service-install" type="button" disabled>Installer</button></div>
   </dialog>
   <dialog id="password-dialog" aria-labelledby="password-dialog-title">
     <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>

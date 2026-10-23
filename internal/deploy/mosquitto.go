@@ -62,23 +62,24 @@ type MosquittoState struct {
 }
 
 type ServiceStatus struct {
-	Parameters     map[string]string        `json:"parameters,omitempty"`
-	Containers     []ServiceContainerStatus `json:"containers,omitempty"`
-	Pending        bool                     `json:"pending,omitempty"`
-	Removed        bool                     `json:"removed,omitempty"`
-	ImageHistory   []PreviousImage          `json:"image_history,omitempty"`
-	ID             string                   `json:"id"`
-	Name           string                   `json:"name"`
-	Status         string                   `json:"status"`
-	Image          string                   `json:"image"`
-	PinnedImage    string                   `json:"pinned_image,omitempty"`
-	PendingImage   string                   `json:"pending_image,omitempty"`
-	Installed      bool                     `json:"installed"`
-	ConfigReady    bool                     `json:"config_ready"`
-	Error          string                   `json:"error,omitempty"`
-	Resources      *docker.Resources        `json:"resources,omitempty"`
-	ResourcesError string                   `json:"resources_error,omitempty"`
-	Disk           *DiskResources           `json:"disk,omitempty"`
+	ObservationBusy bool                     `json:"observation_busy,omitempty"`
+	Parameters      map[string]string        `json:"parameters,omitempty"`
+	Containers      []ServiceContainerStatus `json:"containers,omitempty"`
+	Pending         bool                     `json:"pending,omitempty"`
+	Removed         bool                     `json:"removed,omitempty"`
+	ImageHistory    []PreviousImage          `json:"image_history,omitempty"`
+	ID              string                   `json:"id"`
+	Name            string                   `json:"name"`
+	Status          string                   `json:"status"`
+	Image           string                   `json:"image"`
+	PinnedImage     string                   `json:"pinned_image,omitempty"`
+	PendingImage    string                   `json:"pending_image,omitempty"`
+	Installed       bool                     `json:"installed"`
+	ConfigReady     bool                     `json:"config_ready"`
+	Error           string                   `json:"error,omitempty"`
+	Resources       *docker.Resources        `json:"resources,omitempty"`
+	ResourcesError  string                   `json:"resources_error,omitempty"`
+	Disk            *DiskResources           `json:"disk,omitempty"`
 }
 
 func (m *Manager) mosquittoPath() string {
@@ -234,7 +235,11 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 	r := ServiceStatus{Name: "Mosquitto", Status: "not-installed", Image: MosquittoImage}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
-		r.Status, r.Error = "busy", "Une opération est en cours"
+		if errors.Is(err, lock.ErrBusy) {
+			r.Status, r.ObservationBusy = "busy", true
+		} else {
+			r.Status, r.Error = "unavailable", err.Error()
+		}
 		return r
 	}
 	defer l.Close()
@@ -273,6 +278,8 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 	r.Disk = m.volumeResources(s.ID, map[string]string{MosquittoVolume: "mosquitto-data"})
 	if errors.Is(containerErr, docker.ErrNotFound) {
 		r.Status = "missing"
+		r.Removed = s.ContainerID == "" && s.Replacement == nil
+		r.Installed = !r.Removed
 		return r
 	}
 	if containerErr != nil {

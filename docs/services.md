@@ -55,7 +55,7 @@ montre le réseau privé, les noms DNS et l’ordre de démarrage.
 | --- | --- |
 | `schema_version` | `1`. Les champs inconnus et documents JSON supplémentaires sont refusés. |
 | `id` | Identifiant unique : lettre minuscule puis lettres minuscules, chiffres ou tirets ; 32 caractères maximum. `jeedom` et les identifiants embarqués sont réservés. |
-| `name`, `description` | Libellé et description facultative pour le catalogue. |
+| `name`, `description` | Libellé et métadonnée descriptive facultative (non affichée sur les cartes). |
 | `parameters` | Jusqu’à 32 paramètres ; `id`, `label`, `type`, `default`, `required`, `min`, `max`, `choices`. |
 | `containers` | De 1 à 16 conteneurs, avec un `id` unique dans le service. |
 | `image` | Référence explicite registre/dépôt:tag ou registre/dépôt@sha256. |
@@ -155,3 +155,16 @@ conteneurs, `versions` remplace `version` :
 
 À envoyer à l’action `update` du service. Une clé inconnue, un port invalide,
 une version d’un autre dépôt ou une spécification Docker libre sont refusés.
+
+## Présentation et observation
+
+La présentation est commune à tous les services, conteneurs indépendants et
+membres Compose : état et CPU/RAM/Disque en tête, image et ports, commandes et
+journaux sur la même ligne, puis volet de configuration et maintenance. Les
+fonctions disponibles dépendent des actions du catalogue. Une mesure absente
+reste affichée comme indisponible, sans inventer une taille de disque.
+
+Pendant une opération exclusive, le dernier relevé reste affiché avec
+`observation_busy:true` et les commandes sont temporairement désactivées. Cela
+ne signifie pas que les autres services ont été arrêtés. Les relevés reprennent
+automatiquement ensuite ; les erreurs Docker réelles restent signalées.

@@ -2,7 +2,6 @@
   "schema_version": 1,
   "id": "redis",
   "name": "Redis",
-  "description": "Redis persistant, accessible sur la boucle locale de la box.",
   "parameters": [
     {"id": "port", "label": "Port Redis", "type": "port", "default": "6379", "required": true}
   ],
