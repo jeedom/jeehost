@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       full_validation:
-        description: 'Validation complète Debian 11/12/13 avec systemd, Docker et Jeedom'
+        description: 'Validation complète : race detector, Chromium et Debian 11/12/13 avec systemd/Docker'
         type: boolean
         default: false
 
@@ -39,19 +39,30 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: stable
-          cache: false
+          cache: true
+          cache-dependency-path: go.mod
+      # Run shared checks once; both architectures still build and smoke-test natively.
       - name: Formatting
+        if: matrix.arch == 'amd64'
         run: test -z "$(gofmt -l cmd internal)"
       - name: Vet
+        if: matrix.arch == 'amd64'
         run: go vet ./...
       - name: Release orchestration tests
+        if: matrix.arch == 'amd64'
         run: python3 .github/tests/test_release.py
       - name: Operational scripts
+        if: matrix.arch == 'amd64'
         run: python3 .github/tests/test_operational_scripts.py
+      - name: Go tests
+        if: matrix.arch == 'amd64' && !(github.event_name == 'workflow_dispatch' && inputs.full_validation)
+        run: go test -count=1 -timeout=90s ./...
+      # Keep the expensive suites available through the existing manual opt-in.
       - name: Tests with race detector
+        if: github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: go test -race -count=1 -timeout=90s ./...
       - name: Web update in Chromium
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: |
           npm install --prefix /tmp/jeego-ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
@@ -67,7 +78,7 @@ jobs:
           node .github/tests/logs-ui.mjs
           node .github/tests/selection-ui.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.arch == 'amd64'
+        if: always() && matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         with:
           name: jeego-web-screenshots
           path: /tmp/jeego-ui/*.png

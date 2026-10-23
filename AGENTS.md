@@ -310,7 +310,7 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | --- | --- |
 | `VERSION` | Version à publier ; source du script de build et de la CI. |
 | `scripts/build.sh` | Build statique Linux, injection version/commit/date, archives amd64/arm64 et sommes de contrôle dans `dist/`. |
-| `.github/workflows/ci.yml` | Tests, parcours navigateur, builds natifs amd64/arm64 et publication. La matrice Debian complète est déclenchée manuellement avec `full_validation`. |
+| `.github/workflows/ci.yml` | Contrôles communs et tests Go sur amd64, cache Go, builds et vérification des exécutables natifs amd64/arm64, puis publication. Les tests race sur les deux architectures, les parcours Chromium et la matrice Debian complète sont déclenchés manuellement avec `full_validation`. |
 | `.github/scripts/release.sh` | Vérification des archives/checksums et de la cible du tag ; publication après dépôt des deux archives. Ne remplace pas une release déjà publiée. |
 | `internal/update/github.go` | Lecture des releases GitHub, jeton, téléchargement borné et checksums. |
 | `internal/update/version.go` | Analyse et comparaison des versions. |
