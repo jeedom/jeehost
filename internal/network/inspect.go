@@ -233,7 +233,7 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	entries, err := os.ReadDir(m.path("/sys/class/net"))
 	if err != nil {
 		report.Error = "Interfaces de l'hôte indisponibles"
-		return report
+		return m.SampleTraffic(report)
 	}
 	for _, e := range entries {
 		if m.supportedInterface(e.Name()) {
@@ -248,7 +248,7 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	} else if p != nil {
 		report.Pending = p.Public()
 	}
-	return report
+	return m.SampleTraffic(report)
 }
 func (m *Manager) Scan(ctx context.Context, name string) ([]AccessPoint, error) {
 	if !m.supportedInterface(name) {

@@ -282,6 +282,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			netCtx, netCancel := context.WithTimeout(ctx, 5*time.Second)
 			networkReport = networkManager.Inspect(netCtx)
 			netCancel()
+		} else {
+			networkReport = networkManager.SampleTraffic(networkReport)
 		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)

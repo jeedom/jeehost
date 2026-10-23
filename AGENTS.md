@@ -207,7 +207,8 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; lecture NM groupée état/profil/DNS/passerelle, scan Wi-Fi et vérification de la cible. |
 | `internal/network/adapters.go` | Application et restauration spécifiques à NetworkManager, systemd-networkd et ifupdown. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
-| `internal/network/link.go` | Connexions actives, informations de liaison, signal et débits Ethernet/Wi-Fi disponibles. |
+| `internal/network/link.go` | Connexions actives, informations de liaison, signal et vitesses de liaison Ethernet/Wi-Fi disponibles. |
+| `internal/network/traffic.go` | Débits réellement reçus/envoyés par interface, par différences des compteurs `/proc/net/dev` ; historique partagé, identité ifindex, échantillonnage léger à chaque observation hôte sans relancer les commandes réseau. |
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
 | `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
 | `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
@@ -323,7 +324,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | Script | Couverture |
 | --- | --- |
 | `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
-| `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès et connexions actives. |
+| `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès, connexions actives et débits mesurés RX/TX (unités, trafic nul et mesures indisponibles). |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |

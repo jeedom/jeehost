@@ -24,6 +24,8 @@ type Manager struct {
 	Timeout    time.Duration
 	scans      map[string][]AccessPoint
 	mu         sync.Mutex
+	trafficMu  sync.Mutex
+	traffic    map[string]trafficSample
 }
 
 func New(t *tasks.Manager) *Manager {

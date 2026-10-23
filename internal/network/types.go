@@ -166,6 +166,7 @@ type Interface struct {
 	Connected bool     `json:"connected"`
 	SpeedMbps float64  `json:"speed_mbps,omitempty"`
 	RxMbps    float64  `json:"rx_bitrate_mbps,omitempty"`
+	Traffic   *Traffic `json:"traffic,omitempty"`
 	SignalDBM *int     `json:"signal_dbm,omitempty"`
 	Addresses []string `json:"addresses"`
 	Manager   string   `json:"manager"`

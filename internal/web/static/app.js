@@ -1026,6 +1026,14 @@ function linkSpeed(value) {
   if (!Number.isFinite(value) || value <= 0) return '';
   return value >= 1000 ? number(value / 1000) + ' Gbit/s' : number(value) + ' Mbit/s';
 }
+function trafficRate(bytesPerSecond) {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) return 'Indisponible';
+  const bits = bytesPerSecond * 8;
+  if (bits >= 1e9) return number(bits / 1e9) + ' Gbit/s';
+  if (bits >= 1e6) return number(bits / 1e6) + ' Mbit/s';
+  if (bits >= 1e3) return number(bits / 1e3) + ' kbit/s';
+  return number(bits,0) + ' bit/s';
+}
 function networkSignal(i) {
   const values = [];
   if (Number.isFinite(i.signal)) values.push(number(i.signal,0) + ' %');
@@ -1049,7 +1057,7 @@ function renderConnections(report) {
     const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'Connecté'; head.append(icon,title,badge);
     const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
     const details = document.createElement('dl');
-    function row(label,value,css='') { const div=document.createElement('div'); const dt=document.createElement('dt'); dt.textContent=label; const dd=document.createElement('dd'); dd.textContent=value; dd.className=css; div.append(dt,dd); details.append(div); }
+    function row(label,value,css='',title='') { const div=document.createElement('div'); const dt=document.createElement('dt'); dt.textContent=label; const dd=document.createElement('dd'); dd.textContent=value; dd.className=css; if (title) dd.title=title; div.append(dt,dd); details.append(div); }
     const addresses = i.addresses || [];
     const ipv4 = addresses.filter(a => !a.includes(':')).map(a => a.split('/')[0]);
     const ipv6 = addresses.filter(a => a.includes(':')).map(a => a.split('/')[0]);
@@ -1057,10 +1065,13 @@ function renderConnections(report) {
     if (ipv6.length) row('IPv6',ipv6.join(' · '),'connection-address');
     if (!addresses.length) row('Adresse IP','En attente d’adresse');
     row('DNS actifs',i.dns?.length ? i.dns.join(' · ') : 'Indisponibles','connection-address');
+    const trafficTitle = i.traffic ? 'Moyenne sur ' + number(i.traffic.interval_seconds,0) + ' s · ' + date(i.traffic.sampled_at) : 'Disponible après deux relevés des compteurs réseau';
+    row('↓ Réception',trafficRate(i.traffic?.receive_bytes_per_second),'',trafficTitle);
+    row('↑ Envoi',trafficRate(i.traffic?.transmit_bytes_per_second),'',trafficTitle);
     if (i.wireless) row('Signal',networkSignal(i) || 'Indisponible');
     const speed = linkSpeed(i.speed_mbps); const rx = linkSpeed(i.rx_bitrate_mbps);
-    if (speed) row(i.wireless ? 'Émission' : 'Vitesse du lien',speed);
-    if (i.wireless && rx) row('Réception',rx);
+    if (speed) row(i.wireless ? 'Lien Wi-Fi ↑' : 'Vitesse du lien',speed);
+    if (i.wireless && rx) row('Lien Wi-Fi ↓',rx);
     card.append(head,name,details); cards.push(card);
   }
   setChildren(list, cards);

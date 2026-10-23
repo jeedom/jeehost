@@ -6,8 +6,8 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 let pending=null,aps={},calls=[],metricsUnavailable=false,noConnections=false,wifiSignal=72,configuredDNS=[];
 const errors=[];
 const interfaces=()=>[
- {name:'eth0',up:true,connected:!noConnections,wireless:false,speed_mbps:metricsUnavailable?undefined:1000,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1','2001:4860:4860::8888'],dns_configured:configuredDNS},
- {name:'wlan0',up:true,connected:!noConnections,wireless:true,ssid:'darkwifi <test>',signal:metricsUnavailable?undefined:wifiSignal,signal_dbm:metricsUnavailable?undefined:-47,speed_mbps:metricsUnavailable?undefined:72.2,rx_bitrate_mbps:metricsUnavailable?undefined:65,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.42/24','2001:db8::42/64'],dns:[],radio:'phy0'},
+ {name:'eth0',up:true,connected:!noConnections,wireless:false,speed_mbps:metricsUnavailable?undefined:1000,traffic:metricsUnavailable?undefined:{receive_bytes_per_second:1562500,transmit_bytes_per_second:125000,sampled_at:'2026-10-23T08:00:00Z',interval_seconds:10},manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1','2001:4860:4860::8888'],dns_configured:configuredDNS},
+ {name:'wlan0',up:true,connected:!noConnections,wireless:true,ssid:'darkwifi <test>',signal:metricsUnavailable?undefined:wifiSignal,signal_dbm:metricsUnavailable?undefined:-47,speed_mbps:metricsUnavailable?undefined:72.2,rx_bitrate_mbps:metricsUnavailable?undefined:65,traffic:metricsUnavailable?undefined:{receive_bytes_per_second:0,transmit_bytes_per_second:400,sampled_at:'2026-10-23T08:00:00Z',interval_seconds:10},manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.42/24','2001:db8::42/64'],dns:[],radio:'phy0'},
  {name:'wlan1',up:true,connected:false,wireless:true,radio:'phy0',manager:'NetworkManager',mode:'dhcp',addresses:[],dns:[]}
 ];
 const network=()=>({interfaces:interfaces(),pending,scans:aps});
@@ -42,6 +42,12 @@ try{
  assert.match(await page.textContent('#connections-list'),/72 % · -47 dBm/);
  assert.match(await page.textContent('#connections-list'),/1 Gbit\/s/);
  assert.match(await page.textContent('#connections-list'),/72,2 Mbit\/s/);
+ assert.match(await page.textContent('#connections-list .connection-card:first-child'),/↓ Réception12,5 Mbit\/s/);
+ assert.match(await page.textContent('#connections-list .connection-card:first-child'),/↑ Envoi1 Mbit\/s/);
+ assert.match(await page.textContent('#connections-list .connection-card:nth-child(2)'),/↓ Réception0 bit\/s/,'known idle traffic remains visible');
+ assert.match(await page.textContent('#connections-list .connection-card:nth-child(2)'),/↑ Envoi3,2 kbit\/s/);
+ const rateCases=await page.evaluate(()=>[trafficRate(125000000),trafficRate(1),trafficRate(null),trafficRate(-1),trafficRate(NaN)]);
+ assert.deepEqual(rateCases,['1 Gbit/s','8 bit/s','Indisponible','Indisponible','Indisponible']);
  assert.equal(await page.locator('#connections-list test').count(),0);
  assert.match(await page.textContent('#connections-list'),/DNS actifs192\.168\.1\.1 · 2001:4860:4860::8888/);
  assert.match(await page.textContent('#connections-list'),/DNS actifsIndisponibles/);
@@ -100,6 +106,8 @@ try{
  metricsUnavailable=true;await page.click('#network-refresh');
  await wait(()=>document.getElementById('connections-list').textContent.includes('SignalIndisponible'));
  assert.match(await page.textContent('#connections-list'),/SignalIndisponible/);
+ assert.match(await page.textContent('#connections-list'),/↓ RéceptionIndisponible/,'missing counters must not be rendered as idle traffic');
+ assert.match(await page.textContent('#connections-list'),/↑ EnvoiIndisponible/);
  assert.doesNotMatch(await page.textContent('#connections-list'),/Mbit\/s|Gbit\/s|0 %/,'missing metrics are not rendered as zero');
  metricsUnavailable=false;wifiSignal=0;await page.click('#network-refresh');
  await wait(()=>document.getElementById('connections-list').textContent.includes('0 % · -47 dBm'));
@@ -108,5 +116,5 @@ try{
  await wait(()=>document.getElementById('connections-list').textContent.includes('Aucune connexion active'));
  assert.equal(await page.locator('#connections-list .connection-card').count(),0);
  assert.match(await page.textContent('#connections-list'),/Aucune connexion active/);
- assert.deepEqual(errors,[]);console.log('Network web: active connections, IPs, SSID, signal, link rates, unavailable metrics, wider Wi-Fi fields, fixed IP, confirmation, cancellation, new URL, reload, model-independent Wi-Fi, shared radio display, Wi-Fi scan, SSID escaping, password clearing and mobile layout passed.');
+ assert.deepEqual(errors,[]);console.log('Network web: active connections, measured RX/TX traffic, idle/unavailable rates, IPs, SSID, signal, link rates, wider Wi-Fi fields, fixed IP, confirmation, cancellation, new URL, reload, model-independent Wi-Fi, shared radio display, Wi-Fi scan, SSID escaping, password clearing and mobile layout passed.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
