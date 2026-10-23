@@ -80,7 +80,7 @@ func TestMachineContractAndServiceScope(t *testing.T) {
 		{"GET", "/health", "", 200}, {"GET", "/info", "", 200}, {"GET", "/services/catalog", "", 200}, {"GET", "/services", "", 200}, {"GET", "/services/mosquitto", "", 200}, {"GET", "/services/mosquitto/logs", "", 200}, {"GET", "/tasks", "", 200},
 		{"GET", "/tasks/missing", "", 404}, {"GET", "/services/unknown", "", 404}, {"POST", "/services/unknown/actions/start", "{}", 404},
 		{"POST", "/services/mosquitto/actions/shell", "{}", 400}, {"POST", "/services/mosquitto/actions/update", "{}", 400}, {"POST", "/services/mosquitto/actions/remove", "{}", 400}, {"POST", "/services/mosquitto/actions/recreate", "{}", 400},
-		{"POST", "/services/mosquitto/actions/start", `{"image":"evil"}`, 400}, {"POST", "/services/mosquitto/actions/start", "null", 400}, {"POST", "/services/mosquitto/actions/start", "{} {}", 400}, {"POST", "/services/mosquitto/actions/start", `{"confirm":` + strings.Repeat(" ", 4200) + `true}`, 400},
+		{"POST", "/services/mosquitto/actions/start", `{"image":"evil"}`, 400}, {"POST", "/services/mosquitto/actions/start", "null", 400}, {"POST", "/services/mosquitto/actions/start", "{} {}", 400}, {"POST", "/services/mosquitto/actions/start", `{"confirm":` + strings.Repeat(" ", 17000) + `true}`, 400},
 		{"POST", "/services", `{"type":"unknown"}`, 404}, {"POST", "/services", `{"type":"mosquitto","mounts":[]}`, 400},
 		{"GET", "/services/mosquitto/actions/start", "", 405}, {"DELETE", "/services/mosquitto", "", 405}, {"POST", "/instance/stop", "{}", 404}, {"POST", "/reset", "{}", 404}, {"GET", "/session", "", 404},
 	} {
@@ -155,6 +155,63 @@ func TestAcceptedOperationsSurviveDisconnectAndSerializeWithOtherTasks(t *testin
 		t.Fatal(w.Code, w.Body)
 	}
 	if w := request(h, "POST", "/api/v1/services/mosquitto/actions/start", "{}", headers); w.Code != 409 || !strings.Contains(w.Body.String(), `"busy"`) {
+		t.Fatal(w.Code, w.Body)
+	}
+}
+
+func TestManifestParametersShareValidationAndReachServiceWork(t *testing.T) {
+	root := t.TempDir()
+	manager := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	deployment := deploy.New(manager, "")
+	deployment.ServiceCatalogPath = filepath.Join(root, "catalog")
+	received := make(chan deploy.ServiceRequest, 1)
+	services := deployment.Services()
+	for i := range services {
+		if services[i].ID == "redis" {
+			prepare := services[i].Prepare
+			services[i].Prepare = func(action string, r deploy.ServiceRequest) (tasks.Work, error) {
+				if _, err := prepare(action, r); err != nil {
+					return nil, err
+				}
+				return func(context.Context, *tasks.Progress) error { received <- r; return nil }, nil
+			}
+		}
+	}
+	h := New(Options{Context: context.Background(), Tasks: manager, Authenticate: func(key string) bool { return key == testKey }, Snapshot: func() Snapshot { return Snapshot{} }, Services: func() []deploy.ServiceDefinition { return services }})
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	for _, tc := range []struct {
+		path, body string
+		code       int
+	}{
+		{"/services", `{"type":"redis","parameters":{"port":"0"}}`, 400},
+		{"/services", `{"type":"redis","parameters":{"port":6380}}`, 400},
+		{"/services", `{"type":"redis","parameters":{"unknown":"6380"}}`, 400},
+		{"/services", `{"type":"redis","versions":{"other":"7"}}`, 400},
+		{"/services", `{"type":"redis","version":"evil.io/redis:7"}`, 400},
+		{"/services/redis/actions/configure", `{"parameters":{"port":"6380"}}`, 400},
+		{"/services/redis/actions/start", `{"parameters":{"port":"6380"}}`, 400},
+		{"/services/redis/actions/revert", `{"confirm":true,"container":"wrong","image":"sha256:abc"}`, 400},
+		{"/services", `{"type":"redis","command":["shell"]}`, 400},
+	} {
+		w := request(h, "POST", "/api/v1"+tc.path, tc.body, headers)
+		if w.Code != tc.code {
+			t.Fatal(tc, w.Code, w.Body)
+		}
+	}
+	if list, _ := manager.List(); len(list) != 0 {
+		t.Fatal("invalid requests created tasks")
+	}
+	w := request(h, "POST", "/api/v1/services", `{"type":"redis","parameters":{"port":"6380"},"version":"7.4"}`, headers)
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	manager.Wait()
+	r := <-received
+	if r.Parameters["port"] != "6380" || r.Version != "7.4" {
+		t.Fatal(r)
+	}
+	w = request(h, "GET", "/api/v1/services/catalog", "", headers)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"parameters"`) || strings.Contains(w.Body.String(), `"Prepare"`) {
 		t.Fatal(w.Code, w.Body)
 	}
 }

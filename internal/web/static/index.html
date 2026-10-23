@@ -143,7 +143,9 @@
 </div>
     </div>
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
-      <div id="docker-services" class="docker-services"></div>
+      <div id="catalog-services" class="docker-services"></div>
+ <p id="service-catalog-error" class="notice error" role="alert" hidden></p>
+ <div id="docker-services" class="docker-services"></div>
       <p id="docker-services-error" class="notice error" role="alert" hidden></p>
       <section id="service-mosquitto" class="activity service-panel service-card" aria-labelledby="mosquitto-title" hidden>
         <div class="section-head"><div class="instance-title"><h2 id="mosquitto-title">Mosquitto</h2><span id="mosquitto-state" class="pill">Lecture…</span></div><dl id="mosquitto-resources" class="service-resources" aria-label="Ressources utilisées par Mosquitto" hidden><div title="100 % = un cœur logique"><dt>CPU</dt><dd><span id="mosquitto-cpu">—</span><progress id="mosquitto-cpu-meter" max="100" value="0" aria-label="Utilisation CPU de Mosquitto" hidden></progress></dd></div><div title="Mémoire utilisée, cache récupérable déduit"><dt>RAM</dt><dd><span id="mosquitto-memory">—</span><progress id="mosquitto-memory-meter" max="100" value="0" aria-label="Utilisation RAM de Mosquitto" hidden></progress></dd></div><div title="Données persistantes du broker, hors configuration partagée et image Docker"><dt>Disque</dt><dd id="mosquitto-disk">—</dd></div></dl></div>
@@ -205,7 +207,7 @@
       <section class="activity logs-panel" aria-labelledby="logs-title">
         <div class="section-head"><div><h2 id="logs-title">Système et conteneurs</h2></div><button id="logs-refresh" class="secondary" type="button">Actualiser</button></div>
         <div class="logs-toolbar">
-          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><option value="mosquitto">Conteneur Mosquitto</option><optgroup id="logs-containers" label="Autres conteneurs" hidden></optgroup></select></div>
+          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><option value="mosquitto">Conteneur Mosquitto</option><optgroup id="logs-services" label="Services Jeego" hidden></optgroup><optgroup id="logs-containers" label="Autres conteneurs" hidden></optgroup></select></div>
           <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
           <button id="logs-resume" type="button" hidden>Revenir au direct</button>
         </div>
@@ -218,13 +220,14 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.14.2</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.15.0</span><span id="updated">Actualisation automatique</span></footer>
   </main>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
     <h2 id="service-dialog-title">Ajouter un service</h2>
     <label for="service-type">Service</label>
     <select id="service-type"><option value="mosquitto">Mosquitto</option></select>
-    <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
+    <p id="service-description" class="hint"></p><div id="service-parameters" class="network-form"></div><div id="service-versions" class="network-form"></div>
+ <div id="mosquitto-setup" class="service-setup"><p id="mosquitto-config" class="muted">Préparez le broker dans MQTT Manager.</p></div>
     <label for="service-version">Version de l’image</label>
     <input id="service-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Version par défaut, tag ou sha256:…">
     <div id="service-error" class="notice error" role="alert" hidden></div>

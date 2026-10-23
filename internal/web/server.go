@@ -30,25 +30,26 @@ import (
 var assets embed.FS
 
 type Status struct {
-	Power          *tasks.PowerRequest    `json:"power,omitempty"`
-	Network        network.Report         `json:"network"`
-	Version        string                 `json:"version"`
-	Commit         string                 `json:"commit"`
-	StartedAt      time.Time              `json:"started_at"`
-	Host           host.Info              `json:"host"`
-	Config         config.Config          `json:"config"`
-	ConfigSource   string                 `json:"config_source"`
-	Observation    bool                   `json:"observation"`
-	Warnings       []string               `json:"warnings"`
-	Jeedom         string                 `json:"jeedom"`
-	TasksTruncated bool                   `json:"tasks_truncated"`
-	Tasks          []tasks.Task           `json:"tasks"`
-	Installation   deploy.Report          `json:"installation"`
-	SelfUpdate     update.WebStatus       `json:"self_update"`
-	ImageUpdate    *deploy.ImageStatus    `json:"image_update,omitempty"`
-	HostUpdate     *deploy.HostStatus     `json:"host_update,omitempty"`
-	Services       []deploy.ServiceStatus `json:"services,omitempty"`
-	DockerServices deploy.ExternalReport  `json:"docker_services"`
+	Power          *tasks.PowerRequest        `json:"power,omitempty"`
+	Network        network.Report             `json:"network"`
+	Version        string                     `json:"version"`
+	Commit         string                     `json:"commit"`
+	StartedAt      time.Time                  `json:"started_at"`
+	Host           host.Info                  `json:"host"`
+	Config         config.Config              `json:"config"`
+	ConfigSource   string                     `json:"config_source"`
+	Observation    bool                       `json:"observation"`
+	Warnings       []string                   `json:"warnings"`
+	Jeedom         string                     `json:"jeedom"`
+	TasksTruncated bool                       `json:"tasks_truncated"`
+	Tasks          []tasks.Task               `json:"tasks"`
+	Installation   deploy.Report              `json:"installation"`
+	SelfUpdate     update.WebStatus           `json:"self_update"`
+	ImageUpdate    *deploy.ImageStatus        `json:"image_update,omitempty"`
+	HostUpdate     *deploy.HostStatus         `json:"host_update,omitempty"`
+	ServiceCatalog []deploy.ServiceDefinition `json:"service_catalog,omitempty"`
+	Services       []deploy.ServiceStatus     `json:"services,omitempty"`
+	DockerServices deploy.ExternalReport      `json:"docker_services"`
 }
 
 type Options struct {
@@ -117,8 +118,9 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/host/time", a.hostTime)
 	mux.HandleFunc("POST /api/v1/host/time", a.hostTimeConfigure)
 	mux.HandleFunc("POST /api/v1/host/time/sync", a.hostTimeSync)
-	mux.HandleFunc("POST /api/v1/services/mosquitto/{action}", a.mosquittoAction)
-	mux.HandleFunc("GET /api/v1/services/mosquitto/logs", a.mosquittoLogs)
+	mux.HandleFunc("GET /api/v1/services/catalog", a.serviceCatalog)
+	mux.HandleFunc("POST /api/v1/services/{service}/{action}", a.serviceAction)
+	mux.HandleFunc("GET /api/v1/services/{service}/logs", a.serviceLogs)
 	mux.HandleFunc("POST /api/v1/docker-services/{action}", a.externalAction)
 	mux.HandleFunc("GET /api/v1/docker-services/{id}/logs", a.externalLogs)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
@@ -231,11 +233,14 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func readBody(w http.ResponseWriter, r *http.Request, value any) bool {
+	return readBodyLimit(w, r, value, 2048)
+}
+func readBodyLimit(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
 	if r.Header.Get("Content-Type") != "application/json" {
 		fail(w, 415, "Content-Type application/json requis")
 		return false
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	d.DisallowUnknownFields()
 	if d.Decode(value) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
 		fail(w, 400, "Corps JSON invalide")

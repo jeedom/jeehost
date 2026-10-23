@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "redis-replica",
+  "name": "Redis avec réplique",
+  "description": "Deux conteneurs Redis sur un réseau privé commun.",
+  "parameters": [
+    {"id": "port", "label": "Port du Redis principal", "type": "port", "default": "6380", "required": true}
+  ],
+  "containers": [
+    {
+      "id": "primary",
+      "image": "docker.io/library/redis:7-alpine",
+      "command": ["redis-server", "--appendonly", "yes"],
+      "ports": [{"container": 6379, "host": "{{port}}", "address": "127.0.0.1"}],
+      "mounts": [{"type": "volume", "source": "primary-data", "target": "/data"}]
+    },
+    {
+      "id": "replica",
+      "image": "docker.io/library/redis:7-alpine",
+      "depends_on": ["primary"],
+      "command": ["redis-server", "--replicaof", "primary", "6379", "--appendonly", "yes"],
+      "mounts": [{"type": "volume", "source": "replica-data", "target": "/data"}]
+    }
+  ]
+}

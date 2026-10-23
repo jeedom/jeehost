@@ -21,7 +21,20 @@ import (
 
 const MosquittoName = "jeego-mosquitto"
 const MosquittoVolume = "jeego-mosquitto-data"
-const MosquittoImage = "docker.io/library/eclipse-mosquitto:2.0"
+
+var mqttServiceManifest = func() ServiceManifest {
+	data, err := serviceFiles.ReadFile("services/mosquitto.json")
+	if err != nil {
+		panic(err)
+	}
+	definition, err := decodeService(data)
+	if err != nil {
+		panic(err)
+	}
+	return definition
+}()
+var MosquittoImage = mqttServiceManifest.Containers[0].Image
+
 const mqttData = "/var/www/html/plugins/mqtt2/data"
 const mqttCertificates = "/var/www/html/plugins/mqtt2/core/config"
 const mqttConfigHeader = "# MQTT2 broker managed by Jeego\n"
@@ -49,19 +62,23 @@ type MosquittoState struct {
 }
 
 type ServiceStatus struct {
-	ImageHistory   []PreviousImage   `json:"image_history,omitempty"`
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Status         string            `json:"status"`
-	Image          string            `json:"image"`
-	PinnedImage    string            `json:"pinned_image,omitempty"`
-	PendingImage   string            `json:"pending_image,omitempty"`
-	Installed      bool              `json:"installed"`
-	ConfigReady    bool              `json:"config_ready"`
-	Error          string            `json:"error,omitempty"`
-	Resources      *docker.Resources `json:"resources,omitempty"`
-	ResourcesError string            `json:"resources_error,omitempty"`
-	Disk           *DiskResources    `json:"disk,omitempty"`
+	Parameters     map[string]string        `json:"parameters,omitempty"`
+	Containers     []ServiceContainerStatus `json:"containers,omitempty"`
+	Pending        bool                     `json:"pending,omitempty"`
+	Removed        bool                     `json:"removed,omitempty"`
+	ImageHistory   []PreviousImage          `json:"image_history,omitempty"`
+	ID             string                   `json:"id"`
+	Name           string                   `json:"name"`
+	Status         string                   `json:"status"`
+	Image          string                   `json:"image"`
+	PinnedImage    string                   `json:"pinned_image,omitempty"`
+	PendingImage   string                   `json:"pending_image,omitempty"`
+	Installed      bool                     `json:"installed"`
+	ConfigReady    bool                     `json:"config_ready"`
+	Error          string                   `json:"error,omitempty"`
+	Resources      *docker.Resources        `json:"resources,omitempty"`
+	ResourcesError string                   `json:"resources_error,omitempty"`
+	Disk           *DiskResources           `json:"disk,omitempty"`
 }
 
 func (m *Manager) mosquittoPath() string {
@@ -166,24 +183,9 @@ func checkMQTTConfig(root string) error {
 }
 
 func mosquittoSpec(s MosquittoState) docker.Create {
-	var c docker.Create
-	c.Image, c.User = s.PinnedImage, "33:33" // www-data owns MQTT2 files/certificates.
-	c.Cmd = []string{"/usr/sbin/mosquitto", "-c", mqttData + "/mosquitto.conf"}
-	c.Labels = labels(s.ID, "mosquitto")
-	c.StopTimeout = 30
-	c.HostConfig.NetworkMode = "host"
-	c.HostConfig.RestartPolicy = docker.RestartPolicy{Name: "unless-stopped"}
-	c.HostConfig.LogConfig.Type = "json-file"
-	c.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
-	for _, path := range []string{mqttData, mqttCertificates} {
-		c.HostConfig.Mounts = append(c.HostConfig.Mounts, docker.VolumeMount{Type: "bind", Source: filepath.Join(s.ConfigRoot, strings.TrimPrefix(path, "/var/www/html/")), Target: path, ReadOnly: true})
-	}
-	data := docker.VolumeMount{Type: "volume", Source: MosquittoVolume, Target: "/mosquitto/data"}
-	data.VolumeOptions = &docker.VolumeOptions{NoCopy: true}
-	// Cover the image’s declared log volume without creating anonymous storage.
-	// MQTT2 exports log_dest stdout; this directory stays transient.
-	c.HostConfig.Mounts = append(c.HostConfig.Mounts, data, docker.VolumeMount{Type: "tmpfs", Target: "/mosquitto/log"})
-	return c
+	// Keep the legacy identity/state for MQTT2 installations; the complete
+	// container specification comes from the embedded service manifest.
+	return serviceSpec(mqttServiceManifest, mqttServiceManifest.Containers[0], s.ID, s.PinnedImage, s.ConfigRoot, nil)
 }
 
 func validateMosquitto(c docker.Container, s MosquittoState) error {

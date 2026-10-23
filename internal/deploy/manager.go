@@ -55,6 +55,8 @@ type Manager struct {
 	BootID                                func() (string, error)
 	PrepareServiceData                    func(string) error
 	APIURL                                string
+	ServiceCatalogPath                    string
+	CheckServicePorts                     func(ServicePlan, map[string]docker.Container) error
 	ComposeRun                            func(context.Context, string, ...string) ([]byte, error)
 	disk                                  *diskSampler
 }
@@ -64,7 +66,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
 	}
-	return &Manager{disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+	return &Manager{ServiceCatalogPath: ServiceCatalogDir, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
 		Engine: func() (Engine, error) {
 			auth, e := RegistryAuth(RegistryAuthPath)
 			if e != nil {

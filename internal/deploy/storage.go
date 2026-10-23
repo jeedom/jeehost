@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -89,6 +90,32 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 		}
 		if broker.Replacement != nil {
 			protect(broker.Replacement.ImageID, broker.Replacement.PinnedImage)
+		}
+	}
+	entries, readErr := os.ReadDir(filepath.Join(filepath.Dir(m.StatePath), "services"))
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return StorageReport{}, readErr
+	}
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		state, err := m.loadServiceState(strings.TrimSuffix(entry.Name(), ".json"))
+		if err != nil {
+			return StorageReport{}, err
+		}
+		plans := []ServicePlan{state.Current}
+		if state.Pending != nil {
+			plans = append(plans, *state.Pending)
+		}
+		for _, plan := range plans {
+			for _, member := range plan.Members {
+				repositories[imageRepository(member.Reference)] = true
+				protect(member.ImageID, member.PinnedImage)
+				for _, previous := range member.ImageHistory {
+					protect(previous.ImageID, previous.PinnedImage)
+				}
+			}
 		}
 	}
 	// Container references include stopped and foreign containers. Even engines

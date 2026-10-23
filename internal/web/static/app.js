@@ -510,7 +510,8 @@ async function refreshLogs() {
   const timeout = setTimeout(() => controller.abort(), 8000);
   el('logs-refresh').disabled = true;
   try {
-    const path = source.startsWith('container:') ? '/api/v1/docker-services/' + encodeURIComponent(source.slice(10)) + '/logs' : '/api/v1/logs?source=' + encodeURIComponent(source);
+    const parts = source.split(':');
+    const path = source.startsWith('service:') ? '/api/v1/services/' + encodeURIComponent(parts[1]) + '/logs?container=' + encodeURIComponent(parts[2]) : source.startsWith('container:') ? '/api/v1/docker-services/' + encodeURIComponent(source.slice(10)) + '/logs' : '/api/v1/logs?source=' + encodeURIComponent(source);
     const data = await request(path, {signal:controller.signal});
     if (generation !== logsGeneration || !logsFollow || source !== el('logs-source').value) return;
     const text = String(data.logs || '').slice(-256 * 1024);
@@ -1088,12 +1089,11 @@ function renderServices(s) {
   if (!['busy','unavailable'].includes(status)) mosquittoPresent = !!broker?.installed && !['missing','not-installed'].includes(status);
   const present = mosquittoPresent;
   el('service-mosquitto').hidden = !present;
-  el('services-add-open').disabled = busy || present || status === 'busy';
+
   el('service-type').disabled = blocked || present;
-  el('service-type').querySelector('[value="mosquitto"]').disabled = present;
+
   el('service-version').disabled = blocked || present;
   el('service-close').disabled = actionPending();
-  setText(el('service-error'), broker?.error || ''); el('service-error').hidden = !broker?.error;
   renderImageHistory('mosquitto', broker?.image_history, blocked || !present || !broker?.config_ready || !!broker?.pending_image);
   for (const action of ['install','start','stop','restart','update','recreate','remove']) {
     const button = el('mosquitto-'+action);
@@ -1106,6 +1106,7 @@ function renderServices(s) {
   el('mosquitto-logs-refresh').disabled = !present || ['busy','unavailable','conflict'].includes(status);
   setText(el('mosquitto-error'), broker?.error || '');
   el('mosquitto-error').hidden = !broker?.error;
+  renderCatalogServices(s);
 }
 async function mosquittoAction(action) {
   if (actionPending()) return;
@@ -1120,13 +1121,18 @@ async function mosquittoAction(action) {
   }
 }
 el('services-add-open').addEventListener('click', () => {
-  el('service-type').value = 'mosquitto';
+  const option = [...el('service-type').options].find(option => !option.disabled);
+  if (!option) return;
+  el('service-type').value = option.value;
   el('service-version').value = '';
+  fillServiceInstall();
   el('service-dialog').showModal();
 });
+el('service-type').addEventListener('change', fillServiceInstall);
 el('service-close').addEventListener('click', () => el('service-dialog').close());
 el('service-dialog').addEventListener('cancel', event => { if (actionPending()) event.preventDefault(); });
-for (const action of ['install','start','stop','restart','update','recreate','remove']) el('mosquitto-'+action).addEventListener('click', () => mosquittoAction(action));
+for (const action of ['start','stop','restart','update','recreate','remove']) el('mosquitto-'+action).addEventListener('click', () => mosquittoAction(action));
+el('mosquitto-install').addEventListener('click', installCatalogService);
 el('mosquitto-logs-refresh').addEventListener('click', () => openServiceLogs('mosquitto'));
 
 let externalReport = {containers:[],projects:[]};
@@ -1402,3 +1408,191 @@ el('storage-clean').addEventListener('click', async () => {
   await runAction('/api/v1/storage/clean-images', {confirm:true,revision:report.revision}, 'storage-error');
 });
 
+
+let serviceCatalog = [];
+let serviceUIState = null;
+const catalogCards = new Map();
+const serviceLabels = {start:'Démarrer',stop:'Arrêter',restart:'Redémarrer',recreate:'Recréer',update:'Mettre à jour les images',remove:'Retirer le service',configure:'Appliquer la configuration'};
+function parameterFields(parent, parameters, values = {}, prefix = 'parameter') {
+  const fields = new Map();
+  const nodes = parameters.map(parameter => {
+    const row = dockerElement('div'), label = dockerElement('label','',parameter.label);
+    let input;
+    if (parameter.choices?.length || parameter.type === 'boolean') {
+      input = document.createElement('select');
+      for (const value of parameter.choices?.length ? parameter.choices : ['true','false']) {
+        const option = dockerElement('option','',parameter.type === 'boolean' ? (value === 'true' ? 'Oui' : 'Non') : value);
+        option.value = value; input.append(option);
+      }
+    } else {
+      input = document.createElement('input');
+      input.type = ['integer','port'].includes(parameter.type) ? 'number' : 'text';
+      input.maxLength = 1024;
+      if (input.type === 'number') { input.step = '1'; if (parameter.min != null || parameter.type === 'port') input.min = parameter.min ?? 1; if (parameter.max != null || parameter.type === 'port') input.max = parameter.max ?? 65535; }
+    }
+    input.id = prefix + '-' + parameter.id; input.name = parameter.id;
+    input.value = values[parameter.id] ?? parameter.default;
+    input.required = !!parameter.required; label.htmlFor = input.id;
+    input.dataset.parameter = parameter.id;
+    fields.set(parameter.id,input); row.append(label,input); return row;
+  });
+  setChildren(parent,nodes); return fields;
+}
+function collectParameters(fields) {
+  const values = {};
+  for (const [key,input] of fields) { if (!input.reportValidity()) return null; values[key] = input.value; }
+  return values;
+}
+let installFields = new Map(), installVersions = new Map();
+function selectedService() { return serviceCatalog.find(item => item.id === el('service-type').value); }
+function fillServiceInstall() {
+  const selected = selectedService(), d = selected?.definition;
+  const mqtt = selected?.id === 'mosquitto';
+  const broker = serviceUIState?.services?.find(item => item.id === 'mosquitto' || item.name === 'Mosquitto');
+  setText(el('service-description'),d?.description || '');
+  el('mosquitto-setup').hidden = !mqtt || !!broker?.config_ready;
+  setText(el('service-error'),''); el('service-error').hidden = true;
+  installFields = parameterFields(el('service-parameters'),d?.parameters || [],{},'install');
+  installVersions = new Map();
+  const multiple = d?.containers?.length > 1;
+  el('service-version').hidden = multiple;
+  document.querySelector('label[for="service-version"]').hidden = multiple;
+  const rows = [];
+  if (multiple) for (const c of d.containers) {
+    const row = dockerElement('div'), label = dockerElement('label','',c.id + ' · version de l’image'), input = document.createElement('input');
+    input.id = 'install-version-' + c.id; label.htmlFor = input.id; input.maxLength = 512; input.placeholder = c.image;
+    installVersions.set(c.id,input); row.append(label,input); rows.push(row);
+  }
+  setChildren(el('service-versions'),rows);
+  updateServiceInstallControls();
+}
+function updateServiceInstallControls() {
+  const selected = selectedService();
+  const broker = serviceUIState?.services?.find(item => item.id === 'mosquitto' || item.name === 'Mosquitto');
+  const status = serviceUIState?.services?.find(item => item.id === selected?.id);
+  const busy = !serviceUIState || serviceUIState.observation || !serviceUIState.installation?.enabled || operationBusy(serviceUIState);
+  const blocked = busy || !selected || ['conflict','unavailable','busy'].includes(status?.status) || (selected?.id === 'mosquitto' && (!broker?.config_ready || ['conflict','unavailable','busy'].includes(broker?.status)));
+  el('service-type').disabled = busy;
+  el('service-version').disabled = blocked;
+  for (const input of [...installFields.values(),...installVersions.values()]) input.disabled = blocked;
+  el('mosquitto-install').disabled = blocked;
+}
+async function installCatalogService() {
+  const selected = selectedService(); if (!selected || actionPending()) return;
+  if (selected.id === 'mosquitto') { await mosquittoAction('install'); return; }
+  const parameters = collectParameters(installFields); if (!parameters) return;
+  const body = {parameters};
+  if (installVersions.size) { body.versions = {}; for (const [key,input] of installVersions) if (input.value.trim()) body.versions[key] = input.value.trim(); }
+  else if (el('service-version').value.trim()) body.version = el('service-version').value.trim();
+  if (await runAction('/api/v1/services/' + encodeURIComponent(selected.id) + '/install',body,'service-error')) el('service-dialog').close();
+}
+function catalogCard(definition) {
+  const d = definition.definition;
+  if (catalogCards.has(d.id)) return catalogCards.get(d.id);
+  const node = dockerElement('section','activity service-card'); node.dataset.service = d.id;
+  const title = dockerElement('div','instance-title'), state = dockerElement('span','pill');
+  title.append(dockerElement('h2','',d.name),state);
+  const head = dockerElement('div','section-head'); head.append(title);
+  const description = dockerElement('p','hint',d.description || '');
+  const disk = dockerElement('span','hint');
+  const members = new Map(), memberNodes = [];
+  const details = dockerElement('details','service-maintenance'); details.append(dockerElement('summary','','Images et configuration'));
+  const versionInputs = new Map();
+  for (const c of d.containers) {
+    const row = dockerElement('div','catalog-member'); row.dataset.member = c.id;
+    const name = dockerElement('strong','',c.id), status = dockerElement('span','pill');
+    const reference = dockerElement('p','image-reference');
+    const resources = dockerElement('dl','service-resources');
+    const metric = label => {const item = dockerElement('div'),dd = dockerElement('dd'),value = dockerElement('span','','—'),bar = dockerElement('progress');bar.max = 100;bar.hidden = true;dd.append(value,bar);item.append(dockerElement('dt','',label),dd);resources.append(item);return {value,bar};};
+    const cpu = metric('CPU'), memory = metric('RAM');
+    const logs = dockerElement('button','secondary','Lire les journaux'); logs.addEventListener('click',() => openServiceLogs('service:' + d.id + ':' + c.id));
+    const memberHead = dockerElement('div','section-head'); const memberTitle = dockerElement('div','instance-title');memberTitle.append(name,status);memberHead.append(memberTitle,resources);
+    const ports = dockerElement('p','hint');
+    if (d.containers.length === 1) { head.append(resources); memberHead.hidden = true; }
+    row.append(memberHead,reference,ports,logs); memberNodes.push(row);
+    const config = dockerElement('div','network-form catalog-image');
+    const label = dockerElement('label','',c.id + ' · version de l’image'),input = document.createElement('input'); input.maxLength = 512; input.placeholder = c.image;input.id = 'version-' + d.id + '-' + c.id;label.htmlFor = input.id;
+    const history = dockerElement('ul','image-history');
+    config.append(label,input,history); details.append(config);versionInputs.set(c.id,input);
+    members.set(c.id,{row,status,reference,ports,logs,cpu,memory,history});
+  }
+  const form = dockerElement('form','network-form');
+  const fields = parameterFields(form,d.parameters || [],{},'config-' + d.id);
+  const save = dockerElement('button','secondary','Appliquer la configuration');save.type = 'submit';form.append(save);form.hidden = !fields.size;details.append(form);
+  const controls = dockerElement('div','instance-actions service-actions'); const buttons = new Map();
+  for (const action of ['start','stop','restart','recreate','update','remove']) {
+    const button = dockerElement('button',action === 'remove' ? 'secondary danger' : 'secondary',serviceLabels[action]);
+    button.addEventListener('click',() => catalogServiceAction(d.id,action));buttons.set(action,button);
+    if (['recreate','update','remove'].includes(action)) details.append(button); else controls.append(button);
+  }
+  const error = dockerElement('p','notice error'); error.id = 'service-error-' + d.id;error.hidden = true;
+  form.addEventListener('submit',event => {event.preventDefault();catalogServiceAction(d.id,'configure');});
+  node.append(head,description,disk,...memberNodes,controls,details,error);
+  const card = {node,state,disk,members,buttons,fields,versionInputs,save,error,loaded:false};catalogCards.set(d.id,card);return card;
+}
+async function catalogServiceAction(id,action,extra = {}) {
+  if (actionPending()) return;
+  const card = catalogCards.get(id), status = serviceUIState?.services?.find(item => item.id === id);
+  const confirm = ['recreate','update','remove','configure','revert'].includes(action);
+  if (confirm && !window.confirm((serviceLabels[action] || 'Revenir à cette image') + ' ?\nLe service sera interrompu. Les volumes et les données sont conservés.')) return;
+  const body = {...extra}; if (confirm) body.confirm = true;
+  if (action === 'configure') { body.parameters = collectParameters(card.fields); if (!body.parameters) return; }
+  if (action === 'update' && !status?.pending) { body.versions = {};for (const [key,input] of card.versionInputs) if (input.value.trim()) body.versions[key] = input.value.trim(); }
+  if (status?.pending) { delete body.parameters;delete body.versions;delete body.image;delete body.container; }
+  if (await runAction('/api/v1/services/' + encodeURIComponent(id) + '/' + action,body,card.error.id)) for (const input of card.versionInputs.values()) input.value = '';
+}
+function renderCatalogServices(s) {
+  serviceUIState = s;
+  // Compatibility with cached pre-0.15 observations during reconnect.
+  serviceCatalog = s.service_catalog || [{id:'mosquitto',name:'Mosquitto'}];
+  const definitions = serviceCatalog.filter(item => item.definition || item.id === 'mosquitto');
+  const previous = el('service-type').value;
+  const options = definitions.map(item => {const option = dockerElement('option','',item.name || item.definition?.name || item.id);option.value = item.id;const status = s.services?.find(status => status.id === item.id || (item.id === 'mosquitto' && status.name === 'Mosquitto'));option.disabled = item.id === 'mosquitto' ? mosquittoPresent : !!status?.installed;return option;});
+  setChildren(el('service-type'),options);
+  if (options.some(option => option.value === previous)) el('service-type').value = previous;
+  el('services-add-open').disabled = s.observation || operationBusy(s) || !s.installation?.enabled || !options.some(option => !option.disabled);
+  const catalogError = serviceCatalog.find(item => item.error)?.error || '';
+  setText(el('service-catalog-error'),catalogError);el('service-catalog-error').hidden = !catalogError;
+  updateServiceInstallControls();
+  const nodes = [], logOptions = [];
+  for (const definition of definitions) {
+    if (definition.id === 'mosquitto' || !definition.definition) continue;
+    const status = s.services?.find(item => item.id === definition.id), existingCard = catalogCards.get(definition.id);
+    if (!status?.installed && !(['busy','unavailable'].includes(status?.status) && existingCard)) continue;
+    const d = definition.definition,card = catalogCard(definition);nodes.push(card.node);
+    const blocked = s.observation || operationBusy(s) || !s.installation?.enabled || ['busy','unavailable','conflict'].includes(status?.status);
+    const names = {running:'Actif',exited:'Arrêté',created:'Prêt',missing:'Conteneur absent',partial:'Partiellement actif',pending:'Opération à reprendre',busy:'Opération en cours',unavailable:'Indisponible',conflict:'À vérifier'};
+    setText(card.state,names[status?.status] || status?.status || 'Indisponible');card.state.className = status?.status === 'running' ? 'pill' : 'pill warn';
+    setText(card.disk,diskAvailable(status?.disk) ? 'Disque · ' + memorySize(status.disk.bytes) : 'Disque · —');
+    if (!card.loaded && status?.parameters) {for (const [key,input] of card.fields) input.value = status.parameters[key] ?? input.value;card.loaded = true;}
+    for (const input of [...card.fields.values(),...card.versionInputs.values()]) input.disabled = blocked || !!status?.pending;
+    card.save.disabled = blocked || !!status?.pending;
+    for (const [action,button] of card.buttons) {button.disabled = blocked || (!!status?.pending && !['recreate','update','remove'].includes(action));button.hidden = action === 'start' ? status?.status === 'running' : action === 'stop' || action === 'restart' ? status?.status !== 'running' : false;}
+    for (const c of d.containers) {
+      const member = status?.containers?.find(item => item.id === c.id),row = card.members.get(c.id);
+      setText(row.status,names[member?.status] || member?.status || 'Indisponible');
+      setText(row.reference,member?.image || c.image);row.reference.title = member?.pinned_image || '';
+      setText(row.ports,c.ports?.map(port => {let host = port.host;for (const [key,value] of Object.entries(status?.parameters || {})) host = host.replaceAll('{{' + key + '}}',value);return (port.address || '127.0.0.1') + ':' + host + ' → ' + port.container + '/' + (port.protocol || 'tcp');}).join(' · ') || '');
+      const resources = member?.resources;
+      setText(row.cpu.value,member?.status === 'running' && Number.isFinite(resources?.cpu_percent) ? number(resources.cpu_percent) + ' %' : '—');
+      setText(row.memory.value,member?.status === 'running' && Number.isFinite(resources?.memory_bytes) ? memorySize(resources.memory_bytes) : '—');
+      renderServiceMeters(row.cpu.bar,row.memory.bar,member);
+      row.logs.disabled = blocked || !member || member.status === 'missing';
+      const option = dockerElement('option','',d.name + ' / ' + c.id);option.value = 'service:' + d.id + ':' + c.id;logOptions.push(option);
+      const historyNodes = (member?.image_history || []).map(image => {
+        const li = dockerElement('li'),reference = dockerElement('span','image-reference',image.reference),button = dockerElement('button','secondary','Revenir à cette image');
+        button.disabled = blocked || !!status?.pending;button.addEventListener('click',() => catalogServiceAction(d.id,'revert',{container:c.id,image:image.pinned_image}));li.append(reference,button);return li;
+      });
+      // Preserve history nodes while unchanged, including focus and selection.
+      const signature = JSON.stringify(member?.image_history || []);
+      if (row.history.dataset.signature !== signature) {setChildren(row.history,historyNodes);row.history.dataset.signature = signature;}
+      for (const button of row.history.querySelectorAll('button')) button.disabled = blocked || !!status?.pending;
+    }
+    if (status?.error) {setText(card.error,status.error);card.error.hidden = false;}
+  }
+  setChildren(el('catalog-services'),nodes);
+  const select = el('logs-source'),current = select.value,group = el('logs-services');
+  const prior = [...group.children].find(option => option.value === current);
+  if (prior && !logOptions.some(option => option.value === current)) {const option = prior.cloneNode(true);option.disabled = true;logOptions.push(option);}
+  setChildren(group,logOptions);group.hidden = !logOptions.length;select.value = current;
+}

@@ -108,10 +108,10 @@ func body(w http.ResponseWriter, r *http.Request, data any) bool {
 		fail(w, 415, "unsupported_media_type", "Content-Type application/json requis")
 		return false
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
 	raw = bytes.TrimSpace(raw)
 	if err != nil || len(raw) == 0 || raw[0] != '{' {
-		fail(w, 400, "invalid_request", "Objet JSON requis, limité à 4096 octets")
+		fail(w, 400, "invalid_request", "Objet JSON requis, limité à 16 Kio")
 		return false
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -150,6 +150,7 @@ func (a *API) serviceStatus(w http.ResponseWriter, r *http.Request) {
 func (a *API) install(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Type string `json:"type"`
+		deploy.ServiceRequest
 	}
 	if !body(w, r, &request) {
 		return
@@ -158,7 +159,7 @@ func (a *API) install(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.start(w, service, "install")
+	a.start(w, service, "install", request.ServiceRequest)
 }
 
 func (a *API) action(w http.ResponseWriter, r *http.Request) {
@@ -172,19 +173,19 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		Confirm bool `json:"confirm"`
+		deploy.ServiceRequest
 	}
 	if !body(w, r, &request) {
 		return
 	}
-	if (action == "remove" || action == "update" || action == "recreate") && !request.Confirm {
+	if (action == "remove" || action == "update" || action == "recreate" || action == "configure" || action == "revert") && !request.Confirm {
 		fail(w, 400, "confirmation_required", "Confirmez l'interruption du service avec confirm:true")
 		return
 	}
-	a.start(w, service, action)
+	a.start(w, service, action, request.ServiceRequest)
 }
 
-func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, action string) {
+func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, action string, request deploy.ServiceRequest) {
 	if !slices.Contains(service.Actions, action) {
 		fail(w, 400, "unsupported_action", "Action non prise en charge pour ce service")
 		return
@@ -199,7 +200,12 @@ func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, act
 			return
 		}
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, service.ID+"-"+action, service.Work(action))
+	work, err := deploy.PrepareServiceWork(service, action, request)
+	if err != nil {
+		fail(w, 400, "invalid_request", err.Error())
+		return
+	}
+	task, err := a.options.Tasks.Start(a.options.Context, service.ID+"-"+action, work)
 	if err != nil {
 		code := "operation_conflict"
 		if errors.Is(err, lock.ErrBusy) {
@@ -223,6 +229,19 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	if member := r.URL.Query().Get("container"); member != "" {
+		if service.ContainerLogs == nil {
+			fail(w, 400, "unsupported_action", "Sélection de conteneur indisponible")
+			return
+		}
+		snapshot, err := service.ContainerLogs(ctx, member)
+		if err != nil {
+			fail(w, 409, "service_unavailable", err.Error())
+			return
+		}
+		reply(w, 200, snapshot)
+		return
+	}
 	logs, err := service.Logs(ctx)
 	if err != nil {
 		fail(w, 409, "service_unavailable", err.Error())

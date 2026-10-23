@@ -29,7 +29,10 @@ type Distribution struct {
 type Image struct {
 	ID               string `json:"Id"`
 	Os, Architecture string
-	Config           struct{ Healthcheck struct{ Test []string } }
+	Config           struct {
+		Healthcheck struct{ Test []string }
+		Volumes     map[string]struct{}
+	}
 }
 type Mount struct {
 	Type, Name, Source, Destination string
@@ -41,6 +44,7 @@ type Volume struct {
 	Labels, Options map[string]string
 }
 type HostConfig struct {
+	PortBindings  map[string][]PortBinding `json:",omitempty"`
 	NetworkMode   string
 	Privileged    bool
 	Binds         []string
@@ -63,13 +67,14 @@ type VolumeMount struct {
 type VolumeOptions struct{ NoCopy bool }
 
 type ContainerConfig struct {
-	Tty         bool `json:",omitempty"`
-	Image       string
-	User        string   `json:",omitempty"`
-	Cmd         []string `json:",omitempty"`
-	Env         []string
-	Labels      map[string]string
-	StopTimeout int
+	ExposedPorts map[string]struct{} `json:",omitempty"`
+	Tty          bool                `json:",omitempty"`
+	Image        string
+	User         string   `json:",omitempty"`
+	Cmd          []string `json:",omitempty"`
+	Env          []string
+	Labels       map[string]string
+	StopTimeout  int
 }
 type Container struct {
 	ID          string `json:"Id"`
@@ -89,7 +94,8 @@ type Container struct {
 }
 type Create struct {
 	ContainerConfig
-	HostConfig HostConfig
+	HostConfig       HostConfig
+	NetworkingConfig *NetworkingConfig `json:",omitempty"`
 }
 type Info struct {
 	OSType, Architecture, DockerRootDir string

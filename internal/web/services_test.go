@@ -30,7 +30,7 @@ func TestServiceCommandsRequireCSRFAndHaveFixedScope(t *testing.T) {
 	}{
 		{"POST", "mosquitto/start", "{}", "", 403},
 		{"GET", "mosquitto/stop", "{}", "", 404},
-		{"POST", "other/start", "{}", session["csrf_token"], 405},
+		{"POST", "other/start", "{}", session["csrf_token"], 404},
 		{"POST", "mosquitto/shell", "{}", session["csrf_token"], 400},
 		{"POST", "mosquitto/start", `{"image":"other"}`, session["csrf_token"], 400},
 		{"POST", "mosquitto/remove", "{}", session["csrf_token"], 400},

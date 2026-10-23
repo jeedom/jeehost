@@ -61,13 +61,16 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute ; cache borné à deux minutes, labels de propriété et exclusion des images et configurations partagées. |
-| `internal/deploy/services.go` | Catalogue des services connus : identifiant, actions autorisées, observation, tâches et journaux. Point d’extension pour un nouveau type de service. |
+| `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
+| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
+| `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/external.go` | Découverte des conteneurs existants, regroupement Compose, révisions, actions web, recréation via les fichiers Compose et journaux bornés. |
 | `internal/deploy/external_recreate.go` | Remplacement des conteneurs indépendants, plan privé, reprise et restauration de l’ancien conteneur en cas d’échec. |
 | `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
 | `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
 | `internal/deploy/api_boot.go` | Rotation automatique de clé après reboot, notamment pour les images disque clonées, avec reprise et budget de tentatives. |
 | `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
+| `internal/docker/network.go` | Réseaux privés étiquetés, aliases DNS et structures de publication des ports des services. |
 | `internal/docker/snapshot.go` | Configuration complète pour recréer un conteneur indépendant, volumes anonymes réutilisés et filtrage des métadonnées réseau dynamiques. |
 | `internal/docker/registry.go` | Résolution des références et manifestes par plateforme. |
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
@@ -92,7 +95,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/host.go` | Routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
-| `internal/web/services.go` | Actions et journaux Mosquitto depuis l’interface humaine. |
+| `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine ; compatibilité des URL Mosquitto. |
 | `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
 | `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
@@ -191,6 +194,8 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/tasks/*.json` | Historique et progression ; `internal/tasks`, avec rétention automatique des tâches terminées. |
 | `/var/lib/jeego/api-key.json` | Secret API privé, mode 0600 ; `internal/apikey`. |
 | `/var/lib/jeego/api-boot.json`, `/var/lib/jeego/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
+| `/etc/jeego/services.d/*.json` | Extensions locales de descriptions de services, relues à l’observation et à l’action. |
+| `/var/lib/jeego/services/*.json` | Description installée, paramètres, identités, images précédentes et plan générique en attente ; `service_runtime.go`. |
 | `/var/lib/jeego/mosquitto.json` | État et plan de remplacement Mosquitto ; `internal/deploy/mosquitto.go`. |
 | `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
@@ -210,7 +215,7 @@ ou le frontend.
 | Besoin | Commencer par |
 | --- | --- |
 | Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
-| Ajouter un service associé | Implémentation dans `internal/deploy`, enregistrement dans `services.go`, puis interface web si nécessaire. L’API machine exploite le catalogue commun. |
+| Ajouter un service associé | Ajouter un JSON dans `internal/deploy/services/` ou `/etc/jeego/services.d/` ; voir `docs/services.md`. Le moteur, les routes et formulaires sont génériques. Ne pas ajouter de branche par identifiant ; `mqtt2` conserve uniquement l’intégration historique spécifique à MQTT Manager. |
 | Étendre l’API machine | `internal/integration/server.go`, ses tests et `docs/api.md`. Conserver les opérations métier partagées avec la CLI/web. |
 | Modifier hostname, NTP ou alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. Pour le hostname, préserver l’accès web via le nouveau nom dans `internal/web/server.go`. |
 | Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
@@ -280,6 +285,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
+| `catalog-ui.mjs` | Formulaires générés, ports, versions et journaux par conteneur, entrées conservées pendant le polling, confirmations et mobile. |
 | `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
@@ -333,6 +339,7 @@ mode de livraison demandés par l’utilisateur.
 | `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
 | `README.md` | Présentation, capacités et premiers accès. |
 | `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |
+| `docs/services.md`, `docs/examples/redis-replica.json` | Format JSON des services, paramètres, multi-conteneur, cycle de vie et exemple installable. |
 | `docs/api.md` | Contrat API machine, services et cycle de vie des clés. |
 | `docs/network-0.6.md`, `docs/maintenance-0.4.md`, `docs/reset-0.5.md` | Guides réseau, maintenance et reset. |
 | `docs/backups-0.7.md`, `docs/supervision-0.3.md` | Sauvegardes/Core et supervision. |
@@ -343,3 +350,11 @@ mode de livraison demandés par l’utilisateur.
 Git. Ne pas les ajouter au dépôt.
 
 
+
+Les services génériques ont une description enregistrée : ne pas appliquer un
+fichier modifié à des conteneurs actifs lors d’une lecture. Retirer puis
+réinstaller permet d’adopter la nouvelle description tout en conservant les
+volumes. Une reprise réutilise le plan exact et ses images. Les deux images
+précédentes de chaque conteneur et les cibles en attente sont protégées du
+nettoyage. Un volume manquant après préparation exige une intervention explicite.
+Les paramètres sont des réglages publics, sans prise en charge des secrets.

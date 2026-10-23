@@ -109,21 +109,54 @@ Toutes les routes ci-dessous sont relatives à `JEEGO_API_URL`.
 | --- | --- | --- |
 | GET | `/health` | Santé HTTP de Jeego et version du contrat API. |
 | GET | `/info` | Version Jeego, hôte/Docker, état et version Core de Jeedom, services observés. |
-| GET | `/services/catalog` | Types de services connus et actions disponibles. |
+| GET | `/services/catalog` | Descriptions JSON, paramètres, conteneurs et actions disponibles. |
 | GET | `/services` | États des services, issus de l'observation périodique. |
 | GET | `/services/{service}` | État observé d'un service connu. |
 | POST | `/services` | Installer un service connu, corps `{"type":"mosquitto"}`. |
 | POST | `/services/{service}/actions/{action}` | Lancer une action du catalogue. |
-| GET | `/services/{service}/logs` | Journaux récents et bornés du service. |
+| GET | `/services/{service}/logs` | Journaux bornés ; `?container=<id>` sélectionne un conteneur générique. |
 | GET | `/tasks` | Les 100 tâches les plus récentes : `tasks` et `truncated`. |
 | GET | `/tasks/{id}` | État, étapes, journaux et résultat d'une tâche. |
 
-Le catalogue contient actuellement `mosquitto`, avec `install`, `start`, `stop`,
-`restart`, `recreate`, `update` et `remove`. Les requêtes de mutation portent un
-objet JSON et `Content-Type: application/json`. Le corps est limité à 4096 octets ;
-les champs inconnus sont refusés. Pour `update`, `recreate` et `remove`, fournir
-`{"confirm":true}` ; les autres actions acceptent `{}`. `remove` conserve les données.
-`install` sur un service déjà installé réapplique sa configuration et le redémarre.
+Le catalogue embarque `mosquitto` et `redis` et inclut les descriptions locales
+valides dans `/etc/jeego/services.d`. Voir [le format des services](services.md).
+Chaque entrée expose `id`, `name`, `definition` et `actions`. Les paramètres et
+leurs valeurs sont des réglages publics ; les secrets ne sont pas pris en charge
+par ce format.
+
+Les requêtes de mutation portent un objet JSON et `Content-Type: application/json`.
+Le corps est limité à 16 Kio et les champs inconnus sont refusés. `install`,
+`start`, `stop`, `restart`, `recreate`, `update` et `remove` sont communs.
+Les services génériques proposent aussi `configure` et `revert` ; Mosquitto
+propose `revert` et garde sa configuration MQTT Manager. Pour `update`,
+`recreate`, `remove`, `configure` et `revert`, fournir `"confirm":true`.
+`remove` conserve les volumes, y compris pour un déploiement partiel.
+`install` sur un service générique déjà installé est refusé : utiliser
+`configure`, `recreate` ou `update`. Mosquitto conserve son comportement historique.
+
+`POST /services` accepte `type`, `parameters` et soit `version` pour un seul
+conteneur, soit `versions` indexé par identifiant de conteneur :
+
+```json
+{"type":"redis","parameters":{"port":"6380"},"version":"7-alpine"}
+```
+
+Les valeurs de `parameters` sont toutes des chaînes. `configure` fusionne les
+paramètres fournis avec les valeurs enregistrées et recrée le service :
+
+```json
+{"confirm":true,"parameters":{"port":"6381"}}
+```
+
+Pour `update`, `version`/`versions` choisissent uniquement un tag ou digest dans
+le dépôt du conteneur décrit. Sans version, la référence suivie est conservée.
+`revert` demande `container` et une `image` issue de l’historique de ce conteneur
+(`container` facultatif pour Mosquitto). Il conserve les données actuelles.
+
+Après interruption, l’action `recreate` avec `{"confirm":true}` reprend le plan
+persisté, sans nouvelle cible ni paramètres. Un retrait permet d’annuler un plan
+en échec avant réinstallation avec d’autres réglages. Un catalogue local invalide
+est signalé par une entrée `catalog-error` contenant `error` et aucune action.
 
 Une mutation acceptée renvoie **202** avec la tâche et un en-tête `Location`
 vers `/tasks/{id}`. Elle continue après déconnexion du client. Le verrou global
@@ -181,13 +214,13 @@ ici le contrat, l'authentification, le catalogue et l'injection d'environnement.
 
 ## Ajouter un type de service
 
-`internal/deploy/services.go` est le point d'enregistrement commun. Chaque
-définition fournit un identifiant stable, ses actions, son observation, son
-travail de tâche et éventuellement ses journaux. Ajouter une définition étend
-le catalogue, les routes génériques et les données d'observation du web sans
-ajouter une série de routes propres au service.
+Ajouter un fichier JSON dans `internal/deploy/services/` pour une description
+embarquée ou dans `/etc/jeego/services.d` sur une box suffit à étendre le catalogue,
+les formulaires et les routes génériques. Le format et l’exemple multi-conteneur
+sont documentés dans [services.md](services.md). `services.go` assemble le catalogue
+et `service_runtime.go` porte les opérations partagées sous verrou.
 
-Les définitions restent du code Jeego : chaque service maîtrise ses images,
-labels de propriété, volumes, configuration et règles de reprise. Un appel API
-peut demander l'installation d'un type connu ; il ne peut pas introduire une
-image, un montage hôte, un mode privilégié ou une commande Docker arbitraire.
+Chaque service maîtrise ses dépôts d’images, labels de propriété, montages et
+paramètres autorisés. L’API peut sélectionner une description connue et ses
+paramètres ; elle ne peut pas ajouter de description, de montage hôte, de mode
+privilégié ou de commande Docker arbitraire.

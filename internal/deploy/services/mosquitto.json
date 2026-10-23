@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "mosquitto",
+  "name": "Mosquitto",
+  "description": "Broker MQTT configuré par MQTT Manager dans Jeedom.",
+  "integration": "mqtt2",
+  "containers": [{
+    "id": "broker",
+    "image": "docker.io/library/eclipse-mosquitto:2.0",
+    "user": "33:33",
+    "command": ["/usr/sbin/mosquitto", "-c", "/var/www/html/plugins/mqtt2/data/mosquitto.conf"],
+    "network": "host",
+    "mounts": [
+      {"type": "bind", "source": "jeedom:plugins/mqtt2/data", "target": "/var/www/html/plugins/mqtt2/data", "read_only": true},
+      {"type": "bind", "source": "jeedom:plugins/mqtt2/core/config", "target": "/var/www/html/plugins/mqtt2/core/config", "read_only": true},
+      {"type": "volume", "source": "data", "target": "/mosquitto/data"},
+      {"type": "tmpfs", "target": "/mosquitto/log"}
+    ]
+  }]
+}

@@ -61,6 +61,7 @@ jobs:
           node .github/tests/backups-ui.mjs
           node .github/tests/accounts-ui.mjs
           node .github/tests/services-ui.mjs
+          node .github/tests/catalog-ui.mjs
           node .github/tests/images-ui.mjs
           node .github/tests/host-ui.mjs
           node .github/tests/logs-ui.mjs
