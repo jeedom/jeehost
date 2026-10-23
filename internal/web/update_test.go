@@ -37,13 +37,15 @@ func (f *fakeUpdates) Start(ctx context.Context, version string, channel update.
 func TestWebUpdateRoutesValidateInputAndSurviveBrowserCancellation(t *testing.T) {
 	m := tasks.New(t.TempDir(), t.TempDir())
 	u := &fakeUpdates{}
-	h, err := New(Options{Context: context.Background(), Snapshot: func() Status { return Status{} }, Tasks: m, Updates: u})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Snapshot: func() Status { return Status{} }, Tasks: m, Updates: u})
 	if err != nil {
 		t.Fatal(err)
 	}
 	session := httptest.NewRecorder()
 	h.ServeHTTP(session, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var token map[string]string
+	var token struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(session.Body.Bytes(), &token)
 	call := func(method, path, body string, csrf bool) *httptest.ResponseRecorder {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -51,7 +53,7 @@ func TestWebUpdateRoutesValidateInputAndSurviveBrowserCancellation(t *testing.T)
 		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
 		if csrf {
-			r.Header.Set("X-Jeego-CSRF", token["csrf_token"])
+			r.Header.Set("X-Jeego-CSRF", token.Token)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

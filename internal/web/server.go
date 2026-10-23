@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -17,13 +16,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/console"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeego/internal/webtls"
 )
 
 //go:embed static/*
@@ -53,6 +55,9 @@ type Status struct {
 }
 
 type Options struct {
+	Auth         *auth.Manager
+	Console      *console.Hub
+	TLS          *webtls.Provider
 	Context      context.Context
 	Snapshot     func() Status
 	Tasks        *tasks.Manager
@@ -70,6 +75,7 @@ type UpdateActions interface {
 }
 
 type API struct {
+	consoles   *console.Hub
 	logReaders chan struct{}
 	options    Options
 	token      string
@@ -77,15 +83,31 @@ type API struct {
 }
 
 func New(options Options) (http.Handler, error) {
+	if options.Auth == nil {
+		return nil, errors.New("authentification web requise")
+	}
+	if options.Context == nil {
+		options.Context = context.Background()
+	}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
 		return nil, err
 	}
 	name, _ := os.Hostname()
-	a := &API{options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: make(chan struct{}, 4)}
+	a := &API{consoles: console.New(), options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: make(chan struct{}, 4)}
+	if options.Console != nil {
+		a.consoles = options.Console
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
-	mux.HandleFunc("GET /api/v1/session", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"csrf_token": a.token}) })
+	mux.HandleFunc("GET /api/v1/session", a.session)
+	mux.HandleFunc("POST /api/v1/auth/login", a.login)
+	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
+	mux.HandleFunc("POST /api/v1/auth/password", a.changeRootPassword)
+	mux.HandleFunc("POST /api/v1/console/ticket", a.consoleTicket)
+	mux.HandleFunc("GET /api/v1/console/ws", a.console)
+	mux.HandleFunc("GET /api/v1/tls", a.tlsInfo)
+	mux.HandleFunc("GET /tls/ca.crt", a.tlsCertificate)
 	mux.HandleFunc("GET /api/v1/status", a.status)
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)
@@ -129,8 +151,24 @@ func New(options Options) (http.Handler, error) {
 	static, _ := fs.Sub(assets, "static")
 	files := http.FileServer(http.FS(static))
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/style.css" && r.URL.Path != "/jeedom-logo.png" && r.URL.Path != "/jeedom-symbol.png" {
+		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/style.css" && r.URL.Path != "/auth.js" && r.URL.Path != "/console.js" && r.URL.Path != "/xterm.js" && r.URL.Path != "/xterm-fit.js" && r.URL.Path != "/xterm.css" && r.URL.Path != "/jeedom-logo.png" && r.URL.Path != "/jeedom-symbol.png" {
 			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == "/" {
+			nonce, err := auth.Random()
+			if err != nil {
+				fail(w, 500, "Interface indisponible")
+				return
+			}
+			page, err := fs.ReadFile(static, "index.html")
+			if err != nil {
+				fail(w, 500, "Interface indisponible")
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+			_, _ = io.WriteString(w, strings.ReplaceAll(string(page), "{{JEEGO_CSP_NONCE}}", nonce))
 			return
 		}
 		files.ServeHTTP(w, r)
@@ -160,10 +198,15 @@ func (a *API) allowedHost(value string) bool {
 		short, _, _ := strings.Cut(name, ".")
 		return name != "" && (h == name || h == name+".local" || h == short || h == short+".local")
 	}
+	if a.options.Snapshot != nil {
+		if configured := a.options.Snapshot().Config.TLS.Hostname; configured != "" && strings.EqualFold(h, configured) {
+			return true
+		}
+	}
 	return net.ParseIP(h) != nil || h == "localhost" || match(a.hostname) || match(strings.ToLower(current))
 }
 
-// This single boundary is where authentication/authorization will be added.
+// All web operations, downloads and console upgrades share this session boundary.
 // Origin + per-process token protect writes; Host validation limits DNS rebinding.
 func (a *API) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -191,8 +234,13 @@ func (a *API) guard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if r.Method != "GET" && r.Method != "HEAD" {
-			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Jeego-CSRF")), []byte(a.token)) != 1 {
+		var ok bool
+		r, ok = a.authenticateRequest(w, r)
+		if !ok {
+			return
+		}
+		if r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/v1/auth/login" {
+			if !sameCSRF(r) {
 				fail(w, 403, "Jeton de protection absent ou expiré ; rechargez la page")
 				return
 			}

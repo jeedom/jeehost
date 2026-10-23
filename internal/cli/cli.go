@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/app"
+	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/buildinfo"
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeego/internal/webtls"
 )
 
 const Help = `Jeego — gestionnaire Jeedom sous Docker (Linux amd64/arm64)
@@ -32,6 +34,7 @@ Usage :
   jeego install full [--image ghcr.io/jeedom/core:4.6.2] [--timezone Europe/Paris]
   jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego status [--runtime-dir CHEMIN]
+  jeego tls info [--config CHEMIN] [--state-dir CHEMIN]
   jeego start | stop | restart | retry
   jeego mode auto|manual|maintenance|resume
   jeego docker start
@@ -60,7 +63,8 @@ Avant image update : sauvegarde cohérente HTML/SQL, sans rollback SQL garanti.
 host update peut interrompre Docker/Jeedom ; aucun reboot automatique.
 Reset : effacement définitif HTML/SQL et sauvegardes locales, sans sauvegarde automatique.
 Installation du service réservée à Debian 11/12/13 avec systemd et root.
-Interface sans authentification : réseau local maîtrisé uniquement.
+Interface HTTPS avec authentification PAM root et session de 24 h.
+HTTPS : port 81 par défaut ; aucune écoute HTTP.
 Les chemins personnalisés sont destinés au développement et doivent rester
 identiques pour toutes les commandes d'une même installation.
 `
@@ -81,6 +85,29 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "_pam":
+		if len(args) != 1 {
+			return errors.New("arguments inattendus")
+		}
+		return auth.RunPAM(os.Stdin, out)
+	case "tls":
+		if len(args) < 2 || args[1] != "info" {
+			return errors.New("usage : jeego tls info")
+		}
+		f, p := flags("tls info", stderr)
+		if err := f.Parse(args[2:]); err != nil {
+			return err
+		}
+		if f.NArg() != 0 {
+			return errors.New("arguments inattendus")
+		}
+		c := config.Load(p.Config).Config
+		info, err := webtls.ReadInfo(filepath.Join(p.StateDir, "tls"), c.TLS.Certificate)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "HTTPS : %s\nEmpreinte SHA-256 serveur : %s\nEmpreinte SHA-256 certificat à importer : %s\nCertificat personnel : %t\n", c.HTTPSAddress(), info.ServerFingerprint, info.Fingerprint, info.Custom)
+		return nil
 	case "api":
 		return apiCommand(ctx, args, out, stderr)
 	case "network", "wifi":

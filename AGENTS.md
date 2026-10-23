@@ -93,6 +93,11 @@ séparés**. Leurs routes ne sont pas interchangeables.
 
 | Fichier | Rôle |
 | --- | --- |
+| `internal/auth/sessions.go`, `pam_linux.go` | Sessions privées persistées, expiration absolue 24 h, limitation des tentatives, changement de mot de passe et worker PAM natif isolé ; aucun mot de passe stocké. |
+| `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
+| `internal/console/console_linux.go` | PTY root et WebSocket authentifié, tickets à usage unique, contrôle de flux borné et fermeture avec la session. |
+| `internal/web/auth.go` | Connexion/déconnexion/PAM, cookie sécurisé, protection de toutes les routes privées et accès Unix root séparé. |
+| `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle et terminal xterm.js. |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
@@ -112,15 +117,19 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 
-L’interface web écoute par défaut sur `0.0.0.0:81`. Elle n’a pas de connexion
-utilisateur ; Host/Origin/CSRF ne constituent pas une authentification. L’API
+L’interface web écoute en **HTTPS uniquement** sur `0.0.0.0:81`. PAM vérifie
+le compte root Debian ; les sessions web expirent au bout de 24 h sans renouvellement
+par le polling. Host/Origin/CSRF restent des protections complémentaires. L’API
 machine écoute par défaut sur `127.0.0.1:82`, avec une clé distincte. Le réseau
 hôte du conteneur Jeedom lui permet de joindre cette boucle locale.
 
 Pour une modification d’interface, suivre ensemble le handler Go, les éléments
 HTML identifiés par leur `id` et leur utilisation dans `app.js`. Le contenu est
 embarqué avec `go:embed` : il faut reconstruire le binaire pour distribuer un
-changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline.
+changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline non autorisés. Le HTML
+reçoit un nonce aléatoire par réponse pour les feuilles dynamiques de xterm.js ;
+ne jamais ajouter `unsafe-inline`. Les dépendances terminal sont embarquées et
+épinglées ; `scripts/vendor-terminal.py` reproduit leur import et le correctif nonce.
 
 Les rendus périodiques utilisent `setText` et `setChildren` pour conserver les
 nœuds inchangés et différer les seuls contenus sélectionnés. Les mises à jour
@@ -331,7 +340,7 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | Fichier | Rôle |
 | --- | --- |
 | `VERSION` | Version à publier ; source du script de build et de la CI. |
-| `scripts/build.sh` | Build statique Linux, injection version/commit/date, archives amd64/arm64 et sommes de contrôle dans `dist/`. |
+| `scripts/build.sh` | Build Linux sans CGO (liaison système via purego pour PAM), injection version/commit/date, archives amd64/arm64 et sommes de contrôle dans `dist/`. |
 | `.github/workflows/ci.yml` | Contrôles communs et tests Go sur amd64, cache Go, builds et vérification des exécutables natifs amd64/arm64, puis publication. Les tests race sur les deux architectures, les parcours Chromium et la matrice Debian complète sont déclenchés manuellement avec `full_validation`. |
 | `.github/scripts/release.sh` | Vérification des archives/checksums et de la cible du tag ; publication après dépôt des deux archives. Ne remplace pas une release déjà publiée. |
 | `internal/update/github.go` | Lecture des releases GitHub, jeton, téléchargement borné et checksums. |
@@ -420,3 +429,29 @@ et reprendre les relevés après l’opération. Ne jamais convertir cette atten
 en alerte rouge ni remplacer un service actif par un bouton Démarrer. Les vraies
 erreurs restent visibles. Le cache côté application conserve ce comportement
 après rechargement du navigateur.
+
+## Authentification et console — 0.16
+
+- Le web humain exige une session PAM root sur toutes les routes privées, y compris
+  sauvegardes et montée WebSocket. Les fichiers de connexion, la santé sans détails
+  et le certificat public restent accessibles. Ne jamais accepter la clé API
+  machine comme session humaine ni exposer une commande shell dans cette API.
+- HTTP n’écoute sur aucun port : conserver le port web existant en passant à TLS.
+  Les clients et tests systemd locaux utilisent le socket root, ou une vraie session
+  HTTPS ; ne jamais ajouter de désactivation de l’authentification en production.
+- Les cookies sont Secure/HttpOnly/SameSite Strict. Les fichiers privés
+  `web-sessions.json` et `tls/identity.json` dans le state-dir sont en 0600.
+  Les sessions sont hachées au stockage, liées à la machine et invalidées lors
+  d’un changement du fichier shadow. Un redémarrage de Jeego conserve leur échéance.
+- PAM s’exécute via la commande interne `_pam` avec un protocole JSON stdin borné,
+  uniquement pour root. Ne jamais placer les secrets dans argv, env, tâches ou logs.
+  La politique `/etc/pam.d/jeego` existante est conservée. Le compte root n’est
+  jamais activé implicitement.
+- Le terminal est local, ouvert seulement au premier accès à Console, réutilisé
+  entre onglets, fermé à la révocation, à l’expiration ou à la fermeture de la page.
+  Une console par session, quatre par serveur ; blocs de sortie acquittés après
+  rendu xterm et 2 000 lignes de défilement navigateur. Aucun historique Jeego.
+- `.github/tests/auth-ui.mjs` utilise le vrai serveur TLS/session/PTY avec une
+  fixture PAM factice distincte du binaire distribué. Ce parcours ordinateur/mobile
+  est automatique ; les autres parcours navigateur restent dans la validation complète.
+  `docs/authentication.md` décrit la migration, les empreintes et les certificats.

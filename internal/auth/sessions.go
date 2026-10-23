@@ -1,0 +1,251 @@
+// Package auth owns web sessions. Passwords are used only by the PAM worker.
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+)
+
+const Lifetime = 24 * time.Hour
+
+var ErrCredentials = errors.New("Identifiants incorrects ou compte root indisponible")
+var ErrLimited = errors.New("Trop de tentatives ; réessayez dans une minute")
+var ErrUnavailable = errors.New("Authentification système indisponible")
+
+type Backend interface {
+	Authenticate(context.Context, string) error
+	ChangePassword(context.Context, string, string) error
+}
+type Session struct {
+	ID      string    `json:"id"`
+	CSRF    string    `json:"csrf"`
+	Expires time.Time `json:"expires_at"`
+	ctx     context.Context
+	cancel  context.CancelFunc
+}
+
+func (s Session) Context() context.Context { return s.ctx }
+
+type saved struct {
+	Identity string    `json:"identity"`
+	Account  string    `json:"account"`
+	Sessions []Session `json:"sessions"`
+}
+type attempt struct {
+	Count int
+	Until time.Time
+}
+type Manager struct {
+	backend     Backend
+	path        string
+	identity    string
+	account     func() string
+	stamp       string
+	now         func() time.Time
+	mu          sync.Mutex
+	credentials sync.RWMutex
+	sessions    map[string]Session
+	attempts    map[string]attempt
+	workers     chan struct{}
+}
+
+func New(backend Backend, path, identity string, account func() string) (*Manager, error) {
+	m := &Manager{backend: backend, path: path, identity: identity, account: account, now: time.Now, sessions: make(map[string]Session), attempts: make(map[string]attempt), workers: make(chan struct{}, 4)}
+	if backend == nil {
+		return nil, ErrUnavailable
+	}
+	if account != nil {
+		m.stamp = account()
+	}
+	if path != "" {
+		var data saved
+		if err := atomicfile.ReadJSON(path, &data); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		} else if err == nil && data.Identity == identity && data.Account == m.stamp {
+			if len(data.Sessions) > 64 {
+				return nil, ErrUnavailable
+			}
+			for _, s := range data.Sessions {
+				if len(s.ID) != 64 || len(s.CSRF) != 64 || !s.Expires.After(m.now()) || s.Expires.After(m.now().Add(Lifetime)) {
+					continue
+				}
+				s.ctx, s.cancel = context.WithDeadline(context.Background(), s.Expires)
+				m.sessions[s.ID] = s
+			}
+		}
+	}
+	return m, nil
+}
+func Random() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+func digest(token string) string { v := sha256.Sum256([]byte(token)); return hex.EncodeToString(v[:]) }
+func validSecret(value string) bool {
+	return len(value) > 0 && len(value) <= 1024 && !strings.ContainsRune(value, 0)
+}
+func (m *Manager) save() error {
+	if m.path == "" {
+		return nil
+	}
+	data := saved{Identity: m.identity, Account: m.stamp}
+	for _, s := range m.sessions {
+		data.Sessions = append(data.Sessions, s)
+	}
+	return atomicfile.WriteJSON(m.path, data)
+}
+func (m *Manager) prune() {
+	if m.account != nil {
+		if stamp := m.account(); stamp != m.stamp {
+			for _, s := range m.sessions {
+				s.cancel()
+			}
+			clear(m.sessions)
+			m.stamp = stamp
+		}
+	}
+	for id, s := range m.sessions {
+		if !s.Expires.After(m.now()) {
+			s.cancel()
+			delete(m.sessions, id)
+		}
+	}
+}
+func (m *Manager) Lookup(token string) (Session, bool) {
+	if len(token) != 64 {
+		return Session{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.prune()
+	s, ok := m.sessions[digest(token)]
+	return s, ok
+}
+func (m *Manager) permit(peer string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	for k, a := range m.attempts {
+		if !a.Until.After(now) {
+			delete(m.attempts, k)
+		}
+	}
+	a := m.attempts[peer]
+	if a.Count >= 5 || len(m.attempts) >= 1024 {
+		return false
+	}
+	if a.Count == 0 {
+		a.Until = now.Add(time.Minute)
+	}
+	a.Count++
+	m.attempts[peer] = a
+	return true
+}
+func (m *Manager) Login(ctx context.Context, password, peer string) (string, Session, error) {
+	if !validSecret(password) {
+		return "", Session{}, ErrCredentials
+	}
+	if !m.permit(peer) {
+		return "", Session{}, ErrLimited
+	}
+	select {
+	case m.workers <- struct{}{}:
+		defer func() { <-m.workers }()
+	default:
+		return "", Session{}, ErrLimited
+	}
+	m.credentials.RLock()
+	defer m.credentials.RUnlock()
+	if err := m.backend.Authenticate(ctx, password); err != nil {
+		return "", Session{}, err
+	}
+	token, err := Random()
+	if err != nil {
+		return "", Session{}, ErrUnavailable
+	}
+	csrf, err := Random()
+	if err != nil {
+		return "", Session{}, ErrUnavailable
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.prune()
+	if len(m.sessions) >= 64 {
+		return "", Session{}, ErrLimited
+	}
+	s := Session{ID: digest(token), CSRF: csrf, Expires: m.now().Add(Lifetime)}
+	s.ctx, s.cancel = context.WithDeadline(context.Background(), s.Expires)
+	m.sessions[s.ID] = s
+	if err = m.save(); err != nil {
+		s.cancel()
+		delete(m.sessions, s.ID)
+		return "", Session{}, ErrUnavailable
+	}
+	delete(m.attempts, peer)
+	return token, s, nil
+}
+func (m *Manager) Logout(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s, ok := m.sessions[id]; ok {
+		s.cancel()
+		delete(m.sessions, id)
+	}
+	return m.save()
+}
+func (m *Manager) ChangePassword(ctx context.Context, session Session, current, next, peer string) error {
+	if !validSecret(current) || !validSecret(next) || len(next) < 8 || current == next {
+		return errors.New("Saisissez le mot de passe actuel et un nouveau mot de passe différent d’au moins 8 caractères")
+	}
+	if !m.permit(peer) {
+		return ErrLimited
+	}
+	select {
+	case m.workers <- struct{}{}:
+		defer func() { <-m.workers }()
+	default:
+		return ErrLimited
+	}
+	m.credentials.Lock()
+	defer m.credentials.Unlock()
+	// Recheck after waiting for another password operation.
+	m.mu.Lock()
+	m.prune()
+	_, ok := m.sessions[session.ID]
+	m.mu.Unlock()
+	if !ok {
+		return ErrCredentials
+	}
+	if err := m.backend.ChangePassword(ctx, current, next); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		s.cancel()
+	}
+	clear(m.sessions)
+	if m.account != nil {
+		m.stamp = m.account()
+	}
+	return m.save()
+}
+func (m *Manager) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		s.cancel()
+	}
+}

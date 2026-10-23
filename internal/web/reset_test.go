@@ -37,13 +37,15 @@ func TestResetHTTPConfirmationCSRFExclusivityAndBrowserDisconnect(t *testing.T) 
 	}
 	e := &resetGate{entered: make(chan error, 1), finish: make(chan struct{})}
 	d.Engine = func() (deploy.Engine, error) { return e, nil }
-	h, err := New(Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	call := func(method, body, token string) *httptest.ResponseRecorder {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -63,17 +65,17 @@ func TestResetHTTPConfirmationCSRFExclusivityAndBrowserDisconnect(t *testing.T) 
 		t.Fatal(w.Code)
 	}
 	for _, body := range []string{`{}`, `{"confirm":true}`, `{"confirm":"reset","instance_id":"x"}`, `{"confirm":"RESET"}`, `{"confirm":"RESET","resume":true,"instance_id":"x"}`, `{"confirm":"RESET","instance_id":"x","command":"rm"}`} {
-		if w = call("POST", body, session["csrf_token"]); w.Code != 400 {
+		if w = call("POST", body, session.Token); w.Code != 400 {
 			t.Fatal(body, w.Code)
 		}
 	}
-	if w = call("POST", valid, session["csrf_token"]); w.Code != 202 {
+	if w = call("POST", valid, session.Token); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if err = <-e.entered; err != nil {
 		t.Fatal("browser cancellation propagated", err)
 	}
-	w = call("POST", valid, session["csrf_token"])
+	w = call("POST", valid, session.Token)
 	close(e.finish)
 	m.Wait()
 	if w.Code != 409 {

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdir} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const fixture=spawn(process.env.AUTH_FIXTURE || '/tmp/jeego-auth-fixture',[],{stdio:['ignore','pipe','pipe']});
+let startup='',stderr='';fixture.stderr.on('data',data=>stderr+=data);
+const configuration=await new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>reject(new Error('Fixture startup timed out: '+stderr)),15000);
+ fixture.once('error',reject);fixture.once('exit',code=>reject(new Error('Fixture exited: '+code+' '+stderr)));
+ fixture.stdout.on('data',data=>{startup+=data;if(startup.includes('\n')){clearTimeout(timer);resolve(JSON.parse(startup.split('\n')[0]));}});
+});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+const failures=[];
+try{
+ await mkdir('/tmp/jeego-ui',{recursive:true});
+ const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:1000}});
+ const page=await context.newPage();
+ page.on('pageerror',e=>failures.push(e.message));
+ page.on('console',message=>{if(message.type()==='error'&&/Content Security Policy|Refused to|violates.*directive/i.test(message.text()))failures.push(message.text());});
+ let sockets=0;page.on('websocket',()=>sockets++);
+ await page.goto(configuration.url);
+ await page.waitForSelector('#login-panel:visible');
+ assert.equal(await page.isVisible('#app-content'),false);
+ assert.equal((await context.request.get(configuration.url+'/api/v1/status')).status(),401);
+ await page.fill('#login-password','wrong');await page.click('#login-submit');await page.waitForSelector('#login-error:visible');
+ assert.equal(await page.inputValue('#login-password'),'');
+ await page.screenshot({path:'/tmp/jeego-ui/auth-login.png',fullPage:true});
+ const login=async(target,password='fixture-root-password')=>{await target.fill('#login-password',password);await target.click('#login-submit');await target.waitForSelector('#app-content:visible');};
+ await login(page);
+ const cookies=await context.cookies();const cookie=cookies.find(c=>c.name==='__Host-jeego_session');assert.ok(cookie?.secure&&cookie.httpOnly&&cookie.sameSite==='Strict');
+ assert.ok(cookie.expires*1000-Date.now()>23*3600*1000);
+ const protectedStatus=await context.request.get(configuration.url+'/api/v1/status');assert.equal(protectedStatus.status(),200);
+ const publicCA=await context.request.get(configuration.url+'/tls/ca.crt');assert.equal(publicCA.status(),200);const ca=await publicCA.text();assert.ok(ca.includes('BEGIN CERTIFICATE')&&!ca.includes('PRIVATE KEY'));
+ await page.click('#tab-console');
+ await page.waitForFunction(()=>document.getElementById('console-status').textContent.includes('Connectée'));
+ await page.locator('#terminal textarea').focus();
+ await page.keyboard.type("JEEGO_TEST=kept; printf 'TERMINAL-%s\\n' READY\n");
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('TERMINAL-READY'));
+ await page.click('#tab-hote');await page.waitForSelector('#panel-hote:visible');await page.click('#tab-console');await page.waitForSelector('#panel-console:visible');
+ await page.locator('#terminal textarea').focus();await page.keyboard.type("printf 'VARIABLE:%s\\n' \"$JEEGO_TEST\"\n");
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('VARIABLE:kept'));
+ assert.equal(sockets,1,'tab navigation created another shell');
+ // Real readline history navigation: Up twice and Down restore the expected command.
+ await page.keyboard.type("printf 'HISTORY-%s\\n' ONE\n");
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('HISTORY-ONE'));
+ await page.keyboard.type("printf 'HISTORY-%s\\n' TWO\n");
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('HISTORY-TWO'));
+ const lastLineEnds=async suffix=>page.waitForFunction(suffix=>[...document.querySelectorAll('.xterm-rows > div')].map(row=>row.textContent.trim()).filter(Boolean).at(-1)?.endsWith(suffix),suffix);
+ await page.keyboard.press('ArrowUp');await lastLineEnds('TWO');
+ await page.keyboard.press('ArrowUp');await lastLineEnds('ONE');
+ await page.keyboard.press('ArrowDown');await lastLineEnds('TWO');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>[...document.querySelectorAll('.xterm-rows > div')].filter(row=>row.textContent.trim()==='HISTORY-TWO').length===2);
+ // Test command and filename completion in the fixture's disposable directory.
+ await page.keyboard.type("printf '#!/bin/sh\\necho COMMAND-COMPLETION-OK\\n' > jeego-completion-command; chmod +x jeego-completion-command; PATH=\"$PWD:$PATH\"; touch jeego-completion-file.txt; printf 'SETUP-%s\\n' READY\n");
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('SETUP-READY'));
+ await page.keyboard.type('jeego-completion-com');await page.keyboard.press('Tab');await lastLineEnds('jeego-completion-command');await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>[...document.querySelectorAll('.xterm-rows > div')].some(row=>row.textContent.trim()==='COMMAND-COMPLETION-OK'));
+ await page.keyboard.type("printf 'FILE:%s\\n' jeego-completion-fi");await page.keyboard.press('Tab');await lastLineEnds('jeego-completion-file.txt');await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('FILE:jeego-completion-file.txt'));
+
+ await page.keyboard.type('sleep 30\n');await page.waitForTimeout(100);await page.keyboard.press('Control+c');await page.keyboard.type("printf 'INTERRUPT-%s\\n' OK\n");
+ await page.waitForFunction(()=>document.querySelector('.xterm-rows').textContent.includes('INTERRUPT-OK'));
+ await page.screenshot({path:'/tmp/jeego-ui/auth-console-desktop.png',fullPage:true});
+ await page.setViewportSize({width:375,height:850});await page.waitForTimeout(150);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'console overflows mobile viewport');
+ await page.screenshot({path:'/tmp/jeego-ui/auth-console-mobile.png',fullPage:true});
+ // A second independent login must also be revoked after password change.
+ const other=await browser.newContext({ignoreHTTPSErrors:true});const second=await other.newPage();await second.goto(configuration.url);await login(second);
+ await page.click('#root-password-open');await page.fill('#root-password-current','wrong');await page.fill('#root-password-new','changed-fixture-password');await page.fill('#root-password-confirm','changed-fixture-password');await page.click('#root-password-submit');await page.waitForSelector('#root-password-error:visible');
+ assert.equal(await page.inputValue('#root-password-current'),'');assert.equal(await page.inputValue('#root-password-new'),'');
+ await page.fill('#root-password-current','fixture-root-password');await page.fill('#root-password-new','changed-fixture-password');await page.fill('#root-password-confirm','changed-fixture-password');
+ await page.screenshot({path:'/tmp/jeego-ui/auth-password-mobile.png',fullPage:true});
+ await page.click('#root-password-submit');await page.waitForSelector('#login-panel:visible');await second.waitForSelector('#login-panel:visible');
+ assert.equal(await page.isVisible('#app-content'),false);assert.equal(await page.locator('#terminal .xterm').count(),0,'terminal remained after password change');
+ assert.equal((await other.request.get(configuration.url+'/api/v1/status')).status(),401);
+ assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('fixture-password')||JSON.stringify(sessionStorage).includes('fixture-password')),false);
+ await login(page,'changed-fixture-password');await page.click('#logout');await page.waitForSelector('#login-panel:visible');assert.equal((await context.request.get(configuration.url+'/api/v1/status')).status(),401);
+ await other.close();await context.close();
+ assert.deepEqual(failures,[]);
+ console.log('Authentication, HTTPS, password revocation and interactive console passed (desktop/mobile).');
+}finally{await browser.close();fixture.kill('SIGTERM');if(fixture.exitCode===null)await once(fixture,'exit');}

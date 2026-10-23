@@ -30,13 +30,15 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	h, err := New(Options{Context: context.Background(), Tasks: m, Host: control, Snapshot: func() Status { return Status{Observation: observation} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Host: control, Snapshot: func() Status { return Status{Observation: observation} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	call := func(path, body, token string) *httptest.ResponseRecorder {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -48,7 +50,7 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	token := session["csrf_token"]
+	token := session.Token
 	for _, test := range []struct {
 		path, body, token string
 		code              int
@@ -121,13 +123,15 @@ func TestHostnameTaskSurvivesBrowserCancellation(t *testing.T) {
 		changed = n == "hostnamectl" && args[len(args)-1] == "jeedom-luna"
 		return nil, nil
 	}}
-	h, err := New(Options{Context: context.Background(), Tasks: m, Host: control, Snapshot: func() Status { return Status{} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Host: control, Snapshot: func() Status { return Status{} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	if err := json.Unmarshal(w.Body.Bytes(), &session); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +139,7 @@ func TestHostnameTaskSurvivesBrowserCancellation(t *testing.T) {
 	cancel()
 	r := httptest.NewRequest("POST", "http://localhost/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom-luna"}`)).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Jeego-CSRF", session["csrf_token"])
+	r.Header.Set("X-Jeego-CSRF", session.Token)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 202 {

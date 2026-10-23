@@ -8,14 +8,14 @@ let core='4.6.3', empty=false, unavailable=false, lockFailures=1, backupReads=0,
 const name='backup-Jeedom-é-<test>-avec-un-nom-très-long-2026-10-22.tar.gz';
 const server=createServer(async(req,res)=>{
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
- if(req.url==='/api/v1/session'){json({csrf_token:'test'});return;}
+ if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/status'){
   json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true,core_version:core,core_version_error:core?'':'Fichier de version inaccessible',instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false,worker:workerStatus?{id:'update',status:workerStatus,started_at:'2026-10-23T11:00:00Z'}:undefined}});return;
  }
  if(req.url==='/api/v1/backups'){backupReads++;await new Promise(r=>setTimeout(r,backupDelay));if(lockFailures-->0){json({error:'une autre opération Jeego est déjà en cours'},409);return;}json(unavailable?{error:'Volume Jeedom inaccessible'}:{backups:empty?[]:[{name,size:123456789,modified_at:'2026-10-22T16:00:00Z',revision:'a'.repeat(64)}]},unavailable?503:200);return;}
  if(req.url.startsWith('/api/v1/backups/')){res.writeHead(200,{'Content-Type':'application/gzip','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(name)}`});res.end('archive-data');return;}
- const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ const files={'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
 });

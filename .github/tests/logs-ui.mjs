@@ -10,7 +10,7 @@ let sequence=0,failure=false,delay=0,large=false;
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
- if(url.pathname==='/api/v1/session'){json({csrf_token:'test'});return;}
+ if(url.pathname==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(url.pathname==='/api/v1/backups'){json({backups:[]});return;}
  if(url.pathname==='/api/v1/tasks'){json([]);return;}
  if(url.pathname==='/api/v1/status'){
@@ -23,7 +23,7 @@ const server=createServer(async(req,res)=>{
   const logs=large?'x'.repeat(256*1024):Array.from({length:300},(_,i)=>`${source} ${id} line ${i} <script>test</script>`).join('\n');
   json({logs,truncated:large});return;
  }
- const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ const files={'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[url.pathname]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':url.pathname.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[url.pathname]));
 });

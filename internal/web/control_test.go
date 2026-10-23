@@ -18,13 +18,15 @@ func TestInstanceActionsAreProtectedExclusiveAndDetachedFromBrowser(t *testing.T
 	d := deploy.New(m, "")
 	entered, finish := make(chan error, 1), make(chan struct{})
 	d.StartDocker = func(ctx context.Context) error { entered <- ctx.Err(); <-finish; return nil }
-	h, err := New(Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	call := func(method, action, body, token string) *httptest.ResponseRecorder {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -40,20 +42,20 @@ func TestInstanceActionsAreProtectedExclusiveAndDetachedFromBrowser(t *testing.T
 		t.Fatal(w.Code)
 	}
 	for _, tc := range []struct{ action, body string }{{"mode", `{"mode":"invalid"}`}, {"stop", `{"mode":"auto"}`}, {"shell", `{}`}, {"start", `{"command":"true"}`}} {
-		if w = call("POST", tc.action, tc.body, session["csrf_token"]); w.Code != 400 {
+		if w = call("POST", tc.action, tc.body, session.Token); w.Code != 400 {
 			t.Fatal(tc, w.Code)
 		}
 	}
 	if w = call("GET", "stop", "{}", ""); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
-	if w = call("POST", "docker-start", "{}", session["csrf_token"]); w.Code != 202 {
+	if w = call("POST", "docker-start", "{}", session.Token); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if err = <-entered; err != nil {
 		t.Fatal("browser cancellation propagated", err)
 	}
-	w = call("POST", "docker-start", "{}", session["csrf_token"])
+	w = call("POST", "docker-start", "{}", session.Token)
 	close(finish)
 	m.Wait()
 	if w.Code != 409 {

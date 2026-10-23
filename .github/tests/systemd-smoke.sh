@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 wait_ready() {
   for attempt in $(seq 1 120); do
-    if systemctl is-active --quiet jeego.service && curl -fsS --max-time 2 http://127.0.0.1:8181/api/v1/status >/tmp/jeego-status.json; then return; fi
+    if systemctl is-active --quiet jeego.service && curl -fsS --max-time 2 --unix-socket /run/jeego/control.sock http://localhost/api/v1/status >/tmp/jeego-status.json; then return; fi
     sleep 0.5
   done
   journalctl -u jeego.service --no-pager
@@ -55,8 +55,9 @@ PY
 
 # Native CLI and browser boundary, durable history, simultaneous mutation lock.
 /usr/local/bin/jeego diagnostic
-curl -fsS http://127.0.0.1:8181/ | grep -q 'Votre installation'
-test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' http://127.0.0.1:8181/api/v1/tasks/diagnostic)" = 403
+curl -kfsS https://127.0.0.1:8181/ | grep -q 'Connexion à Jeego'
+test "$(curl -ksS -o /dev/null -w '%{http_code}' https://127.0.0.1:8181/api/v1/status)" = 401
+test "$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' https://127.0.0.1:8181/api/v1/tasks/diagnostic)" = 403
 
 # A corrupt edit retains web access through the last usable config.
 cp /etc/jeego/config.json /tmp/jeego-config.json

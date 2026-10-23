@@ -21,7 +21,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	defer cancelService()
 	workStarted := make(chan struct{})
 	finish := make(chan struct{})
-	h, err := New(Options{Context: serviceCtx, Tasks: m, Snapshot: func() Status { return Status{Config: config.Default()} }, Diagnostic: func(ctx context.Context, p *tasks.Progress) error { close(workStarted); <-finish; return ctx.Err() }})
+	h, err := newTestHandler(t, Options{Context: serviceCtx, Tasks: m, Snapshot: func() Status { return Status{Config: config.Default()} }, Diagnostic: func(ctx context.Context, p *tasks.Progress) error { close(workStarted); <-finish; return ctx.Err() }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,18 +99,20 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 }
 
 func TestObservationRejectsPersistentActions(t *testing.T) {
-	h, err := New(Options{Context: context.Background(), Snapshot: func() Status { return Status{Observation: true} }, Tasks: tasks.New(t.TempDir(), t.TempDir())})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Snapshot: func() Status { return Status{Observation: true} }, Tasks: tasks.New(t.TempDir(), t.TempDir())})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest("GET", "http://localhost/api/v1/session", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	r = httptest.NewRequest("POST", "http://localhost/api/v1/tasks/diagnostic", strings.NewReader("{}"))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Jeego-CSRF", session["csrf_token"])
+	r.Header.Set("X-Jeego-CSRF", session.Token)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 409 {
@@ -120,7 +122,7 @@ func TestObservationRejectsPersistentActions(t *testing.T) {
 
 func TestStatusIdentifiesIncompleteTaskSnapshots(t *testing.T) {
 	m := tasks.New(t.TempDir(), t.TempDir())
-	h, err := New(Options{Context: context.Background(), Tasks: m, Snapshot: func() Status { return Status{} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Snapshot: func() Status { return Status{} }})
 	if err != nil {
 		t.Fatal(err)
 	}

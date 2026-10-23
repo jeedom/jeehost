@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -100,9 +101,13 @@ func TestSystemdFullInstall(t *testing.T) {
 	}
 	command("docker", "stop", "--time", "90", ContainerName)
 	// Reuse the same path through the real web API, then drop the connection.
-	client := &http.Client{Timeout: 3 * time.Second}
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", "/run/jeego/control.sock")
+	}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 3 * time.Second, Transport: transport}
 	get := func(path string, dest any) error {
-		r, e := client.Get("http://127.0.0.1:8181" + path)
+		r, e := client.Get("http://localhost" + path)
 		if e != nil {
 			return e
 		}
@@ -118,7 +123,7 @@ func TestSystemdFullInstall(t *testing.T) {
 	if e = get("/api/v1/session", &session); e != nil {
 		t.Fatal(e)
 	}
-	req, _ := http.NewRequestWithContext(ctx, "POST", "http://127.0.0.1:8181/api/v1/install/full", strings.NewReader("{}"))
+	req, _ := http.NewRequestWithContext(ctx, "POST", "http://localhost/api/v1/install/full", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Jeego-CSRF", session.Token)
 	response, e := client.Do(req)

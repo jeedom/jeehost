@@ -8,7 +8,7 @@ let reads = 0, logReads = 0, hostname = 'jeedom-luna', cpu = 12.5, signal = 50, 
 const server = createServer(async (req, res) => {
   const json = value => { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(value)); };
   const task = {id:'diagnostic',kind:'diagnostic',status:'succeeded',started_at:'2026-10-23T08:00:00Z',step:log,logs:[log]};
-  if (req.url === '/api/v1/session') { json({csrf_token:'test'}); return; }
+  if (req.url === '/api/v1/session') { json({authenticated:true,csrf_token:'test'}); return; }
   if (req.url === '/api/v1/tasks') { json([task]); return; }
   if (req.url === '/api/v1/backups') { json({backups:[]}); return; }
   if (req.url.startsWith('/api/v1/logs?')) { const sequence = ++logReads; json({logs:Array.from({length:300}, (_,i) => 'Snapshot ' + sequence + ' · ligne ' + i).join('\n')}); return; }
@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
       network:{interfaces:[{name:'wlan0',manager:'NetworkManager',mode:'dhcp',connected:true,wireless:true,ssid:'Maison',addresses:['192.168.1.22/24'],dns:['192.168.1.1'],signal}]},tasks:[task],self_update:{enabled:false}});
     return;
   }
-  const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-symbol.png':'jeedom-symbol.png','/jeedom-logo.png':'jeedom-logo.png'};
+  const files = {'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-symbol.png':'jeedom-symbol.png','/jeedom-logo.png':'jeedom-logo.png'};
   if (!files[req.url]) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, {'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});
   res.end(await readFile('internal/web/static/' + files[req.url]));

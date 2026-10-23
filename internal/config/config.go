@@ -6,7 +6,9 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 )
@@ -20,10 +22,17 @@ type Web struct {
 	Port    int    `json:"port"`
 }
 
+type TLS struct {
+	Hostname    string `json:"hostname,omitempty"`
+	Certificate string `json:"certificate,omitempty"`
+	Key         string `json:"key,omitempty"`
+}
+
 type Config struct {
 	SchemaVersion int `json:"schema_version"`
 	Web           Web `json:"web"`
 	API           Web `json:"api"`
+	TLS           TLS `json:"tls"`
 }
 
 type Loaded struct {
@@ -36,9 +45,10 @@ type Loaded struct {
 func Default() Config {
 	return Config{SchemaVersion: 1, Web: Web{Address: "0.0.0.0", Port: 81}, API: Web{Address: "127.0.0.1", Port: 82}}
 }
-func (c Config) Address() string    { return net.JoinHostPort(c.Web.Address, strconv.Itoa(c.Web.Port)) }
-func (c Config) APIAddress() string { return net.JoinHostPort(c.API.Address, strconv.Itoa(c.API.Port)) }
-func (c Config) APIURL() string     { return "http://" + c.APIAddress() + "/api/v1" }
+func (c Config) Address() string      { return net.JoinHostPort(c.Web.Address, strconv.Itoa(c.Web.Port)) }
+func (c Config) APIAddress() string   { return net.JoinHostPort(c.API.Address, strconv.Itoa(c.API.Port)) }
+func (c Config) HTTPSAddress() string { return c.Address() }
+func (c Config) APIURL() string       { return "http://" + c.APIAddress() + "/api/v1" }
 
 func (c Config) Validate() error {
 	if c.SchemaVersion != 1 {
@@ -49,6 +59,28 @@ func (c Config) Validate() error {
 	}
 	if c.Web.Port < 1 || c.Web.Port > 65535 {
 		return errors.New("le port doit être compris entre 1 et 65535")
+	}
+
+	if c.TLS.Hostname != "" {
+		if len(c.TLS.Hostname) > 253 || strings.HasPrefix(c.TLS.Hostname, ".") || strings.HasSuffix(c.TLS.Hostname, ".") {
+			return errors.New("nom DNS HTTPS invalide")
+		}
+		for _, label := range strings.Split(c.TLS.Hostname, ".") {
+			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return errors.New("nom DNS HTTPS invalide")
+			}
+			for _, r := range label {
+				if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-') {
+					return errors.New("nom DNS HTTPS invalide")
+				}
+			}
+		}
+	}
+	if (c.TLS.Certificate == "") != (c.TLS.Key == "") {
+		return errors.New("le certificat HTTPS et sa clé doivent être fournis ensemble")
+	}
+	if c.TLS.Certificate != "" && (!filepath.IsAbs(c.TLS.Certificate) || !filepath.IsAbs(c.TLS.Key)) {
+		return errors.New("les chemins du certificat et de sa clé doivent être absolus")
 	}
 	ip, err := netip.ParseAddr(c.API.Address)
 	if err != nil || !ip.IsLoopback() || c.API.Port < 1 || c.API.Port > 65535 || c.API.Port == 80 || c.API.Port == c.Web.Port {
@@ -69,6 +101,7 @@ func Read(path string) (Config, error) {
 			c.API.Port++
 		}
 	}
+
 	return c, c.Validate()
 }
 

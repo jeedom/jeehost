@@ -16,13 +16,15 @@ func TestServiceCommandsRequireCSRFAndHaveFixedScope(t *testing.T) {
 	root := t.TempDir()
 	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	d := deploy.New(m, "disabled test deployment")
-	h, err := New(Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	for _, tc := range []struct {
 		method, path, body, token string
@@ -30,12 +32,12 @@ func TestServiceCommandsRequireCSRFAndHaveFixedScope(t *testing.T) {
 	}{
 		{"POST", "mosquitto/start", "{}", "", 403},
 		{"GET", "mosquitto/stop", "{}", "", 404},
-		{"POST", "other/start", "{}", session["csrf_token"], 404},
-		{"POST", "mosquitto/shell", "{}", session["csrf_token"], 400},
-		{"POST", "mosquitto/start", `{"image":"other"}`, session["csrf_token"], 400},
-		{"POST", "mosquitto/remove", "{}", session["csrf_token"], 400},
-		{"POST", "mosquitto/update", "{}", session["csrf_token"], 400},
-		{"POST", "mosquitto/recreate", "{}", session["csrf_token"], 400},
+		{"POST", "other/start", "{}", session.Token, 404},
+		{"POST", "mosquitto/shell", "{}", session.Token, 400},
+		{"POST", "mosquitto/start", `{"image":"other"}`, session.Token, 400},
+		{"POST", "mosquitto/remove", "{}", session.Token, 400},
+		{"POST", "mosquitto/update", "{}", session.Token, 400},
+		{"POST", "mosquitto/recreate", "{}", session.Token, 400},
 	} {
 		r := httptest.NewRequest(tc.method, "http://localhost/api/v1/services/"+tc.path, strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
@@ -59,7 +61,7 @@ func TestStatusServesCachedServiceObservationWithoutCallingDocker(t *testing.T) 
 	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	d := deploy.New(m, "")
 	d.Engine = func() (deploy.Engine, error) { t.Fatal("status synchronously contacted Docker"); return nil, nil }
-	h, err := New(Options{Tasks: m, Installation: d, Snapshot: func() Status {
+	h, err := newTestHandler(t, Options{Tasks: m, Installation: d, Snapshot: func() Status {
 		return Status{Services: []deploy.ServiceStatus{{Name: "Mosquitto", Status: "unavailable"}}}
 	}})
 	if err != nil {

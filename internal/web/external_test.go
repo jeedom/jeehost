@@ -16,13 +16,15 @@ func TestExternalRoutesRejectUnconfirmedOrArbitrarySpecifications(t *testing.T) 
 	root := t.TempDir()
 	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	d := deploy.New(m, "")
-	h, err := New(Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	_ = json.Unmarshal(w.Body.Bytes(), &session)
 	for _, tc := range []struct {
 		action, body string
@@ -38,7 +40,7 @@ func TestExternalRoutesRejectUnconfirmedOrArbitrarySpecifications(t *testing.T) 
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/docker-services/"+tc.action, strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
 		if tc.token {
-			r.Header.Set("X-Jeego-CSRF", session["csrf_token"])
+			r.Header.Set("X-Jeego-CSRF", session.Token)
 		}
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)

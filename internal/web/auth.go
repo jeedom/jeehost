@@ -1,0 +1,203 @@
+package web
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/jeedom/jeego/internal/auth"
+)
+
+const sessionCookie = "__Host-jeego_session"
+
+type sessionKey struct{}
+
+func currentSession(r *http.Request) auth.Session {
+	s, _ := r.Context().Value(sessionKey{}).(auth.Session)
+	return s
+}
+func trustedLocal(r *http.Request) bool {
+	addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	return ok && addr.Network() == "unix"
+}
+func (a *API) requestSession(r *http.Request) (auth.Session, bool) {
+	var token string
+	for _, cookie := range r.Cookies() {
+		if cookie.Name == sessionCookie {
+			if token != "" {
+				return auth.Session{}, false
+			}
+			token = cookie.Value
+		}
+	}
+	return a.options.Auth.Lookup(token)
+}
+func (a *API) session(w http.ResponseWriter, r *http.Request) {
+	s := currentSession(r)
+	if s.ID == "" {
+		reply(w, 200, map[string]any{"authenticated": false})
+		return
+	}
+	reply(w, 200, map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF})
+}
+func peer(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+func setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+	age := int(time.Until(expires).Seconds())
+	if token == "" {
+		age = -1
+		expires = time.Unix(1, 0)
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age, Expires: expires})
+}
+func authFailure(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrLimited):
+		w.Header().Set("Retry-After", "60")
+		fail(w, 429, err.Error())
+	case errors.Is(err, auth.ErrCredentials):
+		fail(w, 401, err.Error())
+	case errors.Is(err, auth.ErrUnavailable):
+		fail(w, 503, err.Error())
+	default:
+		fail(w, 400, err.Error())
+	}
+}
+func (a *API) login(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if !readBodyLimit(w, r, &body, 4096) {
+		return
+	}
+	if body.Username != "root" {
+		authFailure(w, auth.ErrCredentials)
+		return
+	}
+	token, s, err := a.options.Auth.Login(r.Context(), body.Password, peer(r))
+	body.Password = ""
+	if err != nil {
+		authFailure(w, err)
+		return
+	}
+	// Replacing an existing login revokes its previous terminal as well.
+	if old := currentSession(r); old.ID != "" {
+		if err = a.options.Auth.Logout(old.ID); err != nil {
+			_ = a.options.Auth.Logout(s.ID)
+			fail(w, 500, "Impossible de renouveler la session")
+			return
+		}
+	}
+	setSessionCookie(w, token, s.Expires)
+	reply(w, 200, map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF})
+}
+func (a *API) logout(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if !readBody(w, r, &body) {
+		return
+	}
+	err := a.options.Auth.Logout(currentSession(r).ID)
+	setSessionCookie(w, "", time.Time{})
+	if err != nil {
+		fail(w, 500, "Impossible d’enregistrer la déconnexion")
+		return
+	}
+	reply(w, 200, map[string]bool{"authenticated": false})
+}
+func (a *API) changeRootPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Current      string `json:"current"`
+		Password     string `json:"password"`
+		Confirmation string `json:"confirmation"`
+	}
+	if !readBodyLimit(w, r, &body, 8192) {
+		return
+	}
+	if body.Password != body.Confirmation {
+		fail(w, 400, "Les deux nouveaux mots de passe ne correspondent pas")
+		return
+	}
+	err := a.options.Auth.ChangePassword(r.Context(), currentSession(r), body.Current, body.Password, peer(r))
+	body.Current = ""
+	body.Password = ""
+	body.Confirmation = ""
+	if err != nil {
+		authFailure(w, err)
+		return
+	}
+	setSessionCookie(w, "", time.Time{})
+	reply(w, 200, map[string]bool{"authenticated": false})
+}
+func (a *API) consoleTicket(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if !readBody(w, r, &body) {
+		return
+	}
+	token, err := a.consoles.Ticket(currentSession(r).ID)
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	reply(w, 200, map[string]string{"ticket": token})
+}
+func (a *API) console(w http.ResponseWriter, r *http.Request) {
+	if trustedLocal(r) {
+		fail(w, 403, "Console réservée à une session web")
+		return
+	}
+	a.consoles.Serve(w, r, currentSession(r), a.options.Context)
+}
+func (a *API) tlsInfo(w http.ResponseWriter, r *http.Request) {
+	if a.options.TLS == nil {
+		fail(w, 503, "HTTPS indisponible")
+		return
+	}
+	reply(w, 200, a.options.TLS.Info())
+}
+func (a *API) tlsCertificate(w http.ResponseWriter, r *http.Request) {
+	if a.options.TLS == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+	w.Header().Set("Content-Disposition", `attachment; filename="Jeego-CA.crt"`)
+	_, _ = w.Write(a.options.TLS.Public())
+}
+func publicPath(path string) bool {
+	switch path {
+	case "/", "/app.js", "/style.css", "/auth.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
+		return true
+	}
+	return false
+}
+func (a *API) authenticateRequest(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	if trustedLocal(r) {
+		if s, ok := a.requestSession(r); ok {
+			return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true
+		}
+		s := auth.Session{ID: "local-root", CSRF: a.token}
+		return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true
+	}
+	if r.TLS == nil {
+		fail(w, 426, "Utilisez HTTPS pour accéder à Jeego")
+		return r, false
+	}
+	s, ok := a.requestSession(r)
+	if !ok && !publicPath(r.URL.Path) {
+		fail(w, 401, "Connectez-vous à Jeego")
+		return r, false
+	}
+	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true
+}
+func sameCSRF(r *http.Request) bool {
+	return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Jeego-CSRF")), []byte(currentSession(r).CSRF)) == 1 && currentSession(r).CSRF != ""
+}

@@ -63,7 +63,7 @@ func TestBackupHTTPStreamingRangesFailuresAndDisconnect(t *testing.T) {
 	os.WriteFile(path, []byte(data), 0600)
 	e := &backupEngine{volume: docker.Volume{Name: deploy.HTMLVolume, Driver: "local", Mountpoint: storage, Labels: map[string]string{"io.jeego.managed": "true", "io.jeego.instance": s.ID, "io.jeego.role": "html"}}}
 	m.Engine = func() (deploy.Engine, error) { return e, nil }
-	h, err := New(Options{Tasks: tm, Installation: m, Snapshot: func() Status { return Status{} }})
+	h, err := newTestHandler(t, Options{Tasks: tm, Installation: m, Snapshot: func() Status { return Status{} }})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"log/slog"
 	"net"
@@ -48,10 +49,10 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	done := make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	go func() { done <- Run(ctx, p, logger) }()
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	deadline := time.Now().Add(8 * time.Second)
 	for {
-		r, err := client.Get("http://" + c.Address() + "/api/v1/status")
+		r, err := client.Get("https://" + c.Address() + "/api/v1/health")
 		if err == nil {
 			r.Body.Close()
 			if r.StatusCode == 200 {
@@ -70,6 +71,14 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	}
 	if err := Run(ctx, p, logger); err == nil {
 		t.Fatal("second instance started")
+	}
+	privateResponse, err := client.Get("https://" + c.Address() + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateResponse.Body.Close()
+	if privateResponse.StatusCode != http.StatusUnauthorized {
+		t.Fatal("web status is public", privateResponse.StatusCode)
 	}
 	apiResponse, err := client.Get(c.APIURL() + "/health")
 	if err != nil {
@@ -106,5 +115,38 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	good, err := config.Read(p.Config + ".last-good")
 	if err != nil || good != c {
 		t.Fatal("working configuration not persisted", good, err)
+	}
+}
+
+func TestInvalidHTTPSCertificateDoesNotReplaceLastGoodConfiguration(t *testing.T) {
+	root := t.TempDir()
+	paths := Paths{Config: filepath.Join(root, "config.json"), StateDir: filepath.Join(root, "state"), RuntimeDir: filepath.Join(root, "run")}
+	good := config.Default()
+	good.Web.Address = "127.0.0.1"
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	good.Web.Port = listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	if err = config.Save(paths.Config+".last-good", good); err != nil {
+		t.Fatal(err)
+	}
+	broken := good
+	broken.TLS = config.TLS{Certificate: filepath.Join(root, "missing.pem"), Key: filepath.Join(root, "missing.key")}
+	if err = config.Save(paths.Config, broken); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if err = Run(context.Background(), paths, logger); err == nil {
+		t.Fatal("invalid custom certificate accepted")
+	}
+	saved, err := config.Read(paths.Config + ".last-good")
+	if err != nil || saved != good {
+		t.Fatal("invalid TLS replaced recovery config", saved, err)
+	}
+	requested, err := config.Read(paths.Config)
+	if err != nil || requested != broken {
+		t.Fatal("requested TLS config overwritten", requested, err)
 	}
 }

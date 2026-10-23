@@ -24,13 +24,15 @@ func TestInstallationUsesServiceContextAndProtectedRoute(t *testing.T) {
 		got <- ctx.Err()
 		return errors.New("fixture stopped before Docker")
 	}
-	h, e := New(Options{Context: context.Background(), Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }, Tasks: m, Installation: installer})
+	h, e := newTestHandler(t, Options{Context: context.Background(), Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }, Tasks: m, Installation: installer})
 	if e != nil {
 		t.Fatal(e)
 	}
 	session := httptest.NewRecorder()
 	h.ServeHTTP(session, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var s map[string]string
+	var s struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(session.Body.Bytes(), &s)
 	call := func(body, token string) *httptest.ResponseRecorder {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -45,10 +47,10 @@ func TestInstallationUsesServiceContextAndProtectedRoute(t *testing.T) {
 	if w := call("{}", ""); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if w := call(`{"image":"arbitrary"}`, s["csrf_token"]); w.Code != 400 {
+	if w := call(`{"image":"arbitrary"}`, s.Token); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	if w := call("{}", s["csrf_token"]); w.Code != 202 {
+	if w := call("{}", s.Token); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if e := <-got; e != nil {

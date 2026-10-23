@@ -40,7 +40,7 @@ jobs:
         with:
           go-version: stable
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: go.sum
       # Run shared checks once; both architectures still build and smoke-test natively.
       - name: Formatting
         if: matrix.arch == 'amd64'
@@ -57,6 +57,17 @@ jobs:
       - name: Go tests
         if: matrix.arch == 'amd64' && !(github.event_name == 'workflow_dispatch' && inputs.full_validation)
         run: go test -count=1 -timeout=90s ./...
+      - name: Native PAM on ARM64
+        if: matrix.arch == 'arm64' && !(github.event_name == 'workflow_dispatch' && inputs.full_validation)
+        run: go test -count=1 -timeout=90s ./internal/auth ./internal/console
+      - name: Authentication and console in Chromium
+        if: matrix.arch == 'amd64'
+        run: |
+          npm install --prefix /tmp/jeego-ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
+          export CHROME_PATH="$(command -v google-chrome)"
+          go build -o /tmp/jeego-auth-fixture ./.github/tests/auth-fixture
+          node .github/tests/auth-ui.mjs
       # Keep the expensive suites available through the existing manual opt-in.
       - name: Tests with race detector
         if: github.event_name == 'workflow_dispatch' && inputs.full_validation
@@ -83,7 +94,7 @@ jobs:
           name: jeego-web-screenshots
           path: /tmp/jeego-ui/*.png
           retention-days: 3
-      - name: Build static Linux archive and checksum
+      - name: Build Linux archive and checksum
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}

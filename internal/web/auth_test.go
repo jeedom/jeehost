@@ -1,0 +1,155 @@
+package web
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+type passwordBackend struct {
+	password string
+	calls    int
+}
+
+func (b *passwordBackend) Authenticate(_ context.Context, password string) error {
+	b.calls++
+	if password != b.password {
+		return auth.ErrCredentials
+	}
+	return nil
+}
+func (b *passwordBackend) ChangePassword(ctx context.Context, current, next string) error {
+	if err := b.Authenticate(ctx, current); err != nil {
+		return err
+	}
+	b.password = next
+	return nil
+}
+func TestAuthenticationProtectsEveryPrivateRoute(t *testing.T) {
+	backend := &passwordBackend{password: "initial-root-password"}
+	sessions, _ := auth.New(backend, "", "test", nil)
+	t.Cleanup(sessions.Close)
+	h, err := New(Options{Auth: sessions, Tasks: tasks.New(t.TempDir(), t.TempDir()), Snapshot: func() Status { return Status{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body, csrf string, cookie *http.Cookie, secure bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://127.0.0.1:81"+path, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:1000"
+		r.Header.Set("Content-Type", "application/json")
+		if secure {
+			r.TLS = &tls.ConnectionState{}
+		} else {
+			r.TLS = nil
+		}
+		if csrf != "" {
+			r.Header.Set("X-Jeego-CSRF", csrf)
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{"/api/v1/status", "/api/v1/tasks", "/api/v1/backups", "/api/v1/backups/file.tar.gz", "/api/v1/jeedom/accounts", "/api/v1/logs", "/api/v1/network/status", "/api/v1/console/ws", "/api/v1/tls", "/api/v1/services/catalog"} {
+		if w := call("GET", path, "", "", nil, true); w.Code != 401 {
+			t.Fatal("anonymous route", path, w.Code)
+		}
+	}
+	if w := call("POST", "/api/v1/auth/login", `{"username":"root","password":"initial-root-password"}`, "", nil, false); w.Code != 426 || backend.calls != 0 {
+		t.Fatal("cleartext login reached PAM", w.Code)
+	}
+	if w := call("POST", "/api/v1/auth/login", `{"username":"admin","password":"initial-root-password"}`, "", nil, true); w.Code != 401 || backend.calls != 0 {
+		t.Fatal("non-root login reached PAM")
+	}
+	if w := call("POST", "/api/v1/auth/login", `{"username":"root","password":"wrong"}`, "", nil, true); w.Code != 401 {
+		t.Fatal("wrong password", w.Code)
+	}
+	w := call("POST", "/api/v1/auth/login", `{"username":"root","password":"initial-root-password"}`, "", nil, true)
+	if w.Code != 200 || strings.Contains(w.Body.String(), backend.password) {
+		t.Fatal(w.Code, w.Body)
+	}
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatal("missing session cookie")
+	}
+	cookie := cookies[0]
+	if !cookie.HttpOnly || !cookie.Secure || cookie.Path != "/" || cookie.Domain != "" || cookie.SameSite != http.SameSiteStrictMode || cookie.MaxAge < 86390 || cookie.MaxAge > 86400 {
+		t.Fatal("unsafe cookie", cookie)
+	}
+	var session struct {
+		CSRF string `json:"csrf_token"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &session)
+	if w = call("GET", "/api/v1/status", "", "", cookie, true); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w = call("POST", "/api/v1/auth/logout", "{}", "", cookie, true); w.Code != 403 {
+		t.Fatal("logout missing CSRF", w.Code)
+	}
+	if w = call("POST", "/api/v1/auth/password", `{"current":"wrong","password":"new-root-password","confirmation":"new-root-password"}`, session.CSRF, cookie, true); w.Code != 401 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w = call("POST", "/api/v1/auth/password", `{"current":"initial-root-password","password":"new-root-password","confirmation":"new-root-password"}`, session.CSRF, cookie, true); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w = call("GET", "/api/v1/status", "", "", cookie, true); w.Code != 401 {
+		t.Fatal("revoked cookie still works", w.Code)
+	}
+	if w = call("POST", "/api/v1/auth/login", `{"username":"root","password":"new-root-password"}`, "", nil, true); w.Code != 200 {
+		t.Fatal("new password login", w.Code)
+	}
+	cookie = w.Result().Cookies()[0]
+	json.Unmarshal(w.Body.Bytes(), &session)
+	if w = call("POST", "/api/v1/auth/logout", "{}", session.CSRF, cookie, true); w.Code != 200 || w.Result().Cookies()[0].MaxAge != -1 {
+		t.Fatal("logout failed", w.Code)
+	}
+	if w = call("GET", "/api/v1/status", "", "", cookie, true); w.Code != 401 {
+		t.Fatal("logged out session works")
+	}
+}
+func TestLoginOriginCookieIsolationAndPageCSP(t *testing.T) {
+	sessions, _ := auth.New(&passwordBackend{password: "correct-root-password"}, "", "box", nil)
+	t.Cleanup(sessions.Close)
+	h, err := New(Options{Auth: sessions, Snapshot: func() Status { return Status{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, headers := range []map[string]string{{"Origin": "https://attacker.example"}, {"Sec-Fetch-Site": "cross-site"}} {
+		r := httptest.NewRequest("POST", "https://127.0.0.1:81/api/v1/auth/login", strings.NewReader(`{"username":"root","password":"correct-root-password"}`))
+		r.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Fatal("foreign login", w.Code)
+		}
+	}
+	token, _, _ := sessions.Login(context.Background(), "correct-root-password", "test")
+	r := httptest.NewRequest("GET", "https://127.0.0.1:81/api/v1/status", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatal("API bearer accepted as web session")
+	}
+	r = httptest.NewRequest("GET", "https://127.0.0.1:81/", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "{{JEEGO_CSP_NONCE}}") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "'nonce-") || strings.Contains(w.Header().Get("Content-Security-Policy"), "unsafe-inline") {
+		t.Fatal("page CSP", w.Code)
+	}
+	if _, err = New(Options{}); err == nil {
+		t.Fatal("authentication can be disabled accidentally")
+	}
+}

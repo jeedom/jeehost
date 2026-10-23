@@ -28,13 +28,15 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 	}
 	observation := false
 	c := config.Default()
-	h, e := New(Options{Context: context.Background(), Tasks: tm, Network: nm, Snapshot: func() Status { return Status{Observation: observation, Config: c} }})
+	h, e := newTestHandler(t, Options{Context: context.Background(), Tasks: tm, Network: nm, Snapshot: func() Status { return Status{Observation: observation, Config: c} }})
 	if e != nil {
 		t.Fatal(e)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	_ = json.Unmarshal(w.Body.Bytes(), &session)
 	call := func(path, body, token string, addr net.Addr) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(body))
@@ -52,16 +54,16 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 	if w = call("/api/v1/network/apply", valid, "", nil); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if w = call("/api/v1/network/apply", `{"interface":"eth0","mode":"static","address":"127.0.0.2/24"}`, session["csrf_token"], nil); w.Code != 400 {
+	if w = call("/api/v1/network/apply", `{"interface":"eth0","mode":"static","address":"127.0.0.2/24"}`, session.Token, nil); w.Code != 400 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	observation = true
-	if w = call("/api/v1/network/apply", valid, session["csrf_token"], nil); w.Code != 409 {
+	if w = call("/api/v1/network/apply", valid, session.Token, nil); w.Code != 409 {
 		t.Fatal(w.Code)
 	}
 	observation = false
 	c.Web.Address = "192.168.1.10"
-	if w = call("/api/v1/network/apply", valid, session["csrf_token"], nil); w.Code != 409 {
+	if w = call("/api/v1/network/apply", valid, session.Token, nil); w.Code != 409 {
 		t.Fatal(w.Code)
 	}
 	c = config.Default()
@@ -72,7 +74,7 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 		t.Fatal(e)
 	}
 	body := `{"id":"` + id + `"}`
-	if w = call("/api/v1/network/confirm", body, session["csrf_token"], &net.TCPAddr{IP: net.ParseIP("192.168.1.10"), Port: 81}); w.Code != 409 {
+	if w = call("/api/v1/network/confirm", body, session.Token, &net.TCPAddr{IP: net.ParseIP("192.168.1.10"), Port: 81}); w.Code != 409 {
 		t.Fatal("forwarded address accepted", w.Code)
 	}
 	w = httptest.NewRecorder()
@@ -82,14 +84,14 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 	}
 	// A service restart/observation restriction must not prevent completing a valid change.
 	observation = true
-	if w = call("/api/v1/network/confirm", body, session["csrf_token"], &net.TCPAddr{IP: net.ParseIP("192.168.1.20"), Port: 81}); w.Code != 200 {
+	if w = call("/api/v1/network/confirm", body, session.Token, &net.TCPAddr{IP: net.ParseIP("192.168.1.20"), Port: 81}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	p.Phase = "waiting"
 	if e = atomicfile.WriteJSON(pendingPath, p); e != nil {
 		t.Fatal(e)
 	}
-	if w = call("/api/v1/network/confirm", body, session["csrf_token"], &net.UnixAddr{Name: "control.sock", Net: "unix"}); w.Code != 200 {
+	if w = call("/api/v1/network/confirm", body, session.Token, &net.UnixAddr{Name: "control.sock", Net: "unix"}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

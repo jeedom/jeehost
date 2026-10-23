@@ -11,7 +11,7 @@ let coreHistory=[],brokerHistory=[],corePinned='ghcr.io/jeedom/core@'+digest,bro
 const calls=[],errors=[];
 const server=createServer(async(req,res)=>{
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
- if(req.url==='/api/v1/session'){json({csrf_token:'test'});return;}
+ if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json(tasks);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url.startsWith('/api/v1/host/time')){json({current_time:new Date().toISOString(),timezone:'Europe/Paris',servers:[]});return;}
@@ -34,7 +34,7 @@ const server=createServer(async(req,res)=>{
   }else{json({error:'unexpected endpoint'},400);return;}
   json({id:'task'},202);return;
  }
- const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ const files={'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
 });

@@ -68,10 +68,10 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .section-head h2 { margin: 0; }
 .activity>p { margin-top: 9px; }
 .activity>p:empty { display: none; }
-.activity button,#docker-start { border: 1px solid var(--brand); background: var(--brand); color: #263500; border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }
+.activity button,#docker-start,.session-actions button { border: 1px solid var(--brand); background: var(--brand); color: #263500; border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }
 .activity button:hover:not(:disabled),#docker-start:hover:not(:disabled) { background: #88ba00; border-color: #88ba00; }
-.activity button.secondary,#docker-start.secondary { background: var(--paper); color: var(--green); border-color: var(--line); }
-.activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled) { background: var(--soft); border-color: #d4e5af; }
+.activity button.secondary,#docker-start.secondary,.session-actions button.secondary { background: var(--paper); color: var(--green); border-color: var(--line); }
+.activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled),.session-actions button.secondary:hover:not(:disabled) { background: var(--soft); border-color: #d4e5af; }
 .activity button span { margin-left: 14px; }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,[role="tabpanel"]:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
@@ -396,3 +396,7 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 }
 .service-ports { margin: 4px 0 8px; overflow-wrap: anywhere; }
 .pill.neutral { color: var(--muted); background: var(--soft); }
+
+.session-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.session-actions button{padding:.55rem .8rem}.login-panel{max-width:430px;margin:3rem auto}.login-panel h1{margin-top:0}.login-panel input{width:100%}.tls-fingerprint{display:block;overflow-wrap:anywhere;font-size:.85rem;line-height:1.7}.console-panel{padding:1rem}.console-panel:fullscreen{background:var(--bg,#f3f6f2);display:flex;flex-direction:column}.console-panel:fullscreen #terminal{flex:1;height:auto}.console-panel .section-head{margin-bottom:.8rem}#terminal{height:65vh;min-height:300px;padding:12px;background:#111914;border-radius:10px;overflow:hidden}#terminal .xterm{height:100%}.console-panel button{white-space:nowrap}@media(max-width:600px){.session-actions{order:3;flex-basis:100%;justify-content:flex-end}.header-meta .local{display:none}.login-panel{margin:1.5rem auto}.console-panel .section-head{align-items:flex-start;flex-direction:column}.console-panel .update-actions{width:100%}#terminal{height:60vh;padding:6px;min-height:260px}}
+
+@media(max-width:600px){header{flex-wrap:wrap}.session-actions{gap:.35rem}.session-actions button{padding:.5rem .7rem}.console-panel .update-actions button{flex:1;padding:9px 8px}}

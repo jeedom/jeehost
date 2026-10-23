@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/buildinfo"
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
@@ -25,6 +26,7 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
 	"github.com/jeedom/jeego/internal/web"
+	"github.com/jeedom/jeego/internal/webtls"
 )
 
 type Paths struct {
@@ -71,11 +73,39 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		loaded.Observation = true
 		loaded.Warnings = append(loaded.Warnings, "Historique non réconcilié : "+err.Error())
 	}
+	// Validate TLS before accepting a configuration as last-good. An unreadable
+	// user certificate must not overwrite the working recovery configuration.
+	identity := auth.Identity()
+	prepareTLS := func(c config.Config) (*webtls.Provider, error) {
+		return webtls.Open(filepath.Join(paths.StateDir, "tls"), c.TLS.Certificate, c.TLS.Key, identity, c.TLS.Hostname)
+	}
+	requestedTLS := loaded.Config.TLS
+	tlsProvider, err := prepareTLS(loaded.Config)
+	if err != nil {
+		return fmt.Errorf("initialisation HTTPS : %w", err)
+	}
 	listener, loaded, err := config.Listen(paths.Config, loaded)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
+	if loaded.Config.TLS != requestedTLS {
+		tlsProvider, err = prepareTLS(loaded.Config)
+		if err != nil {
+			return fmt.Errorf("initialisation HTTPS de secours : %w", err)
+		}
+	}
+
+	if paths == DefaultPaths() {
+		if err := auth.EnsurePolicy(); err != nil {
+			return fmt.Errorf("configuration PAM : %w", err)
+		}
+	}
+	sessions, err := auth.New(auth.PAM{}, filepath.Join(paths.StateDir, "web-sessions.json"), identity, auth.AccountStamp)
+	if err != nil {
+		return fmt.Errorf("sessions web : %w", err)
+	}
+	defer sessions.Close()
 	apiListener, apiErr := net.Listen("tcp", loaded.Config.APIAddress())
 	if apiErr != nil {
 		loaded.Warnings = append(loaded.Warnings, "API locale indisponible : "+apiErr.Error())
@@ -116,11 +146,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
 	networkManager := network.New(m)
-	handler, err := web.New(web.Options{Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
+	handler, err := web.New(web.Options{Auth: sessions, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	server := &http.Server{TLSConfig: tlsProvider.Config(), Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	apiHandler := integration.New(integration.Options{
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services,
 		Snapshot: func() integration.Snapshot {
@@ -160,7 +190,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 	controlServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 	errorsCh := make(chan error, 3)
-	go func() { errorsCh <- server.Serve(listener) }()
+	go func() { errorsCh <- server.ServeTLS(listener, "", "") }()
 	go func() { errorsCh <- controlServer.Serve(control) }()
 	if apiListener != nil {
 		go func() { errorsCh <- apiServer.Serve(apiListener) }()
@@ -184,8 +214,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			probeIP = net.ParseIP("::1")
 		}
 	}
-	probeURL := "http://" + net.JoinHostPort(probeIP.String(), fmt.Sprint(probeAddress.Port)) + "/api/v1/health"
-	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
+	probeURL := "https://" + net.JoinHostPort(probeIP.String(), fmt.Sprint(probeAddress.Port)) + "/api/v1/health"
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: tlsProvider.ProbeConfig()}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 3 * time.Second, Transport: transport}
 	probe := func(ctx context.Context) error {
@@ -262,7 +292,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := service.Notify("READY=1\nSTATUS=Interface disponible ; observation de l'hôte active"); err != nil {
 		return err
 	}
-	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.Address(), "observation", loaded.Observation)
+	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {

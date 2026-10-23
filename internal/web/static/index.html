@@ -2,24 +2,44 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <meta name="csp-nonce" content="{{JEEGO_CSP_NONCE}}">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jeego · Gestionnaire Jeedom</title>
   <link rel="icon" type="image/png" href="/jeedom-symbol.png">
   <link rel="stylesheet" href="/style.css">
+  <script src="/auth.js" defer></script>
   <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/xterm.css">
+  <script src="/xterm.js" defer></script>
+  <script src="/xterm-fit.js" defer></script>
+  <script src="/console.js" defer></script>
 </head>
 <body>
   <main>
     <header>
       <a class="brand" href="#accueil" aria-label="Jeego, accueil"><img class="brand-symbol" src="/jeedom-symbol.png" width="40" height="40" alt=""><span class="brand-name">jeego</span><span class="version" id="version">…</span></a>
+      <div id="session-actions" class="session-actions" hidden><span class="pill">root</span><button id="root-password-open" type="button" class="secondary">Mot de passe</button><button id="logout" type="button" class="secondary">Déconnexion</button></div>
       <div class="header-meta"><img class="jeedom-logo" src="/jeedom-logo.png" width="108" height="48" alt="Jeedom"><span class="local">Réseau local</span></div>
     </header>
+    <section id="login-panel" class="activity login-panel" aria-labelledby="login-title">
+      <h1 id="login-title">Connexion à Jeego</h1>
+      <p class="muted">Utilisez le compte root de cette box.</p>
+      <form id="login-form" class="network-form">
+        <div><label for="login-username">Utilisateur</label><input id="login-username" name="username" value="root" autocomplete="username" readonly></div>
+        <div><label for="login-password">Mot de passe</label><input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required></div>
+        <p id="login-message" class="hint" role="status" hidden></p>
+        <p id="login-error" class="notice error" role="alert" hidden></p>
+        <button id="login-submit" type="submit">Se connecter</button>
+      </form>
+    </section>
+    <div id="app-content" hidden>
     <nav class="tabs" role="tablist" aria-label="Navigation principale">
       <button id="tab-accueil" role="tab" aria-selected="true" aria-controls="panel-accueil" data-tab="accueil" tabindex="0"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m3 9 7-6 7 6M5 8v9h10V8M8 17v-6h4v6"/></svg>Accueil</button>
       <button id="tab-hote" role="tab" aria-selected="false" aria-controls="panel-hote" data-tab="hote" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
       <button id="tab-services" role="tab" aria-selected="false" aria-controls="panel-services" data-tab="services" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="7" height="6" rx="1"/><rect x="11" y="3" width="7" height="6" rx="1"/><rect x="2" y="11" width="7" height="6" rx="1"/><path d="M12 14h5m-2.5-2.5v5"/></svg>Services</button>
       <button id="tab-reseau" role="tab" aria-selected="false" aria-controls="panel-reseau" data-tab="reseau" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><path d="M10 7v5M3 12h14M4 12v5m12-5v5"/></svg>Réseau</button>
       <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Logs</button>
+      <button id="tab-console" role="tab" aria-selected="false" aria-controls="panel-console" data-tab="console" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="m5 7 3 3-3 3m5 0h5"/></svg>Console</button>
       <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
     </nav>
     <section class="intro"><div><h1 id="view-title">Vue d’ensemble</h1></div><div class="intro-actions"><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" class="button-link secondary" type="button" hidden disabled>Ajouter un service</button></div></section>
@@ -134,6 +154,10 @@
         <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
       </section>
 </div>
+<section class="activity" aria-labelledby="tls-title">
+      <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
+      <p class="hint">Empreinte SHA-256 du certificat à importer</p><code id="tls-fingerprint" class="tls-fingerprint">Lecture…</code>
+    </section>
 <div class="panel-grid host-tools">
 <section class="activity" aria-labelledby="power-title">
         <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer l’hôte</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter l’hôte</button></div></div>
@@ -141,6 +165,13 @@
       </section>
 <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Diagnostiquer <span aria-hidden="true">↗</span></button></div></section>
 </div>
+    </div>
+    <div id="panel-console" role="tabpanel" aria-labelledby="tab-console" tabindex="0" hidden>
+      <section id="console-panel" class="activity console-panel" aria-label="Terminal root de la box">
+        <div class="section-head"><div><h2>Console root</h2><span id="console-status" class="hint" role="status">Déconnectée</span></div><div class="update-actions"><button id="console-fullscreen" class="secondary" type="button">Plein écran</button><button id="console-disconnect" class="secondary" type="button" disabled>Déconnecter</button><button id="console-connect" type="button">Connecter</button></div></div>
+        <p id="console-error" class="notice error" role="alert" hidden></p>
+        <div id="terminal" aria-label="Terminal interactif"></div>
+      </section>
     </div>
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
       <div id="catalog-services" class="docker-services"></div>
@@ -199,7 +230,8 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.15.7</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.16.0</span><span id="updated">Actualisation automatique</span></footer>
+    </div>
   </main>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
     <h2 id="service-dialog-title">Ajouter un service</h2>
@@ -230,6 +262,18 @@
       <div class="update-actions"><button id="password-copy" type="button" class="secondary">Copier</button></div>
     </div>
     <div class="update-actions"><button id="password-close" type="button" class="secondary">Fermer</button></div>
+  </dialog>
+  <dialog id="root-password-dialog" aria-labelledby="root-password-title">
+    <form id="root-password-form" class="network-form">
+      <h2 id="root-password-title">Modifier le mot de passe root</h2>
+      <p class="muted">Modifie le mot de passe Debian de la box et déconnecte toutes les sessions Jeego.</p>
+      <input name="username" value="root" autocomplete="username" hidden>
+      <div><label for="root-password-current">Mot de passe actuel</label><input id="root-password-current" type="password" autocomplete="current-password" maxlength="1024" required></div>
+      <div><label for="root-password-new">Nouveau mot de passe</label><input id="root-password-new" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></div>
+      <div><label for="root-password-confirm">Confirmer le nouveau mot de passe</label><input id="root-password-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></div>
+      <p id="root-password-error" class="notice error" role="alert" hidden></p>
+      <div class="update-actions"><button id="root-password-cancel" class="secondary" type="button">Annuler</button><button id="root-password-submit" type="submit">Modifier le mot de passe</button></div>
+    </form>
   </dialog>
   <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-losses">
     <form id="reset-form">

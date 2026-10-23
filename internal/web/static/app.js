@@ -77,6 +77,7 @@ function pill(id, text, level = '') { setText(el(id), text); el(id).className = 
 async function request(path, options) {
   const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
   const body = await response.json();
+  if (response.status === 401) window.JeegoAuth.lock('Session expirée. Reconnectez-vous.');
   if (!response.ok) throw Object.assign(new Error(body.error || 'Requête impossible'), {status:response.status});
   return body;
 }
@@ -235,7 +236,7 @@ function renderTasks(tasks) {
   setChildren(container, rows);
 }
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing || !window.JeegoAuth.authenticated) return;
   refreshing = true;
   try {
     const s = await request('/api/v1/status');
@@ -245,7 +246,7 @@ async function refresh() {
     setText(el('version'), s.version);
     setText(el('hostname'), s.host.name || 'Machine locale');
     setText(el('uptime'), 'Démarré le ' + date(s.started_at));
-    setText(el('listen'), s.config.web.address + ':' + s.config.web.port);
+    setText(el('listen'), 'https://' + s.config.web.address + ':' + s.config.web.port);
     pill('manager-state', s.observation ? 'Observation seule' : 'En ligne', s.observation ? 'warn' : '');
     pill('jeego-state', s.observation ? 'À vérifier' : 'Actif', s.observation ? 'warn' : '');
     const docker = s.host.docker;
@@ -467,7 +468,7 @@ function renderHistory(tasks) {
   el('history-error').hidden = true;
 }
 async function refreshHistory(status) {
-  if (historyBusy) return;
+  if (historyBusy || !window.JeegoAuth.authenticated) return;
   if (status?.tasks_truncated === false) { renderHistory(status.tasks || []); return; }
   historyBusy = true;
   el('history-refresh').disabled = true;
@@ -505,7 +506,7 @@ function logsTabChanged() {
   if (activeTab === 'logs' && !document.hidden && (!logsLoaded || (logsFollow && el('logs-live').checked))) refreshLogs();
 }
 async function refreshLogs() {
-  if (activeTab !== 'logs' || document.hidden || logsRequest) return;
+  if (activeTab !== 'logs' || document.hidden || logsRequest || !window.JeegoAuth.authenticated) return;
   const generation = logsGeneration;
   const source = el('logs-source').value;
   const controller = new AbortController();
@@ -611,7 +612,7 @@ el('logs-output').addEventListener('scroll', () => {
 });
 document.addEventListener('visibilitychange', logsTabChanged);
 renderLogsMode();
-const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',historique:'Historique'};
+const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',console:'Console',historique:'Historique'};
 function revealActiveTab() {
   const tab = el('tab-' + activeTab);
   const nav = tab.parentElement;
@@ -621,6 +622,7 @@ function revealActiveTab() {
 }
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
+  const previousTab=activeTab;
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.dataset.tab === activeTab;
@@ -635,6 +637,7 @@ function selectTab(name, focus = false) {
   revealActiveTab();
   if (activeTab === 'historique') refreshHistory();
   logsTabChanged();
+  window.JeegoConsole?.activate(activeTab,!focus && previousTab !== activeTab);
 }
 for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener('click', () => { window.location.hash = tab.dataset.tab; });
@@ -840,7 +843,11 @@ el('password-copy').addEventListener('click', async () => {
   } catch { setText(el('password-copy'), 'Sélectionné : copiez le texte'); }
 });
 selectTab(window.location.hash.slice(1));
-(async () => { try { csrf = (await request('/api/v1/session')).csrf_token; } catch { /* Status presents connection failures. */ } await refresh(); })();
+window.addEventListener('jeego-auth', async event => {
+ if (event.detail) { csrf=window.JeegoAuth.csrf;await refresh();logsTabChanged(); }
+ else { csrf='';stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+});
+window.JeegoAuth.ready.then(async authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;await refresh();logsTabChanged();} });
 setInterval(refresh, 2500);
 
 function renderReset(s) {

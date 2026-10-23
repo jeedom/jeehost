@@ -126,3 +126,20 @@ func TestLegacyWebPort82KeepsWorking(t *testing.T) {
 		t.Fatal("API defaults broke existing web listener", c, err)
 	}
 }
+
+func TestHTTPSUsesExistingWebPortAndValidatesCustomCertificate(t *testing.T) {
+	c := Default()
+	if c.HTTPSAddress() != "0.0.0.0:81" {
+		t.Fatal(c.HTTPSAddress())
+	}
+	for _, tls := range []TLS{{Certificate: "/cert.pem"}, {Key: "/key.pem"}, {Certificate: "relative.pem", Key: "/key.pem"}, {Hostname: "*.example.com"}, {Hostname: "bad..example.com"}, {Hostname: "bad.example.com:81"}} {
+		c.TLS = tls
+		if c.Validate() == nil {
+			t.Fatal("invalid HTTPS config", tls)
+		}
+	}
+	c.TLS = TLS{Hostname: "jeego.example.com", Certificate: "/cert.pem", Key: "/key.pem"}
+	if c.Validate() != nil {
+		t.Fatal("custom certificate rejected")
+	}
+}

@@ -20,7 +20,7 @@ func TestLogRoutesValidateSourceAndPreserveWebGuards(t *testing.T) {
 		calls++
 		return logs.Snapshot{Logs: "<script>message</script>", Truncated: true}, nil
 	}}
-	handler, err := New(Options{Host: c})
+	handler, err := newTestHandler(t, Options{Host: c})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestLogReadConcurrencyIsBoundedAndDoesNotBlockHealth(t *testing.T) {
 		}
 		return logs.Snapshot{}, nil
 	}}
-	h, err := New(Options{Host: c})
+	h, err := newTestHandler(t, Options{Host: c})
 	if err != nil {
 		t.Fatal(err)
 	}

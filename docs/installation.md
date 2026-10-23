@@ -48,9 +48,11 @@ bash scripts/build.sh amd64
 bash scripts/build.sh arm64
 ```
 
-Les binaires distribués sont statiques (`CGO_ENABLED=0`), afin de ne pas dépendre
-de la version glibc de l'hôte. Le détecteur de courses utilise CGO pendant les
-tests sur les runners natifs ; il n'est pas inclus dans les binaires distribués.
+Les binaires distribués utilisent `CGO_ENABLED=0`. Depuis la 0.16, l’intégration
+PAM charge les bibliothèques système Debian libc/libdl et libpam via purego ;
+ces exécutables ne sont donc plus entièrement statiques. Aucun compilateur ni
+serveur SSH n’est nécessaire sur la box. Le détecteur de courses utilise CGO
+pendant les tests natifs et n’est pas inclus dans les releases.
 
 ## Installer le service
 
@@ -64,11 +66,12 @@ sudo ./jeego install service
 sudo ./jeego install service --address 0.0.0.0 --port 8181
 ```
 
-Ouvrir `http://IP-DE-LA-MACHINE:81` (ou le port choisi). L'interface est **sans
-authentification**, pour un réseau local maîtrisé uniquement. Ne pas l'exposer
-directement sur Internet. Aucun port de routeur n'est ouvert automatiquement.
-L'accès par adresse IP, `localhost`, nom de machine ou `nom-de-machine.local`
-est accepté ; un autre nom DNS est refusé pour limiter le DNS rebinding.
+Ouvrir **`https://IP-DE-LA-MACHINE:81`** (ou le port choisi), vérifier le
+certificat local puis se connecter avec le compte **root Debian**. Depuis la 0.16,
+le port web accepte uniquement HTTPS : il n’y a pas d’écoute HTTP supplémentaire.
+Voir le [guide de première connexion, PAM et certificats](authentication.md).
+L’accès par IP, `localhost`, nom de machine ou `nom-de-machine.local` est accepté.
+Un autre nom DNS doit être déclaré explicitement dans `tls.hostname`.
 
 La commande copie le binaire vers `/usr/local/bin/jeego`, enregistre
 `jeego.service`, l'active au boot et le démarre. La copie de départ peut ensuite

@@ -32,13 +32,15 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 		}
 		return nil, nil
 	}}
-	h, err := New(Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	call := func(method, path, body, token string) *httptest.ResponseRecorder {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -54,13 +56,13 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 		if w = call("POST", scope+"/update", `{"confirm":true}`, ""); w.Code != 403 {
 			t.Fatal(w.Code)
 		}
-		if w = call("POST", scope+"/update", `{}`, session["csrf_token"]); w.Code != 400 {
+		if w = call("POST", scope+"/update", `{}`, session.Token); w.Code != 400 {
 			t.Fatal(w.Code)
 		}
-		if w = call("POST", scope+"/check", `{"command":"rm"}`, session["csrf_token"]); w.Code != 400 {
+		if w = call("POST", scope+"/check", `{"command":"rm"}`, session.Token); w.Code != 400 {
 			t.Fatal(w.Code)
 		}
-		if w = call("POST", scope+"/shell", `{}`, session["csrf_token"]); w.Code != 400 {
+		if w = call("POST", scope+"/shell", `{}`, session.Token); w.Code != 400 {
 			t.Fatal(w.Code)
 		}
 		if w = call("GET", scope+"/update", `{}`, ""); w.Code != 404 {
@@ -69,7 +71,7 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 	}
 	for _, path := range []string{"image/revert", "services/mosquitto/revert"} {
 		for _, body := range []string{`{}`, `{"confirm":true}`, `{"image":"sha256:previous"}`, `{"confirm":true,"image":"sha256:previous","version":"latest"}`, `{"confirm":true,"image":"sha256:previous","force":true}`} {
-			if w = call("POST", path, body, session["csrf_token"]); w.Code != 400 {
+			if w = call("POST", path, body, session.Token); w.Code != 400 {
 				t.Fatal(path, body, w.Code, w.Body)
 			}
 		}
@@ -77,16 +79,16 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 			t.Fatal(path, w.Code)
 		}
 	}
-	if w = call("POST", "host/update", `{"confirm":true,"force":true}`, session["csrf_token"]); w.Code != 400 {
+	if w = call("POST", "host/update", `{"confirm":true,"force":true}`, session.Token); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	if w = call("POST", "host/check", `{}`, session["csrf_token"]); w.Code != 202 {
+	if w = call("POST", "host/check", `{}`, session.Token); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if err = <-entered; err != nil {
 		t.Fatal("browser cancellation propagated", err)
 	}
-	w = call("POST", "image/check", `{}`, session["csrf_token"])
+	w = call("POST", "image/check", `{}`, session.Token)
 	close(finish)
 	m.Wait()
 	if w.Code != 409 {

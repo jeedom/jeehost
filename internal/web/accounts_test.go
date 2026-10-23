@@ -73,7 +73,7 @@ func TestPasswordHTTPBoundariesServiceContextAndPrivateResult(t *testing.T) {
 		e.container.Mounts = append(e.container.Mounts, docker.Mount{Type: "volume", Name: name, Destination: target, RW: true})
 	}
 	m.Engine = func() (deploy.Engine, error) { return e, nil }
-	h, err := New(Options{Context: context.Background(), Tasks: tm, Installation: m, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true, State: &s}} }})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: tm, Installation: m, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true, State: &s}} }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,13 +93,15 @@ func TestPasswordHTTPBoundariesServiceContextAndPrivateResult(t *testing.T) {
 		return w
 	}
 	w := call("GET", "/api/v1/session", "", "", false)
-	var session map[string]string
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
 	json.Unmarshal(w.Body.Bytes(), &session)
 	body := `{"instance_id":"` + s.ID + `","login":"admin","confirm":true}`
 	if w = call("POST", "/api/v1/jeedom/password", body, "", false); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	token = session["csrf_token"]
+	token = session.Token
 	for i := 0; i < 3; i++ {
 		if w = call("GET", "/api/v1/status", "", "", false); w.Code != 200 {
 			t.Fatal(w.Code)

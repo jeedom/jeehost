@@ -12,14 +12,21 @@ sudo ./jeego install full
 
 La première installe et démarre Jeego comme service système. La seconde prépare
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
-L'interface web est prévue sur le port **81**, configurable.
+L’interface web utilise **HTTPS sur le port 81**, configurable, avec connexion
+PAM au compte root Debian et sessions de 24 h. Le certificat local est propre à
+chaque box ; il peut être approuvé sur les appareils ou remplacé par un certificat
+personnel. L’onglet **Console** ouvre un terminal root interactif après connexion.
+Voir le [guide d’authentification et HTTPS](docs/authentication.md).
+
+Après une mise à jour depuis 0.15, ouvrir explicitement `https://IP:81` :
+l’ancienne adresse HTTP ne fonctionne plus.
 
 Les services associés sont décrits en JSON : catalogue embarqué Mosquitto/Redis/LNS (ChirpStack),
 extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.15.7`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.16.0`, publiée sur le canal stable après validation de la CI.**
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -122,7 +129,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.15.7 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.16.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
@@ -140,7 +147,7 @@ récente parmi les releases stables et préversions publiées. Revenir au canal
 stable ne force pas de downgrade ; une bêta reste en place jusqu’à une release
 stable plus récente.
 
-Ouvrir `http://IP-DE-LA-MACHINE:81`. À partir de `0.1.2`, la section **Mise à jour
+Ouvrir `https://IP-DE-LA-MACHINE:81`. À partir de `0.1.2`, la section **Mise à jour
 de Jeego** permet de vérifier puis d’installer une nouvelle version, avec suivi
 et reconnexion automatique après redémarrage.
 Voir le [guide d'installation](docs/installation.md) pour les téléchargements,
@@ -239,9 +246,8 @@ Le mode Jeego de MQTT Manager nécessite une image Core fournissant
 - Réinitialisation permettant de retrouver un Jeedom vierge avec l'image déployée.
 
 Les mises à jour du Core et la gestion des dépendances des plugins sont hors
-périmètre. Windows et macOS sont exclus du projet. L'authentification et l'API
-destinée à Jeedom sont prévues après la V1 ; la première version est destinée à
-un réseau local maîtrisé, sans exposition Internet.
+périmètre. Windows et macOS sont exclus du projet. L’interface HTTPS est
+authentifiée via PAM root ; l’API destinée à Jeedom possède sa clé distincte.
 
 Le support de Debian 11 demande une validation particulière de la version Docker
 et ne prolonge pas le support de sécurité de cette distribution. Voir le

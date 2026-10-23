@@ -92,7 +92,7 @@ const server = createServer(async (req, res) => {
     }
     json({},202); return;
   }
-  if (req.url === '/api/v1/session') {json({csrf_token:'csrf-' + version}); return;}
+  if (req.url === '/api/v1/session') {json({authenticated:true,csrf_token:'csrf-' + version}); return;}
   if (req.url.startsWith('/api/v1/logs?')) { json({logs:'System ready',truncated:false}); return; }
   if (req.url === '/api/v1/tasks') {historyRequests++; json([...liveTasks(), ...historyRecords]); return;}
   if (req.url === '/api/v1/status') {
@@ -105,7 +105,7 @@ const server = createServer(async (req, res) => {
       installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{id:instanceID,reset:resetPending,phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
       self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
   }
-  const files = {'/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+  const files = {'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
   if (!files[req.url]) {res.writeHead(404); res.end(); return;}
   if (req.url === '/') rootLoads++;
   res.writeHead(200, {'Content-Type':req.url.endsWith('.js') ? 'text/javascript' : req.url.endsWith('.css') ? 'text/css' : req.url.endsWith('.png') ? 'image/png' : 'text/html','Cache-Control':'no-store'});
@@ -119,7 +119,7 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   const waitFor = fn => page.waitForFunction(fn,undefined,{timeout:15000});
   await waitFor(() => !document.getElementById('update-check').disabled);
-  assert.equal(await page.locator('[role="tab"]').count(),6);
+  assert.equal(await page.locator('[role="tab"]').count(),7);
   assert.equal(await page.isVisible('#panel-accueil'),true);
   assert.equal(await page.isVisible('#panel-hote'),false);
   await page.locator('.jeedom-logo').evaluate(img => img.decode());
@@ -148,6 +148,8 @@ try {
   await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-logs').hidden);
   await page.keyboard.press('ArrowRight');
+  await waitFor(() => !document.getElementById('panel-console').hidden);
+  await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-historique').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
   assert.match(await page.textContent('#history-summary'),/2 opération/);
   assert.match(await page.textContent('#tasks'),/Ancien résultat conservé/,'history uses full task endpoint, not only the status snapshot');
@@ -165,6 +167,8 @@ try {
   historyRecords.splice(2);
   await page.reload();
   await waitFor(() => document.getElementById('tab-historique').getAttribute('aria-selected') === 'true');
+  await page.goBack();
+  await waitFor(() => document.getElementById('tab-console').getAttribute('aria-selected') === 'true');
   await page.goBack();
   await waitFor(() => document.getElementById('tab-logs').getAttribute('aria-selected') === 'true');
   await page.goBack();
