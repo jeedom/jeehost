@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -16,6 +17,15 @@ import (
 type passwordBackend struct {
 	password string
 	calls    int
+}
+
+func TestPrivateCookieKeepsSubsecondLifetime(t *testing.T) {
+	w := httptest.NewRecorder()
+	setPrivateCookie(w, sessionCookie, "short-lived", time.Now().Add(500*time.Millisecond))
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].MaxAge != 1 {
+		t.Fatal("short credential lost its expiry", cookies)
+	}
 }
 
 func (b *passwordBackend) Authenticate(_ context.Context, password string) error {

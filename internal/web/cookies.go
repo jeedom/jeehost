@@ -1,6 +1,7 @@
 package web
 
 import (
+	"math"
 	"net/http"
 	"time"
 )
@@ -21,7 +22,9 @@ func cookieToken(r *http.Request, name string) string {
 	return token
 }
 func setPrivateCookie(w http.ResponseWriter, name, token string, expires time.Time) {
-	age := int(time.Until(expires).Seconds())
+	// Round up: truncating would drop the last second of a physical grant or
+	// turn a short-lived credential into a session cookie (MaxAge == 0).
+	age := int(math.Ceil(time.Until(expires).Seconds()))
 	if token == "" {
 		age = -1
 		expires = time.Unix(1, 0)
