@@ -97,10 +97,14 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 		if _, err := m.nm(ctx, "connection", "clone", "uuid", p.OldProfile, p.Candidate); err != nil {
 			return err
 		}
-		args := []string{"connection", "modify", "id", p.Candidate, "connection.autoconnect", "yes", "connection.autoconnect-priority", "2147483647", "connection.interface-name", i.Name, "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", "", "ipv4.ignore-auto-dns", "no", "ipv4.method", "auto"}
+		address, gateway, method, ignoreDNS := "", "", "auto", "no"
 		if r.Mode == "static" {
-			args = []string{"connection", "modify", "id", p.Candidate, "connection.autoconnect", "yes", "connection.autoconnect-priority", "2147483647", "connection.interface-name", i.Name, "ipv4.addresses", r.Address, "ipv4.gateway", r.Gateway, "ipv4.dns", strings.Join(r.DNS, ","), "ipv4.ignore-auto-dns", "yes", "ipv4.method", "manual"}
+			address, gateway, method = r.Address, r.Gateway, "manual"
 		}
+		if len(r.DNS) > 0 {
+			ignoreDNS = "yes"
+		}
+		args := []string{"connection", "modify", "id", p.Candidate, "connection.autoconnect", "yes", "connection.autoconnect-priority", "2147483647", "connection.interface-name", i.Name, "ipv4.addresses", address, "ipv4.gateway", gateway, "ipv4.dns", strings.Join(r.DNS, ","), "ipv4.ignore-auto-dns", ignoreDNS, "ipv4.method", method}
 		if _, err := m.nm(ctx, args...); err != nil {
 			return err
 		}
@@ -195,6 +199,10 @@ func (m *Manager) prepareFile(ctx context.Context, i Interface, r Request, p *Pe
 	}, nil
 }
 func renderIfup(before string, r Request) (string, error) {
+	// dns-nameservers is merged with dhclient data by resolvconf, not an override.
+	if r.Mode == "dhcp" && len(r.DNS) > 0 {
+		return "", errors.New("DNS manuels avec DHCP non pris en charge par ifupdown ; utilisez une IP fixe ou configurez le client DHCP sur l'hôte")
+	}
 	start, end, count := ifupRange(before, r.Interface)
 	if count != 1 {
 		return "", errors.New("strophe ifupdown IPv4 ambiguë")
@@ -217,8 +225,23 @@ func renderIfup(before string, r Request) (string, error) {
 		}
 	}
 	stanza := []string{"iface " + r.Interface + " inet " + r.Mode}
+	dns := append([]string{}, r.DNS...)
+	for _, line := range lines[start+1 : end] {
+		f := strings.Fields(line)
+		if len(f) > 1 && f[0] == "dns-nameservers" {
+			for _, value := range f[1:] {
+				ip, err := netip.ParseAddr(value)
+				if err == nil && ip.Is6() {
+					dns = append(dns, value)
+				}
+			}
+		}
+	}
 	if r.Mode == "static" {
-		stanza = append(stanza, "    address "+r.Address, "    gateway "+r.Gateway, "    dns-nameservers "+strings.Join(r.DNS, " "))
+		stanza = append(stanza, "    address "+r.Address, "    gateway "+r.Gateway)
+	}
+	if len(dns) > 0 {
+		stanza = append(stanza, "    dns-nameservers "+strings.Join(dns, " "))
 	}
 	// Preserve comments, search domains and metrics; leave every other stanza byte-for-byte.
 	for _, line := range lines[start+1 : end] {
@@ -293,12 +316,16 @@ func renderNetworkd(before string, r Request) (string, error) {
 	}
 	out := []string{}
 	section = ""
+	dhcp4Section := false
 	for _, line := range lines {
 		s := strings.TrimSpace(line)
 		if strings.HasPrefix(s, "[") {
 			section = s
 		}
 		k, v, ok := strings.Cut(s, "=")
+		if section == "[DHCPv4]" && k == "UseDNS" && ok {
+			continue
+		}
 		if section == "[Network]" && ok {
 			if k == "DHCP" || (k == "Address" || k == "Gateway") && !strings.Contains(v, ":") {
 				continue
@@ -317,6 +344,10 @@ func renderNetworkd(before string, r Request) (string, error) {
 			}
 		}
 		out = append(out, line)
+		if s == "[DHCPv4]" {
+			dhcp4Section = true
+			out = append(out, "UseDNS="+networkdUseDNS(r))
+		}
 		if s == "[Network]" {
 			dhcp := "no"
 			if ipv6DHCP {
@@ -331,13 +362,22 @@ func renderNetworkd(before string, r Request) (string, error) {
 			out = append(out, "DHCP="+dhcp)
 			if r.Mode == "static" {
 				out = append(out, "Address="+r.Address, "Gateway="+r.Gateway)
-				for _, dns := range r.DNS {
-					out = append(out, "DNS="+dns)
-				}
+			}
+			for _, dns := range r.DNS {
+				out = append(out, "DNS="+dns)
 			}
 		}
 	}
+	if !dhcp4Section {
+		out = append(out, "", "[DHCPv4]", "UseDNS="+networkdUseDNS(r), "")
+	}
 	return strings.Join(out, "\n"), nil
+}
+func networkdUseDNS(r Request) string {
+	if len(r.DNS) > 0 {
+		return "no"
+	}
+	return "yes"
 }
 func (m *Manager) reload(ctx context.Context, p *Pending) error {
 	if p.Manager == "systemd-networkd" {

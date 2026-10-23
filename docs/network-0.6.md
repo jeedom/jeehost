@@ -19,6 +19,11 @@ de paquet. Une vitesse absente ou inconnue n’est pas affichée ; un signal con
 reste distinct d’un signal indisponible. Le relevé automatique réseau se fait toutes
 les 15 secondes environ ; le bouton Actualiser déclenche aussi un relevé.
 
+Les cartes affichent aussi les **DNS actifs** IPv4/IPv6 observés pour chaque
+interface. Une valeur indisponible est signalée explicitement. Le formulaire
+distingue les DNS actifs des DNS IPv4 configurés dans le profil ; des serveurs
+appris par DHCP ne sont pas transformés en réglages manuels.
+
 Les champs SSID, sécurité et mot de passe utilisent la largeur disponible sur
 ordinateur et se disposent sur une seule colonne sur mobile.
 
@@ -36,7 +41,19 @@ sudo jeego network set --interface eth0 --mode static \
   --address 192.168.1.20/24 --gateway 192.168.1.1 --dns 192.168.1.1,1.1.1.1
 # Alternative au CIDR : --address 192.168.1.20 --mask 255.255.255.0
 sudo jeego network set --interface eth0 --mode dhcp
+# Conserver DHCP pour l'adresse, personnaliser les DNS IPv4 :
+sudo jeego network set --interface eth0 --mode dhcp --dns 1.1.1.1,9.9.9.9
+# Sans --dns, retour aux DNS automatiques en DHCP.
 ```
+
+Le sélecteur **Configuration DNS IPv4** est accessible en DHCP et en IP fixe.
+NetworkManager et systemd-networkd permettent des DNS personnalisés avec une
+adresse DHCP ; les DNS automatiques IPv4 sont alors désactivés sur cette interface.
+En IP fixe, 1 à 4 DNS IPv4 sont obligatoires. Les DNS et paramètres IPv6 restent
+conservés. Les changements DNS suivent la même confirmation sous 120 secondes.
+Avec ifupdown, les DNS personnalisés exigent une IP fixe : `dns-nameservers`
+seul ne remplace pas les DNS du client DHCP, donc cette combinaison est refusée
+explicitement plutôt que d'annoncer une configuration non appliquée.
 
 La CLI répond **demande acceptée**, pas « changement terminé ». Consulter
 `jeego network status` et l’historique pour le résultat. L’identifiant à confirmer

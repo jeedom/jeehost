@@ -46,7 +46,7 @@ func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, erro
 	return m.nm(ctx, "--get-values", field, "connection", "show", "uuid", uuid)
 }
 func (m *Manager) managed(ctx context.Context, name string) Interface {
-	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, Mode: "unknown"}
+	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, DNSConfigured: []string{}, Mode: "unknown"}
 	i.Connected = m.read("/sys/class/net/"+name+"/carrier") == "1" || m.read("/sys/class/net/"+name+"/operstate") == "up"
 	i.Wireless = m.wireless(name)
 	if i.Wireless {
@@ -100,6 +100,8 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		if i.Profile != "" {
 			i.Mode, _ = m.nmField(ctx, "ipv4.method", i.Profile)
 			i.Mode = strings.NewReplacer("auto", "dhcp", "manual", "static").Replace(i.Mode)
+			configured, _ := m.nmField(ctx, "ipv4.dns", i.Profile)
+			i.DNSConfigured = dnsAddresses(configured, true)
 			if i.Wireless {
 				i.SSID, _ = m.nmField(ctx, "802-11-wireless.ssid", i.Profile)
 				signals, _ := m.nm(ctx, "--fields", "IN-USE,SIGNAL", "device", "wifi", "list", "ifname", name, "--rescan", "no")
@@ -113,7 +115,8 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 			}
 		}
 		dns, _ := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", name)
-		i.DNS = nonemptyLines(dns)
+		dns6, _ := m.nm(ctx, "--get-values", "IP6.DNS", "device", "show", name)
+		i.DNS = dnsAddresses(dns+" "+dns6, false)
 		i.Gateway, _ = m.nm(ctx, "--get-values", "IP4.GATEWAY", "device", "show", name)
 		if i.Gateway == "--" {
 			i.Gateway = ""
@@ -122,8 +125,17 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		i.Manager = "systemd-networkd"
 		i.File = networkFile
 		conf := m.read(networkFile)
+		i.Mode = "static" // networkd defaults to DHCP=no when the key is absent.
+		section := ""
 		for _, line := range strings.Split(conf, "\n") {
-			k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+			s := strings.TrimSpace(line)
+			if strings.HasPrefix(s, "[") {
+				section = s
+			}
+			if section != "[Network]" {
+				continue
+			}
+			k, v, _ := strings.Cut(s, "=")
 			if k == "DHCP" {
 				if v == "yes" || v == "ipv4" {
 					i.Mode = "dhcp"
@@ -135,12 +147,13 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 				i.Gateway = v
 			}
 			if k == "DNS" {
-				for _, dns := range strings.Fields(v) {
-					if !strings.Contains(dns, ":") {
-						i.DNS = append(i.DNS, dns)
-					}
-				}
+				i.DNSConfigured = append(i.DNSConfigured, dnsAddresses(v, true)...)
 			}
+		}
+		// resolved exposes the live per-link DNS, including DHCP and IPv6 servers.
+		if output, e := m.Run(ctx, "resolvectl", "dns", name); e == nil {
+			_, values, _ := strings.Cut(output, ":")
+			i.DNS = dnsAddresses(values, false)
 		}
 	case ifManaged:
 		i.Manager = "ifupdown"
@@ -156,10 +169,17 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 					i.Gateway = f[1]
 				}
 				if f[0] == "dns-nameservers" {
-					i.DNS = f[1:]
+					i.DNSConfigured = append(i.DNSConfigured, dnsAddresses(strings.Join(f[1:], " "), true)...)
 				}
 			}
 		}
+		// resolvconf keeps separate live contributions for each interface/client.
+		files, _ := filepath.Glob(m.path("/run/resolvconf/interface/" + name + ".*"))
+		for _, file := range files {
+			data, _ := os.ReadFile(file)
+			i.DNS = append(i.DNS, resolvconfServers(string(data))...)
+		}
+		i.DNS = dnsAddresses(strings.Join(i.DNS, " "), false)
 	default:
 		i.Reason = "Gestionnaire réseau non identifié ; aucune modification possible."
 	}
@@ -183,15 +203,6 @@ func parseEnvironment(data string) map[string]string {
 		}
 	}
 	return v
-}
-func nonemptyLines(s string) []string {
-	r := []string{}
-	for _, line := range strings.Split(s, "\n") {
-		if line != "" && line != "--" {
-			r = append(r, line)
-		}
-	}
-	return r
 }
 func (m *Manager) Inspect(ctx context.Context) Report {
 	report := Report{Interfaces: []Interface{}, Scans: m.Scans()}

@@ -392,7 +392,7 @@ const views = {
   accueil: ['Votre installation Jeedom.', 'Pilotez votre instance et maintenez son environnement.'],
   hote: ['Votre serveur.', 'Système, moteur Docker, ressources et maintenance de la machine.'],
   services: ['Les services de votre box.', 'Installez et pilotez les services associés à Jeedom.'],
-  reseau: ['Le réseau de votre box.', 'Adresse IP et connexion Wi-Fi.'],
+  reseau: ['Le réseau de votre box.', 'Adresse IP, serveurs DNS et connexion Wi-Fi.'],
   historique: ['Historique des opérations.', 'Retrouvez les interventions et leurs résultats.']
 };
 function selectTab(name, focus = false) {
@@ -506,14 +506,22 @@ function updateNetworkFields() {
   el('network-mode').value = i.mode === 'static' ? 'static' : 'dhcp';
   el('network-address').value = (i.addresses || []).find(a => !a.includes(':')) || '';
   el('network-gateway').value = i.gateway || '';
-  el('network-dns').value = (i.dns || []).filter(v => !v.includes(':')).join(', ');
+  const configured = i.dns_configured || [];
+  el('network-dns-mode').value = configured.length || i.mode === 'static' ? 'manual' : 'auto';
+  el('network-dns').value = (configured.length ? configured : i.dns || []).filter(v => !v.includes(':')).join(', ');
   networkSelection = i.name;
   networkPreview();
 }
 function networkPreview() {
   const fixed = el('network-mode').value === 'static';
   el('network-static').hidden = !fixed;
-  for (const id of ['network-address','network-gateway','network-dns']) el(id).required = fixed;
+  for (const id of ['network-address','network-gateway']) el(id).required = fixed;
+  el('network-dns-mode').querySelector('[value="auto"]').disabled = fixed;
+  if (fixed) el('network-dns-mode').value = 'manual';
+  const manual = el('network-dns-mode').value === 'manual';
+  el('network-dns-fields').hidden = !manual;
+  el('network-dns').required = manual;
+  el('network-dns-hint').textContent = selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : fixed ? 'Une IP fixe nécessite des serveurs DNS personnalisés.' : manual ? 'L’adresse IP reste en DHCP ; seuls les DNS IPv4 seront personnalisés.' : 'Les DNS IPv4 seront fournis automatiquement par le serveur DHCP.';
   const ip = el('network-address').value.trim().split('/')[0];
   el('network-preview').textContent = fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : 'L’adresse sera attribuée par votre serveur DHCP.';
 }
@@ -534,7 +542,7 @@ function renderNetwork(s) {
   const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending;
   for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
-  el('network-summary').textContent = i ? [i.manager || 'Gestionnaire inconnu', i.mode === 'static' ? 'IP fixe' : i.mode === 'dhcp' ? 'DHCP' : 'Mode indéterminé', (i.addresses || []).join(' · '), i.gateway ? 'Passerelle : ' + i.gateway : '', i.dns?.length ? 'DNS : ' + i.dns.join(', ') : ''].filter(Boolean).join(' — ') : 'Aucune interface réseau prise en charge disponible.';
+  el('network-summary').textContent = i ? [i.manager || 'Gestionnaire inconnu', i.mode === 'static' ? 'IP fixe' : i.mode === 'dhcp' ? 'DHCP' : 'Mode indéterminé', (i.addresses || []).join(' · '), i.gateway ? 'Passerelle : ' + i.gateway : '', 'DNS actifs : ' + (i.dns?.length ? i.dns.join(', ') : 'Indisponibles'), i.dns_configured?.length ? 'DNS IPv4 configurés : ' + i.dns_configured.join(', ') : ''].filter(Boolean).join(' — ') : 'Aucune interface réseau prise en charge disponible.';
   el('network-reason').textContent = networkReport.error || i?.reason || '';
   if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) el('network-summary').textContent += ' — Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'; }
   el('wifi-panel').hidden = !i?.wireless;
@@ -575,11 +583,14 @@ async function networkPost(path, body) {
   if (failure) { el('network-error').textContent = failure.message; el('network-error').hidden = false; }
 }
 el('network-interface').addEventListener('change', () => { updateNetworkFields(); if (networkReport) renderNetwork({network:networkReport}); });
-for (const id of ['network-mode','network-address']) el(id).addEventListener('input', networkPreview);
+for (const id of ['network-mode','network-dns-mode','network-address']) el(id).addEventListener('input', networkPreview);
 el('network-form').addEventListener('submit', event => {
   event.preventDefault(); const mode = el('network-mode').value;
   const body = {interface:el('network-interface').value,mode};
-  if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim(),dns:el('network-dns').value.split(',').map(v => v.trim()).filter(Boolean)});
+  if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim()});
+  if (el('network-dns-mode').value === 'manual') body.dns = el('network-dns').value.split(/[,;\s]+/).filter(Boolean);
+  if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) { el('network-error').textContent = 'Renseignez de 1 à 4 serveurs DNS IPv4.'; el('network-error').hidden = false; return; }
+  if (mode === 'dhcp' && body.dns && selectedNetwork()?.manager === 'ifupdown') { el('network-error').textContent = 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.'; el('network-error').hidden = false; return; }
   if (!window.confirm('Appliquer cette configuration ? ' + el('network-preview').textContent + ' Confirmez ensuite le nouvel accès sous deux minutes.')) return;
   networkPost('/api/v1/network/apply',body);
 });
@@ -637,6 +648,7 @@ function renderConnections(report) {
     if (ipv4.length) row('IPv4',ipv4.join(' · '),'connection-address');
     if (ipv6.length) row('IPv6',ipv6.join(' · '),'connection-address');
     if (!addresses.length) row('Adresse IP','En attente d’adresse');
+    row('DNS actifs',i.dns?.length ? i.dns.join(' · ') : 'Indisponibles','connection-address');
     if (i.wireless) row('Signal',networkSignal(i) || 'Indisponible');
     const speed = linkSpeed(i.speed_mbps); const rx = linkSpeed(i.rx_bitrate_mbps);
     if (speed) row(i.wireless ? 'Émission' : 'Vitesse du lien',speed);

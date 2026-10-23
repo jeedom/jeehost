@@ -81,10 +81,10 @@ func (r *Request) Validate() error {
 		return errors.New("paramètres Wi-Fi inattendus")
 	}
 	if r.Mode == "dhcp" {
-		if r.Address != "" || r.Mask != "" || r.Gateway != "" || len(r.DNS) > 0 {
+		if r.Address != "" || r.Mask != "" || r.Gateway != "" {
 			return errors.New("DHCP : aucun paramètre fixe attendu")
 		}
-		return nil
+		return r.validateDNS(false)
 	}
 	if r.Mode != "static" {
 		return errors.New("mode requis : dhcp ou static")
@@ -134,7 +134,16 @@ func (r *Request) Validate() error {
 	if gwBroadcast {
 		return errors.New("passerelle broadcast interdite")
 	}
-	if len(r.DNS) == 0 || len(r.DNS) > 4 {
+	if err := r.validateDNS(true); err != nil {
+		return err
+	}
+	r.Address = p.String()
+	r.Mask = ""
+	return nil
+}
+
+func (r *Request) validateDNS(required bool) error {
+	if required && len(r.DNS) == 0 || len(r.DNS) > 4 {
 		return errors.New("renseignez de 1 à 4 serveurs DNS")
 	}
 	for _, s := range r.DNS {
@@ -143,8 +152,6 @@ func (r *Request) Validate() error {
 			return errors.New("adresse DNS IPv4 invalide ; les DNS IPv6 existants sont conservés")
 		}
 	}
-	r.Address = p.String()
-	r.Mask = ""
 	return nil
 }
 func usable(ip netip.Addr) bool {
@@ -165,11 +172,13 @@ type Interface struct {
 	Mode      string   `json:"mode"`
 	Gateway   string   `json:"gateway"`
 	DNS       []string `json:"dns"`
-	SSID      string   `json:"ssid,omitempty"`
-	Signal    *int     `json:"signal,omitempty"`
-	Reason    string   `json:"reason,omitempty"`
-	Profile   string   `json:"-"`
-	File      string   `json:"-"`
+	// Configured IPv4 servers are distinct from active DNS learned through DHCP/IPv6.
+	DNSConfigured []string `json:"dns_configured"`
+	SSID          string   `json:"ssid,omitempty"`
+	Signal        *int     `json:"signal,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	Profile       string   `json:"-"`
+	File          string   `json:"-"`
 }
 type AccessPoint struct {
 	SSID     string `json:"ssid"`

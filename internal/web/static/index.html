@@ -169,9 +169,11 @@
           <div id="network-static" class="network-fields" hidden>
             <div><label for="network-address">Adresse IP / préfixe</label><input id="network-address" placeholder="192.168.1.20/24" autocomplete="off" spellcheck="false"></div>
             <div><label for="network-gateway">Passerelle</label><input id="network-gateway" placeholder="192.168.1.1" autocomplete="off" spellcheck="false"></div>
-            <div><label for="network-dns">Serveurs DNS IPv4</label><input id="network-dns" placeholder="192.168.1.1, 1.1.1.1" autocomplete="off" spellcheck="false"></div>
           </div>
-          <p id="network-preview" class="hint"></p><button id="network-apply" type="submit" disabled>Appliquer la configuration IP</button>
+          <div><label for="network-dns-mode">Configuration DNS IPv4</label><select id="network-dns-mode"><option value="auto">Automatique (DHCP)</option><option value="manual">Serveurs personnalisés</option></select></div>
+          <div id="network-dns-fields" hidden><label for="network-dns">Serveurs DNS IPv4</label><input id="network-dns" placeholder="192.168.1.1, 1.1.1.1" autocomplete="off" spellcheck="false"><p class="hint">De 1 à 4 adresses, séparées par des virgules. Les réglages DNS IPv6 sont conservés.</p></div>
+          <p id="network-dns-hint" class="hint"></p>
+          <p id="network-preview" class="hint"></p><button id="network-apply" type="submit" disabled>Appliquer la configuration réseau</button>
         </form>
       </section>
       <section id="wifi-panel" class="activity" aria-labelledby="wifi-title" hidden>

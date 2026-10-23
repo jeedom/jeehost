@@ -3,10 +3,10 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-let pending=null,aps={},calls=[],metricsUnavailable=false,noConnections=false,wifiSignal=72;
+let pending=null,aps={},calls=[],metricsUnavailable=false,noConnections=false,wifiSignal=72,configuredDNS=[];
 const errors=[];
 const interfaces=()=>[
- {name:'eth0',up:true,connected:!noConnections,wireless:false,speed_mbps:metricsUnavailable?undefined:1000,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1']},
+ {name:'eth0',up:true,connected:!noConnections,wireless:false,speed_mbps:metricsUnavailable?undefined:1000,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],gateway:'192.168.1.1',dns:['192.168.1.1','2001:4860:4860::8888'],dns_configured:configuredDNS},
  {name:'wlan0',up:true,connected:!noConnections,wireless:true,ssid:'darkwifi <test>',signal:metricsUnavailable?undefined:wifiSignal,signal_dbm:metricsUnavailable?undefined:-47,speed_mbps:metricsUnavailable?undefined:72.2,rx_bitrate_mbps:metricsUnavailable?undefined:65,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.42/24','2001:db8::42/64'],dns:[],radio:'phy0'},
  {name:'wlan1',up:true,connected:false,wireless:true,radio:'phy0',manager:'NetworkManager',mode:'dhcp',addresses:[],dns:[]}
 ];
@@ -43,8 +43,32 @@ try{
  assert.match(await page.textContent('#connections-list'),/1 Gbit\/s/);
  assert.match(await page.textContent('#connections-list'),/72,2 Mbit\/s/);
  assert.equal(await page.locator('#connections-list test').count(),0);
+ assert.match(await page.textContent('#connections-list'),/DNS actifs192\.168\.1\.1 · 2001:4860:4860::8888/);
+ assert.match(await page.textContent('#connections-list'),/DNS actifsIndisponibles/);
+ assert.equal(await page.inputValue('#network-dns-mode'),'auto','DHCP DNS must not become manually configured');
+ assert.equal(await page.isVisible('#network-dns-fields'),false);
+ await page.selectOption('#network-dns-mode','manual');
+ await page.fill('#network-dns',', ;');await page.click('#network-apply');
+ assert.equal(calls.length,0,'empty manual DNS cannot silently enable automatic DNS');
+ assert.match(await page.textContent('#network-error'),/1 à 4/);
+ await page.fill('#network-dns','9.9.9.9, 1.1.1.1');
+ await page.click('#network-refresh');
+ assert.equal(await page.inputValue('#network-dns'),'9.9.9.9, 1.1.1.1','refresh preserves edits');
+ page.once('dialog',d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
+ assert.deepEqual(calls.at(-1).body,{interface:'eth0',mode:'dhcp',dns:['9.9.9.9','1.1.1.1']});
+ assert.equal(await page.isEnabled('#network-dns-mode'),false,'pending configuration blocks DNS edits');
+ await page.click('#network-cancel');await wait(()=>document.getElementById('network-pending').hidden);
+ configuredDNS=['9.9.9.9'];await page.reload();await wait(()=>!document.getElementById('network-apply').disabled);
+ assert.equal(await page.inputValue('#network-dns-mode'),'manual');
+ assert.equal(await page.inputValue('#network-dns'),'9.9.9.9','configured DNS is distinct from active DNS');
+ await page.selectOption('#network-dns-mode','auto');
+ page.once('dialog',d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
+ assert.deepEqual(calls.at(-1).body,{interface:'eth0',mode:'dhcp'},'automatic mode clears manual IPv4 DNS');
+ await page.click('#network-confirm');await wait(()=>document.getElementById('network-pending').hidden);
+ configuredDNS=[];calls=[];
  assert.equal(await page.isVisible('#wifi-panel'),false,'Wi-Fi hidden when Ethernet is selected');
  await page.selectOption('#network-mode','static');
+ assert.equal(await page.inputValue('#network-dns-mode'),'manual');
  await page.fill('#network-address','192.168.1.20/24');await page.fill('#network-gateway','192.168.1.1');await page.fill('#network-dns','192.168.1.1, 1.1.1.1');
  assert.match(await page.textContent('#network-preview'),/192.168.1.20/);
  page.once('dialog',d=>d.dismiss());await page.click('#network-apply');assert.equal(calls.length,0);
