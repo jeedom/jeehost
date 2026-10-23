@@ -179,7 +179,7 @@ func TestOneShotStatsShareCountersAcrossClientsWithoutCachingResponses(t *testin
 }
 
 func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
-	for _, scenario := range []string{"valid", "expired", "cpu-reset", "system-reset", "same-read", "older-read", "missing-read", "missing-system"} {
+	for _, scenario := range []string{"valid", "minute-interval", "expired", "cpu-reset", "system-reset", "same-read", "older-read", "missing-read", "missing-system"} {
 		t.Run(scenario, func(t *testing.T) {
 			var history StatsHistory
 			now := time.Now()
@@ -191,6 +191,9 @@ func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
 			s.CPU.System += 100
 			received := now.Add(time.Second)
 			switch scenario {
+			case "minute-interval":
+				received = now.Add(time.Minute)
+				s.Read = received
 			case "expired":
 				received = now.Add(statsLifetime + time.Second)
 			case "cpu-reset":
@@ -207,7 +210,7 @@ func TestStatsHistoryRejectsResetStaleAndOutOfOrderCounters(t *testing.T) {
 				s.CPU.System = 0
 			}
 			r := history.resources("id", s, received)
-			if scenario == "valid" {
+			if scenario == "valid" || scenario == "minute-interval" {
 				if r.CPUPercent == nil || *r.CPUPercent != 50 {
 					t.Fatal(r)
 				}

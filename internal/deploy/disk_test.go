@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,5 +101,109 @@ func TestDiskSamplingDoesNotBlockObservationAndStopsWithService(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("sampler did not stop")
+	}
+}
+
+func TestDiskSamplingSlowsInBackgroundAndWakesWithoutRepeatingFreshScans(t *testing.T) {
+	m, f, now := supervised(t)
+	id := stateOf(t, m).ID
+	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{Volumes: []docker.DiskVolume{
+		measuredVolume(HTMLVolume, id, "html", 30), measuredVolume(SQLVolume, id, "mysql", 70),
+	}}}
+	m.Engine = func() (Engine, error) { return e, nil }
+	interval := 5 * time.Minute
+	m.DiskSamplingInterval = func() time.Duration { return interval }
+	if delay := m.diskSampleDelay(); delay != 0 {
+		t.Fatal("first disk sample was deferred", delay)
+	}
+	m.sampleDisk(context.Background())
+	*now = now.Add(3 * time.Minute)
+	if delay := m.diskSampleDelay(); delay != 2*time.Minute {
+		t.Fatal("idle scan cadence", delay)
+	}
+	if r := m.Observe(context.Background()); r.Disk == nil || r.Disk.Bytes != 100 {
+		t.Fatal("idle sample expired before the next collection", r.Disk)
+	}
+	interval = time.Minute // A returning browser wakes the pending timer.
+	if delay := m.diskSampleDelay(); delay != 0 {
+		t.Fatal("returning viewer did not make an old sample due", delay)
+	}
+	if r := m.Observe(context.Background()); r.Disk == nil {
+		t.Fatal("changing cadence discarded an otherwise valid sample")
+	}
+	m.sampleDisk(context.Background())
+	if delay := m.diskSampleDelay(); delay != time.Minute {
+		t.Fatal("browser wake could repeat a fresh scan", delay)
+	}
+	*now = now.Add(30 * time.Second)
+	interval = 0
+	if delay := m.diskSampleDelay(); delay != 30*time.Second {
+		t.Fatal("invalid interval bypassed the minimum scan period", delay)
+	}
+	interval = 5 * time.Minute
+	e.negotiateErr = errors.New("Docker unavailable")
+	m.sampleDisk(context.Background())
+	if r := m.Observe(context.Background()); r.Disk != nil {
+		t.Fatal("failed sample reused an old size", r.Disk)
+	}
+	if delay := m.diskSampleDelay(); delay != 5*time.Minute {
+		t.Fatal("failure caused an unbounded retry loop", delay)
+	}
+}
+
+type signalingDiskEngine struct {
+	Engine
+	samples chan struct{}
+}
+
+func (e *signalingDiskEngine) DiskUsage(context.Context) (docker.DiskUsage, error) {
+	e.samples <- struct{}{}
+	return docker.DiskUsage{}, nil
+}
+
+func TestDiskWakeInterruptsIdleTimerAndCancellationStopsIt(t *testing.T) {
+	m, f, _ := supervised(t)
+	var elapsed atomic.Int64
+	var active atomic.Bool
+	start := time.Now()
+	m.Now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	m.DiskSamplingInterval = func() time.Duration {
+		if active.Load() {
+			return time.Minute
+		}
+		return 5 * time.Minute
+	}
+	wake := make(chan struct{}, 1)
+	m.DiskSamplingWake = wake
+	e := &signalingDiskEngine{Engine: f, samples: make(chan struct{}, 4)}
+	m.Engine = func() (Engine, error) { return e, nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { m.RunDiskSampling(ctx); close(done) }()
+	waitSample := func() {
+		t.Helper()
+		select {
+		case <-e.samples:
+		case <-time.After(time.Second):
+			t.Fatal("disk sampler did not run")
+		}
+	}
+	waitSample()
+	elapsed.Store(int64(3 * time.Minute))
+	active.Store(true)
+	wake <- struct{}{}
+	waitSample()
+	wake <- struct{}{}
+	select {
+	case <-e.samples:
+		t.Fatal("repeated wake started another fresh scan")
+	case <-time.After(25 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("disk timer kept the service running")
 	}
 }

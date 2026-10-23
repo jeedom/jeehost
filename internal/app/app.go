@@ -144,6 +144,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 	installation := deploy.New(m, installationReason)
 	installation.APIURL = loaded.Config.APIURL()
+	viewers := newViewers()
+	installation.DiskSamplingInterval = viewers.diskInterval
+	installation.DiskSamplingWake = viewers.wakeDisk
 	go installation.RunDiskSampling(serviceCtx)
 	if loaded.Observation {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
@@ -163,7 +166,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			keys = &sshkeys.Manager{Home: root.HomeDir, LockPath: filepath.Join(paths.RuntimeDir, "ssh-keys.lock")}
 		}
 	}
-	handler, err := web.New(web.Options{Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
+	handler, err := web.New(web.Options{Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}
@@ -254,12 +257,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := installation.ResumeReset(serviceCtx); err != nil && !errors.Is(err, lock.ErrBusy) {
 		logger.Error("Reprise du reset suspendue", "error", err)
 	}
-	var lastSupervision time.Time
+	var schedule observationSchedule
 	lastHistoryCleanup := time.Now()
 	var hostInspector host.Inspector
-	var lastNetwork time.Time
 	var networkReport network.Report
-	observe := func(ctx context.Context) error {
+	observe := func(ctx context.Context, safetyCycle bool) error {
+		plan := schedule.next(time.Now(), viewers.active(), safetyCycle)
 		if time.Since(lastHistoryCleanup) >= time.Hour {
 			if err := m.Prune(); !errors.Is(err, lock.ErrBusy) {
 				lastHistoryCleanup = time.Now()
@@ -268,22 +271,25 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 				}
 			}
 		}
-		if time.Since(lastSupervision) >= deploy.ObservationInterval {
-			lastSupervision = time.Now()
+		if plan.supervision {
 			if err := installation.Tick(ctx); err != nil {
 				logger.Error("Supervision suspendue pour ce relevé", "error", err)
 			}
 		}
-		if time.Since(lastNetwork) >= 15*time.Second {
-			lastNetwork = time.Now()
+		if plan.networkRecovery {
 			if err := networkManager.Recover(ctx); err != nil && !errors.Is(err, lock.ErrBusy) {
 				logger.Error("Retour réseau en attente", "error", err)
 			}
+		}
+		if plan.network {
 			netCtx, netCancel := context.WithTimeout(ctx, 5*time.Second)
 			networkReport = networkManager.Inspect(netCtx)
 			netCancel()
-		} else {
+		} else if plan.metrics {
 			networkReport = networkManager.SampleTraffic(networkReport)
+		}
+		if !plan.metrics {
+			return ctx.Err()
 		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
@@ -302,7 +308,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		mu.Unlock()
 		return ctx.Err()
 	}
-	if err := service.Cycle(serviceCtx, observe, probe, func(string) error { return nil }); err != nil {
+	observeCycle := func(ctx context.Context) error { return observe(ctx, true) }
+	if err := service.Cycle(serviceCtx, observeCycle, probe, func(string) error { return nil }); err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -323,13 +330,22 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 				return err
 			}
 			return nil
-		case <-ticker.C:
-			if err := service.Cycle(serviceCtx, observe, probe, service.Notify); err != nil {
-				if ctx.Err() != nil {
-					return nil
+		case <-viewers.wake:
+			// A returning viewer refreshes telemetry in this same goroutine,
+			// without moving safety deadlines or emitting an extra watchdog pulse.
+			if viewers.active() {
+				if err := observe(serviceCtx, false); err != nil && ctx.Err() == nil {
+					logger.Error("Reprise des relevés en échec", "error", err)
 				}
-				logger.Error("Contrôle de vie en échec ; watchdog non alimenté", "error", err)
 			}
+			continue
+		case <-ticker.C:
+		}
+		if err := service.Cycle(serviceCtx, observeCycle, probe, service.Notify); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			logger.Error("Contrôle de vie en échec ; watchdog non alimenté", "error", err)
 		}
 	}
 }

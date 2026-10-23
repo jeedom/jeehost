@@ -58,6 +58,8 @@ type Manager struct {
 	ServiceCatalogPath                    string
 	CheckServicePorts                     func(ServicePlan, map[string]docker.Container) error
 	ComposeRun                            func(context.Context, string, ...string) ([]byte, error)
+	DiskSamplingInterval                  func() time.Duration
+	DiskSamplingWake                      <-chan struct{}
 	disk                                  *diskSampler
 }
 

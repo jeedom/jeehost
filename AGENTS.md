@@ -33,6 +33,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
 | `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
 | `internal/app/services.go` | Conservation du dernier relevé des services pendant le verrou global ; les erreurs Docker réelles remplacent normalement le cache. |
+| `internal/app/observation.go` | Activité web partagée et cadence de collecte : une minute au repos, cadence normale avec un navigateur ; supervision et retour réseau indépendants. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
 | `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
@@ -61,7 +62,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
-| `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute ; cache borné à deux minutes, labels de propriété et exclusion des images et configurations partagées. |
+| `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
 | `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
 | `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
@@ -146,6 +147,17 @@ Les minuteries de rafraîchissement s'arrêtent lorsque la page est masquée ou 
 session fermée, et un retour à la page déclenche un relevé immédiat. La supervision
 serveur reste indépendante. Les formateurs `Intl` sont réutilisés ; l'horloge et
 le décompte réseau ne sont actualisés chaque seconde que dans leur onglet actif.
+
+Seul un GET web authentifié de `/api/v1/status` renouvelle l'activité de collecte
+pendant trente secondes. Les sondes publiques, le socket root et l'API machine
+ne la renouvellent pas. Le retour d'un navigateur réveille les collecteurs sans
+multiplier les requêtes par onglet. Sans consultation, CPU/RAM, états Docker et
+réseau restent collectés chaque minute, les volumes toutes les cinq minutes.
+La supervision Jeedom, le retour automatique réseau et le watchdog conservent
+leurs échéances indépendantes. Les horodatages réels et les compteurs CPU/RX/TX
+restent utilisables avec cette cadence ; aucun historique de métriques n'est
+encore persisté. Le cache disque expire après la cadence du relevé plus une minute
+et une erreur de collecte ne réutilise pas une ancienne taille.
 
 L’observation applicative appelle `ObserveServiceCatalog` pour partager un seul
 chargement entre catalogue et états des services. Ne pas mémoriser les descriptions

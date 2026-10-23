@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,64 @@ import (
 	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/tasks"
 )
+
+func TestOnlyAuthenticatedBrowserStatusRenewsObservationActivity(t *testing.T) {
+	sessions, err := auth.New(&passwordBackend{password: "root-password"}, "", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessions.Close)
+	token, session, err := sessions.Login(context.Background(), "root-password", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	visits := 0
+	h, err := New(Options{Auth: sessions, Tasks: tasks.New(t.TempDir(), t.TempDir()), Snapshot: func() Status { return Status{} }, ViewActivity: func() { visits++ }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, path             string
+		cookie, local, foreign bool
+		code, wantVisits       int
+	}{
+		{name: "anonymous", path: "/api/v1/status", code: 401},
+		{name: "public health probe", path: "/api/v1/health", code: 200},
+		{name: "local CLI", path: "/api/v1/status", local: true, code: 200},
+		{name: "foreign origin", path: "/api/v1/status", cookie: true, foreign: true, code: 403},
+		{name: "session probe", path: "/api/v1/session", cookie: true, code: 200},
+		{name: "browser", path: "/api/v1/status", cookie: true, code: 200, wantVisits: 1},
+		{name: "another browser poll", path: "/api/v1/status", cookie: true, code: 200, wantVisits: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "https://127.0.0.1:81"+test.path, nil)
+			if test.cookie {
+				r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+			}
+			if test.local {
+				r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.UnixAddr{Name: "control.sock", Net: "unix"}))
+			}
+			if test.foreign {
+				r.Header.Set("Origin", "https://attacker.example")
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != test.code || visits != test.wantVisits {
+				t.Fatal(w.Code, visits, w.Body)
+			}
+		})
+	}
+	if err := sessions.Logout(session.ID); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "https://127.0.0.1:81/api/v1/status", nil)
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 || visits != 2 {
+		t.Fatal("revoked session kept background collection active", w.Code, visits)
+	}
+}
 
 type passwordBackend struct {
 	password string

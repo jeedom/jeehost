@@ -63,6 +63,7 @@ type Options struct {
 	TLS          *webtls.Provider
 	Context      context.Context
 	Snapshot     func() Status
+	ViewActivity func() // Authenticated web status requests only.
 	Tasks        *tasks.Manager
 	Diagnostic   tasks.Work
 	Updates      UpdateActions
@@ -262,6 +263,9 @@ func (a *API) guard(next http.Handler) http.Handler {
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request) {
+	if a.options.ViewActivity != nil && !trustedLocal(r) {
+		a.options.ViewActivity()
+	}
 	s := a.options.Snapshot()
 	s.Power, _ = a.options.Tasks.PendingPower()
 	items, err := a.options.Tasks.List()

@@ -56,6 +56,28 @@ func TestTrafficRatesUseCounterDeltasAndPreserveReports(t *testing.T) {
 	}
 }
 
+func TestTrafficKeepsUsableAveragesAcrossIdleAndLiveCadences(t *testing.T) {
+	m, _ := fixture(t)
+	report := Report{Interfaces: []Interface{{Name: "eth0", Connected: true}}}
+	at := time.Now()
+	trafficCounters(t, m, 1000, 2000, "2")
+	report = m.sampleTraffic(report, at)
+	for minute := 1; minute <= 10; minute++ {
+		trafficCounters(t, m, 1000+uint64(minute)*60000, 2000+uint64(minute)*120000, "2")
+		report = m.sampleTraffic(report, at.Add(time.Duration(minute)*time.Minute))
+		rate := report.Interfaces[0].Traffic
+		if rate == nil || rate.ReceiveBytesPerSecond != 1000 || rate.TransmitBytesPerSecond != 2000 || rate.IntervalSeconds != 60 {
+			t.Fatal("idle collection lost its baseline or averaging interval", minute, rate)
+		}
+	}
+	trafficCounters(t, m, 616000, 1232000, "2")
+	report = m.sampleTraffic(report, at.Add(10*time.Minute+15*time.Second))
+	rate := report.Interfaces[0].Traffic
+	if rate == nil || rate.ReceiveBytesPerSecond != 1000 || rate.TransmitBytesPerSecond != 2000 || rate.IntervalSeconds != 15 {
+		t.Fatal("returning to live collection lost the baseline", rate)
+	}
+}
+
 func TestTrafficResetsAndFailuresNeverReuseOldRates(t *testing.T) {
 	for _, change := range []string{"counter-reset", "replacement", "missing", "malformed", "stale", "clock", "disconnected", "removed", "invalid-index"} {
 		t.Run(change, func(t *testing.T) {
