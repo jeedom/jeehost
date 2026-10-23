@@ -1510,7 +1510,7 @@ function renderCatalogServices(s) {
   const nodes = [],logOptions = [];
   for (const definition of definitions) {
     const status = s.services?.find(item => item.id === definition.id),existingCard = catalogCards.get(definition.id);
-    if (!status?.installed && !(status?.observation_busy && existingCard)) continue;
+    if (!status?.installed && !status?.error && !(status?.observation_busy && existingCard)) continue;
     const d = definition.definition,card = catalogCard(definition);nodes.push(card.node);
     const blocked = s.observation || operationBusy(s) || !s.installation?.enabled || !!status?.observation_busy || ['busy','unavailable','conflict'].includes(status?.status);
     const multiple = d.containers.length > 1;

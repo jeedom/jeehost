@@ -57,6 +57,9 @@ try {
  observingBusy=false;await page.waitForFunction(()=>!document.querySelector('#redis-stop').disabled);
  states.get('redis').status='unavailable';states.get('redis').error='Docker inaccessible';await page.waitForFunction(()=>!document.querySelector('#service-error-redis').hidden);
  states.get('redis').status='running';delete states.get('redis').error;await page.waitForFunction(()=>document.querySelector('#service-error-redis').hidden);
+ states.get('mosquitto').status='unavailable';states.get('mosquitto').installed=false;states.get('mosquitto').error='Moteur Docker inaccessible';await page.waitForFunction(()=>!document.querySelector('#service-error-mosquitto')?.hidden);
+ assert.equal(await page.isVisible('#service-mosquitto'),true,'real observation errors remain visible even if presence cannot be read');
+ states.get('mosquitto').status='running';states.get('mosquitto').installed=true;delete states.get('mosquitto').error;await page.waitForFunction(()=>document.querySelector('#service-error-mosquitto').hidden);
  const card = page.locator('[data-service="redis"]');await card.locator('summary').click();await page.fill('#config-redis-port','6381');await card.getByText('Appliquer la configuration',{exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('[data-service="redis"] .catalog-member .service-ports').textContent.includes('6381'));
  assert.deepEqual(calls.at(-1).body,{confirm:true,parameters:{port:'6381'}});
