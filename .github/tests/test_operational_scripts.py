@@ -1,12 +1,14 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import types
+import tomllib
 import unittest
 import urllib.request
 from unittest.mock import patch
@@ -448,6 +450,91 @@ collect_packages "$1"
         self.assertFalse(redirected.has_header('Authorization'))
         with self.assertRaises(RuntimeError):
             handler.redirect_request(request, None, 302, 'Found', {}, 'http://objects.githubusercontent.com/asset')
+
+
+class LNSService(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.manifest = json.loads((ROOT / 'internal/deploy/services/lns.json').read_text())
+        self.command = self.manifest['containers'][0]['command']
+        self.data = self.root / 'postgres-data'
+        self.data.mkdir()
+        self.entrypoint = self.root / 'entrypoint'
+        self.entrypoint.write_text('#!/bin/sh\ntest "$1" = postgres\n')
+        self.entrypoint.chmod(0o755)
+
+    def bootstrap(self, check=True):
+        script = self.command[2].replace('/lns', str(self.root / 'config'))
+        script = script.replace('/docker-entrypoint-initdb.d', str(self.root / 'initdb'))
+        script = script.replace('/usr/local/bin/docker-entrypoint.sh', str(self.entrypoint))
+        # Ownership changes need container users; all other bootstrap operations run for real.
+        script = 'chown() { :; }; ' + script
+        return subprocess.run(
+            [*self.command[:2], script, *self.command[3:]],
+            env={**os.environ, 'PGDATA': str(self.data)},
+            capture_output=True, text=True, check=check,
+        )
+
+    def test_bootstrap_configuration_and_persistence(self):
+        self.bootstrap()
+        config = self.root / 'config'
+        password = (config / 'postgres-password').read_text()
+        server_file = config / 'chirpstack/chirpstack.toml'
+        server = tomllib.loads(server_file.read_text())
+        self.assertRegex(password, r'^[a-f0-9]{64}$')
+        self.assertRegex(server['api']['secret'], r'^[a-f0-9]{64}$')
+        self.assertNotEqual(password, server['api']['secret'])
+        self.assertIn(f':{password}@postgres/chirpstack?', server['postgresql']['dsn'])
+        self.assertTrue(server['integration']['mqtt']['json'])
+        self.assertEqual(['eu868'], server['network']['enabled_regions'])
+        self.assertEqual(0o600, (config / 'postgres-password').stat().st_mode & 0o777)
+        self.assertEqual(0o640, server_file.stat().st_mode & 0o777)
+
+        region_file = config / 'chirpstack/region_eu868.toml'
+        region = tomllib.loads(region_file.read_text())['regions'][0]
+        self.assertEqual('eu868', region['id'])
+        self.assertEqual('eu868', region['gateway']['backend']['mqtt']['topic_prefix'])
+        self.assertEqual('tcp://mosquitto:1883', region['gateway']['backend']['mqtt']['server'])
+        self.assertEqual(869525000, region['network']['rx2_frequency'])
+        self.assertEqual(5, len(region['network']['extra_channels']))
+        self.assertEqual(10, len(region['gateway']['channels']))
+        for name, backend in [('udp', 'semtech_udp'), ('basicstation', 'basic_station')]:
+            gateway = tomllib.loads((config / f'gateway/{name}.toml').read_text())
+            self.assertEqual(backend, gateway['backend']['type'])
+            self.assertEqual('protobuf', gateway['integration']['marshaler'])
+            self.assertEqual('eu868/gateway/{{ .GatewayID }}/command/#', gateway['integration']['mqtt']['command_topic_template'])
+            self.assertEqual(['tcp://mosquitto:1883'], gateway['integration']['mqtt']['auth']['generic']['servers'])
+        self.assertIn('pg_trgm', (self.root / 'initdb/001-lns.sql').read_text())
+        self.assertIn('hstore', (self.root / 'initdb/001-lns.sql').read_text())
+
+        # Recreating containers preserves API tokens, DB credentials and local config edits.
+        region_file.write_text(region_file.read_text() + '# local edit\n')
+        before = {p.relative_to(config): p.read_bytes() for p in config.rglob('*') if p.is_file()}
+        (self.data / 'PG_VERSION').write_text('16\n')
+        self.bootstrap()
+        self.assertEqual(before, {p.relative_to(config): p.read_bytes() for p in config.rglob('*') if p.is_file()})
+
+        # A new installation receives independent secrets.
+        other = LNSService()
+        other.setUp()
+        try:
+            other.bootstrap()
+            self.assertNotEqual(password, (other.root / 'config/postgres-password').read_text())
+        finally:
+            other.doCleanups()
+
+    def test_existing_database_does_not_regenerate_missing_credentials(self):
+        self.bootstrap()
+        (self.data / 'PG_VERSION').write_text('16\n')
+        for relative in ['postgres-password', 'chirpstack/chirpstack.toml']:
+            path = self.root / 'config' / relative
+            saved = path.read_bytes()
+            path.unlink()
+            self.assertNotEqual(0, self.bootstrap(check=False).returncode)
+            self.assertFalse(path.exists())
+            path.write_bytes(saved)
 
 
 if __name__ == '__main__':

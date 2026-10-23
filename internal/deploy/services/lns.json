@@ -1,0 +1,238 @@
+{
+  "schema_version": 1,
+  "id": "lns",
+  "name": "LNS (ChirpStack)",
+  "parameters": [
+    {
+      "id": "api-port",
+      "label": "Port interface et API gRPC",
+      "type": "port",
+      "default": "8080",
+      "required": true
+    },
+    {
+      "id": "mqtt-port",
+      "label": "Port MQTT local",
+      "type": "port",
+      "default": "1884",
+      "required": true
+    },
+    {
+      "id": "gateway-port",
+      "label": "Port passerelle UDP",
+      "type": "port",
+      "default": "1700",
+      "required": true
+    },
+    {
+      "id": "basicstation-port",
+      "label": "Port Basics Station",
+      "type": "port",
+      "default": "3001",
+      "required": true
+    },
+    {
+      "id": "rest-port",
+      "label": "Port API REST locale",
+      "type": "port",
+      "default": "8090",
+      "required": true
+    }
+  ],
+  "containers": [
+    {
+      "id": "postgres",
+      "image": "docker.io/library/postgres:16-alpine",
+      "command": [
+        "sh",
+        "-ec",
+        "umask 077; mkdir -p /lns/chirpstack /lns/gateway /docker-entrypoint-initdb.d; if [ -s \"$PGDATA/PG_VERSION\" ]; then test -s /lns/postgres-password; test -s /lns/chirpstack/chirpstack.toml; fi; if [ ! -s /lns/postgres-password ]; then od -An -N32 -tx1 /dev/urandom | tr -d \" \\n\" > /lns/postgres-password.tmp; test \"$(wc -c < /lns/postgres-password.tmp)\" -eq 64; mv /lns/postgres-password.tmp /lns/postgres-password; fi; chown postgres:postgres /lns/postgres-password; chmod 600 /lns/postgres-password; if [ ! -s /lns/chirpstack/chirpstack.toml ]; then db_password=$(cat /lns/postgres-password); api_secret=$(od -An -N32 -tx1 /dev/urandom | tr -d \" \\n\"); test \"${#api_secret}\" -eq 64; printf \"%b\" \"$1\" | sed \"s/@POSTGRES_PASSWORD@/$db_password/;s/@API_SECRET@/$api_secret/\" > /lns/chirpstack/chirpstack.toml.tmp; mv /lns/chirpstack/chirpstack.toml.tmp /lns/chirpstack/chirpstack.toml; fi; shift; for file in /lns/chirpstack/region_eu868.toml /lns/gateway/udp.toml /lns/gateway/basicstation.toml; do if [ ! -s \"$file\" ]; then printf \"%b\" \"$1\" > \"$file.tmp\"; mv \"$file.tmp\" \"$file\"; fi; shift; done; chown -R 65534:65534 /lns/chirpstack /lns/gateway; chmod 755 /lns; chmod 750 /lns/chirpstack /lns/gateway; chmod 640 /lns/chirpstack/*.toml /lns/gateway/*.toml; printf \"%s\\n\" \"CREATE EXTENSION IF NOT EXISTS pg_trgm;\" \"CREATE EXTENSION IF NOT EXISTS hstore;\" > /docker-entrypoint-initdb.d/001-lns.sql; chmod 644 /docker-entrypoint-initdb.d/001-lns.sql; exec /usr/local/bin/docker-entrypoint.sh postgres",
+        "lns-bootstrap",
+        "[logging]\\nlevel=\"info\"\\n[postgresql]\\ndsn=\"postgres://chirpstack:@POSTGRES_PASSWORD@@postgres/chirpstack?sslmode=disable\"\\nmax_open_connections=10\\n[redis]\\nservers=[\"redis://redis/\"]\\n[network]\\nnet_id=\"000000\"\\nenabled_regions=[\"eu868\"]\\n[api]\\nbind=\"0.0.0.0:8080\"\\nsecret=\"@API_SECRET@\"\\n[integration]\\nenabled=[\"mqtt\"]\\n[integration.mqtt]\\nserver=\"tcp://mosquitto:1883/\"\\njson=true\\n",
+        "[[regions]]\\nid = \"eu868\"\\ndescription = \"EU868\"\\ncommon_name = \"EU868\"\\nuser_info = \"\"\\n[regions.gateway]\\nforce_gws_private = false\\n[regions.gateway.backend]\\nenabled = \"mqtt\"\\n[regions.gateway.backend.mqtt]\\ntopic_prefix = \"eu868\"\\nshare_name = \"chirpstack\"\\nserver = \"tcp://mosquitto:1883\"\\nusername = \"\"\\npassword = \"\"\\nqos = 0\\nclean_session = false\\nclient_id = \"\"\\nkeep_alive_interval = \"30s\"\\nca_cert = \"\"\\ntls_cert = \"\"\\ntls_key = \"\"\\n[[regions.gateway.channels]]\\nfrequency = 868100000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 868300000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 868500000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 867100000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 867300000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 867500000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 867700000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 867900000\\nbandwidth = 125000\\nmodulation = \"LORA\"\\nspreading_factors = [7, 8, 9, 10, 11, 12]\\n[[regions.gateway.channels]]\\nfrequency = 868300000\\nbandwidth = 250000\\nmodulation = \"LORA\"\\nspreading_factors = [7]\\n[[regions.gateway.channels]]\\nfrequency = 868800000\\nbandwidth = 125000\\nmodulation = \"FSK\"\\ndatarate = 50000\\n[regions.network]\\ninstallation_margin = 10\\nrx_window = 0\\nrx1_delay = 1\\nrx1_dr_offset = 0\\nrx2_dr = 0\\nrx2_frequency = 869525000\\nrx2_prefer_on_rx1_dr_lt = 0\\nrx2_prefer_on_link_budget = false\\ndownlink_tx_power = -1\\nadr_disabled = false\\nmin_dr = 0\\nmax_dr = 5\\n[regions.network.rejoin_request]\\nenabled = false\\nmax_count_n = 0\\nmax_time_n = 0\\n[regions.network.class_b]\\nping_slot_dr = 3\\nping_slot_frequency = 0\\n[[regions.network.extra_channels]]\\nfrequency = 867100000\\nmin_dr = 0\\nmax_dr = 5\\n[[regions.network.extra_channels]]\\nfrequency = 867300000\\nmin_dr = 0\\nmax_dr = 5\\n[[regions.network.extra_channels]]\\nfrequency = 867500000\\nmin_dr = 0\\nmax_dr = 5\\n[[regions.network.extra_channels]]\\nfrequency = 867700000\\nmin_dr = 0\\nmax_dr = 5\\n[[regions.network.extra_channels]]\\nfrequency = 867900000\\nmin_dr = 0\\nmax_dr = 5\\n",
+        "[backend]\\ntype=\"semtech_udp\"\\n[backend.semtech_udp]\\nudp_bind=\"0.0.0.0:1700\"\\n[integration]\\nmarshaler=\"protobuf\"\\n[integration.mqtt]\\nevent_topic_template=\"eu868/gateway/\\173\\173 .GatewayID \\175\\175/event/\\173\\173 .EventType \\175\\175\"\\nstate_topic_template=\"eu868/gateway/\\173\\173 .GatewayID \\175\\175/state/\\173\\173 .StateType \\175\\175\"\\ncommand_topic_template=\"eu868/gateway/\\173\\173 .GatewayID \\175\\175/command/#\"\\n[integration.mqtt.auth]\\ntype=\"generic\"\\n[integration.mqtt.auth.generic]\\nservers=[\"tcp://mosquitto:1883\"]\\n",
+        "[integration]\\nmarshaler=\"protobuf\"\\n[integration.mqtt.auth.generic]\\nservers=[\"tcp://mosquitto:1883\"]\\nusername=\"\"\\npassword=\"\"\\n[integration.mqtt]\\nevent_topic_template=\"eu868/gateway/\\173\\173 .GatewayID \\175\\175/event/\\173\\173 .EventType \\175\\175\"\\nstate_topic_template=\"eu868/gateway/\\173\\173 .GatewayID \\175\\175/state/\\173\\173 .StateType \\175\\175\"\\ncommand_topic_template=\"eu868/gateway/\\173\\173 .GatewayID \\175\\175/command/#\"\\n[backend]\\ntype=\"basic_station\"\\n[backend.basic_station]\\nbind=\":3001\"\\ntls_cert=\"\"\\ntls_key=\"\"\\nca_cert=\"\"\\nregion=\"EU868\"\\nfrequency_min=863000000\\nfrequency_max=870000000\\n[[backend.basic_station.concentrators]]\\n[backend.basic_station.concentrators.multi_sf]\\nfrequencies=[\\n868100000,\\n868300000,\\n868500000,\\n867100000,\\n867300000,\\n867500000,\\n867700000,\\n867900000,\\n]\\n[backend.basic_station.concentrators.lora_std]\\nfrequency=868300000\\nbandwidth=250000\\nspreading_factor=7\\n[backend.basic_station.concentrators.fsk]\\nfrequency=868800000\\n"
+      ],
+      "environment": {
+        "POSTGRES_DB": "chirpstack",
+        "POSTGRES_USER": "chirpstack",
+        "POSTGRES_PASSWORD_FILE": "/lns/postgres-password"
+      },
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "postgres-data",
+          "target": "/var/lib/postgresql/data"
+        },
+        {
+          "type": "volume",
+          "source": "config",
+          "target": "/lns"
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "image": "docker.io/library/redis:7-alpine",
+      "command": [
+        "redis-server",
+        "--save",
+        "300",
+        "1",
+        "--save",
+        "60",
+        "100",
+        "--appendonly",
+        "yes"
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "redis-data",
+          "target": "/data"
+        }
+      ]
+    },
+    {
+      "id": "mosquitto",
+      "image": "docker.io/library/eclipse-mosquitto:2.0",
+      "command": [
+        "sh",
+        "-ec",
+        "printf \"%b\" \"listener 1883\\nallow_anonymous true\\npersistence true\\npersistence_location /mosquitto/data/\\nlog_dest stdout\\n\" > /mosquitto/config/mosquitto.conf; exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf"
+      ],
+      "ports": [
+        {
+          "container": 1883,
+          "host": "{{mqtt-port}}",
+          "address": "127.0.0.1",
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "mqtt-config",
+          "target": "/mosquitto/config"
+        },
+        {
+          "type": "volume",
+          "source": "mqtt-data",
+          "target": "/mosquitto/data"
+        },
+        {
+          "type": "tmpfs",
+          "target": "/mosquitto/log"
+        }
+      ]
+    },
+    {
+      "id": "chirpstack",
+      "image": "docker.io/chirpstack/chirpstack:4.11.0",
+      "command": [
+        "-c",
+        "/lns/chirpstack"
+      ],
+      "depends_on": [
+        "postgres",
+        "redis",
+        "mosquitto"
+      ],
+      "ports": [
+        {
+          "container": 8080,
+          "host": "{{api-port}}",
+          "address": "0.0.0.0",
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "config",
+          "target": "/lns",
+          "read_only": true
+        }
+      ]
+    },
+    {
+      "id": "gateway-bridge",
+      "image": "docker.io/chirpstack/chirpstack-gateway-bridge:4.0.11",
+      "command": [
+        "-c",
+        "/lns/gateway/udp.toml"
+      ],
+      "depends_on": [
+        "postgres",
+        "mosquitto"
+      ],
+      "ports": [
+        {
+          "container": 1700,
+          "host": "{{gateway-port}}",
+          "address": "0.0.0.0",
+          "protocol": "udp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "config",
+          "target": "/lns",
+          "read_only": true
+        }
+      ]
+    },
+    {
+      "id": "basicstation",
+      "image": "docker.io/chirpstack/chirpstack-gateway-bridge:4.0.11",
+      "command": [
+        "-c",
+        "/lns/gateway/basicstation.toml"
+      ],
+      "depends_on": [
+        "postgres",
+        "mosquitto"
+      ],
+      "ports": [
+        {
+          "container": 3001,
+          "host": "{{basicstation-port}}",
+          "address": "0.0.0.0",
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "config",
+          "target": "/lns",
+          "read_only": true
+        }
+      ]
+    },
+    {
+      "id": "rest-api",
+      "image": "docker.io/chirpstack/chirpstack-rest-api:4",
+      "command": [
+        "--server",
+        "chirpstack:8080",
+        "--bind",
+        "0.0.0.0:8090",
+        "--insecure"
+      ],
+      "depends_on": [
+        "chirpstack"
+      ],
+      "ports": [
+        {
+          "container": 8090,
+          "host": "{{rest-port}}",
+          "address": "127.0.0.1",
+          "protocol": "tcp"
+        }
+      ]
+    }
+  ]
+}
+

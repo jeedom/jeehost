@@ -63,7 +63,8 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute ; cache borné à deux minutes, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
-| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
+| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
+| `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
 | `internal/deploy/mosquitto_network.go` | Réseau privé MQTT2 et migration explicite des anciens brokers hôte ; accès locaux conservés et restauration après conflit de port. |
@@ -357,6 +358,7 @@ mode de livraison demandés par l’utilisateur.
 | `README.md` | Présentation, capacités et premiers accès. |
 | `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |
 | `docs/services.md`, `docs/examples/redis-replica.json` | Format JSON des services, paramètres, multi-conteneur, cycle de vie et exemple installable. |
+| `docs/lns.md` | Références éditeur ChirpStack, ports, volumes et connexion externe du plugin LNS sans adaptation du plugin. |
 | `docs/api.md` | Contrat API machine, services et cycle de vie des clés. |
 | `docs/network-0.6.md`, `docs/maintenance-0.4.md`, `docs/reset-0.5.md` | Guides réseau, maintenance et reset. |
 | `docs/backups-0.7.md`, `docs/supervision-0.3.md` | Sauvegardes/Core et supervision. |

@@ -118,7 +118,7 @@ Toutes les routes ci-dessous sont relatives à `JEEGO_API_URL`.
 | GET | `/tasks` | Les 100 tâches les plus récentes : `tasks` et `truncated`. |
 | GET | `/tasks/{id}` | État, étapes, journaux et résultat d'une tâche. |
 
-Le catalogue embarque `mosquitto` et `redis` et inclut les descriptions locales
+Le catalogue embarque `mosquitto`, `redis` et `lns` (ChirpStack) et inclut les descriptions locales
 valides dans `/etc/jeego/services.d`. Voir [le format des services](services.md).
 Chaque entrée expose `id`, `name`, `definition` et `actions`. Un `setup_hint`
 facultatif explique un prérequis lorsque `config_ready` est faux. Les paramètres et

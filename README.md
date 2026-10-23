@@ -14,7 +14,7 @@ La première installe et démarre Jeego comme service système. La seconde prép
 aussi les prérequis, installe Docker si nécessaire et déploie Jeedom.
 L'interface web est prévue sur le port **81**, configurable.
 
-Les services associés sont décrits en JSON : catalogue embarqué Mosquitto/Redis,
+Les services associés sont décrits en JSON : catalogue embarqué Mosquitto/Redis/LNS (ChirpStack),
 extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).

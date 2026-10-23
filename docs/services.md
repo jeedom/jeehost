@@ -9,8 +9,11 @@ importés implicitement.
 ## Ajouter un service
 
 Les descriptions livrées sont dans `internal/deploy/services/` et embarquées dans
-le binaire : Mosquitto et Redis. Ajouter un JSON dans ce dossier suffit pour
+le binaire : Mosquitto, Redis et LNS (ChirpStack). Ajouter un JSON dans ce dossier suffit pour
 livrer un autre service sans ajouter de handler Go ou de composant JavaScript.
+
+Le guide [LNS (ChirpStack)](lns.md) décrit la pile autonome, ses accès et la
+connexion externe au plugin Jeedom.
 
 Sur une box, déposer un fichier dans `/etc/jeego/services.d/*.json` permet
 également d’étendre le catalogue sans reconstruire Jeego. Le catalogue est relu

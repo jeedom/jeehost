@@ -315,6 +315,7 @@ func TestCatalogHistoryRevertAndPendingImageProtection(t *testing.T) {
 }
 func TestServiceCatalogValidationAndPersistence(t *testing.T) {
 	m, _, d := catalogFixture(t)
+	builtins := len(m.Services())
 	if err := os.MkdirAll(m.ServiceCatalogPath, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -322,14 +323,14 @@ func TestServiceCatalogValidationAndPersistence(t *testing.T) {
 	path := filepath.Join(m.ServiceCatalogPath, "stack.json")
 	os.WriteFile(path, b, 0600)
 	services := m.Services()
-	if len(services) != 3 || services[2].ID != "stack" {
+	if len(services) != builtins+1 || services[len(services)-1].ID != "stack" {
 		t.Fatal(services)
 	}
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(path)
-	if services = m.Services(); len(services) != 3 || services[2].ID != "stack" {
+	if services = m.Services(); len(services) != builtins+1 || services[len(services)-1].ID != "stack" {
 		t.Fatal("removed descriptor orphaned stack", services)
 	}
 	os.WriteFile(path, []byte(`{"schema_version":1,"id":"bad","oops":true}`), 0600)
