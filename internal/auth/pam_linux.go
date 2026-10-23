@@ -48,18 +48,19 @@ func (PAM) ResetPassword(ctx context.Context, next string) error {
 	if err != nil || len(data) > 1<<20 {
 		return ErrUnavailable
 	}
-	allowed := false
-	for _, line := range bytes.Split(data, []byte{'\n'}) {
-		fields := bytes.SplitN(line, []byte{':'}, 3)
-		if len(fields) == 3 && string(fields[0]) == "root" {
-			allowed = len(fields[1]) > 0 && fields[1][0] != '!' && fields[1][0] != '*'
-			break
-		}
-	}
-	if !allowed {
+	if !rootResetAllowed(data) {
 		return ErrCredentials
 	}
 	return pamWorker(ctx, pamRequest{Operation: "reset", Next: next})
+}
+func rootResetAllowed(data []byte) bool {
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		fields := bytes.SplitN(line, []byte{':'}, 3)
+		if len(fields) == 3 && string(fields[0]) == "root" {
+			return len(fields[1]) > 0 && fields[1][0] != '!' && fields[1][0] != '*'
+		}
+	}
+	return false
 }
 func pamWorker(ctx context.Context, req pamRequest) error {
 	executable, err := os.Executable()
