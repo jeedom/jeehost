@@ -68,10 +68,10 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .section-head h2 { margin: 0; }
 .activity>p { margin-top: 9px; }
 .activity>p:empty { display: none; }
-.activity button,#docker-start,.session-actions button { border: 1px solid var(--brand); background: var(--brand); color: #263500; border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }
-.activity button:hover:not(:disabled),#docker-start:hover:not(:disabled) { background: #88ba00; border-color: #88ba00; }
-.activity button.secondary,#docker-start.secondary,.session-actions button.secondary { background: var(--paper); color: var(--green); border-color: var(--line); }
-.activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled),.session-actions button.secondary:hover:not(:disabled) { background: var(--soft); border-color: #d4e5af; }
+.activity button,#docker-start,.session-actions button,.machine-cards button { border: 1px solid var(--brand); background: var(--brand); color: #263500; border-radius: 8px; padding: 11px 15px; cursor: pointer; font: 650 12px system-ui; }
+.activity button:hover:not(:disabled),#docker-start:hover:not(:disabled),.machine-cards button:hover:not(:disabled) { background: #88ba00; border-color: #88ba00; }
+.activity button.secondary,#docker-start.secondary,.session-actions button.secondary,.machine-cards button.secondary { background: var(--paper); color: var(--green); border-color: var(--line); }
+.activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled),.session-actions button.secondary:hover:not(:disabled),.machine-cards button.secondary:hover:not(:disabled) { background: var(--soft); border-color: #d4e5af; }
 .activity button span { margin-left: 14px; }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,[role="tabpanel"]:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
@@ -411,10 +411,10 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 /* Keep machine identity separate from its editable network name. */
 .machine-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .machine-type { margin: 8px 0 4px; color: var(--green); font-size: 24px; font-weight: 750; }
-.machine-cards .section-head { margin-top: 10px; }
+.machine-cards .section-head { display: flex; align-items: center; margin-top: 10px; }
 .machine-cards .section-head h2 { margin: 0; }
 #hardware-dialog { width: min(760px,calc(100vw - 32px)); }
-#hardware-dialog .section-head { align-items: center; }
+#hardware-dialog .section-head { display: flex; align-items: center; }
 #hardware-dialog h2 { margin: 0; }
 .hardware-section { padding: 18px 0 4px; border-top: 1px solid var(--line); }
 .hardware-section h3 { margin: 0 0 12px; font-size: 15px; }
@@ -427,4 +427,4 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .docker-engine .engine-info { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin-top: 14px; }
 .docker-engine .engine-info p { margin: 0; }
 .docker-engine .engine-info dl { display: flex; margin: 0; }
-@media (max-width: 650px) { .machine-cards { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .machine-cards { grid-template-columns: 1fr; } }
