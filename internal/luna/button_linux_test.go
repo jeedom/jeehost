@@ -1,6 +1,7 @@
 package luna
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,143 @@ import (
 	"syscall"
 	"testing"
 )
+
+func automaticButton(t *testing.T) (*Button, []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	b := DefaultButton()
+	b.HandlerPath, b.ProfilePath = filepath.Join(dir, "button"), filepath.Join(dir, "hardware")
+	b.ModelPath, b.CompatiblePath = filepath.Join(dir, "model"), filepath.Join(dir, "compatible")
+	original, err := os.ReadFile("testdata/battery_power_switch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string][]byte{
+		b.HandlerPath:    original,
+		b.ModelPath:      []byte("Rockchip RK3328 EVB\x00"),
+		b.CompatiblePath: []byte("rockchip,rk3328-evb\x00rockchip,rk3328\x00"),
+	} {
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(b.HandlerPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return b, original
+}
+
+func TestAutomaticIdentityUsesObservedTreeAndManufacturerHandler(t *testing.T) {
+	b, original := automaticButton(t)
+	if _, _, ok := b.identified(); !ok || b.Available() {
+		t.Fatal("observed Luna must be identified but not available before integration")
+	}
+	for range 2 {
+		if err := b.Ensure(); err != nil || !b.Available() {
+			t.Fatal("automatic Luna integration failed", err)
+		}
+	}
+	data, err := os.ReadFile(b.HandlerPath)
+	if err != nil || !bytes.Equal(data, append([]byte("#!/bin/sh\n"+b.hook()), original[len("#!/bin/sh\n"):]...)) {
+		t.Fatal("manufacturer body changed or hook duplicated", err)
+	}
+	// Parse syntax only: never execute the real manufacturer's reset/battery code.
+	if err := exec.Command("/bin/sh", "-n", b.HandlerPath).Run(); err != nil {
+		t.Fatal(err)
+	}
+	// Plugin recopy and reconciliation must work without creating a root profile.
+	if err := os.WriteFile(b.HandlerPath, original, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if b.Available() {
+		t.Fatal("missing hook advertised")
+	}
+	if err := b.Ensure(); err != nil || !b.Available() {
+		t.Fatal("manufacturer recopy not reconciled", err)
+	}
+	if _, err := os.Stat(b.ProfilePath); !os.IsNotExist(err) {
+		t.Fatal("automatic detection created an explicit profile", err)
+	}
+}
+
+func TestAutomaticIdentityFailsClosed(t *testing.T) {
+	for _, scenario := range []string{"no-button", "generic-script", "modified-script", "non-executable", "unsafe-button", "generic-model", "generic-compatible", "missing-model", "missing-compatible", "model-symlink", "compatible-symlink", "explicit-other", "unsafe-profile", "profile-symlink", "unknown-hook"} {
+		t.Run(scenario, func(t *testing.T) {
+			b, original := automaticButton(t)
+			write := func(path, value string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(value), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			remove := func(path string) {
+				t.Helper()
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch scenario {
+			case "no-button":
+				remove(b.HandlerPath)
+			case "generic-script":
+				write(b.HandlerPath, "#!/bin/sh\nexit 0\n")
+			case "modified-script":
+				write(b.HandlerPath, string(original)+"# changed\n")
+			case "non-executable", "unsafe-button":
+				mode := os.FileMode(0644)
+				if scenario == "unsafe-button" {
+					mode = 0777
+				}
+				if err := os.Chmod(b.HandlerPath, mode); err != nil {
+					t.Fatal(err)
+				}
+			case "generic-model":
+				write(b.ModelPath, "Rockchip RK3328\x00")
+			case "generic-compatible":
+				write(b.CompatiblePath, "rockchip,rk3328\x00")
+			case "missing-model":
+				remove(b.ModelPath)
+			case "missing-compatible":
+				remove(b.CompatiblePath)
+			case "model-symlink", "compatible-symlink", "profile-symlink":
+				path := b.ModelPath
+				if scenario == "compatible-symlink" {
+					path = b.CompatiblePath
+				}
+				if scenario == "profile-symlink" {
+					path = b.ProfilePath
+					write(path, "luna\n")
+				}
+				if err := os.Rename(path, path+"-target"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path+"-target", path); err != nil {
+					t.Fatal(err)
+				}
+			case "explicit-other":
+				write(b.ProfilePath, "other\n")
+			case "unsafe-profile":
+				write(b.ProfilePath, "luna\n")
+				if err := os.Chmod(b.ProfilePath, 0666); err != nil {
+					t.Fatal(err)
+				}
+			case "unknown-hook":
+				write(b.HandlerPath, "#!/bin/sh\n"+hookStart+"unknown\n"+hookEnd+string(original[len("#!/bin/sh\n"):]))
+			}
+			before, _ := os.ReadFile(b.HandlerPath)
+			if _, _, ok := b.identified(); ok || b.Available() {
+				t.Fatal("unqualified Luna recovery enabled")
+			}
+			if err := b.Ensure(); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := os.ReadFile(b.HandlerPath)
+			if !bytes.Equal(before, after) {
+				t.Fatal("unqualified handler modified")
+			}
+		})
+	}
+}
 
 func TestButtonRequiresPositiveIdentityAndExistingHandler(t *testing.T) {
 	dir := t.TempDir()

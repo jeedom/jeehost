@@ -67,15 +67,26 @@ invalide également les sessions lors du contrôle suivant.
 
 ## Mot de passe oublié sur Luna — validation matérielle en attente
 
-Le parcours est implémenté mais son identification automatique est volontairement
-inactive dans cette branche, en attendant les valeurs réelles `model` et
-`compatible` et un essai sur Luna. La présence du script bouton est nécessaire,
-mais ne suffit pas à reconnaître une Luna. Aucun test sur le hostname, la famille
-de processeur ou la présence du plugin n’active cette récupération.
+L’identification automatique combine les relevés d’une Luna et son gestionnaire
+constructeur connu :
+
+- `model` : `Rockchip RK3328 EVB` ;
+- `compatible` : `rockchip,rk3328-evb`, puis `rockchip,rk3328` ;
+- `/etc/rc.button/battery_power_switch` régulier, sûr, exécutable, appartenant à
+  root, avec l’empreinte exacte du script constructeur Luna pris en charge.
+
+Les propriétés Device Tree sont lues sous `/sys/firmware/devicetree/base`, avec
+leurs séparateurs NUL. Ces valeurs Rockchip sont génériques : elles ne suffisent
+jamais sans le script constructeur reconnu. La seule présence du bouton, son
+nom, sa taille, le hostname ou l’installation du plugin ne suffisent pas non plus.
+Les fichiers modifiables par d’autres utilisateurs et les liens symboliques sont
+refusés. Les essais physiques du parcours restent à réaliser avant fusion.
 
 Le profil explicite `/etc/jeego/hardware` contenant exactement `luna`, propriétaire
-root et non modifiable par les autres utilisateurs, est prévu pour l’image officielle
-et la qualification. Il n’est jamais créé automatiquement. Même avec ce profil,
+root et non modifiable par les autres utilisateurs, reste disponible pour les
+images personnalisées explicitement qualifiées. Il n’est jamais créé automatiquement.
+Un profil présent mais invalide ou non sûr interdit aussi la détection automatique.
+Même avec ce profil,
 l’absence de `/etc/rc.button/battery_power_switch` sûr et exécutable désactive
 le parcours. Aucun réglage public ou navigateur ne permet de déclarer une Luna.
 
@@ -111,15 +122,31 @@ jamais le changement de mot de passe. Jeego vérifie périodiquement le hook et
 le rétablit si une mise à jour du plugin recopie le script original ; tant que
 le hook manque, la récupération n’est pas proposée.
 
-Avant fusion, relever sur les images Luna prises en charge :
+Le script constructeur de 3 348 octets provient de
+[`jeedom/plugin-luna`, commit `b0271051fe866fbb72a77b012cf9342e56292310`](https://github.com/jeedom/plugin-luna/blob/b0271051fe866fbb72a77b012cf9342e56292310/data/patchs/root/etc/rc.button/battery_power_switch).
+Son empreinte SHA-256 avant insertion du hook Jeego est :
+
+```text
+3d61da75db5c68066bfef7e9f1f8b0a558b45f0245cd556a53041702bfc85eb3
+```
+
+Pour qualifier une autre image, relever les propriétés et vérifier le script
+constructeur **avant l’intégration** du hook :
 
 ```bash
 tr '\000' '\n' < /sys/firmware/devicetree/base/model
 tr '\000' '\n' < /sys/firmware/devicetree/base/compatible
 ls -l /etc/rc.button/battery_power_switch
+sha256sum /etc/rc.button/battery_power_switch
 ```
 
-Puis qualifier les événements `ACTION`/`SEEN`, les appuis courts/longs, les
+La comparaison automatique retire uniquement le hook exact de Jeego avant le
+calcul d’empreinte. Un changement du script constructeur désactive la détection
+automatique tant que cette version n’a pas été qualifiée ; une copie de la version
+connue par le plugin est réintégrée normalement. Le script d’origine figure dans
+les fixtures de tests et n’est jamais exécuté par ces tests.
+
+Avant fusion, qualifier les événements `ACTION`/`SEEN`, les appuis courts/longs, les
 annulations, les expirations et la coexistence avec le plugin. Aucun reset usine
 réel n’est nécessaire pour ces essais : les actions constructeur doivent être simulées.
 La génération automatique d’un mot de passe au premier démarrage reste hors périmètre.

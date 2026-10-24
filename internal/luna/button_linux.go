@@ -4,6 +4,8 @@ package luna
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -17,14 +19,21 @@ import (
 const hookStart = "# BEGIN JEEGO PASSWORD RECOVERY\n"
 const hookEnd = "# END JEEGO PASSWORD RECOVERY\n"
 
+// Manufacturer script from jeedom/plugin-luna at b0271051fe866fbb72a77b012cf9342e56292310.
+// The RK3328 Device Tree is generic; automatic identification also requires this
+// exact Luna firmware handler. Keep its non-executed fixture in testdata.
+const manufacturerSHA256 = "3d61da75db5c68066bfef7e9f1f8b0a558b45f0245cd556a53041702bfc85eb3"
+
 type Button struct {
-	HandlerPath string
-	ProfilePath string
-	Executable  string
+	HandlerPath    string
+	ProfilePath    string
+	ModelPath      string
+	CompatiblePath string
+	Executable     string
 }
 
 func DefaultButton() *Button {
-	return &Button{HandlerPath: "/etc/rc.button/battery_power_switch", ProfilePath: "/etc/jeego/hardware", Executable: "/usr/local/bin/jeego"}
+	return &Button{HandlerPath: "/etc/rc.button/battery_power_switch", ProfilePath: "/etc/jeego/hardware", ModelPath: "/sys/firmware/devicetree/base/model", CompatiblePath: "/sys/firmware/devicetree/base/compatible", Executable: "/usr/local/bin/jeego"}
 }
 
 // Open without following symlinks and validate the opened descriptor, so the
@@ -67,12 +76,34 @@ func (b *Button) identified() ([]byte, os.FileMode, bool) {
 		return nil, 0, false
 	}
 	profile, _, err := readSafe(b.ProfilePath)
-	if err != nil || !bytes.Equal(bytes.TrimSpace(profile), []byte("luna")) {
+	if err == nil {
+		return data, mode, bytes.Equal(bytes.TrimSpace(profile), []byte("luna"))
+	}
+	// An explicit invalid/unsafe profile must not fall back to auto-detection.
+	if !errors.Is(err, os.ErrNotExist) || !b.automaticIdentity(data) {
 		return nil, 0, false
 	}
-	// Exact Device Tree combinations remain pending a real Luna sample. Do not
-	// infer identity from generic Rockchip/Dusun values in the meantime.
 	return data, mode, true
+}
+
+func (b *Button) automaticIdentity(data []byte) bool {
+	// Strip only our exact hook so Ensure stays idempotent, without accepting
+	// another program's hook or changes to the manufacturer script.
+	original := data
+	prefix := []byte("#!/bin/sh\n" + b.hook())
+	if bytes.HasPrefix(data, prefix) {
+		original = append([]byte("#!/bin/sh\n"), data[len(prefix):]...)
+	}
+	digest := sha256.Sum256(original)
+	if hex.EncodeToString(digest[:]) != manufacturerSHA256 {
+		return false
+	}
+	model, _, err := readSafe(b.ModelPath)
+	if err != nil || !bytes.Equal(bytes.TrimSuffix(model, []byte{0}), []byte("Rockchip RK3328 EVB")) {
+		return false
+	}
+	compatible, _, err := readSafe(b.CompatiblePath)
+	return err == nil && bytes.Equal(bytes.TrimSuffix(compatible, []byte{0}), []byte("rockchip,rk3328-evb\x00rockchip,rk3328"))
 }
 func (b *Button) hook() string {
 	quoted := "'" + strings.ReplaceAll(b.Executable, "'", "'\\''") + "'"

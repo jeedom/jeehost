@@ -96,7 +96,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | --- | --- |
 | `internal/auth/sessions.go`, `pam_linux.go` | Sessions privées persistées, expiration absolue 24 h, limitation des tentatives, changement de mot de passe et worker PAM natif isolé ; aucun mot de passe stocké. |
 | `internal/auth/recovery.go` | Demande de récupération éphémère liée au navigateur, appui physique bref et autorisation consommable une seule fois. |
-| `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification positive Luna et hook hôte du bouton Alimentation, événements réservés au socket Unix root ; identification automatique en attente de qualification matérielle. |
+| `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification Luna par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
 | `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
 | `internal/web/recovery.go`, `sshkeys.go`, `static/access.js` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
@@ -467,9 +467,13 @@ après rechargement du navigateur.
   Secure/HttpOnly et leur jeton CSRF. Ne jamais y accepter une session web ou une
   clé machine comme preuve d'appui. La route bouton exige le socket Unix root,
   même lorsqu'une session web valide est fournie. Les demandes ne sont pas persistées.
-- Sans bouton constructeur sûr/exécutable, aucune Luna n'est reconnue. Le profil
-  root explicite est pris en charge ; les signatures exactes Device Tree restent
-  à relever sur matériel avant fusion. Ne pas déduire Luna de son hostname ou CPU.
+- Sans bouton constructeur sûr/exécutable, aucune Luna n'est reconnue. La détection
+  automatique exige le modèle RK3328 EVB et les deux valeurs `compatible` relevées,
+  plus l'empreinte exacte du script constructeur Luna connu. Les propriétés Rockchip
+  sont génériques et ne suffisent jamais seules. Le profil root explicite reste
+  disponible ; un profil présent invalide/non sûr interdit le repli automatique.
+  Le script de référence dans `internal/luna/testdata` n'est jamais exécuté en test.
+  Qualifier les événements et le parcours physique sur box avant fusion.
 - Les mutations des clés SSH exigent une réauthentification PAM et un verrou
   dédié. Ne pas modifier la configuration sshd, enregistrer de clé privée,
   importer d'options authorized_keys ou supprimer des clés gérées hors Jeego.
