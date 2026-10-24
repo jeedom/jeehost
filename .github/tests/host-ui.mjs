@@ -69,7 +69,7 @@ try{
  hardwareError=true;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-error:visible');
  assert.equal(await page.locator('#hardware-content .hardware-section').count(),0,'old hardware does not hide an inventory failure');
  hardwareError=false;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-content .hardware-section');
- await page.keyboard.press('Escape');await page.waitForSelector('#hardware-dialog:not([open])');
+ await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.getElementById('hardware-dialog').open);
  assert.equal(await page.textContent('#hardware-content'),'','closing clears the inventory');
  await page.setViewportSize({width:1280,height:1100});
  await page.goto('http://127.0.0.1:'+server.address().port+'/#historique');
