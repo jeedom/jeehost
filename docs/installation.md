@@ -39,7 +39,8 @@ de développement. Leur somme par architecture s'appelle `SHA256SUMS-amd64`
 ou `SHA256SUMS-arm64`.
 
 Pour compiler depuis les sources : Go **1.26 minimum**, compilateur stable
-récent recommandé. Aucune dépendance Go externe, aucun Node.js ni CDN requis.
+récent recommandé. Les dépendances Go sont résolues via `go.mod`/`go.sum` ;
+aucun Node.js ni CDN n’est requis pour construire le binaire.
 
 ```bash
 go test -race ./...

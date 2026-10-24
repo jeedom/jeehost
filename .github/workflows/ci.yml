@@ -68,6 +68,7 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome)"
           go build -o /tmp/jeego-auth-fixture ./.github/tests/auth-fixture
           node .github/tests/auth-ui.mjs
+          node .github/tests/access-ui.mjs
       # Keep the expensive suites available through the existing manual opt-in.
       - name: Tests with race detector
         if: github.event_name == 'workflow_dispatch' && inputs.full_validation

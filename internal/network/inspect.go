@@ -45,6 +45,31 @@ func (m *Manager) nm(ctx context.Context, args ...string) (string, error) {
 func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, error) {
 	return m.nm(ctx, "--get-values", field, "connection", "show", "uuid", uuid)
 }
+
+// One process and one NM query replace separate state, profile, DNS and gateway
+// reads. Multiline keys preserve empty fields and indexed DNS entries; splitting
+// only the first colon also preserves IPv6 addresses.
+func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string, error) {
+	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,IP4.DNS,IP6.DNS,IP4.GATEWAY", "device", "show", name)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]string)
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		key, _, _ = strings.Cut(key, "[")
+		switch key {
+		case "IP4.DNS", "IP6.DNS":
+			values[key] += strings.TrimSpace(value) + "\n"
+		case "GENERAL.STATE", "GENERAL.CON-UUID", "IP4.GATEWAY":
+			values[key] = strings.TrimSpace(value)
+		}
+	}
+	return values, nil
+}
 func (m *Manager) managed(ctx context.Context, name string) Interface {
 	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, DNSConfigured: []string{}, Mode: "unknown"}
 	i.Connected = m.read("/sys/class/net/"+name+"/carrier") == "1" || m.read("/sys/class/net/"+name+"/operstate") == "up"
@@ -61,7 +86,8 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 			i.Addresses = append(i.Addresses, a.String())
 		}
 	}
-	state, nmErr := m.nm(ctx, "--get-values", "GENERAL.STATE", "device", "show", name)
+	nmValues, nmErr := m.nmDevice(ctx, name)
+	state := nmValues["GENERAL.STATE"]
 	if nmErr == nil {
 		fields := strings.Fields(state)
 		if len(fields) > 0 {
@@ -89,7 +115,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 	switch {
 	case nmManaged:
 		i.Manager = "NetworkManager"
-		i.Profile, _ = m.nm(ctx, "--get-values", "GENERAL.CON-UUID", "device", "show", name)
+		i.Profile = nmValues["GENERAL.CON-UUID"]
 		if i.Profile == "--" {
 			i.Profile = ""
 		}
@@ -114,10 +140,8 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 				}
 			}
 		}
-		dns, _ := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", name)
-		dns6, _ := m.nm(ctx, "--get-values", "IP6.DNS", "device", "show", name)
-		i.DNS = dnsAddresses(dns+" "+dns6, false)
-		i.Gateway, _ = m.nm(ctx, "--get-values", "IP4.GATEWAY", "device", "show", name)
+		i.DNS = dnsAddresses(nmValues["IP4.DNS"]+" "+nmValues["IP6.DNS"], false)
+		i.Gateway = nmValues["IP4.GATEWAY"]
 		if i.Gateway == "--" {
 			i.Gateway = ""
 		}
@@ -209,7 +233,7 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	entries, err := os.ReadDir(m.path("/sys/class/net"))
 	if err != nil {
 		report.Error = "Interfaces de l'hôte indisponibles"
-		return report
+		return m.SampleTraffic(report)
 	}
 	for _, e := range entries {
 		if m.supportedInterface(e.Name()) {
@@ -224,7 +248,7 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	} else if p != nil {
 		report.Pending = p.Public()
 	}
-	return report
+	return m.SampleTraffic(report)
 }
 func (m *Manager) Scan(ctx context.Context, name string) ([]AccessPoint, error) {
 	if !m.supportedInterface(name) {

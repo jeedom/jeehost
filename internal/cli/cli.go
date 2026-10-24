@@ -85,6 +85,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "_luna-button":
+		return lunaButton(ctx, args[1:])
 	case "_pam":
 		if len(args) != 1 {
 			return errors.New("arguments inattendus")

@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-const statsLifetime = 2 * time.Minute
+// Keep a baseline across five-minute idle observations, with scheduling margin.
+const statsLifetime = 6 * time.Minute
 const maxStatsSamples = 512
 
 // StatsHistory keeps only CPU counters, shared by short-lived clients for the

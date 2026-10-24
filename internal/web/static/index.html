@@ -8,6 +8,7 @@
   <link rel="icon" type="image/png" href="/jeedom-symbol.png">
   <link rel="stylesheet" href="/style.css">
   <script src="/auth.js" defer></script>
+  <script src="/access.js" defer></script>
   <script src="/app.js" defer></script>
   <link rel="stylesheet" href="/xterm.css">
   <script src="/xterm.js" defer></script>
@@ -18,7 +19,7 @@
   <main>
     <header>
       <a class="brand" href="#accueil" aria-label="Jeego, accueil"><img class="brand-symbol" src="/jeedom-symbol.png" width="40" height="40" alt=""><span class="brand-name">jeego</span><span class="version" id="version">…</span></a>
-      <div id="session-actions" class="session-actions" hidden><span class="pill">root</span><button id="root-password-open" type="button" class="secondary">Mot de passe</button><button id="logout" type="button" class="secondary">Déconnexion</button></div>
+      <div id="session-actions" class="session-actions" hidden><span class="pill">root</span><button id="root-password-open" type="button" class="secondary">Mot de passe</button><button id="ssh-keys-open" type="button" class="secondary" hidden>Clés SSH</button><button id="logout" type="button" class="secondary">Déconnexion</button></div>
       <div class="header-meta"><img class="jeedom-logo" src="/jeedom-logo.png" width="108" height="48" alt="Jeedom"><span class="local">Réseau local</span></div>
     </header>
     <section id="login-panel" class="activity login-panel" aria-labelledby="login-title">
@@ -31,6 +32,12 @@
         <p id="login-error" class="notice error" role="alert" hidden></p>
         <button id="login-submit" type="submit">Se connecter</button>
       </form>
+      <button id="login-forgot" type="button" class="secondary" hidden>Mot de passe oublié</button>
+    </section>
+    <section id="factory-panel" class="activity login-panel" hidden>
+      <h1>Choisissez votre mot de passe</h1>
+      <p>Le mot de passe usine doit être remplacé pour accéder à cette box.</p>
+      <button id="factory-password-open" type="button">Remplacer le mot de passe</button>
     </section>
     <div id="app-content" hidden>
     <nav class="tabs" role="tablist" aria-label="Navigation principale">
@@ -230,7 +237,7 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.16.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.17.0</span><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
@@ -262,6 +269,39 @@
       <div class="update-actions"><button id="password-copy" type="button" class="secondary">Copier</button></div>
     </div>
     <div class="update-actions"><button id="password-close" type="button" class="secondary">Fermer</button></div>
+  </dialog>
+  <dialog id="root-recovery-dialog" aria-labelledby="root-recovery-title">
+    <h2 id="root-recovery-title">Récupérer l’accès à la Luna</h2>
+    <div id="root-recovery-wait">
+      <p>Appuyez brièvement sur le bouton <strong>Alimentation</strong>, puis relâchez-le en moins d’une seconde.</p>
+      <p class="hint">N’utilisez pas le bouton Reset et ne maintenez pas le bouton enfoncé.</p>
+      <p id="root-recovery-status" role="status"></p>
+    </div>
+    <div id="root-recovery-result" hidden>
+      <p>Conservez ce nouveau mot de passe root. Il ne sera plus affiché après la fermeture.</p>
+      <label for="root-recovery-password">Nouveau mot de passe</label>
+      <input id="root-recovery-password" type="text" readonly autocomplete="off" spellcheck="false">
+      <button id="root-recovery-copy" type="button" class="secondary">Copier</button>
+    </div>
+    <p id="root-recovery-error" class="notice error" role="alert" hidden></p>
+    <div class="update-actions"><button id="root-recovery-close" type="button" class="secondary">Annuler</button></div>
+  </dialog>
+  <dialog id="ssh-keys-dialog" aria-labelledby="ssh-keys-title">
+    <h2 id="ssh-keys-title">Clés SSH de root</h2>
+    <p class="hint">Ces clés servent à la connexion SSH. Le serveur SSH doit autoriser la connexion de root par clé.</p>
+    <div id="ssh-keys-list" class="ssh-keys-list"></div>
+    <form id="ssh-keys-form" class="network-form">
+      <input name="username" value="root" autocomplete="username" hidden>
+      <div><label for="ssh-key-current">Mot de passe root actuel</label><input id="ssh-key-current" type="password" autocomplete="current-password" maxlength="1024" required></div>
+      <div><label for="ssh-key-mode">Action</label><select id="ssh-key-mode"><option value="import">Ajouter ma clé publique</option><option value="generate">Générer une clé et la télécharger</option></select></div>
+      <div><label for="ssh-key-name">Nom de la clé</label><input id="ssh-key-name" type="text" maxlength="64" placeholder="Mon ordinateur" required></div>
+      <div id="ssh-key-import"><label for="ssh-key-public">Clé publique OpenSSH</label><textarea id="ssh-key-public" rows="3" maxlength="16384" spellcheck="false" placeholder="ssh-ed25519 AAAA…" required></textarea></div>
+      <div id="ssh-key-generate" hidden><label for="ssh-key-passphrase">Phrase secrète de la clé (facultative)</label><input id="ssh-key-passphrase" type="password" autocomplete="new-password" minlength="8" maxlength="1024"><p class="hint">La clé privée est téléchargée une seule fois. Si le téléchargement échoue, supprimez la clé de la liste puis générez-en une nouvelle.</p></div>
+      <button id="ssh-key-submit" type="submit">Ajouter la clé publique</button>
+    </form>
+    <p id="ssh-keys-error" class="notice error" role="alert" hidden></p>
+    <p id="ssh-keys-message" class="hint" role="status" hidden></p>
+    <div class="update-actions"><button id="ssh-keys-close" type="button" class="secondary">Fermer</button></div>
   </dialog>
   <dialog id="root-password-dialog" aria-labelledby="root-password-title">
     <form id="root-password-form" class="network-form">

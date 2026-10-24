@@ -75,3 +75,49 @@ func TestNativePAMConversationUsesTheProvidedPassword(t *testing.T) {
 		t.Fatal("unexpected PAM result", got)
 	}
 }
+
+func TestPhysicalResetDoesNotEnableLockedOrEmptyRoot(t *testing.T) {
+	for _, tc := range []struct {
+		shadow  string
+		allowed bool
+	}{
+		{"root:$y$test-fixture:1:2:3\n", true},
+		{"root:!$y$test-fixture:1:2:3\n", false},
+		{"root:*:1:2:3\n", false},
+		{"root::1:2:3\n", false},
+		{"other:$y$test-fixture:1:2:3\n", false},
+	} {
+		if rootResetAllowed([]byte(tc.shadow)) != tc.allowed {
+			t.Fatal("incorrect root reset eligibility")
+		}
+	}
+}
+
+func TestNativePAMPhysicalResetHonorsAccountAndPasswordPolicy(t *testing.T) {
+	// Isolated pam_permit/pam_deny policies never modify a real account. The
+	// recovery operation skips old-password authentication, but neither account
+	// restrictions nor the password policy may be skipped.
+	dir := t.TempDir()
+	for _, tc := range []struct{ name, account, password, want string }{
+		{"permit", "pam_permit.so", "pam_permit.so", "ok"},
+		{"deny-account", "pam_deny.so", "pam_permit.so", "denied"},
+		{"deny-password", "pam_permit.so", "pam_deny.so", "policy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := "auth required pam_deny.so\naccount required " + tc.account + "\npassword required " + tc.password + "\n"
+			if err := os.WriteFile(filepath.Join(dir, tc.name), []byte(policy), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got := nativePAM(pamRequest{Operation: "reset", Next: "unused-reset-fixture-password"}, tc.name, dir)
+			if got == "unavailable" && os.Geteuid() == 0 {
+				status, _ := os.ReadFile("/proc/self/status")
+				if bytes.Contains(status, []byte("CapEff:\t0000000000000000")) {
+					t.Skip("local sandbox lacks PAM audit capability")
+				}
+			}
+			if got != tc.want {
+				t.Fatalf("physical recovery PAM result=%s, want=%s", got, tc.want)
+			}
+		})
+	}
+}

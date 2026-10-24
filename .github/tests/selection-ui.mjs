@@ -111,6 +111,38 @@ try {
   await page.waitForTimeout(5500);
   assert.equal(await selected(), mobile, 'image references stay selected on mobile');
   await clear();
+  const formatting = await page.evaluate(() => {
+    const cases = [0, 1.2345, -18.25, 123456789, NaN, Infinity];
+    for (const digits of [0,1,2]) for (const value of cases) {
+      if (number(value,digits) !== value.toLocaleString('fr-FR', {maximumFractionDigits:digits})) return false;
+    }
+    for (const value of ['2026-10-23T08:00:00Z', null, 'invalid']) {
+      if (date(value) !== new Date(value).toLocaleString('fr-FR')) return false;
+    }
+    const OriginalNumber = Intl.NumberFormat, OriginalDate = Intl.DateTimeFormat;
+    let constructors = 0;
+    const track = Original => new Proxy(Original, {construct(target,args) { constructors++; return Reflect.construct(target,args); }});
+    Intl.NumberFormat = track(OriginalNumber); Intl.DateTimeFormat = track(OriginalDate);
+    try { for (let i=0;i<1000;i++) { number(i/3); date('2026-10-23T08:00:00Z'); } }
+    finally { Intl.NumberFormat = OriginalNumber; Intl.DateTimeFormat = OriginalDate; }
+    return constructors === 0;
+  });
+  assert.equal(formatting, true, 'cached formatters preserve French output and avoid repeated Intl construction');
+  // Simulate the browser visibility event deterministically in headless Chromium.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', {configurable:true,get:() => true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForTimeout(200);
+  const hiddenReads = reads;
+  await page.waitForTimeout(5500);
+  assert.equal(reads, hiddenReads, 'hidden pages stop status polling');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', {configurable:true,get:() => false});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForTimeout(500);
+  assert.equal(reads, hiddenReads + 1, 'returning to the page immediately refreshes its status');
   assert.deepEqual(errors, []);
-  console.log('Selection: repeated polls, deferred changes, latest value on deselection, live metrics/controls, multi-node network selection, history and mobile passed.');
+  console.log('Selection: repeated polls, deferred changes, latest value on deselection, live metrics/controls, multi-node network selection, history, mobile, cached formatting and visibility polling passed.');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

@@ -1,0 +1,2 @@
+# Preserve the manufacturer fixture byte-for-byte, including its mixed indentation.
+internal/luna/testdata/battery_power_switch -text whitespace=-space-before-tab

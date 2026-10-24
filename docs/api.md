@@ -118,6 +118,12 @@ Toutes les routes ci-dessous sont relatives à `JEEGO_API_URL`.
 | GET | `/tasks` | Les 100 tâches les plus récentes : `tasks` et `truncated`. |
 | GET | `/tasks/{id}` | État, étapes, journaux et résultat d'une tâche. |
 
+Les réponses d'observation utilisent les relevés partagés du service. Sans
+navigateur authentifié actif, ils sont renouvelés toutes les cinq minutes,
+y compris la taille des volumes, avec leurs horodatages réels. Les appels machine
+ne maintiennent pas la cadence rapide de l'interface ; ils n'interrompent pas
+la collecte périodique ni la supervision de Jeedom.
+
 Le catalogue embarque `mosquitto`, `redis` et `lns` (ChirpStack) et inclut les descriptions locales
 valides dans `/etc/jeego/services.d`. Voir [le format des services](services.md).
 Chaque entrée expose `id`, `name`, `definition` et `actions`. Un `setup_hint`

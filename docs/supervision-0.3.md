@@ -92,8 +92,23 @@ La vérification de l'installation reste accessible en bas du panneau.
 
 Les mesures proviennent de l'API locale Docker pour **le conteneur Jeedom entier**,
 y compris MariaDB, le serveur web et ses autres processus. Elles sont relevées
-avec l'état du service, généralement toutes les dix secondes, et partagées par
+avec l'état du service, généralement toutes les quinze secondes avec le service
+systemd fourni lorsqu'un navigateur consulte l'interface, et partagées par
 tous les navigateurs ; ouvrir plusieurs pages ne crée pas plusieurs collecteurs.
+
+Sans consultation, la collecte continue toutes les **cinq minutes** pour le CPU,
+la RAM, les états des conteneurs, le réseau et la taille des volumes Docker.
+Les requêtes de statut d'un navigateur authentifié
+maintiennent la cadence rapide pendant trente secondes. Une page fermée,
+masquée ou déconnectée cesse de la renouveler ; le retour à l'interface réveille
+les relevés. Les sondes de santé, le CLI et l'API machine ne maintiennent pas ce
+mode rapide. Les réponses conservent la date réelle de chaque mesure et les
+moyennes CPU/réseau portent sur l'intervalle réellement écoulé. Les mesures
+restent périodiques pour permettre de futurs historiques ; leur conservation
+sur une heure ou vingt-quatre heures n'est pas encore implémentée.
+
+La supervision Jeedom, les échéances de retour automatique réseau et le contrôle
+de vie systemd restent indépendants de cette réduction de fréquence.
 
 - **CPU** : 100 % correspond à tous les cœurs logiques de l’hôte occupés. Sur
   quatre cœurs, un seul cœur entièrement occupé représente 25 %. La valeur et
@@ -168,7 +183,9 @@ n’est autorisée : la récupération ordinaire reste applicable. Un fichier
 
 | Paramètre initial | Valeur | Rôle |
 | --- | --- | --- |
-| Observation | 10 secondes avec le service systemd fourni | Surveillance sans attendre les tâches longues. |
+| Supervision | Environ 15 secondes avec le service systemd fourni | Surveillance indépendante de la présence d'un navigateur et des tâches longues. |
+| Mesures CPU/RAM/réseau et états Docker | Environ 15 secondes avec l'interface, cinq minutes au repos | Collecte périodique partagée entre tous les lecteurs. |
+| Taille des volumes Docker | Une minute avec l'interface, cinq minutes au repos | Collecte indépendante du watchdog ; un retour à l'interface peut avancer le prochain relevé, sans deux scans à moins d'une minute. |
 | Grâce de démarrage | `health_timeout_seconds`, 600 secondes par défaut | Même enveloppe que l'installation ; couvre aussi le dernier `StartedAt` Docker. |
 | Confirmation de panne | 3 observations et au moins 20 secondes | Un échec isolé n'entraîne pas de relance. |
 | Budget Jeego | 3 tentatives | Compteur écrit avant l'appel Docker et conservé après crash/reboot. |

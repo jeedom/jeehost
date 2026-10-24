@@ -1,0 +1,335 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type recoveryBackend struct {
+	mu       sync.Mutex
+	password string
+	resets   int
+	resetErr error
+}
+
+func (b *recoveryBackend) Authenticate(_ context.Context, p string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if p != b.password {
+		return ErrCredentials
+	}
+	return nil
+}
+func (b *recoveryBackend) ChangePassword(ctx context.Context, p, n string) error {
+	if err := b.Authenticate(ctx, p); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.password = n
+	return nil
+}
+func (b *recoveryBackend) ResetPassword(_ context.Context, n string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.resetErr != nil {
+		return b.resetErr
+	}
+	b.password = n
+	b.resets++
+	return nil
+}
+
+func TestFactorySessionPersistsRestrictionAndRejectsOldSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	b := &testBackend{password: "Mjeedom96"}
+	m, err := New(b, path, "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	token, s, err := m.Login(context.Background(), b.password, "peer")
+	if err != nil || !s.MustChangePassword {
+		t.Fatal("unrestricted factory login", err)
+	}
+	restarted, err := New(b, path, "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	if s, ok := restarted.Lookup(token); !ok || !s.MustChangePassword {
+		t.Fatal("restriction lost at restart")
+	}
+	if err := m.Authorize(context.Background(), s, b.password, "peer", func() error { t.Fatal("factory session changed SSH access"); return nil }); !errors.Is(err, ErrCredentials) {
+		t.Fatal(err)
+	}
+	if err := m.ChangePassword(context.Background(), s, b.password, "Mjeedom96", "peer"); err == nil {
+		t.Fatal("factory password accepted as new password")
+	}
+	data, _ := os.ReadFile(path)
+	data = []byte(strings.Replace(string(data), `"schema_version": 2`, `"schema_version": 1`, 1))
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := New(b, path, "box", nil)
+	defer old.Close()
+	if _, ok := old.Lookup(token); ok {
+		t.Fatal("old sessions bypassed new restriction")
+	}
+	if err := m.ChangePassword(context.Background(), s, b.password, "personal-password", "peer"); err != nil {
+		t.Fatal(err)
+	}
+	_, s, err = m.Login(context.Background(), "personal-password", "peer")
+	if err != nil || s.MustChangePassword {
+		t.Fatal("personal password restricted", err)
+	}
+	if _, ok := m.Lookup(token); ok {
+		t.Fatal("factory session survived change")
+	}
+}
+func TestRecoveryRequiresFreshShortPhysicalPressAndIsOneUse(t *testing.T) {
+	b := &recoveryBackend{password: "old-password"}
+	m, _ := New(b, "", "box", nil)
+	defer m.Close()
+	oldToken, oldSession, _ := m.Login(context.Background(), "old-password", "login")
+	r := NewRecovery(m, func() bool { return true })
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	if r.Button("pressed", 0) {
+		t.Fatal("unarmed event consumed")
+	}
+	token, status, err := r.Start("peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = r.Start("other"); !errors.Is(err, ErrRecoveryBusy) {
+		t.Fatal("concurrent request", err)
+	}
+	if _, err = r.Finish(context.Background(), token, status.CSRF); !errors.Is(err, ErrRecovery) {
+		t.Fatal("reset before physical press")
+	}
+	if r.Button("released", 0) {
+		t.Fatal("old or standalone release approved recovery")
+	}
+	if !r.Button("pressed", 0) {
+		t.Fatal("press not captured")
+	}
+	now = now.Add(3 * time.Second)
+	if !r.Button("released", 3) {
+		t.Fatal("long press leaked into manufacturer action")
+	}
+	if s, _ := r.Status(token); s.Approved {
+		t.Fatal("long press granted recovery")
+	}
+	r.Button("pressed", 0)
+	now = now.Add(100 * time.Millisecond)
+	r.Button("released", 0)
+	if s, err := r.Status(token); err != nil || !s.Approved {
+		t.Fatal("short press not approved", err)
+	}
+	if _, err = r.Finish(context.Background(), strings.Repeat("a", 64), status.CSRF); !errors.Is(err, ErrRecovery) {
+		t.Fatal("foreign browser consumed grant")
+	}
+	if _, err = r.Finish(context.Background(), token, strings.Repeat("b", 64)); !errors.Is(err, ErrRecovery) {
+		t.Fatal("missing CSRF consumed grant")
+	}
+	var wg sync.WaitGroup
+	results := make(chan string, 8)
+	for i := 0; i < 8; i++ {
+		wg.Go(func() { p, _ := r.Finish(context.Background(), token, status.CSRF); results <- p })
+	}
+	wg.Wait()
+	close(results)
+	var password string
+	for p := range results {
+		if p != "" {
+			if password != "" {
+				t.Fatal("grant reused")
+			}
+			password = p
+		}
+	}
+	if len(password) != 32 || b.resets != 1 {
+		t.Fatal("missing or repeated password reset")
+	}
+	if _, err = r.Status(token); !errors.Is(err, ErrRecovery) {
+		t.Fatal("consumed grant remains accessible")
+	}
+	if _, ok := m.Lookup(oldToken); ok {
+		t.Fatal("session survived recovery")
+	}
+	select {
+	case <-oldSession.Context().Done():
+	default:
+		t.Fatal("console survived recovery")
+	}
+	if _, _, err := m.Login(context.Background(), password, "new-login"); err != nil {
+		t.Fatal("new password unusable", err)
+	}
+}
+func TestRecoveryExpiryCancellationAndUnavailableHardware(t *testing.T) {
+	m, _ := New(&recoveryBackend{password: "old-password"}, "", "box", nil)
+	defer m.Close()
+	enabled := false
+	r := NewRecovery(m, func() bool { return enabled })
+	if _, _, err := r.Start("peer"); !errors.Is(err, ErrRecoveryUnavailable) {
+		t.Fatal("missing hardware accepted")
+	}
+	enabled = true
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	token, status, _ := r.Start("peer")
+	r.Button("pressed", 0)
+	if err := r.Cancel(token, "wrong"); !errors.Is(err, ErrRecovery) {
+		t.Fatal("foreign cancellation")
+	}
+	if err := r.Cancel(token, status.CSRF); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.Start("peer"); !errors.Is(err, ErrRecoveryBusy) {
+		t.Fatal("captured press reassigned")
+	}
+	if !r.Button("released", 20) {
+		t.Fatal("cancelled request allowed shutdown on release")
+	}
+	token, status, _ = r.Start("peer")
+	r.Button("pressed", 0)
+	now = now.Add(RecoveryLifetime + time.Second)
+	if !r.Button("released", 121) {
+		t.Fatal("expired request allowed factory reset on release")
+	}
+	if _, err := r.Finish(context.Background(), token, status.CSRF); !errors.Is(err, ErrRecovery) {
+		t.Fatal("expired reset grant")
+	}
+	token, status, _ = r.Start("peer")
+	r.Button("pressed", 0)
+	now = now.Add(100 * time.Millisecond)
+	r.Button("released", 0)
+	enabled = false
+	if _, err := r.Finish(context.Background(), token, status.CSRF); !errors.Is(err, ErrRecoveryUnavailable) {
+		t.Fatal("hardware disappeared before reset")
+	}
+}
+
+func TestRecoveryBackendFailureConsumesOnlyTheGrant(t *testing.T) {
+	b := &recoveryBackend{password: "personal-password", resetErr: ErrUnavailable}
+	m, _ := New(b, "", "box", nil)
+	defer m.Close()
+	old, _, err := m.Login(context.Background(), b.password, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRecovery(m, func() bool { return true })
+	token, status, err := r.Start("peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Button("pressed", 0)
+	r.Button("released", 0)
+	if _, err := r.Finish(context.Background(), token, status.CSRF); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("backend failure was misreported", err)
+	}
+	if _, err := r.Finish(context.Background(), token, status.CSRF); !errors.Is(err, ErrRecovery) {
+		t.Fatal("failed grant was reusable", err)
+	}
+	if _, ok := m.Lookup(old); !ok || b.password != "personal-password" {
+		t.Fatal("failed backend operation changed credentials")
+	}
+}
+func TestRecoveryRejectsChangedAccount(t *testing.T) {
+	stamp := "old"
+	m, _ := New(&recoveryBackend{password: "old-password"}, "", "box", func() string { return stamp })
+	defer m.Close()
+	r := NewRecovery(m, func() bool { return true })
+	token, s, _ := r.Start("peer")
+	r.Button("pressed", 0)
+	r.Button("released", 0)
+	stamp = "changed"
+	if _, err := r.Finish(context.Background(), token, s.CSRF); !errors.Is(err, ErrRecovery) {
+		t.Fatal("stale grant overwrote a new password")
+	}
+}
+
+func TestRecoveryRejectsUnownedRequestsBeforeCheckingHardware(t *testing.T) {
+	accountChecks, hardwareChecks := 0, 0
+	m, _ := New(&recoveryBackend{password: "personal-password"}, "", "box", func() string { accountChecks++; return "unchanged" })
+	defer m.Close()
+	r := NewRecovery(m, func() bool { hardwareChecks++; return true })
+	for _, action := range []string{"pressed", "released"} {
+		if r.Button(action, 0) {
+			t.Fatal("unarmed button consumed")
+		}
+	}
+	if hardwareChecks != 0 {
+		t.Fatal("unarmed button touched the filesystem")
+	}
+	token, _, err := r.Start("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountBaseline, hardwareBaseline := accountChecks, hardwareChecks
+	foreign := strings.Repeat("0", 64)
+	if foreign == token {
+		foreign = strings.Repeat("1", 64)
+	}
+	if _, err := r.Status(foreign); !errors.Is(err, ErrRecovery) {
+		t.Fatal(err)
+	}
+	if _, err := r.Finish(context.Background(), foreign, ""); !errors.Is(err, ErrRecovery) {
+		t.Fatal(err)
+	}
+	if _, ok := m.Lookup(foreign); ok {
+		t.Fatal("foreign session accepted")
+	}
+	if accountChecks != accountBaseline || hardwareChecks != hardwareBaseline {
+		t.Fatal("foreign request caused filesystem checks")
+	}
+	if _, err := r.Status(token); err != nil {
+		t.Fatal(err)
+	}
+	if hardwareChecks != hardwareBaseline+1 {
+		t.Fatal("owning request skipped hardware validation")
+	}
+}
+
+func TestRecoveryKeepsFullGrantForLatePressAndRateLimitsRestarts(t *testing.T) {
+	m, _ := New(&recoveryBackend{password: "personal-password"}, "", "box", nil)
+	defer m.Close()
+	r := NewRecovery(m, func() bool { return true })
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	token, status, err := r.Start("peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(RecoveryLifetime - 200*time.Millisecond)
+	r.Button("pressed", 0)
+	now = now.Add(100 * time.Millisecond)
+	r.Button("released", 0)
+	now = now.Add(RecoveryGrantLifetime - time.Second)
+	if _, err := r.Finish(context.Background(), token, status.CSRF); err != nil {
+		t.Fatal("late press lost its full grant", err)
+	}
+	for i := 0; i < 3; i++ {
+		token, status, err = r.Start("peer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Cancel(token, status.CSRF); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := r.Start("peer"); !errors.Is(err, ErrLimited) {
+		t.Fatal("recovery restart quota bypassed")
+	}
+	now = now.Add(time.Minute)
+	if _, _, err := r.Start("peer"); err != nil {
+		t.Fatal("expired quota was not cleared", err)
+	}
+}

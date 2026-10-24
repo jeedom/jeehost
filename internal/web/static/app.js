@@ -72,7 +72,10 @@ const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', 
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
-const date = value => new Date(value).toLocaleString('fr-FR');
+const dateFormatter = new Intl.DateTimeFormat('fr-FR', {year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});
+const logTimeFormatter = new Intl.DateTimeFormat('fr-FR', {hour:'numeric',minute:'numeric',second:'numeric'});
+const numberFormatters = [0,1,2].map(digits => new Intl.NumberFormat('fr-FR', {maximumFractionDigits:digits}));
+const date = value => { const time = new Date(value); return Number.isNaN(time.getTime()) ? 'Invalid Date' : dateFormatter.format(time); };
 function pill(id, text, level = '') { setText(el(id), text); el(id).className = 'pill ' + level; }
 async function request(path, options) {
   const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
@@ -157,7 +160,7 @@ function renderInstallation(s) {
   renderResources(i, ready);
 }
 
-const number = (value, digits = 1) => value.toLocaleString('fr-FR', {maximumFractionDigits:digits});
+const number = (value, digits = 1) => numberFormatters[digits].format(value);
 function memorySize(bytes) {
   return bytes >= 1024 ** 3 ? number(bytes / 1024 ** 3, 2) + ' Gio' : number(bytes / 1024 ** 2) + ' Mio';
 }
@@ -236,10 +239,11 @@ function renderTasks(tasks) {
   setChildren(container, rows);
 }
 async function refresh() {
-  if (refreshing || !window.JeegoAuth.authenticated) return;
+  if (refreshing || document.hidden || !window.JeegoAuth.authenticated) return;
   refreshing = true;
   try {
     const s = await request('/api/v1/status');
+    if (document.hidden || !window.JeegoAuth.authenticated) return;
     if (loadedVersion && loadedVersion !== s.version) { window.location.reload(); return; }
     loadedVersion = s.version;
     el('error').hidden = true;
@@ -527,7 +531,7 @@ async function refreshLogs() {
     logsLoaded = true;
     el('logs-truncated').hidden = !data.truncated;
     el('logs-error').hidden = true;
-    setText(el('logs-updated'), 'Dernière lecture : ' + new Date().toLocaleTimeString('fr-FR'));
+    setText(el('logs-updated'), 'Dernière lecture : ' + logTimeFormatter.format(new Date()));
   } catch (error) {
     if (generation !== logsGeneration) return;
     setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : error.message);
@@ -843,12 +847,23 @@ el('password-copy').addEventListener('click', async () => {
   } catch { setText(el('password-copy'), 'Sélectionné : copiez le texte'); }
 });
 selectTab(window.location.hash.slice(1));
+let statusTimer, viewTimer;
+function updatePolling() {
+  clearInterval(statusTimer); clearInterval(viewTimer);
+  if (document.hidden || !window.JeegoAuth.authenticated) return;
+  refresh();
+  statusTimer = setInterval(refresh, 2500);
+  viewTimer = setInterval(() => {
+    if (activeTab === 'hote') tickHostClock();
+    if (activeTab === 'reseau') renderNetworkPending();
+  }, 1000);
+}
+document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
- if (event.detail) { csrf=window.JeegoAuth.csrf;await refresh();logsTabChanged(); }
- else { csrf='';stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ if (event.detail) { csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged(); }
+ else { csrf='';updatePolling();stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
-window.JeegoAuth.ready.then(async authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;await refresh();logsTabChanged();} });
-setInterval(refresh, 2500);
+window.JeegoAuth.ready.then(authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged();} });
 
 function renderReset(s) {
   resetState = s.installation?.state || null;
@@ -1006,11 +1021,18 @@ el('wifi-form').addEventListener('submit', event => {
   el('wifi-password').value = '';
   networkPost('/api/v1/network/apply',body);
 });
-setInterval(renderNetworkPending,1000);
 
 function linkSpeed(value) {
   if (!Number.isFinite(value) || value <= 0) return '';
   return value >= 1000 ? number(value / 1000) + ' Gbit/s' : number(value) + ' Mbit/s';
+}
+function trafficRate(bytesPerSecond) {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) return 'Indisponible';
+  const bits = bytesPerSecond * 8;
+  if (bits >= 1e9) return number(bits / 1e9) + ' Gbit/s';
+  if (bits >= 1e6) return number(bits / 1e6) + ' Mbit/s';
+  if (bits >= 1e3) return number(bits / 1e3) + ' kbit/s';
+  return number(bits,0) + ' bit/s';
 }
 function networkSignal(i) {
   const values = [];
@@ -1035,7 +1057,7 @@ function renderConnections(report) {
     const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'Connecté'; head.append(icon,title,badge);
     const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
     const details = document.createElement('dl');
-    function row(label,value,css='') { const div=document.createElement('div'); const dt=document.createElement('dt'); dt.textContent=label; const dd=document.createElement('dd'); dd.textContent=value; dd.className=css; div.append(dt,dd); details.append(div); }
+    function row(label,value,css='',title='') { const div=document.createElement('div'); const dt=document.createElement('dt'); dt.textContent=label; const dd=document.createElement('dd'); dd.textContent=value; dd.className=css; if (title) dd.title=title; div.append(dt,dd); details.append(div); }
     const addresses = i.addresses || [];
     const ipv4 = addresses.filter(a => !a.includes(':')).map(a => a.split('/')[0]);
     const ipv6 = addresses.filter(a => a.includes(':')).map(a => a.split('/')[0]);
@@ -1043,10 +1065,13 @@ function renderConnections(report) {
     if (ipv6.length) row('IPv6',ipv6.join(' · '),'connection-address');
     if (!addresses.length) row('Adresse IP','En attente d’adresse');
     row('DNS actifs',i.dns?.length ? i.dns.join(' · ') : 'Indisponibles','connection-address');
+    const trafficTitle = i.traffic ? 'Moyenne sur ' + number(i.traffic.interval_seconds,0) + ' s · ' + date(i.traffic.sampled_at) : 'Disponible après deux relevés des compteurs réseau';
+    row('↓ Réception',trafficRate(i.traffic?.receive_bytes_per_second),'',trafficTitle);
+    row('↑ Envoi',trafficRate(i.traffic?.transmit_bytes_per_second),'',trafficTitle);
     if (i.wireless) row('Signal',networkSignal(i) || 'Indisponible');
     const speed = linkSpeed(i.speed_mbps); const rx = linkSpeed(i.rx_bitrate_mbps);
-    if (speed) row(i.wireless ? 'Émission' : 'Vitesse du lien',speed);
-    if (i.wireless && rx) row('Réception',rx);
+    if (speed) row(i.wireless ? 'Lien Wi-Fi ↑' : 'Vitesse du lien',speed);
+    if (i.wireless && rx) row('Lien Wi-Fi ↓',rx);
     card.append(head,name,details); cards.push(card);
   }
   setChildren(list, cards);
@@ -1200,10 +1225,17 @@ let hostTimeConfiguredTask = '';
 let hostStatus = null;
 let hostPowerPending = '';
 let hostPowerStarted = '';
+let hostClockZone, hostClockFormatter;
 function tickHostClock() {
-  if (!clockSample) return;
+  if (!clockSample || document.hidden || activeTab !== 'hote') return;
   const current = new Date(clockSample.time + performance.now() - clockSample.received);
-  try { setText(el('host-clock'), current.toLocaleString('fr-FR', {timeZone:clockSample.zone, day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})); }
+  try {
+    if (hostClockZone !== clockSample.zone) {
+      hostClockFormatter = new Intl.DateTimeFormat('fr-FR', {timeZone:clockSample.zone,day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      hostClockZone = clockSample.zone;
+    }
+    setText(el('host-clock'), hostClockFormatter.format(current));
+  }
   catch { setText(el('host-clock'), current.toISOString()); }
 }
 function renderHostControls(s) {
@@ -1282,7 +1314,6 @@ for (const action of ['reboot','poweroff']) el('host-'+action).addEventListener(
   if (!window.confirm(message)) return;
   await runAction('/api/v1/host/power', {action,confirm:true}, 'power-error');
 });
-setInterval(tickHostClock,1000);
 
 function renderStorage(s) {
   storageStatus = s;

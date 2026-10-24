@@ -33,6 +33,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
 | `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
 | `internal/app/services.go` | Conservation du dernier relevé des services pendant le verrou global ; les erreurs Docker réelles remplacent normalement le cache. |
+| `internal/app/observation.go` | Activité web partagée et cadence de collecte : cinq minutes au repos, cadence normale avec un navigateur ; supervision et retour réseau indépendants. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
 | `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
@@ -61,7 +62,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
-| `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute ; cache borné à deux minutes, labels de propriété et exclusion des images et configurations partagées. |
+| `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
 | `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
 | `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
@@ -80,7 +81,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
-| `internal/docker/stats_history.go` | Compteurs CPU partagés entre les clients éphémères du même moteur pour les lectures `one-shot` ; historique concurrent borné à 512 conteneurs, expiration après deux minutes. |
+| `internal/docker/stats_history.go` | Compteurs CPU partagés entre les clients éphémères du même moteur pour les lectures `one-shot` ; historique concurrent borné à 512 conteneurs, expiration après six minutes pour couvrir la collecte au repos. |
 | `internal/docker/logs.go` | Extraits Docker bornés en lignes, octets et durée ; décodage multiplexé et TTY. |
 | `internal/docker/exec.go` | Exécution à arguments séparés comme www-data ; sortie multiplexée bornée, contrôle stderr/code de sortie et erreurs sans contenu de commande. |
 | `internal/logs/logs.go` | Tampon de fin borné et format commun des extraits système/Docker : 300 lignes et 256 Kio. |
@@ -94,9 +95,14 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | Fichier | Rôle |
 | --- | --- |
 | `internal/auth/sessions.go`, `pam_linux.go` | Sessions privées persistées, expiration absolue 24 h, limitation des tentatives, changement de mot de passe et worker PAM natif isolé ; aucun mot de passe stocké. |
+| `internal/auth/recovery.go` | Demande de récupération éphémère liée au navigateur, appui physique bref et autorisation consommable une seule fois. |
+| `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification Luna par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
+| `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
+| `internal/web/recovery.go`, `sshkeys.go`, `static/access.js` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
 | `internal/console/console_linux.go` | PTY root et WebSocket authentifié, tickets à usage unique, contrôle de flux borné et fermeture avec la session. |
 | `internal/web/auth.go` | Connexion/déconnexion/PAM, cookie sécurisé, protection de toutes les routes privées et accès Unix root séparé. |
+| `internal/web/cookies.go` | Politique commune des cookies privés de session/récupération et rejet des cookies dupliqués. |
 | `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle et terminal xterm.js. |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
@@ -137,6 +143,21 @@ différées sont remplacées par la dernière valeur, puis appliquées à la
 désélection ; le polling et l’état des contrôles restent actifs.
 `setText` court-circuite aussi les contrôles de sélection pour un texte inchangé
 et annule alors une éventuelle ancienne valeur différée.
+Les minuteries de rafraîchissement s'arrêtent lorsque la page est masquée ou la
+session fermée, et un retour à la page déclenche un relevé immédiat. La supervision
+serveur reste indépendante. Les formateurs `Intl` sont réutilisés ; l'horloge et
+le décompte réseau ne sont actualisés chaque seconde que dans leur onglet actif.
+
+Seul un GET web authentifié de `/api/v1/status` renouvelle l'activité de collecte
+pendant trente secondes. Les sondes publiques, le socket root et l'API machine
+ne la renouvellent pas. Le retour d'un navigateur réveille les collecteurs sans
+multiplier les requêtes par onglet. Sans consultation, CPU/RAM, états Docker et
+réseau restent collectés toutes les cinq minutes, comme les volumes.
+La supervision Jeedom, le retour automatique réseau et le watchdog conservent
+leurs échéances indépendantes. Les horodatages réels et les compteurs CPU/RX/TX
+restent utilisables avec cette cadence ; aucun historique de métriques n'est
+encore persisté. Le cache disque expire après la cadence du relevé plus une minute
+et une erreur de collecte ne réutilise pas une ancienne taille.
 
 L’observation applicative appelle `ObserveServiceCatalog` pour partager un seul
 chargement entre catalogue et états des services. Ne pas mémoriser les descriptions
@@ -195,10 +216,11 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/host/time_linux.go` | Validation des noms/IP NTP et fuseaux, repli sur les fichiers système si timedatectl ne fournit pas le fuseau, détection timesyncd/chrony/ntpsec/ntp, configuration et confirmation d’une nouvelle synchronisation. |
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
-| `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; scan Wi-Fi et vérification de la cible. |
+| `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; lecture NM groupée état/profil/DNS/passerelle, scan Wi-Fi et vérification de la cible. |
 | `internal/network/adapters.go` | Application et restauration spécifiques à NetworkManager, systemd-networkd et ifupdown. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
-| `internal/network/link.go` | Connexions actives, informations de liaison, signal et débits Ethernet/Wi-Fi disponibles. |
+| `internal/network/link.go` | Connexions actives, informations de liaison, signal et vitesses de liaison Ethernet/Wi-Fi disponibles. |
+| `internal/network/traffic.go` | Débits réellement reçus/envoyés par interface, par différences des compteurs `/proc/net/dev` ; historique partagé, identité ifindex, échantillonnage léger à chaque observation hôte sans relancer les commandes réseau. |
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
 | `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
 | `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
@@ -208,6 +230,7 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | Fichier de code | Rôle |
 | --- | --- |
 | `internal/tasks/tasks.go` | Cycle de vie persistant des tâches, progression, historique, reprise des tâches interrompues et verrou commun des mutations. |
+| `internal/tasks/history_linux.go` | Cache de décodage de l'historique, borné à 500 entrées/10 Mio ; vérification inode/taille/mtime/ctime à chaque lecture, copies indépendantes des résultats, sans cache des erreurs. |
 | `internal/tasks/retention.go` | Purge des tâches terminées sous le verrou commun : 30 jours, 500 opérations et 10 Mio ; déclenchée au démarrage, après exécution et chaque heure par `internal/app`. |
 | `internal/tasks/power.go` | Demande d’arrêt/redémarrage et blocage temporaire des nouvelles opérations pendant son exécution programmée. |
 | `internal/lock/lock_linux.go` | Verrous `flock` partagés entre CLI, web et autres processus ; modes exclusif et lecture partagée. |
@@ -313,7 +336,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | Script | Couverture |
 | --- | --- |
 | `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
-| `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès et connexions actives. |
+| `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès, connexions actives et débits mesurés RX/TX (unités, trafic nul et mesures indisponibles). |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
@@ -321,7 +344,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
-| `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique et mobile. |
+| `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique, mobile, formateurs réutilisés et pause/reprise selon la visibilité. |
 
 Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.
 Ils nécessitent Node, Playwright et un navigateur Chromium ; fournir
@@ -430,12 +453,32 @@ en alerte rouge ni remplacer un service actif par un bouton Démarrer. Les vraie
 erreurs restent visibles. Le cache côté application conserve ce comportement
 après rechargement du navigateur.
 
-## Authentification et console — 0.16
+## Authentification et console — 0.16–0.17
 
 - Le web humain exige une session PAM root sur toutes les routes privées, y compris
   sauvegardes et montée WebSocket. Les fichiers de connexion, la santé sans détails
   et le certificat public restent accessibles. Ne jamais accepter la clé API
   machine comme session humaine ni exposer une commande shell dans cette API.
+- Une connexion au mot de passe usine ouvre seulement une session de changement
+  de mot de passe. La restriction est persistée et imposée dans le garde HTTP,
+  y compris pour les GET privés et WebSocket ; ne pas la limiter à l'interface.
+  Le schéma de sessions 2 invalide les anciennes sessions non qualifiées.
+- Les routes publiques de récupération physique utilisent leur propre cookie
+  Secure/HttpOnly et leur jeton CSRF. Ne jamais y accepter une session web ou une
+  clé machine comme preuve d'appui. La route bouton exige le socket Unix root,
+  même lorsqu'une session web valide est fournie. Les demandes ne sont pas persistées.
+- Sans bouton constructeur sûr/exécutable, aucune Luna n'est reconnue. La détection
+  automatique exige le modèle RK3328 EVB et les deux valeurs `compatible` relevées,
+  plus l'empreinte exacte du script constructeur Luna connu. Les propriétés Rockchip
+  sont génériques et ne suffisent jamais seules. Le profil root explicite reste
+  disponible ; un profil présent invalide/non sûr interdit le repli automatique.
+  Le script de référence dans `internal/luna/testdata` n'est jamais exécuté en test.
+  La qualification des événements et du parcours physique sur box reste à réaliser.
+- Les mutations des clés SSH exigent une réauthentification PAM et un verrou
+  dédié. Ne pas modifier la configuration sshd, enregistrer de clé privée,
+  importer d'options authorized_keys ou supprimer des clés gérées hors Jeego.
+  Le parcours `.github/tests/access-ui.mjs` complète `auth-ui.mjs` avec les cas
+  mot de passe usine, récupération et téléchargement/import/suppression de clés.
 - HTTP n’écoute sur aucun port : conserver le port web existant en passant à TLS.
   Les clients et tests systemd locaux utilisent le socket root, ou une vraie session
   HTTPS ; ne jamais ajouter de désactivation de l’authentification en production.

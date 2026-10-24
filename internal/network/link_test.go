@@ -18,7 +18,7 @@ func TestLinkSpeedAndConnectionState(t *testing.T) {
 	// Administrative UP or carrier alone must not override NM's disconnected state.
 	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		if strings.Contains(strings.Join(args, " "), "GENERAL.STATE") {
-			return "30 (disconnected)", nil
+			return "GENERAL.STATE:30 (disconnected)", nil
 		}
 		return f.run(ctx, name, args...)
 	}

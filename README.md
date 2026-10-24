@@ -26,7 +26,13 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.16.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.17.0`, publiée sur le canal stable après validation de la CI.**
+La 0.17 impose le remplacement du mot de passe usine et ajoute la gestion des
+clés SSH, la récupération physique sur Luna reconnue et les débits réseau RX/TX.
+Sans navigateur actif, les relevés CPU/RAM, Docker et réseau passent à cinq
+minutes ; la supervision Jeedom et le retour réseau restent actifs à leur cadence.
+Voir les [notes de version](docs/releases/v0.17.0.md), notamment la qualification
+encore nécessaire du parcours bouton sur une Luna réelle.
 L'installation Docker/Jeedom, la mise à jour du gestionnaire, la supervision et
 la maintenance de l'image et de l'hôte sont implémentées en CLI et dans le web.
 La 0.4 ajoute la comparaison des manifestes par plateforme, le remplacement
@@ -129,7 +135,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.16.0 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.17.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la

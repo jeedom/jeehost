@@ -24,24 +24,18 @@ func trustedLocal(r *http.Request) bool {
 	return ok && addr.Network() == "unix"
 }
 func (a *API) requestSession(r *http.Request) (auth.Session, bool) {
-	var token string
-	for _, cookie := range r.Cookies() {
-		if cookie.Name == sessionCookie {
-			if token != "" {
-				return auth.Session{}, false
-			}
-			token = cookie.Value
-		}
-	}
-	return a.options.Auth.Lookup(token)
+	return a.options.Auth.Lookup(cookieToken(r, sessionCookie))
 }
 func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	s := currentSession(r)
 	if s.ID == "" {
-		reply(w, 200, map[string]any{"authenticated": false})
+		reply(w, 200, map[string]any{"authenticated": false, "recovery_available": a.options.Recovery.Enabled()})
 		return
 	}
-	reply(w, 200, map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF})
+	reply(w, 200, a.sessionInfo(s))
+}
+func (a *API) sessionInfo(s auth.Session) map[string]any {
+	return map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF, "must_change_password": s.MustChangePassword, "ssh_keys_available": a.options.SSHKeys != nil, "recovery_available": a.options.Recovery.Enabled()}
 }
 func peer(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -49,14 +43,6 @@ func peer(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
-}
-func setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
-	age := int(time.Until(expires).Seconds())
-	if token == "" {
-		age = -1
-		expires = time.Unix(1, 0)
-	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age, Expires: expires})
 }
 func authFailure(w http.ResponseWriter, err error) {
 	switch {
@@ -97,8 +83,8 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	setSessionCookie(w, token, s.Expires)
-	reply(w, 200, map[string]any{"authenticated": true, "username": "root", "expires_at": s.Expires, "csrf_token": s.CSRF})
+	setPrivateCookie(w, sessionCookie, token, s.Expires)
+	reply(w, 200, a.sessionInfo(s))
 }
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 	var body struct{}
@@ -106,7 +92,7 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.options.Auth.Logout(currentSession(r).ID)
-	setSessionCookie(w, "", time.Time{})
+	setPrivateCookie(w, sessionCookie, "", time.Time{})
 	if err != nil {
 		fail(w, 500, "Impossible d’enregistrer la déconnexion")
 		return
@@ -134,7 +120,7 @@ func (a *API) changeRootPassword(w http.ResponseWriter, r *http.Request) {
 		authFailure(w, err)
 		return
 	}
-	setSessionCookie(w, "", time.Time{})
+	setPrivateCookie(w, sessionCookie, "", time.Time{})
 	reply(w, 200, map[string]bool{"authenticated": false})
 }
 func (a *API) consoleTicket(w http.ResponseWriter, r *http.Request) {
@@ -172,9 +158,23 @@ func (a *API) tlsCertificate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="Jeego-CA.crt"`)
 	_, _ = w.Write(a.options.TLS.Public())
 }
-func publicPath(path string) bool {
+
+// The embedded public assets have one allowlist for both the file server and
+// the authentication boundary. Adding a file must not accidentally expose APIs.
+func staticPath(path string) bool {
 	switch path {
-	case "/", "/app.js", "/style.css", "/auth.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
+	case "/", "/app.js", "/style.css", "/auth.js", "/access.js", "/console.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png":
+		return true
+	}
+	return false
+}
+
+func publicPath(path string) bool {
+	if staticPath(path) || recoveryPublicPath(path) {
+		return true
+	}
+	switch path {
+	case "/api/v1/session", "/api/v1/health", "/api/v1/auth/login", "/tls/ca.crt":
 		return true
 	}
 	return false
@@ -194,6 +194,10 @@ func (a *API) authenticateRequest(w http.ResponseWriter, r *http.Request) (*http
 	s, ok := a.requestSession(r)
 	if !ok && !publicPath(r.URL.Path) {
 		fail(w, 401, "Connectez-vous à Jeego")
+		return r, false
+	}
+	if ok && s.MustChangePassword && !publicPath(r.URL.Path) && r.URL.Path != "/api/v1/auth/password" && r.URL.Path != "/api/v1/auth/logout" {
+		reply(w, 403, map[string]any{"error": "Remplacez le mot de passe usine avant de continuer", "must_change_password": true})
 		return r, false
 	}
 	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true

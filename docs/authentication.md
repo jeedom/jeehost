@@ -1,4 +1,4 @@
-# Accès sécurisé à Jeego — 0.16
+# Accès sécurisé à Jeego — 0.17
 
 ## Première connexion et migration
 
@@ -40,6 +40,18 @@ ne donne pas accès à l’interface. Il faut alors corriger le compte depuis un
 accès système existant, par exemple `sudo passwd root` depuis un compte sudo.
 Jeego n’active jamais root et ne crée aucun mot de passe par défaut.
 
+Lorsqu’une connexion PAM utilise le mot de passe usine connu des images Jeedom,
+elle ouvre une **session limitée au changement de mot de passe**. La console,
+les téléchargements, l’état de la box et toutes les autres opérations privées
+sont bloqués côté serveur jusqu’au changement. Fermer le formulaire ne lève pas
+cette restriction. Un nouveau mot de passe ne peut pas être une valeur usine.
+La migration vers ce format de sessions invalide une fois les anciennes sessions
+Jeego, pour éviter qu’une session créée avant cette protection ne la contourne.
+
+Cette étape ne remplace pas la personnalisation en fabrication : tant que le
+propriétaire n’a pas changé son mot de passe, les autres accès système qui
+acceptent encore ce mot de passe usine restent concernés.
+
 Une session dure au maximum **24 heures depuis la connexion**, même si la page
 reste ouverte et se rafraîchit. La déconnexion la révoque immédiatement.
 Les sessions survivent à un redémarrage de Jeego dans leur durée restante.
@@ -52,6 +64,121 @@ puis règles PAM de Debian). Cela change également le mot de passe utilisé par
 les autres accès système. Après réussite, toutes les sessions Jeego et leurs
 consoles sont fermées. Une modification externe du fichier des comptes protégés
 invalide également les sessions lors du contrôle suivant.
+
+## Mot de passe oublié sur Luna — validation matérielle en attente
+
+L’identification automatique combine les relevés d’une Luna et son gestionnaire
+constructeur connu :
+
+- `model` : `Rockchip RK3328 EVB` ;
+- `compatible` : `rockchip,rk3328-evb`, puis `rockchip,rk3328` ;
+- `/etc/rc.button/battery_power_switch` régulier, sûr, exécutable, appartenant à
+  root, avec l’empreinte exacte du script constructeur Luna pris en charge.
+
+Les propriétés Device Tree sont lues sous `/sys/firmware/devicetree/base`, avec
+leurs séparateurs NUL. Ces valeurs Rockchip sont génériques : elles ne suffisent
+jamais sans le script constructeur reconnu. La seule présence du bouton, son
+nom, sa taille, le hostname ou l’installation du plugin ne suffisent pas non plus.
+Les fichiers modifiables par d’autres utilisateurs et les liens symboliques sont
+refusés. Les essais physiques du parcours sur une box réelle restent à réaliser.
+
+Le profil explicite `/etc/jeego/hardware` contenant exactement `luna`, propriétaire
+root et non modifiable par les autres utilisateurs, reste disponible pour les
+images personnalisées explicitement qualifiées. Il n’est jamais créé automatiquement.
+Un profil présent mais invalide ou non sûr interdit aussi la détection automatique.
+Même avec ce profil,
+l’absence de `/etc/rc.button/battery_power_switch` sûr et exécutable désactive
+le parcours. Aucun réglage public ou navigateur ne permet de déclarer une Luna.
+
+Sur une box reconnue et intégrée :
+
+1. « Mot de passe oublié » crée une demande de deux minutes, liée au navigateur
+   par un cookie HTTPS privé et un jeton de protection. Une seule demande peut
+   être active ; un autre navigateur ne peut ni la consulter ni la consommer.
+2. Le propriétaire appuie sur **Alimentation**, puis relâche en moins d’une
+   seconde. Ne pas utiliser Reset. Un appui commencé avant la demande, un
+   relâchement isolé et un appui long ne valident rien.
+3. Le script passe les événements à `jeego _luna-button` via le socket Unix root.
+   Cette route refuse les clients réseau, même authentifiés. Elle n’existe pas
+   dans l’API machine Jeedom.
+4. Après l’appui, le navigateur dispose de trente secondes pour consommer
+   l’autorisation. Jeego remplace le mot de passe root par un secret aléatoire
+   de 192 bits, révoque toutes les sessions web/consoles et renvoie ce secret
+   uniquement dans la réponse finale. Aucune connexion automatique n’est créée.
+5. L’utilisateur conserve le mot de passe affiché puis se reconnecte normalement.
+   Le fermer, recharger la page ou perdre la réponse exige une nouvelle récupération.
+
+Les demandes et autorisations sont uniquement en mémoire et disparaissent au
+redémarrage. Aucun nouveau mot de passe n’est écrit dans un journal, un fichier
+Jeego, une tâche, localStorage ou sessionStorage. Le compte root volontairement
+verrouillé, sans mot de passe ou expiré n’est pas activé par cette récupération.
+Une modification des comptes système pendant la demande invalide celle-ci.
+
+Le hook conserve le corps et les permissions du script constructeur. Hors demande,
+le comportement précédent reste exécuté. Pendant la demande, un appui capturé et
+son relâchement sont consommés, y compris après annulation ou expiration, pour
+ne pas déclencher batterie/reboot/arrêt/reset usine. Un appui long n’autorise
+jamais le changement de mot de passe. Jeego vérifie périodiquement le hook et
+le rétablit si une mise à jour du plugin recopie le script original ; tant que
+le hook manque, la récupération n’est pas proposée.
+
+Le script constructeur de 3 348 octets provient de
+[`jeedom/plugin-luna`, commit `b0271051fe866fbb72a77b012cf9342e56292310`](https://github.com/jeedom/plugin-luna/blob/b0271051fe866fbb72a77b012cf9342e56292310/data/patchs/root/etc/rc.button/battery_power_switch).
+Son empreinte SHA-256 avant insertion du hook Jeego est :
+
+```text
+3d61da75db5c68066bfef7e9f1f8b0a558b45f0245cd556a53041702bfc85eb3
+```
+
+Pour qualifier une autre image, relever les propriétés et vérifier le script
+constructeur **avant l’intégration** du hook :
+
+```bash
+tr '\000' '\n' < /sys/firmware/devicetree/base/model
+tr '\000' '\n' < /sys/firmware/devicetree/base/compatible
+ls -l /etc/rc.button/battery_power_switch
+sha256sum /etc/rc.button/battery_power_switch
+```
+
+La comparaison automatique retire uniquement le hook exact de Jeego avant le
+calcul d’empreinte. Un changement du script constructeur désactive la détection
+automatique tant que cette version n’a pas été qualifiée ; une copie de la version
+connue par le plugin est réintégrée normalement. Le script d’origine figure dans
+les fixtures de tests et n’est jamais exécuté par ces tests.
+
+Pour la qualification matérielle, vérifier les événements `ACTION`/`SEEN`, les appuis courts/longs, les
+annulations, les expirations et la coexistence avec le plugin. Aucun reset usine
+réel n’est nécessaire pour ces essais : les actions constructeur doivent être simulées.
+La génération automatique d’un mot de passe au premier démarrage reste hors périmètre.
+
+## Clés SSH
+
+« Clés SSH » permet, après connexion avec un mot de passe personnel, de :
+
+- ajouter une clé publique OpenSSH nommée ;
+- générer une paire Ed25519 et télécharger sa clé privée une seule fois,
+  avec une phrase secrète facultative d’au moins huit caractères ;
+- supprimer les clés ajoutées par Jeego.
+
+Chaque ajout, génération ou suppression exige une nouvelle vérification PAM du
+mot de passe root. La liste n’est lue qu’à l’ouverture de la fenêtre, pas au
+démarrage ni pendant le rafraîchissement général. Les clés préexistantes sont
+affichées et préservées ; leur suppression reste une opération système explicite.
+Les doublons et les options SSH dans une clé importée sont refusés. Les clés
+privées ne sont jamais acceptées dans le formulaire d’import.
+
+Seule la clé publique est conservée dans le `authorized_keys` de root. La clé
+privée générée n’est ni persistée ni écrite dans un fichier temporaire côté box.
+Conserver le téléchargement dans un emplacement privé ; sous Linux/macOS,
+appliquer `chmod 600 jeego-root-ed25519` avant son utilisation. En cas de perte
+du téléchargement, supprimer l’entrée puis générer une autre paire.
+
+Jeego ne démarre pas SSH et ne modifie pas sa politique d’accès. Le serveur doit
+autoriser l’authentification par clé pour root. Les sessions SSH et clés
+existantes ne sont pas révoquées par un changement de mot de passe root ; les
+clés doivent être retirées séparément et les sessions SSH fermées si nécessaire.
+Ces clés n’authentifient pas l’interface web, qui conserve PAM ; passkeys et
+authentification web par clé restent hors périmètre.
 
 ## Console
 

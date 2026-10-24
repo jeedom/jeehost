@@ -68,10 +68,8 @@ func TestDNSObservationSeparatesConfiguredAndActive(t *testing.T) {
 		switch {
 		case strings.Contains(s, "--get-values ipv4.dns "):
 			return "9.9.9.9, 1.1.1.1", nil
-		case strings.Contains(s, "--get-values IP4.DNS "):
-			return "192.168.1.1\n1.1.1.1\n", nil
-		case strings.Contains(s, "--get-values IP6.DNS "):
-			return "2001:4860:4860::8888\n--", nil
+		case strings.Contains(s, "--mode multiline --fields GENERAL.STATE,"):
+			return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:" + oldUUID + "\nIP4.DNS[1]:192.168.1.1\nIP4.DNS[2]:1.1.1.1\nIP6.DNS[1]:2001:4860:4860::8888\nIP6.DNS[2]:--", nil
 		}
 		return f.run(ctx, name, args...)
 	}
@@ -102,6 +100,34 @@ func TestDNSObservationSeparatesConfiguredAndActive(t *testing.T) {
 				t.Fatal(i)
 			}
 		})
+	}
+}
+
+func TestNetworkManagerObservationBatchesDeviceReads(t *testing.T) {
+	m, f := fixture(t)
+	i := m.managed(context.Background(), "eth0")
+	if i.Manager != "NetworkManager" || i.Profile != oldUUID || i.Mode != "dhcp" || i.Gateway != "192.168.1.1" {
+		t.Fatal(i)
+	}
+	deviceReads, nmCalls := 0, 0
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, "nmcli ") {
+			nmCalls++
+		}
+		if strings.Contains(call, "device show eth0") {
+			deviceReads++
+		}
+	}
+	if deviceReads != 1 || nmCalls != 3 {
+		t.Fatal("repeated NM device queries", f.calls)
+	}
+	// Empty values, multiple indexed DNS entries and IPv6 colons survive parsing.
+	m.Run = func(context.Context, string, ...string) (string, error) {
+		return "GENERAL.STATE:30 (disconnected)\nGENERAL.CON-UUID:--\nIP4.GATEWAY:\nIP4.DNS[1]:1.1.1.1\nIP6.DNS[1]:2001:db8::53\nIP6.DNS[2]:fe80::1\nignored line", nil
+	}
+	v, err := m.nmDevice(context.Background(), "eth0")
+	if err != nil || v["GENERAL.CON-UUID"] != "--" || v["IP4.GATEWAY"] != "" || v["IP6.DNS"] != "2001:db8::53\nfe80::1\n" {
+		t.Fatal(v, err)
 	}
 }
 
