@@ -52,6 +52,8 @@ let logsGeneration = 0;
 let logsFollow = true;
 let logsLoaded = false;
 let historyBusy = false;
+let metricData = null, metricRequest = null, metricCheckedAt = 0;
+let metricIndex = -1;
 let resetState = null;
 let passwordAccounts = null;
 let passwordLoading = false;
@@ -277,6 +279,7 @@ async function refresh() {
     renderServices(s);
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
+    if (activeTab === 'historique') refreshMetrics();
     el('diagnostic').disabled = !csrf || s.observation || operationBusy(s);
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
@@ -617,7 +620,7 @@ el('logs-output').addEventListener('scroll', () => {
 });
 document.addEventListener('visibilitychange', logsTabChanged);
 renderLogsMode();
-const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',console:'Console',evenements:'Événements'};
+const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',console:'Console',historique:'Historique',evenements:'Événements'};
 function revealActiveTab() {
   const tab = el('tab-' + activeTab);
   const nav = tab.parentElement;
@@ -627,7 +630,6 @@ function revealActiveTab() {
 }
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
-  if (name === 'historique') name = 'evenements';
   const previousTab=activeTab;
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
@@ -643,6 +645,7 @@ function selectTab(name, focus = false) {
   revealActiveTab();
   if (activeTab === 'evenements') refreshHistory();
   logsTabChanged();
+  metricsTabChanged();
   window.JeegoConsole?.activate(activeTab,!focus && previousTab !== activeTab);
 }
 for (const tab of document.querySelectorAll('[role="tab"]')) {
@@ -845,6 +848,7 @@ selectTab(window.location.hash.slice(1));
 let statusTimer, viewTimer;
 function updatePolling() {
   clearInterval(statusTimer); clearInterval(viewTimer);
+  metricsTabChanged();
   if (document.hidden || !window.JeegoAuth.authenticated) return;
   refresh();
   statusTimer = setInterval(refresh, 2500);
@@ -856,7 +860,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged(); }
- else { csrf='';updatePolling();stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ else { csrf='';clearMetrics();updatePolling();stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
 window.JeegoAuth.ready.then(authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged();} });
 
@@ -1736,3 +1740,126 @@ el('hardware-open').addEventListener('click',() => { if (!window.JeegoAuth.authe
 el('hardware-refresh').addEventListener('click',refreshHardware);
 el('hardware-close').addEventListener('click',() => hardwareDialog.close());
 hardwareDialog.addEventListener('close',() => { hardwareRequest?.abort(); hardwareRequest = null; el('hardware-content').replaceChildren(); });
+
+
+// History is fetched only in its visible tab, at most once a minute. Charts use
+// native canvas: no CDN, chart dependency, streaming endpoint or browser archive.
+const metricTimeFormat = new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
+const metricSpecs = [
+  {key:'cpu_percent',id:'cpu',color:'#3979ae',format:v => numberFormatters[1].format(v)+' %'},
+  {key:'memory_bytes',id:'memory',color:'#8861ae',format:memorySize},
+  {key:'disk_bytes',id:'disk',color:'#65892b',format:memorySize}
+];
+function cancelMetrics() {
+  metricRequest?.abort(); metricRequest=null;
+  el('metrics-refresh').disabled=false;
+}
+function clearMetrics() {
+  cancelMetrics();metricData=null;metricCheckedAt=0;metricIndex=-1;
+  for (const spec of metricSpecs) {
+    const canvas=el('metrics-'+spec.id);canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+    setText(el('metrics-'+spec.id+'-value'),'—');
+  }
+  setText(el('metrics-time'),'—');setText(el('metrics-detail'),'');
+  el('metrics-position').disabled=true;el('metrics-empty').hidden=true;el('metrics-error').hidden=true;
+  el('metrics-target').replaceChildren(new Option('Hôte','host'));
+}
+function metricsTabChanged() {
+  if (activeTab!=='historique' || document.hidden || !window.JeegoAuth.authenticated) {cancelMetrics();return;}
+  refreshMetrics();
+}
+async function refreshMetrics(force=false) {
+  if (activeTab!=='historique' || document.hidden || !window.JeegoAuth.authenticated || metricRequest) return;
+  if (!force && Date.now()-metricCheckedAt<60000) return;
+  const controller=new AbortController();metricRequest=controller;
+  el('metrics-refresh').disabled=true;
+  const target=el('metrics-target').value;
+  try {
+    const data=await request('/api/v1/metrics?target='+encodeURIComponent(target),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+    if (metricRequest!==controller || controller.signal.aborted || activeTab!=='historique' || document.hidden || !window.JeegoAuth.authenticated) return;
+    metricData=data;metricCheckedAt=Date.now();metricIndex=data.points.length-1;
+    setChildren(el('metrics-target'),data.entities.map(e=>new Option(e.name,e.id)));
+    if (data.entities.some(e=>e.id===target)) el('metrics-target').value=target;
+    else {el('metrics-target').value='host';metricCheckedAt=0;metricData=null;queueMicrotask(()=>refreshMetrics(true));return;}
+    el('metrics-error').hidden=true;
+    el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>Number.isFinite(p[spec.key])));
+    const slider=el('metrics-position');slider.max=String(Math.max(0,metricIndex));slider.value=String(Math.max(0,metricIndex));slider.disabled=metricIndex<0;
+    setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
+    renderMetricCharts();
+  } catch(error) {
+    if (metricRequest===controller && !controller.signal.aborted) {
+      clearMetrics();el('metrics-target').value='host';
+      setText(el('metrics-error'),error.message);el('metrics-error').hidden=false;
+      metricCheckedAt=Date.now()-45000;
+    }
+  } finally {
+    if (metricRequest===controller) {metricRequest=null;el('metrics-refresh').disabled=false;}
+  }
+}
+function selectMetricPoint(index) {
+  if (!metricData?.points.length) return;
+  metricIndex=Math.max(0,Math.min(metricData.points.length-1,index));
+  el('metrics-position').value=String(metricIndex);renderMetricCharts();
+}
+function renderMetricCharts() {
+  if (!metricData || activeTab!=='historique' || document.hidden) return;
+  const points=metricData.points,selected=points[metricIndex];
+  setText(el('metrics-time'),selected?date(selected.at):'—');
+  for (const spec of metricSpecs) {
+    const current=selected?.[spec.key];
+    setText(el('metrics-'+spec.id+'-value'),Number.isFinite(current)?spec.format(current):'—');
+    const canvas=el('metrics-'+spec.id),width=canvas.clientWidth,height=220,dpr=window.devicePixelRatio||1;
+    if (!width) continue;
+    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+    const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.font='11px system-ui';
+    const from=Date.parse(metricData.from),to=Date.parse(metricData.to);
+    const values=points.map(p=>p[spec.key]).filter(Number.isFinite);
+    const max=spec.id==='cpu'?100:Math.max(1,...values)*1.15;
+    const axisFormat=spec.id==='cpu'?spec.format:(value=>numberFormatters[1].format(value/(max>=1024**3?1024**3:1024**2))+(max>=1024**3?' Gio':' Mio'));
+    const ticks=Array.from({length:5},(_,n)=>axisFormat(max*(1-n/4)));
+    const left=Math.ceil(Math.max(44,...ticks.map(text=>ctx.measureText(text).width+10))),right=12,top=16,bottom=32,w=width-left-right,h=height-top-bottom;
+    canvas.dataset.plotLeft=String(left);
+    const x=at=>left+(Date.parse(at)-from)/(to-from)*w;
+    const y=value=>top+h-Math.min(max,Math.max(0,value))/max*h;
+    ctx.lineWidth=1;
+    for (let n=0;n<=4;n++) {
+      const yy=top+h*n/4;ctx.strokeStyle='#e1e7d9';ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(width-right,yy);ctx.stroke();
+      ctx.fillStyle='#697267';ctx.textAlign='right';ctx.fillText(ticks[n],left-6,yy+4);
+    }
+    const timeTicks=w<230?2:4;
+    for (let n=0;n<=timeTicks;n++) {
+      const xx=left+w*n/timeTicks;ctx.textAlign=n===0?'left':n===timeTicks?'right':'center';
+      ctx.fillText(metricTimeFormat.format(new Date(from+(to-from)*n/timeTicks)),xx,height-8);
+    }
+    ctx.strokeStyle=spec.color;ctx.lineWidth=2;ctx.beginPath();let previous=null;
+    for (const point of points) {
+      const v=point[spec.key],at=Date.parse(point.at);
+      if (!Number.isFinite(v) || at<from || at>to) {previous=null;continue;}
+      if (!previous || at-previous>metricData.interval_seconds*1800) ctx.moveTo(x(point.at),y(v));
+      else ctx.lineTo(x(point.at),y(v));
+      previous=at;
+    }
+    ctx.stroke();
+    // Small dots also show isolated samples and explicitly measured zeroes.
+    ctx.fillStyle=spec.color;
+    for (const p of points) if (Number.isFinite(p[spec.key])) {ctx.beginPath();ctx.arc(x(p.at),y(p[spec.key]),1.6,0,2*Math.PI);ctx.fill();}
+    if (!values.length) {ctx.fillStyle='#697267';ctx.textAlign='center';ctx.fillText('Aucune mesure disponible',left+w/2,top+h/2);}
+    if (selected) {
+      const xx=x(selected.at);ctx.strokeStyle='#a0a79b';ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,top+h);ctx.stroke();ctx.setLineDash([]);
+      if (Number.isFinite(current)) {ctx.fillStyle=spec.color;ctx.beginPath();ctx.arc(xx,y(current),4,0,2*Math.PI);ctx.fill();}
+    }
+  }
+}
+el('metrics-refresh').addEventListener('click',()=>refreshMetrics(true));
+el('metrics-target').addEventListener('change',()=>{cancelMetrics();metricCheckedAt=0;refreshMetrics(true);});
+el('metrics-position').addEventListener('input',event=>selectMetricPoint(Number(event.target.value)));
+for (const spec of metricSpecs) el('metrics-'+spec.id).addEventListener('pointermove',event=>{
+  if (!metricData?.points.length) return;
+  const canvas=event.currentTarget,rect=canvas.getBoundingClientRect();
+  const left=Number(canvas.dataset.plotLeft)||54;
+  const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left-left)/(rect.width-left-12)));
+  const at=Date.parse(metricData.from)+(Date.parse(metricData.to)-Date.parse(metricData.from))*ratio;
+  const index=metricData.points.reduce((best,p,i)=>Math.abs(Date.parse(p.at)-at)<Math.abs(Date.parse(metricData.points[best].at)-at)?i:best,0);
+  selectMetricPoint(index);
+});
+new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));

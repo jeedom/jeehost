@@ -47,6 +47,7 @@
       <button id="tab-reseau" role="tab" aria-selected="false" aria-controls="panel-reseau" data-tab="reseau" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><path d="M10 7v5M3 12h14M4 12v5m12-5v5"/></svg>Réseau</button>
       <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Journaux</button>
       <button id="tab-console" role="tab" aria-selected="false" aria-controls="panel-console" data-tab="console" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="m5 7 3 3-3 3m5 0h5"/></svg>Console</button>
+      <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3v14h14M5 13l4-5 4 3 4-6"/></svg>Historique</button>
       <button id="tab-evenements" role="tab" aria-selected="false" aria-controls="panel-evenements" data-tab="evenements" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Événements</button>
     </nav>
     <section class="intro"><div><h1 id="view-title">Vue d’ensemble</h1></div><div class="intro-actions"><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" class="button-link secondary" type="button" hidden disabled>Ajouter un service</button></div></section>
@@ -242,10 +243,25 @@
         <pre id="logs-output" class="logs-output" tabindex="0" aria-label="Contenu des journaux">Sélectionnez une source pour consulter ses journaux.</pre>
       </section>
     </div>
+    <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
+      <section class="activity metrics-panel" aria-labelledby="metrics-title">
+        <div class="section-head"><h2 id="metrics-title">Dernières 24 heures</h2><button id="metrics-refresh" class="secondary" type="button">Actualiser</button></div>
+        <div class="metrics-toolbar"><div><label for="metrics-target">Machine ou service</label><select id="metrics-target"><option value="host">Hôte</option></select></div><p class="muted">Un relevé toutes les 5 min · conservation 24 h</p></div>
+        <p id="metrics-error" class="notice error" role="alert" hidden></p>
+        <p id="metrics-empty" class="notice" role="status" hidden>L’historique se remplit au fil des relevés.</p>
+        <div class="metrics-charts">
+          <article class="metric-chart"><h3>CPU</h3><p id="metrics-cpu-value" class="big">—</p><canvas id="metrics-cpu" role="img" aria-label="Utilisation CPU sur 24 heures">Graphique CPU</canvas></article>
+          <article class="metric-chart"><h3>RAM</h3><p id="metrics-memory-value" class="big">—</p><canvas id="metrics-memory" role="img" aria-label="Mémoire utilisée sur 24 heures">Graphique RAM</canvas></article>
+          <article class="metric-chart"><h3>Disque</h3><p id="metrics-disk-value" class="big">—</p><canvas id="metrics-disk" role="img" aria-label="Espace disque utilisé sur 24 heures">Graphique disque</canvas></article>
+        </div>
+        <div class="metrics-inspect"><label for="metrics-position">Relevé <output id="metrics-time" for="metrics-position">—</output></label><input id="metrics-position" type="range" min="0" max="0" value="0" disabled></div>
+        <p id="metrics-detail" class="muted"></p>
+      </section>
+    </div>
     <div id="panel-evenements" role="tabpanel" aria-labelledby="tab-evenements" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement des événements…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.18.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.19.0</span><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
   <dialog id="hardware-dialog" aria-labelledby="hardware-title">

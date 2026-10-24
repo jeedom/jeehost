@@ -74,6 +74,7 @@ jobs:
         run: |
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           export CHROME_PATH="$(command -v google-chrome)"
+          node .github/tests/metrics-ui.mjs
           node .github/tests/host-ui.mjs
           node .github/tests/ui.mjs
           node .github/tests/images-ui.mjs

@@ -22,6 +22,7 @@ import (
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/sshkeys"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -56,6 +57,7 @@ type Status struct {
 }
 
 type Options struct {
+	Metrics      *metrics.Store
 	Recovery     *auth.Recovery
 	SSHKeys      *sshkeys.Manager
 	Auth         *auth.Manager
@@ -122,6 +124,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/tls", a.tlsInfo)
 	mux.HandleFunc("GET /tls/ca.crt", a.tlsCertificate)
 	mux.HandleFunc("GET /api/v1/status", a.status)
+	mux.HandleFunc("GET /api/v1/metrics", a.metricsHistory)
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)
 	mux.HandleFunc("GET /api/v1/jeedom/accounts", a.accounts)

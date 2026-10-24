@@ -69,12 +69,12 @@ try{
  hardwareError=true;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-error:visible');
  assert.equal(await page.locator('#hardware-content .hardware-section').count(),0,'old hardware does not hide an inventory failure');
  hardwareError=false;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-content .hardware-section');
- await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.getElementById('hardware-dialog').open);
+ await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.getElementById('hardware-dialog').open && document.getElementById('hardware-content').textContent==='');
  assert.equal(await page.textContent('#hardware-content'),'','closing clears the inventory');
  await page.setViewportSize({width:1280,height:1100});
- await page.goto('http://127.0.0.1:'+server.address().port+'/#historique');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
  await page.waitForSelector('#panel-evenements:visible');
- assert.equal(await page.textContent('#view-title'),'Événements','old bookmarks still resolve');
+ assert.equal(await page.textContent('#view-title'),'Événements','operations have their own page');
  await page.click('#tab-hote');
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  assert.match(await page.textContent('#host-clock'),/14:30:/,'host timezone, independent from browser');

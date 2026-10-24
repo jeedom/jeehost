@@ -23,6 +23,7 @@ import (
 	"github.com/jeedom/jeego/internal/integration"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/sshkeys"
@@ -166,7 +167,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			keys = &sshkeys.Manager{Home: root.HomeDir, LockPath: filepath.Join(paths.RuntimeDir, "ssh-keys.lock")}
 		}
 	}
-	handler, err := web.New(web.Options{Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
+	metricStore := metrics.New(paths.StateDir)
+	if err := metricStore.Prune(); err != nil {
+		logger.Warn("Purge des métriques impossible", "error", err)
+	}
+	handler, err := web.New(web.Options{Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}
@@ -274,6 +279,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	var networkReport network.Report
 	observe := func(ctx context.Context, safetyCycle bool) error {
 		plan := schedule.next(time.Now(), viewers.active(), safetyCycle)
+		if err := metricStore.Prune(); err != nil {
+			logger.Warn("Purge des métriques impossible", "error", err)
+		}
 		if time.Since(lastHistoryCleanup) >= time.Hour {
 			if err := m.Prune(); !errors.Is(err, lock.ErrBusy) {
 				lastHistoryCleanup = time.Now()
@@ -306,6 +314,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		deployment := installation.Observe(ctx)
 		catalog, services := installation.ObserveServiceCatalog(ctx)
 		external := installation.ObserveExternal(ctx)
+		if err := metricStore.Append(metricFrame(time.Now(), h, deployment, services, external)); err != nil {
+			logger.Warn("Enregistrement des métriques impossible", "error", err)
+		}
 		mu.Lock()
 		status.Installation = deployment
 		status.Services = retainServiceObservations(status.Services, services)

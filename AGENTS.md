@@ -118,7 +118,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
 | `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
-| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Journaux, Console et Événements ; formulaires et dialogues. |
+| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Journaux, Console, Historique et Événements ; formulaires et dialogues. |
 | `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
 | `internal/web/static/style.css` | Apparence commune, composants et adaptation mobile. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
@@ -156,8 +156,9 @@ multiplier les requêtes par onglet. Sans consultation, CPU/RAM, états Docker e
 réseau restent collectés toutes les cinq minutes, comme les volumes.
 La supervision Jeedom, le retour automatique réseau et le watchdog conservent
 leurs échéances indépendantes. Les horodatages réels et les compteurs CPU/RX/TX
-restent utilisables avec cette cadence ; aucun historique de métriques n'est
-encore persisté. Le cache disque expire après la cadence du relevé plus une minute
+restent utilisables avec cette cadence ; l’historique des métriques persiste un
+relevé toutes les cinq minutes sur 24 h. Le cache disque expire après la cadence
+du relevé plus une minute
 et une erreur de collecte ne réutilise pas une ancienne taille.
 
 L’observation applicative appelle `ObserveServiceCatalog` pour partager un seul
@@ -464,7 +465,8 @@ après rechargement du navigateur.
 
 - Accueil contient Jeedom, ses images et données ; Services contient Docker et
   son stockage ; Hôte contient le système, ses réglages et les mises à jour de
-  Jeego. Le hash `#historique` est un alias de `#evenements`.
+  Jeego. `#historique` affiche les métriques depuis 0.19 ; `#evenements` garde
+  les opérations.
 - `GET /api/v1/host/hardware` est une lecture privée à la demande, autorisée en
   observation seule. Aucun inventaire USB ou disque physique dans le polling.
   Les valeurs absentes restent indisponibles ; les ports USB sont ceux de sysfs.
@@ -525,3 +527,25 @@ après rechargement du navigateur.
   fixture PAM factice distincte du binaire distribué. Ce parcours ordinateur/mobile
   est automatique ; les autres parcours navigateur restent dans la validation complète.
   `docs/authentication.md` décrit la migration, les empreintes et les certificats.
+
+## Historique des métriques — 0.19
+
+- `internal/metrics/store.go` persiste les relevés dans `/var/lib/jeego/metrics/`,
+  toutes les cinq minutes, au plus 288 fichiers privés de 256 000 octets chacun.
+  La borne inclut un temporaire atomique : moins de 74 Mo, donc moins de 100 Mo.
+  Aucun WAL ni historique secondaire. Un relevé trop grand est refusé avant écriture.
+- `internal/app/metrics.go` réutilise les observations brutes : hôte, Jeedom,
+  services du catalogue et projets Compose regroupés. Ne pas historiser le cache
+  UI conservé pendant un verrou. Un membre manquant invalide le total concerné ;
+  seul un conteneur observé arrêté vaut zéro. Les volumes sont déjà dédupliqués.
+- La purge tourne au démarrage et aux échéances via la boucle existante, même
+  sans navigateur ou pendant un défaut Docker. Chaque lecture/écriture purge
+  aussi les relevés expirés et ceux devenus futurs après un recul d’horloge.
+- `internal/web/metrics.go` expose `GET /api/v1/metrics?target=…` sur le web privé,
+  sans renouveler l’activité de collecte, sans extension de l’API machine.
+- `app.js` dessine trois canvas, un sélecteur de cible et un curseur de relevé.
+  Requête au plus par minute uniquement dans l’onglet visible ; annulation à la
+  sortie, au masquage et à la déconnexion. Aucune archive dans le navigateur.
+- `.github/tests/metrics-ui.mjs` valide graphiques, trous, regroupement, inspection
+  clavier, erreurs/reprise et mobile ; il fait partie de la CI standard.
+- `docs/history.md` décrit les unités, la conservation et les limites du disque.

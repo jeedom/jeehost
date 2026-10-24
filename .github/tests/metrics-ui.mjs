@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,mkdir} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const errors=[],calls=[];
+let failed=false,empty=false,delayed=false;
+const server=createServer(async(req,res)=>{
+ const json=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+ if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
+ if(req.url==='/api/v1/status'){json({version:'0.19.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:'Luna',docker:{state:'available'},resources:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/tasks'){json([]);return;}
+ if(req.url==='/api/v1/backups'){json({backups:[]});return;}
+ if(req.url.startsWith('/api/v1/metrics?')){
+  const target=new URL(req.url,'http://localhost').searchParams.get('target');calls.push(target);
+  if(delayed)await new Promise(r=>setTimeout(r,600));
+  if(failed){json({error:'Historique indisponible'},503);return;}
+  const to=Date.now(),from=to-86400000;
+  const points=empty?[]:Array.from({length:288},(_,i)=>({at:new Date(from+(i+1)*300000).toISOString(),cpu_percent:i===100?null:target==='service:lns'?30:10+Math.sin(i/10)*6,memory_bytes:i===100?null:1024**3+i*100000,disk_bytes:target==='compose:cloud'?null:12*1024**3+i*200000}));
+  json({target,from:new Date(from).toISOString(),to:new Date(to).toISOString(),interval_seconds:300,entities:[{id:'host',name:'Hôte',kind:'host'},{id:'jeedom',name:'Jeedom',kind:'jeedom'},{id:'service:lns',name:'LNS <script>alert(1)</script>',kind:'service'},{id:'compose:cloud',name:'Cloud',kind:'service'}],points});return;
+ }
+ const filename=req.url==='/'?'index.html':req.url.slice(1);
+ try {const data=await readFile('internal/web/static/'+filename);res.writeHead(200,{'Content-Type':filename.endsWith('.js')?'text/javascript':filename.endsWith('.css')?'text/css':filename.endsWith('.png')?'image/png':'text/html'});res.end(data);}catch{res.writeHead(404);res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
+ await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
+ await page.click('#tab-historique');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
+ assert.equal(await page.locator('#panel-historique canvas').count(),3);
+ assert.match(await page.textContent('#metrics-memory-value'),/Gio/);assert.equal(calls.length,1);
+ await new Promise(r=>setTimeout(r,3000));assert.equal(calls.length,1,'status polling does not refetch a whole history');
+ await page.selectOption('#metrics-target','service:lns');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent==='30 %');
+ assert.deepEqual(calls,['host','service:lns']);assert.equal(await page.locator('#metrics-target script').count(),0);
+ await page.locator('#metrics-position').evaluate(input=>{input.value='100';input.dispatchEvent(new Event('input',{bubbles:true}));});
+ assert.equal(await page.textContent('#metrics-cpu-value'),'—','missing sample is not zero');
+ await page.focus('#metrics-position');await page.keyboard.press('ArrowRight');
+ assert.equal(await page.textContent('#metrics-cpu-value'),'30 %','keyboard inspection');
+ await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/history-desktop.png'});
+ for(const width of [375,320]){
+  await page.setViewportSize({width,height:900});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow at '+width);
+  const charts=await page.locator('#panel-historique canvas').evaluateAll(nodes=>nodes.map(n=>({width:n.clientWidth,height:n.clientHeight})));
+  assert(charts.every(c=>c.width>150&&c.height===220));
+ }
+ await page.screenshot({path:'/tmp/jeego-ui/history-mobile.png',fullPage:true});
+ await page.selectOption('#metrics-target','compose:cloud');await page.waitForFunction(()=>document.getElementById('metrics-detail').textContent.includes('externes'));
+ assert.equal(await page.textContent('#metrics-disk-value'),'—');
+ empty=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-empty:visible');
+ assert.equal(await page.locator('#metrics-position').isDisabled(),true);
+ empty=false;failed=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-error:visible');
+ assert.equal(await page.textContent('#metrics-cpu-value'),'—','failure clears obsolete charts');
+ failed=false;await page.click('#metrics-refresh');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
+ assert.equal(await page.locator('#metrics-error').isVisible(),false);
+ delayed=true;await page.click('#metrics-refresh');await page.click('#tab-evenements');
+ await page.waitForTimeout(800);assert.equal(await page.locator('#panel-evenements').isVisible(),true);
+ const count=calls.length;await page.waitForTimeout(2800);assert.equal(calls.length,count,'leaving history stops fetching');
+ assert.deepEqual(errors,[]);
+ console.log('Metrics history: grouping, gaps, bounded polling, inspection, error/retry and desktop/mobile passed');
+}finally{await browser.close();server.close();}
