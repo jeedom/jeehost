@@ -128,7 +128,7 @@ func TestAuthenticationProtectsEveryPrivateRoute(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	for _, path := range []string{"/api/v1/status", "/api/v1/tasks", "/api/v1/backups", "/api/v1/backups/file.tar.gz", "/api/v1/jeedom/accounts", "/api/v1/logs", "/api/v1/network/status", "/api/v1/console/ws", "/api/v1/tls", "/api/v1/services/catalog"} {
+	for _, path := range []string{"/api/v1/status", "/api/v1/tasks", "/api/v1/backups", "/api/v1/backups/file.tar.gz", "/api/v1/host/hardware", "/api/v1/jeedom/accounts", "/api/v1/logs", "/api/v1/network/status", "/api/v1/console/ws", "/api/v1/tls", "/api/v1/services/catalog"} {
 		if w := call("GET", path, "", "", nil, true); w.Code != 401 {
 			t.Fatal("anonymous route", path, w.Code)
 		}

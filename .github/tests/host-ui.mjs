@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
+let hardwareReads=0,hardwareError=false,usbConnected=true;
 let timeEnabled=true,timeSynchronized=true;
 let now=Date.parse('2026-10-22T12:30:00Z');
 const server=createServer(async(req,res)=>{
@@ -13,7 +14,12 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/tasks'){json(tasks);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
+  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
+ }
+ if(req.url==='/api/v1/host/hardware'){
+  hardwareReads++;
+  if(hardwareError){json({error:'Inventaire temporairement indisponible'},503);return;}
+  json({machine_type:'Luna',model:'Rockchip RK3328 EVB',cpu:'Rockchip RK3328',cpu_count:4,frequency_mhz:1200,min_frequency_mhz:408,max_frequency_mhz:1512,memory_bytes:2*1024**3,swap_bytes:0,kernel:'6.12-fixture',architecture:'arm64',uptime_seconds:90061,checked_at:new Date().toISOString(),disks:[{name:'/dev/mmcblk0',bytes:32*1024**3}],usb:usbConnected?[{name:'Radio <script>unsafe</script>',port:'1-2.3',bus:'1',address:'4',vendor_id:'10c4',product_id:'ea60',speed_mbps:'12',devices:['/dev/ttyUSB0']}]:[]});return;
  }
  if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){
   json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:'systemd-timesyncd.service',servers,enabled:timeEnabled,synchronized:timeSynchronized,server:servers[0],error:timeError});return;
@@ -40,6 +46,36 @@ try{
  const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
+ await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
+ assert.equal(hardwareReads,0,'inventory is not part of background polling');
+ assert.equal(await page.textContent('#machine-type'),'Luna');
+ assert.equal(await page.locator('#update-check').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-hote');
+ assert.equal(await page.locator('#storage-clean').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-services');
+ assert.equal(await page.locator('#image-check').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-accueil');
+ await page.click('#hardware-open');await page.waitForSelector('#hardware-content .hardware-section');
+ assert.match(await page.textContent('#hardware-content'),/Rockchip RK3328/);
+ assert.match(await page.textContent('#hardware-content'),/1[\s\u202f]?512 MHz/);
+ assert.match(await page.textContent('#hardware-content'),/32 Gio/);
+ assert.match(await page.textContent('#hardware-content'),/Port 1-2.3 · bus 1 · adresse 4 · 12 Mbit/);
+ assert.match(await page.textContent('#hardware-content'),/ttyUSB0/);
+ assert.equal(await page.locator('#hardware-content script').count(),0,'USB strings cannot inject HTML');
+ await page.screenshot({path:'/tmp/jeego-ui/hardware-desktop.png'});
+ await page.setViewportSize({width:375,height:900});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'inventory fits mobile');
+ await page.screenshot({path:'/tmp/jeego-ui/hardware-mobile.png'});
+ usbConnected=false;await page.click('#hardware-refresh');
+ await page.waitForFunction(()=>document.getElementById('hardware-content').textContent.includes('Aucun périphérique USB'));
+ assert.doesNotMatch(await page.textContent('#hardware-content'),/ttyUSB0/,'refresh removes disconnected devices');
+ hardwareError=true;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-error:visible');
+ assert.equal(await page.locator('#hardware-content .hardware-section').count(),0,'old hardware does not hide an inventory failure');
+ hardwareError=false;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-content .hardware-section');
+ await page.keyboard.press('Escape');await page.waitForSelector('#hardware-dialog:not([open])');
+ assert.equal(await page.textContent('#hardware-content'),'','closing clears the inventory');
+ await page.setViewportSize({width:1280,height:1100});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#historique');
+ await page.waitForSelector('#panel-evenements:visible');
+ assert.equal(await page.textContent('#view-title'),'Événements','old bookmarks still resolve');
+ await page.click('#tab-hote');
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  assert.match(await page.textContent('#host-clock'),/14:30:/,'host timezone, independent from browser');
  assert.equal(await page.inputValue('#time-servers'),'0.fr.pool.ntp.org');

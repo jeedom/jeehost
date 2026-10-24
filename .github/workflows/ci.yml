@@ -69,6 +69,14 @@ jobs:
           go build -o /tmp/jeego-auth-fixture ./.github/tests/auth-fixture
           node .github/tests/auth-ui.mjs
           node .github/tests/access-ui.mjs
+      - name: Host inventory and page organization in Chromium
+        if: matrix.arch == 'amd64'
+        run: |
+          export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
+          export CHROME_PATH="$(command -v google-chrome)"
+          node .github/tests/host-ui.mjs
+          node .github/tests/ui.mjs
+          node .github/tests/images-ui.mjs
       - name: Clipboard compatibility in WebKit
         if: matrix.arch == 'amd64'
         run: |
@@ -86,18 +94,15 @@ jobs:
           npm install --prefix /tmp/jeego-ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           export CHROME_PATH="$(command -v google-chrome)"
-          node .github/tests/ui.mjs
           node .github/tests/network-ui.mjs
           node .github/tests/backups-ui.mjs
           node .github/tests/accounts-ui.mjs
           node .github/tests/services-ui.mjs
           node .github/tests/catalog-ui.mjs
-          node .github/tests/images-ui.mjs
-          node .github/tests/host-ui.mjs
           node .github/tests/logs-ui.mjs
           node .github/tests/selection-ui.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
+        if: always() && matrix.arch == 'amd64'
         with:
           name: jeego-web-screenshots
           path: /tmp/jeego-ui/*.png

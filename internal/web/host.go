@@ -9,6 +9,13 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
+func (a *API) hostHardware(w http.ResponseWriter, r *http.Request) {
+	if !a.hostAllowed(w, false) {
+		return
+	}
+	reply(w, http.StatusOK, a.options.Host.Hardware())
+}
+
 func (a *API) hostAllowed(w http.ResponseWriter, mutate bool) bool {
 	if a.options.Host == nil {
 		fail(w, 409, "gestion de l’hôte indisponible")

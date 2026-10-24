@@ -407,3 +407,24 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 #ssh-key-public { width: 100%; box-sizing: border-box; resize: vertical; padding: 12px; border: 1px solid #b8c9c0; border-radius: 8px; font: 12px/1.5 ui-monospace, monospace; }
 #root-recovery-password { width: 100%; box-sizing: border-box; margin-bottom: 12px; }
 #login-forgot { margin-top: 12px; }
+
+/* Keep machine identity separate from its editable network name. */
+.machine-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.machine-type { margin: 8px 0 4px; color: var(--green); font-size: 24px; font-weight: 750; }
+.machine-cards .section-head { margin-top: 10px; }
+.machine-cards .section-head h2 { margin: 0; }
+#hardware-dialog { width: min(760px,calc(100vw - 32px)); }
+#hardware-dialog .section-head { align-items: center; }
+#hardware-dialog h2 { margin: 0; }
+.hardware-section { padding: 18px 0 4px; border-top: 1px solid var(--line); }
+.hardware-section h3 { margin: 0 0 12px; font-size: 15px; }
+.hardware-section dl { margin: 0 0 12px; }
+.hardware-section dl>div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap: 16px; padding: 7px 0; }
+.hardware-section dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.hardware-device { display: grid; gap: 3px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.hardware-device span,.hardware-device code { font-size: 13px; }
+.docker-engine .section-head h2 { margin: 0; }
+.docker-engine .engine-info { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin-top: 14px; }
+.docker-engine .engine-info p { margin: 0; }
+.docker-engine .engine-info dl { display: flex; margin: 0; }
+@media (max-width: 650px) { .machine-cards { grid-template-columns: 1fr; } }

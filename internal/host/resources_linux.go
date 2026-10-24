@@ -24,6 +24,7 @@ type cpuSample struct{ total, idle uint64 }
 // Inspector is owned by the service's sequential observation loop. Sampling
 // never sleeps and is shared by all browser sessions, independently of Docker.
 type Inspector struct {
+	machineType  string
 	previous     cpuSample
 	havePrevious bool
 }

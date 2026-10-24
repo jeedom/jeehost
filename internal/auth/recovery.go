@@ -164,14 +164,21 @@ func (r *Recovery) Finish(ctx context.Context, token, csrf string) (string, erro
 	r.busy = true
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); r.busy = false; r.mu.Unlock() }()
-	data := make([]byte, 24)
-	if _, err := rand.Read(data); err != nil {
-		return "", ErrUnavailable
+	next, err := randomPassword()
+	if err != nil {
+		return "", err
 	}
-	next := base64.RawURLEncoding.EncodeToString(data)
-	clear(data)
 	if err := r.Sessions.resetPassword(ctx, next, account); err != nil {
 		return "", err
 	}
 	return next, nil
+}
+
+func randomPassword() (string, error) {
+	data := make([]byte, 24)
+	defer clear(data)
+	if _, err := rand.Read(data); err != nil {
+		return "", ErrUnavailable
+	}
+	return base64.RawURLEncoding.EncodeToString(data), nil
 }

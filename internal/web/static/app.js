@@ -248,6 +248,7 @@ async function refresh() {
     loadedVersion = s.version;
     el('error').hidden = true;
     setText(el('version'), s.version);
+    setText(el('machine-type'), s.host.machine_type || 'DIY');
     setText(el('hostname'), s.host.name || 'Machine locale');
     setText(el('uptime'), 'Démarré le ' + date(s.started_at));
     setText(el('listen'), 'https://' + s.config.web.address + ':' + s.config.web.port);
@@ -275,7 +276,7 @@ async function refresh() {
     renderNetwork(s);
     renderServices(s);
     renderStorage(s);
-    if (activeTab === 'historique') await refreshHistory(s);
+    if (activeTab === 'evenements') await refreshHistory(s);
     el('diagnostic').disabled = !csrf || s.observation || operationBusy(s);
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
@@ -347,7 +348,7 @@ el('update-install').addEventListener('click', async () => {
   postingUpdate = true; el('update-install').disabled = true; el('update-check').disabled = true; el('diagnostic').disabled = true;
   el('update-progress').hidden = false; setText(el('update-step'), 'Préparation de la mise à jour…');
   try { const result = await post('/api/v1/update', {version, channel}); rememberUpdate(result.id); }
-  catch (error) { setText(el('update-error'), error.message + ' Vérifiez l’état et l’historique avant de réessayer.'); el('update-error').hidden = false; }
+  catch (error) { setText(el('update-error'), error.message + ' Vérifiez l’état et les événements avant de réessayer.'); el('update-error').hidden = false; }
   finally { postingUpdate = false; await refresh(); }
 });
 
@@ -480,7 +481,7 @@ async function refreshHistory(status) {
     const tasks = await request('/api/v1/tasks');
     renderHistory(tasks);
   } catch (error) {
-    setText(el('history-error'), 'Chargement de l’historique impossible : ' + error.message);
+    setText(el('history-error'), 'Chargement des événements impossible : ' + error.message);
     el('history-error').hidden = false;
   } finally { historyBusy = false; el('history-refresh').disabled = false; }
 }
@@ -616,7 +617,7 @@ el('logs-output').addEventListener('scroll', () => {
 });
 document.addEventListener('visibilitychange', logsTabChanged);
 renderLogsMode();
-const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',console:'Console',historique:'Historique'};
+const views = {accueil:'Vue d’ensemble',hote:'Hôte',services:'Services',reseau:'Réseau',logs:'Journaux',console:'Console',evenements:'Événements'};
 function revealActiveTab() {
   const tab = el('tab-' + activeTab);
   const nav = tab.parentElement;
@@ -626,6 +627,7 @@ function revealActiveTab() {
 }
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
+  if (name === 'historique') name = 'evenements';
   const previousTab=activeTab;
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
@@ -639,7 +641,7 @@ function selectTab(name, focus = false) {
   el('services-add-open').hidden = activeTab !== 'services';
   document.title = 'Jeego · ' + el('tab-' + activeTab).textContent;
   revealActiveTab();
-  if (activeTab === 'historique') refreshHistory();
+  if (activeTab === 'evenements') refreshHistory();
   logsTabChanged();
   window.JeegoConsole?.activate(activeTab,!focus && previousTab !== activeTab);
 }
@@ -957,7 +959,7 @@ function renderNetwork(s) {
   }
   setChildren(el('wifi-networks'), wifiButtons);
   const latestNetworkTask = (s.tasks || []).find(t => t.kind.startsWith('network-'));
-  if (!networkPending && latestNetworkTask?.status === 'failed') { setText(el('network-error'), latestNetworkTask.error || 'Configuration réseau en échec ; consultez l’historique.'); el('network-error').hidden = false; }
+  if (!networkPending && latestNetworkTask?.status === 'failed') { setText(el('network-error'), latestNetworkTask.error || 'Configuration réseau en échec ; consultez les événements.'); el('network-error').hidden = false; }
   renderNetworkPending();
 }
 function renderNetworkPending() {
@@ -1320,7 +1322,7 @@ function renderStorage(s) {
   setText(el('storage-message'), storageLoading ? 'Analyse du stockage Docker…' : task?.step || '');
   el('storage-message').hidden = !el('storage-message').textContent;
   if (task?.error) { setText(el('storage-error'), task.error); el('storage-error').hidden = false; }
-  if (activeTab === 'hote' && !storageLoaded && !storageLoading && !operationBusy(s)) refreshStorage();
+  if (activeTab === 'services' && !storageLoaded && !storageLoading && !operationBusy(s)) refreshStorage();
 }
 async function refreshStorage() {
   if (storageLoading) return;
@@ -1661,3 +1663,76 @@ function renderCatalogServices(s) {
   if (prior && !logOptions.some(option => option.value === current)) {const option = prior.cloneNode(true);option.disabled = true;logOptions.push(option);}
   setChildren(group,logOptions);group.hidden = !logOptions.length;select.value = current;
 }
+
+// Machine inventory is requested on demand, never by status polling.
+let hardwareRequest;
+const hardwareDialog = el('hardware-dialog');
+function hardwareSection(title, pairs) {
+  const section = document.createElement('section'); section.className = 'hardware-section';
+  const heading = document.createElement('h3'); heading.textContent = title;
+  const dl = document.createElement('dl');
+  for (const [label,value] of pairs) {
+    const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = label; dd.textContent = value; row.append(dt,dd); dl.append(row);
+  }
+  section.append(heading,dl); return section;
+}
+function renderHardware(h) {
+  const frequency = n => n > 0 ? number(n,n >= 1000 ? 0 : 1) + ' MHz' : 'Non disponible';
+  const size = n => n > 0 ? memorySize(n) : 'Non disponible';
+  const hours = Math.floor((h.uptime_seconds || 0) / 3600);
+  const sections = [hardwareSection('Système', [
+    ['Type de machine',h.machine_type || 'DIY'], ['Modèle',h.model || 'Non disponible'],
+    ['Architecture',h.architecture || 'Non disponible'], ['Noyau Linux',h.kernel || 'Non disponible'],
+    ['Depuis le démarrage',Math.floor(hours / 24) + ' j ' + hours % 24 + ' h ' + Math.floor((h.uptime_seconds || 0) / 60) % 60 + ' min']
+  ]), hardwareSection('Processeur et mémoire', [
+    ['Processeur',h.cpu || 'Non disponible'], ['Processeurs logiques',h.cpu_count || 'Non disponible'],
+    ['Fréquence actuelle (moyenne)',frequency(h.frequency_mhz)],
+    ['Fréquence minimale',frequency(h.min_frequency_mhz)], ['Fréquence maximale',frequency(h.max_frequency_mhz)],
+    ['Mémoire RAM utilisable',size(h.memory_bytes)], ['Swap',h.swap_bytes > 0 ? memorySize(h.swap_bytes) : 'Aucun']
+  ])];
+  const disks = hardwareSection('Disques',[]);
+  for (const disk of h.disks || []) {
+    const p = document.createElement('p'); p.className = 'hardware-device';
+    const strong = document.createElement('strong'); strong.textContent = disk.name;
+    const text = document.createElement('span'); text.textContent = [disk.model,size(disk.bytes),disk.removable ? 'Amovible' : ''].filter(Boolean).join(' · ');
+    p.append(strong,text); disks.append(p);
+  }
+  if (!h.disks?.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Aucun disque détecté.'; disks.append(p); }
+  sections.push(disks);
+  const usb = hardwareSection('Périphériques USB',[]);
+  for (const device of h.usb || []) {
+    const p = document.createElement('p'); p.className = 'hardware-device';
+    const strong = document.createElement('strong'); strong.textContent = device.name;
+    const port = document.createElement('span'); port.textContent = ['Port '+device.port,device.bus ? 'bus '+device.bus : '',device.address ? 'adresse '+device.address : '',device.speed_mbps ? device.speed_mbps+' Mbit/s' : ''].filter(Boolean).join(' · ');
+    const ids = document.createElement('span'); ids.className = 'hint'; ids.textContent = 'ID '+device.vendor_id+':'+device.product_id;
+    p.append(strong,port,ids);
+    if (device.devices?.length) { const nodes = document.createElement('code'); nodes.textContent = device.devices.join(' · '); p.append(nodes); }
+    usb.append(p);
+  }
+  if (!h.usb?.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Aucun périphérique USB détecté.'; usb.append(p); }
+  sections.push(usb);
+  if (h.warnings?.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = h.warnings.join(' '); sections.push(p); }
+  el('hardware-content').replaceChildren(...sections);
+  setText(el('hardware-message'), 'Relevé du ' + date(h.checked_at));
+}
+async function refreshHardware() {
+  hardwareRequest?.abort();
+  const controller = new AbortController(); hardwareRequest = controller;
+  const generation = window.JeegoAuth.generation;
+  el('hardware-refresh').disabled = true; el('hardware-error').hidden = true;
+  el('hardware-content').replaceChildren(); setText(el('hardware-message'),'Lecture du matériel…');
+  try {
+    const report = await request('/api/v1/host/hardware',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});
+    if (!hardwareDialog.open || generation !== window.JeegoAuth.generation || controller.signal.aborted) return;
+    renderHardware(report);
+  } catch (error) {
+    if (!controller.signal.aborted && hardwareDialog.open && generation === window.JeegoAuth.generation) {
+      setText(el('hardware-message'),''); setText(el('hardware-error'),error.message); el('hardware-error').hidden = false;
+    }
+  } finally { if (hardwareRequest === controller) { hardwareRequest = null; el('hardware-refresh').disabled = false; } }
+}
+el('hardware-open').addEventListener('click',() => { if (!window.JeegoAuth.authenticated) return; hardwareDialog.showModal(); refreshHardware(); });
+el('hardware-refresh').addEventListener('click',refreshHardware);
+el('hardware-close').addEventListener('click',() => hardwareDialog.close());
+hardwareDialog.addEventListener('close',() => { hardwareRequest?.abort(); hardwareRequest = null; el('hardware-content').replaceChildren(); });

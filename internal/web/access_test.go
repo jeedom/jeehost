@@ -25,7 +25,7 @@ func TestFactorySessionCannotReachConsoleDownloadsOrSSHKeys(t *testing.T) {
 	defer sessions.Close()
 	h, _ := New(Options{Auth: sessions})
 	token, s, _ := sessions.Login(context.Background(), b.password, "peer")
-	for _, item := range []struct{ method, path string }{{"GET", "/api/v1/status"}, {"GET", "/api/v1/backups/file"}, {"GET", "/api/v1/console/ws"}, {"POST", "/api/v1/console/ticket"}, {"GET", "/api/v1/ssh/keys"}, {"POST", "/api/v1/ssh/keys/generate"}, {"GET", "/api/v1/logs"}, {"POST", "/api/v1/install/full"}} {
+	for _, item := range []struct{ method, path string }{{"GET", "/api/v1/status"}, {"GET", "/api/v1/host/hardware"}, {"GET", "/api/v1/backups/file"}, {"GET", "/api/v1/console/ws"}, {"POST", "/api/v1/console/ticket"}, {"GET", "/api/v1/ssh/keys"}, {"POST", "/api/v1/ssh/keys/generate"}, {"GET", "/api/v1/logs"}, {"POST", "/api/v1/install/full"}} {
 		r := httptest.NewRequest(item.method, "https://127.0.0.1:81"+item.path, strings.NewReader("{}"))
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 		r.Header.Set("Content-Type", "application/json")

@@ -266,9 +266,40 @@ func (m *Manager) ChangePassword(ctx context.Context, session Session, current, 
 	return m.passwordChanged()
 }
 
+const factoryPassword = "Mjeedom96"
+
 // IsFactoryPassword checks known public image credentials, never a shadow hash
 // (whose salt differs between images). The submitted secret is not persisted.
-func IsFactoryPassword(password string) bool { return password == "Mjeedom96" }
+func IsFactoryPassword(password string) bool { return password == factoryPassword }
+
+// RetireFactoryPassword is a startup-only operation, before accepting clients.
+// Never replace a password unless physical recovery is installed and usable.
+// The random replacement is discarded, not returned or persisted.
+func (m *Manager) RetireFactoryPassword(ctx context.Context, recoverable func() bool) (bool, error) {
+	if recoverable == nil || !recoverable() {
+		return false, nil
+	}
+	m.credentials.Lock()
+	defer m.credentials.Unlock()
+	if err := m.backend.Authenticate(ctx, factoryPassword); err != nil {
+		if errors.Is(err, ErrCredentials) {
+			return false, nil // Preserve personal passwords and disabled accounts.
+		}
+		return false, err
+	}
+	next, err := randomPassword()
+	if err != nil {
+		return false, err
+	}
+	if !recoverable() {
+		return false, ErrRecoveryUnavailable
+	}
+	// PAM reauthenticates the old password; do not use the privileged reset.
+	if err := m.backend.ChangePassword(ctx, factoryPassword, next); err != nil {
+		return false, err
+	}
+	return true, m.passwordChanged()
+}
 
 // Authorize requires a fresh PAM check for changes to persistent SSH access.
 // The credential lock also serializes the mutation with password changes.

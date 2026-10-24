@@ -26,7 +26,15 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.17.1`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.18.0`, publiée sur le canal stable après validation de la CI.**
+La [0.18](docs/releases/v0.18.0.md) remplace automatiquement le mot de passe
+usine au démarrage d’une Luna avec récupération physique opérationnelle. Elle
+ajoute le type de machine et sa fiche matérielle dans **Hôte → Machine → Info**.
+**Accueil** rassemble Jeedom, son image, ses sauvegardes et ses accès ; **Services**
+rassemble les conteneurs, le moteur Docker et son nettoyage ; **Hôte** regroupe
+le système, les réglages, HTTPS et les mises à jour système/Jeego. **Événements**
+remplace l’ancien onglet Historique ; les anciens favoris restent utilisables.
+
 La 0.17 impose le remplacement du mot de passe usine et ajoute la gestion des
 clés SSH, la récupération physique sur Luna reconnue et les débits réseau RX/TX.
 Sans navigateur actif, les relevés CPU/RAM, Docker et réseau passent à cinq
@@ -136,11 +144,11 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.17.1 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.18.0 sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la
-section **Mise à jour de Jeego**, ou utiliser la CLI :
+section **Hôte → Mise à jour de Jeego**, ou utiliser la CLI :
 
 ```bash
 sudo jeego update --check --channel beta  # Mémoriser le canal et vérifier

@@ -150,7 +150,7 @@ try {
   await page.keyboard.press('ArrowRight');
   await waitFor(() => !document.getElementById('panel-console').hidden);
   await page.keyboard.press('ArrowRight');
-  await waitFor(() => !document.getElementById('panel-historique').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
+  await waitFor(() => !document.getElementById('panel-evenements').hidden && document.getElementById('tasks').textContent.includes('Diagnostic de la machine'));
   assert.match(await page.textContent('#history-summary'),/2 opération/);
   assert.match(await page.textContent('#tasks'),/Ancien résultat conservé/,'history uses full task endpoint, not only the status snapshot');
   historyMetadata = true;
@@ -166,7 +166,7 @@ try {
   assert.ok(historyRequests>beforeRefresh,'truncated status falls back to the complete history');
   historyRecords.splice(2);
   await page.reload();
-  await waitFor(() => document.getElementById('tab-historique').getAttribute('aria-selected') === 'true');
+  await waitFor(() => document.getElementById('tab-evenements').getAttribute('aria-selected') === 'true');
   await page.goBack();
   await waitFor(() => document.getElementById('tab-console').getAttribute('aria-selected') === 'true');
   await page.goBack();
@@ -177,8 +177,8 @@ try {
   await waitFor(() => document.getElementById('tab-services').getAttribute('aria-selected') === 'true');
   await page.goBack();
   await waitFor(() => document.getElementById('tab-hote').getAttribute('aria-selected') === 'true');
-  await page.click('#tab-accueil');
-  await waitFor(() => !document.getElementById('panel-accueil').hidden);
+  await page.click('#tab-hote');
+  await waitFor(() => !document.getElementById('panel-hote').hidden);
   await page.click('#update-check');
   await waitFor(() => !document.getElementById('update-install').hidden && !document.getElementById('update-install').disabled);
   assert.match(await page.textContent('#update-message'),/0\.1\.2 disponible/);
@@ -212,6 +212,7 @@ try {
   await waitFor(() => !document.getElementById('update-error').hidden);
   assert.match(await page.textContent('#update-error'),/Accès GitHub refusé/);
   assert.equal(await page.isEnabled('#update-check'),true);
+  await page.click('#tab-accueil');
   await page.click('#install-full');
   await waitFor(() => document.getElementById('install-message').textContent.includes('Téléchargement : 50 %'));
   assert.match(await page.textContent('#operation-step'),/10.0 Mio \/ 20.0 Mio/);
@@ -269,8 +270,8 @@ try {
   await waitFor(() => !document.getElementById('instance-restart').disabled);
   await page.click('#instance-restart');
   await waitFor(() => !document.getElementById('docker-start').disabled);
-  await page.click('#tab-hote');
-  await waitFor(() => !document.getElementById('panel-hote').hidden);
+  await page.click('#tab-services');
+  await waitFor(() => !document.getElementById('panel-services').hidden);
   await page.click('#docker-start');
   await waitFor(() => document.getElementById('docker-start').hidden);
   await page.click('#tab-accueil');

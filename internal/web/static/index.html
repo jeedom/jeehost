@@ -45,14 +45,14 @@
       <button id="tab-hote" role="tab" aria-selected="false" aria-controls="panel-hote" data-tab="hote" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
       <button id="tab-services" role="tab" aria-selected="false" aria-controls="panel-services" data-tab="services" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="7" height="6" rx="1"/><rect x="11" y="3" width="7" height="6" rx="1"/><rect x="2" y="11" width="7" height="6" rx="1"/><path d="M12 14h5m-2.5-2.5v5"/></svg>Services</button>
       <button id="tab-reseau" role="tab" aria-selected="false" aria-controls="panel-reseau" data-tab="reseau" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><path d="M10 7v5M3 12h14M4 12v5m12-5v5"/></svg>Réseau</button>
-      <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Logs</button>
+      <button id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M6 6h8M6 10h8M6 14h5"/></svg>Journaux</button>
       <button id="tab-console" role="tab" aria-selected="false" aria-controls="panel-console" data-tab="console" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="m5 7 3 3-3 3m5 0h5"/></svg>Console</button>
-      <button id="tab-historique" role="tab" aria-selected="false" aria-controls="panel-historique" data-tab="historique" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Historique</button>
+      <button id="tab-evenements" role="tab" aria-selected="false" aria-controls="panel-evenements" data-tab="evenements" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5m2-3v4l3 2"/></svg>Événements</button>
     </nav>
     <section class="intro"><div><h1 id="view-title">Vue d’ensemble</h1></div><div class="intro-actions"><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" class="button-link secondary" type="button" hidden disabled>Ajouter un service</button></div></section>
     <div id="error" class="notice error" role="alert" hidden></div>
     <div id="warnings" class="notice" role="status" hidden></div>
-    <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#historique">Voir le suivi <span aria-hidden="true">↗</span></a></div>
+    <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#evenements">Voir le suivi <span aria-hidden="true">↗</span></a></div>
     <div id="panel-accueil" role="tabpanel" aria-labelledby="tab-accueil" tabindex="0">
 
     <section class="activity install-panel" aria-labelledby="install-title">
@@ -83,20 +83,6 @@
         <button id="install-full" disabled>Installer Docker et Jeedom</button>
       </div>
     </section>
-    <div class="panel-grid account-grid">
-<section class="activity" aria-labelledby="backups-title">
-      <div class="section-head"><div><h2 id="backups-title">Sauvegardes</h2></div><button id="backups-refresh" class="secondary" type="button">Actualiser</button></div>
-
-      <p id="backups-message" class="hint" role="status">Lecture des sauvegardes…</p>
-      <div id="backups-error" class="notice error" role="alert" hidden></div>
-      <ul id="backups-list" class="backups-list"></ul>
-    </section>
-<section id="password-panel" class="activity" aria-labelledby="password-title" hidden>
-      <div class="section-head"><div><h2 id="password-title">Accès Jeedom</h2></div><button id="password-open" class="secondary" type="button" disabled>Nouveau mot de passe</button></div><p id="password-hint" class="hint" hidden>Démarrez Jeedom pour réinitialiser un mot de passe.</p>
-
-
-    </section>
-</div>
     <section class="activity image-panel" aria-labelledby="image-title">
       <div class="section-head"><div><h2 id="image-title">Environnement Jeedom</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button></div></div>
       <div class="image-summary"><div><span class="hint">Référence suivie</span><p id="image-reference" class="image-reference">…</p></div><p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p></div>
@@ -108,7 +94,20 @@
       </form><div class="image-history-section"><h3>Images précédentes</h3><ul id="image-history" class="image-history"></ul></div><dl><div><dt>Dépôt</dt><dd id="image-repository" class="image-reference">…</dd></div><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl><div class="update-actions"><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></details>
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
-    <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Rechercher</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div><details class="manager-details"><summary>Informations Jeego</summary><section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section></details></section>
+    <div class="panel-grid account-grid">
+<section class="activity" aria-labelledby="backups-title">
+      <div class="section-head"><div><h2 id="backups-title">Sauvegardes</h2></div><button id="backups-refresh" class="secondary" type="button">Actualiser</button></div>
+
+      <p id="backups-message" class="hint" role="status">Lecture des sauvegardes…</p>
+      <div id="backups-error" class="notice error" role="alert" hidden></div>
+      <ul id="backups-list" class="backups-list"></ul>
+    </section>
+<section id="password-panel" class="activity" aria-labelledby="password-title" hidden>
+      <div class="section-head"><div><h2 id="password-title">Accès Jeedom</h2></div><button id="password-open" class="secondary" type="button" disabled>Nouveau mot de passe</button></div><p id="password-hint" class="hint" hidden>Démarrez Jeedom pour réinitialiser un mot de passe.</p>
+
+    </section>
+</div>
+
     <section id="reset-panel" class="activity reset-panel" aria-labelledby="reset-title" hidden>
       <div class="section-head"><div><h2 id="reset-title">Réinitialisation</h2></div><button id="reset-open" class="secondary danger" disabled>Réinitialiser Jeedom</button></div>
 
@@ -117,23 +116,18 @@
     </section>
     </div>
     <div id="panel-hote" role="tabpanel" aria-labelledby="tab-hote" tabindex="0" hidden>
-      <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><h2 id="host-resources-title">Ressources</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
+
+<section class="cards host-cards machine-cards" aria-label="Informations du serveur">
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><span class="pill" id="host-state">…</span></div><div class="section-head"><h2>Machine</h2><button id="hardware-open" type="button" class="secondary" aria-haspopup="dialog">Info</button></div><p id="machine-type" class="machine-type">…</p><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
+
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
+      </section>
+
+<section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><h2 id="host-resources-title">Ressources</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
         <div class="resource-card"><div class="resource-label"><span>Processeur</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
       </div></section>
-<section class="cards host-cards" aria-label="Informations du serveur">
-        <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><span class="pill" id="host-state">…</span></div><h2>Machine</h2><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
-        <article><div class="card-head"><span class="symbol" aria-hidden="true">D</span><span class="pill" id="docker-state">…</span></div><h2>Docker</h2><p class="big" id="docker-version">…</p><p id="docker-detail" class="muted">Vérification du moteur local…</p><div class="divider"></div><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></article>
-        <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
-      </section>
-<section class="activity" aria-labelledby="storage-title">
-        <div class="section-head"><div><h2 id="storage-title">Images et volumes</h2></div><div class="update-actions"><button id="storage-refresh" class="secondary" disabled>Actualiser</button><button id="storage-clean" class="secondary danger" disabled>Nettoyer les images</button></div></div>
-        <dl class="service-details storage-totals"><div><dt>Total des images</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Images inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div><div><dt>Gain estimé</dt><dd id="storage-reclaimable">Non mesuré</dd></div></dl>
-        <p id="storage-message" class="muted" role="status" hidden></p>
-        <details id="storage-candidates" hidden><summary>Images proposées au nettoyage</summary><ul id="storage-list" class="storage-image-list"></ul></details>
-        <div id="storage-error" class="notice error" role="alert" hidden></div>
-      </section>
-<div class="panel-grid host-settings"><div class="settings-stack">
+<div class="panel-grid host-settings">
 <section class="activity" aria-labelledby="hostname-title">
         <div class="section-head"><div><h2 id="hostname-title">Nom d’hôte</h2></div></div>
         <p class="muted">Nom actuel : <strong id="hostname-current">—</strong></p>
@@ -144,13 +138,6 @@
 
         <p id="hostname-message" class="hint" role="status"></p><div id="hostname-error" class="notice error" role="alert" hidden></div>
       </section>
-<section class="activity" aria-labelledby="host-title">
-      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
-      <p id="host-message" class="muted" aria-live="polite" hidden></p>
-      <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
-      <div id="host-error" class="notice error" role="alert" hidden></div>
-    </section>
-</div>
 <section class="activity" aria-labelledby="time-title">
         <div class="section-head"><div><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
         <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de l’hôte et synchronisation NTP.</p>
@@ -160,6 +147,15 @@
         </form>
         <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
       </section>
+</div>
+<div class="panel-grid host-updates">
+<section class="activity" aria-labelledby="host-title">
+      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
+      <p id="host-message" class="muted" aria-live="polite" hidden></p>
+      <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
+      <div id="host-error" class="notice error" role="alert" hidden></div>
+    </section>
+<section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Rechercher</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div><details class="manager-details"><summary>Informations Jeego</summary><section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section></details></section>
 </div>
 <section class="activity" aria-labelledby="tls-title">
       <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
@@ -181,10 +177,22 @@
       </section>
     </div>
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
+      <section class="activity docker-engine" aria-labelledby="docker-engine-title">
+        <div class="section-head"><h2 id="docker-engine-title">Moteur Docker</h2><span class="pill" id="docker-state">…</span></div>
+        <div class="engine-info"><p id="docker-version">…</p><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" class="secondary" disabled>Démarrer Docker</button></div>
+        <p id="docker-detail" class="muted">Vérification du moteur local…</p>
+      </section>
       <div id="catalog-services" class="docker-services"></div>
  <p id="service-catalog-error" class="notice error" role="alert" hidden></p>
  <div id="docker-services" class="docker-services"></div>
       <p id="docker-services-error" class="notice error" role="alert" hidden></p>
+    <section class="activity" aria-labelledby="storage-title">
+        <div class="section-head"><div><h2 id="storage-title">Images et volumes</h2></div><div class="update-actions"><button id="storage-refresh" class="secondary" disabled>Actualiser</button><button id="storage-clean" class="secondary danger" disabled>Nettoyer les images</button></div></div>
+        <dl class="service-details storage-totals"><div><dt>Total des images</dt><dd id="storage-images">Non mesuré</dd></div><div><dt>Volumes</dt><dd id="storage-volumes">Non mesuré</dd></div><div><dt>Images inutilisées</dt><dd id="storage-unused">Non mesuré</dd></div><div><dt>Gain estimé</dt><dd id="storage-reclaimable">Non mesuré</dd></div></dl>
+        <p id="storage-message" class="muted" role="status" hidden></p>
+        <details id="storage-candidates" hidden><summary>Images proposées au nettoyage</summary><ul id="storage-list" class="storage-image-list"></ul></details>
+        <div id="storage-error" class="notice error" role="alert" hidden></div>
+      </section>
     </div>
     <div id="panel-reseau" role="tabpanel" aria-labelledby="tab-reseau" tabindex="0" hidden>
       <section class="activity network-connections" aria-labelledby="connections-title">
@@ -234,12 +242,19 @@
         <pre id="logs-output" class="logs-output" tabindex="0" aria-label="Contenu des journaux">Sélectionnez une source pour consulter ses journaux.</pre>
       </section>
     </div>
-    <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
-      <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement de l’historique…</p></div></section>
+    <div id="panel-evenements" role="tabpanel" aria-labelledby="tab-evenements" tabindex="0" hidden>
+      <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement des événements…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.17.1</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.18.0</span><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
+  <dialog id="hardware-dialog" aria-labelledby="hardware-title">
+    <div class="section-head"><h2 id="hardware-title">Informations machine</h2><button id="hardware-close" class="secondary" type="button">Fermer</button></div>
+    <p id="hardware-message" class="hint" role="status">Lecture du matériel…</p>
+    <div id="hardware-error" class="notice error" role="alert" hidden></div>
+    <div id="hardware-content"></div>
+    <div class="update-actions"><button id="hardware-refresh" class="secondary" type="button">Actualiser</button></div>
+  </dialog>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
     <h2 id="service-dialog-title">Ajouter un service</h2>
     <label for="service-type">Service</label>

@@ -77,7 +77,7 @@ try{
  await page.screenshot({path:'/tmp/jeego-ui/image-history-core-mobile.png',fullPage:true});
  await page.setViewportSize({width:1280,height:1000});
  await page.screenshot({path:'/tmp/jeego-ui/image-history-core-desktop.png',fullPage:true});
- await page.click('#tab-hote');await page.waitForFunction(()=>!document.getElementById('storage-clean').disabled);
+ await page.click('#tab-services');await page.waitForFunction(()=>!document.getElementById('storage-clean').disabled);
  assert.equal(await page.textContent('#storage-images'),'2 Gio');assert.equal(await page.textContent('#storage-volumes'),'3 Gio');
  assert.equal(await page.textContent('#storage-reclaimable'),'Au moins 1 Gio');
  sharedOnly=true;await page.click('#storage-refresh');await page.waitForFunction(()=>document.getElementById('storage-reclaimable').textContent==='À mesurer au nettoyage');

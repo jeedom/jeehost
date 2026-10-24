@@ -108,7 +108,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
 | `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
-| `internal/web/host.go` | Routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
+| `internal/host/hardware_linux.go` | Type de machine, inventaire matériel à la demande via procfs/sysfs : CPU/fréquences, RAM/swap, disques et USB avec ports et nœuds Linux ; aucun processus ni sondage actif. |
+| `internal/web/host.go` | Inventaire matériel privé et routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
 | `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine ; compatibilité des URL Mosquitto. |
@@ -117,7 +118,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
 | `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
-| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Logs et Historique ; formulaires et dialogues. |
+| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Journaux, Console et Événements ; formulaires et dialogues. |
 | `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
 | `internal/web/static/style.css` | Apparence commune, composants et adaptation mobile. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
@@ -459,12 +460,32 @@ en alerte rouge ni remplacer un service actif par un bouton Démarrer. Les vraie
 erreurs restent visibles. Le cache côté application conserve ce comportement
 après rechargement du navigateur.
 
-## Authentification et console — 0.16–0.17
+## Organisation web et matériel — 0.18
+
+- Accueil contient Jeedom, ses images et données ; Services contient Docker et
+  son stockage ; Hôte contient le système, ses réglages et les mises à jour de
+  Jeego. Le hash `#historique` est un alias de `#evenements`.
+- `GET /api/v1/host/hardware` est une lecture privée à la demande, autorisée en
+  observation seule. Aucun inventaire USB ou disque physique dans le polling.
+  Les valeurs absentes restent indisponibles ; les ports USB sont ceux de sysfs.
+- Smart et Atlas utilisent les marqueurs firmware de `jeedom/core`, fonction
+  `getHardwareName` ; une carte Odroid/Rockchip générique ne prouve pas la box.
+  L’affichage Luna réutilise la qualification du bouton de récupération.
+- La CI standard vérifie aussi la fiche matériel et les changements de pages
+  avec `host-ui.mjs`, `ui.mjs` et `images-ui.mjs` sur Chromium.
+
+## Authentification et console — 0.16–0.18
 
 - Le web humain exige une session PAM root sur toutes les routes privées, y compris
   sauvegardes et montée WebSocket. Les fichiers de connexion, la santé sans détails
   et le certificat public restent accessibles. Ne jamais accepter la clé API
   machine comme session humaine ni exposer une commande shell dans cette API.
+- Avant de servir les clients, le démarrage standard appelle
+  `auth.Manager.RetireFactoryPassword` uniquement avec une récupération Luna
+  opérationnelle. PAM vérifie le mot de passe usine et le revérifie pour le
+  remplacer ; pas de reset privilégié. Secret aléatoire jamais exposé ni persisté,
+  sessions révoquées ; un compte personnalisé/verrouillé est préservé. Les erreurs
+  sont journalisées sans secret et ne désactivent pas la récupération physique.
 - Une connexion au mot de passe usine ouvre seulement une session de changement
   de mot de passe. La restriction est persistée et imposée dans le garde HTTP,
   y compris pour les GET privés et WebSocket ; ne pas la limiter à l'interface.

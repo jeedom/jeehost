@@ -88,7 +88,7 @@ try {
   assert.equal(await selected(), network, 'a selection spanning network fields survives list updates');
   await clear();
   await page.waitForFunction(() => document.querySelector('.connection-card').textContent.includes('70 %'));
-  await page.click('#tab-historique');
+  await page.click('#tab-evenements');
   await page.locator('#tasks summary').click();
   const history = await select('#tasks pre'); log = 'Diagnostic actualisé';
   await page.waitForTimeout(5500);

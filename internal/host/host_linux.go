@@ -24,6 +24,7 @@ type Docker struct {
 
 type Info struct {
 	Name           string    `json:"name"`
+	MachineType    string    `json:"machine_type"`
 	Distribution   string    `json:"distribution"`
 	Release        string    `json:"release"`
 	Architecture   string    `json:"architecture"`
@@ -100,8 +101,12 @@ func (i *Inspector) Inspect(ctx context.Context, stateDir string) Info {
 	_, rebootErr := os.Stat("/var/run/reboot-required")
 	var stat syscall.Statfs_t
 	_ = syscall.Statfs(stateDir, &stat)
+	if i.machineType == "" {
+		i.machineType = machineType("/")
+	}
 	return Info{Name: name, Distribution: v["PRETTY_NAME"], Release: v["VERSION_ID"], Architecture: runtime.GOARCH,
-		Supported: Supported(v["ID"], v["VERSION_ID"], runtime.GOARCH), Systemd: systemdErr == nil, FreeBytes: stat.Bavail * uint64(stat.Bsize),
+		MachineType: i.machineType,
+		Supported:   Supported(v["ID"], v["VERSION_ID"], runtime.GOARCH), Systemd: systemdErr == nil, FreeBytes: stat.Bavail * uint64(stat.Bsize),
 		TotalBytes: stat.Blocks * uint64(stat.Bsize), UsedBytes: (stat.Blocks - stat.Bfree) * uint64(stat.Bsize), StoragePath: stateDir, Resources: i.sample("/proc"),
 		RebootRequired: rebootErr == nil, Docker: ProbeDocker(ctx, "/var/run/docker.sock"), CheckedAt: time.Now().UTC()}
 }

@@ -87,7 +87,7 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile fits viewport');
  await page.screenshot({path:'/tmp/jeego-ui/logs-mobile.png',fullPage:true});
  await page.check('#logs-live');
- await page.click('#tab-historique');
+ await page.click('#tab-evenements');
  const hidden=reads.length;await page.waitForTimeout(2400);assert.equal(reads.length,hidden,'no polling outside logs tab');
  assert.deepEqual(errors,[]);
  console.log('Logs UI passed: live updates, frozen text/scroll and cancelled in-flight read, resume at bottom, manual mode, source races, failures, bounded DOM, escaped content, tab cleanup and mobile layout.');

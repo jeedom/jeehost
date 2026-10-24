@@ -177,3 +177,29 @@ func TestHostnameAccessIncludesCurrentAndStartupNames(t *testing.T) {
 		}
 	}
 }
+
+func TestHardwareReadIsAvailableInObservationWithoutCommands(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "proc"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "proc/cpuinfo"), []byte("processor : 0\nmodel name : fixture CPU\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newTestHandler(t, Options{Host: &host.Controller{Root: root, Run: func(context.Context, string, ...string) ([]byte, error) {
+		t.Fatal("inventory executed a command")
+		return nil, nil
+	}}, Snapshot: func() Status { return Status{Observation: true} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/host/hardware", nil))
+	var info host.Hardware
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &info) != nil || info.CPU != "fixture CPU" || info.CPUCount != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("inventory can be cached")
+	}
+}

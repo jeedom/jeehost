@@ -1,4 +1,4 @@
-# Accès sécurisé à Jeego — 0.17
+# Accès sécurisé à Jeego — 0.18
 
 ## Première connexion et migration
 
@@ -40,6 +40,21 @@ ne donne pas accès à l’interface. Il faut alors corriger le compte depuis un
 accès système existant, par exemple `sudo passwd root` depuis un compte sudo.
 Jeego n’active jamais root et ne crée aucun mot de passe par défaut.
 
+Au démarrage standard du service sur une Luna reconnue, Jeego vérifie une fois
+le mot de passe usine connu, uniquement si le hook de récupération physique est
+installé et disponible. Si PAM le reconnaît, Jeego le remplace par un secret
+aléatoire de 192 bits, révoque les sessions et ne conserve ni n’affiche ce secret.
+Le propriétaire ouvre **Mot de passe oublié**, puis effectue l’appui bref sur
+**Alimentation** décrit ci-dessous pour générer et afficher son propre nouveau
+mot de passe. Il ne faut pas utiliser Reset.
+
+Un mot de passe déjà personnalisé ou un compte verrouillé est préservé. Sans
+bouton exploitable, sur une autre machine ou avec des chemins de développement,
+aucun remplacement automatique n’est tenté. Une erreur PAM ou de changement
+est signalée dans le journal du service ; Jeego conserve les restrictions de
+connexion au mot de passe usine. Le contrôle est refait au prochain démarrage,
+sans fichier marqueur qui pourrait empêcher de traiter une image clonée.
+
 Lorsqu’une connexion PAM utilise le mot de passe usine connu des images Jeedom,
 elle ouvre une **session limitée au changement de mot de passe**. La console,
 les téléchargements, l’état de la box et toutes les autres opérations privées
@@ -48,9 +63,9 @@ cette restriction. Un nouveau mot de passe ne peut pas être une valeur usine.
 La migration vers ce format de sessions invalide une fois les anciennes sessions
 Jeego, pour éviter qu’une session créée avant cette protection ne la contourne.
 
-Cette étape ne remplace pas la personnalisation en fabrication : tant que le
-propriétaire n’a pas changé son mot de passe, les autres accès système qui
-acceptent encore ce mot de passe usine restent concernés.
+Sur les machines sans remplacement automatique, cette étape ne remplace pas
+la personnalisation en fabrication : les autres accès système qui acceptent
+encore le mot de passe usine restent concernés.
 
 Une session dure au maximum **24 heures depuis la connexion**, même si la page
 reste ouverte et se rafraîchit. La déconnexion la révoque immédiatement.

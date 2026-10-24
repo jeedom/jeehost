@@ -209,6 +209,17 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	controlServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
+	if recovery != nil {
+		startupCtx, startupCancel := context.WithTimeout(serviceCtx, 20*time.Second)
+		changed, err := sessions.RetireFactoryPassword(startupCtx, recovery.Enabled)
+		startupCancel()
+		if err != nil {
+			logger.Warn("Remplacement du mot de passe usine Luna impossible", "error", err)
+		} else if changed {
+			logger.Info("Mot de passe usine Luna remplacé ; récupération par le bouton Alimentation")
+		}
+	}
+
 	errorsCh := make(chan error, 3)
 	go func() { errorsCh <- server.ServeTLS(listener, "", "") }()
 	go func() { errorsCh <- controlServer.Serve(control) }()
