@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+import {checkSecretCopy} from './clipboard-checks.mjs';
+const {chromium,webkit}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const browserName=process.env.BROWSER || 'chromium';
 const errors=[];
 let lists=0, resets=0, statuses=0, failList=false, failReset=false, empty=false, stopped=false, delay=0;
 let users=['admin','Loïc <admin>;$(test)'];
@@ -33,7 +35,7 @@ const server=createServer(async(req,res)=>{
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+const browser=await ({chromium,webkit}[browserName]).launch({headless:true,...(browserName==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{})});
 try{
  await mkdir('/tmp/jeego-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1050}});page.on('pageerror',e=>errors.push(e.message));
@@ -60,6 +62,7 @@ try{
  await page.waitForFunction(()=>!document.getElementById('password-result').hidden);
  assert.equal(resets,1);assert.equal(await page.inputValue('#password-value'),secret);
  assert.equal(await page.textContent('#password-login'),users[1]);
+ await checkSecretCopy(page,'password-value','password-copy');
  assert.equal(await page.evaluate(s=>JSON.stringify(localStorage).includes(s)||JSON.stringify(sessionStorage).includes(s),secret),false);
  await page.screenshot({path:'/tmp/jeego-ui/accounts-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});

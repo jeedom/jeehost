@@ -103,7 +103,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/console/console_linux.go` | PTY root et WebSocket authentifié, tickets à usage unique, contrôle de flux borné et fermeture avec la session. |
 | `internal/web/auth.go` | Connexion/déconnexion/PAM, cookie sécurisé, protection de toutes les routes privées et accès Unix root séparé. |
 | `internal/web/cookies.go` | Politique commune des cookies privés de session/récupération et rejet des cookies dupliqués. |
-| `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle et terminal xterm.js. |
+| `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle, copie commune des secrets par geste utilisateur et terminal xterm.js. |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
@@ -345,12 +345,18 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 | `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique, mobile, formateurs réutilisés et pause/reprise selon la visibilité. |
+| `clipboard-checks.mjs` | Vérification commune des boutons root/Jeedom par collage réel, API présente mais refusée, repli moderne, échec explicite et réponse tardive après effacement. |
 
 Ces scripts servent eux-mêmes les fichiers statiques avec une API simulée.
 Ils nécessitent Node, Playwright et un navigateur Chromium ; fournir
 `PLAYWRIGHT_MODULE` (chemin du module Playwright) et `CHROME_PATH` (exécutable),
 puis lancer par exemple `node .github/tests/host-ui.mjs`.
 La préparation exacte des dépendances est dans `.github/workflows/ci.yml`.
+Les scripts `access-ui.mjs` et `accounts-ui.mjs` acceptent aussi `BROWSER=webkit`
+avec WebKit installé par Playwright. La copie d'un secret reste dans le clic :
+sélection et copie synchrones, puis API moderne si nécessaire, sans attendre
+une promesse avant la tentative de repli. Le succès est affiché uniquement après
+une copie acceptée ; aucun accès de lecture au presse-papiers n'est demandé.
 
 Les tests utilisant des sockets Unix ou systemd peuvent être bloqués dans un
 environnement restreint. Distinguer cette limitation d’un échec fonctionnel et

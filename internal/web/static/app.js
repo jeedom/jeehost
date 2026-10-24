@@ -838,14 +838,7 @@ el('password-dialog').addEventListener('close', () => {
   el('password-open').disabled = passwordBlocked;
 });
 el('password-value').addEventListener('click', () => el('password-value').select());
-el('password-copy').addEventListener('click', async () => {
-  const field = el('password-value'); field.focus(); field.select();
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(field.value);
-    else if (!document.execCommand('copy')) throw new Error('copy');
-    setText(el('password-copy'), 'Copié');
-  } catch { setText(el('password-copy'), 'Sélectionné : copiez le texte'); }
-});
+el('password-copy').addEventListener('click', () => window.JeegoAuth.copySecret(el('password-value'),el('password-copy')));
 selectTab(window.location.hash.slice(1));
 let statusTimer, viewTimer;
 function updatePolling() {

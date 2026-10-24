@@ -83,6 +83,35 @@ window.JeegoAuth = (() => {
       node('tls-download').textContent = info.custom ? 'Télécharger le certificat' : 'Télécharger le certificat de confiance';
     } catch { node('tls-fingerprint').textContent = 'Indisponible'; }
   }
+  // Keep copying inside the original click. Safari may expose writeText while
+  // rejecting it, and an asynchronous rejection can lose the user gesture needed
+  // by the selection-based copy. Try that synchronous path before the modern API.
+  function copySecret(field, button) {
+    const value = field.value;
+    if (!value || button.disabled) return Promise.resolve(false);
+    button.disabled = true;
+    function select() {
+      field.focus({preventScroll:true}); field.select();
+      field.setSelectionRange(0,value.length);
+    }
+    function finish(copied) {
+      if (field.value === value) {
+        if (!copied) select();
+        button.textContent = copied ? 'Copié' : 'Copie impossible : copiez le texte';
+      }
+      button.disabled = false;
+      return copied;
+    }
+    select();
+    try { if (document.execCommand?.('copy')) return Promise.resolve(finish(true)); }
+    catch { /* Continue while the click's user activation is still available. */ }
+    try {
+      if (navigator.clipboard?.writeText) {
+        return Promise.resolve(navigator.clipboard.writeText(value)).then(() => finish(true), () => finish(false));
+      }
+    } catch { /* A browser policy can also reject synchronously. */ }
+    return Promise.resolve(finish(false));
+  }
   window.addEventListener('jeego-auth',event => { if (event.detail) certificateInfo(); });
-  return Object.assign(state,{lock,call});
+  return Object.assign(state,{lock,call,copySecret});
 })();

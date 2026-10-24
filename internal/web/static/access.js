@@ -48,14 +48,7 @@
     if (csrf) api('/api/v1/auth/recovery/cancel',{}, {'X-Jeego-Recovery':csrf}).catch(() => {});
     node('login-password').focus();
   });
-  node('root-recovery-copy').addEventListener('click',async () => {
-    const field = node('root-recovery-password'); field.focus(); field.select();
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(field.value);
-      else if (!document.execCommand('copy')) throw new Error('copy');
-      node('root-recovery-copy').textContent = 'Copié';
-    } catch { node('root-recovery-copy').textContent = 'Sélectionné : copiez le texte'; }
-  });
+  node('root-recovery-copy').addEventListener('click',() => window.JeegoAuth.copySecret(node('root-recovery-password'),node('root-recovery-copy')));
 
   const keysDialog = node('ssh-keys-dialog');
   let keysBusy = false, keysGeneration = 0;

@@ -69,6 +69,13 @@ jobs:
           go build -o /tmp/jeego-auth-fixture ./.github/tests/auth-fixture
           node .github/tests/auth-ui.mjs
           node .github/tests/access-ui.mjs
+      - name: Clipboard compatibility in WebKit
+        if: matrix.arch == 'amd64'
+        run: |
+          export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
+          node /tmp/jeego-ui/node_modules/playwright/cli.js install --with-deps webkit
+          BROWSER=webkit node .github/tests/access-ui.mjs
+          BROWSER=webkit node .github/tests/accounts-ui.mjs
       # Keep the expensive suites available through the existing manual opt-in.
       - name: Tests with race detector
         if: github.event_name == 'workflow_dispatch' && inputs.full_validation
