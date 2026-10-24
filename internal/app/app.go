@@ -314,7 +314,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		deployment := installation.Observe(ctx)
 		catalog, services := installation.ObserveServiceCatalog(ctx)
 		external := installation.ObserveExternal(ctx)
-		if err := metricStore.Append(metricFrame(time.Now(), h, deployment, services, external)); err != nil {
+		if err := metricStore.Append(metricFrame(time.Now(), h, deployment, services, external, networkReport)); err != nil {
 			logger.Warn("Enregistrement des métriques impossible", "error", err)
 		}
 		mu.Lock()

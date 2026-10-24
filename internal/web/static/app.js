@@ -263,7 +263,6 @@ async function refresh() {
     el('docker-detail').hidden = docker.state === 'available';
     setText(el('distribution'), s.host.distribution || 'Distribution inconnue');
     setText(el('architecture'), (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté'));
-    pill('host-state', s.host.supported ? 'Compatible' : 'Non pris en charge', s.host.supported ? '' : 'warn');
     setText(el('reboot'), s.host.reboot_required ? 'Oui' : 'Non détecté');
     setText(el('warnings'), (s.warnings || []).join('\n')); el('warnings').hidden = !s.warnings?.length;
     renderOperation(s.tasks || []);
@@ -1750,18 +1749,48 @@ const metricSpecs = [
   {key:'memory_bytes',id:'memory',color:'#8861ae',format:memorySize},
   {key:'disk_bytes',id:'disk',color:'#65892b',format:memorySize}
 ];
+const trafficSpecs = [
+  {key:'receive_bytes_per_second',label:'↓ Entrant',color:'#3979ae'},
+  {key:'transmit_bytes_per_second',label:'↑ Sortant',color:'#b85e2d',dashed:true}
+];
+let networkMetricCharts = [];
+function clearNetworkCharts() {
+  networkMetricCharts=[];
+  el('metrics-network').replaceChildren();el('metrics-network-section').hidden=true;
+}
+function buildNetworkCharts() {
+  clearNetworkCharts();
+  for (const iface of metricData.network || []) {
+    const card=document.createElement('article');card.className='metric-chart';
+    const title=document.createElement('h3');title.textContent=iface.name;
+    const legend=document.createElement('div');legend.className='metric-legend';
+    const outputs=trafficSpecs.map(spec=>{
+      const item=document.createElement('p');item.className=spec.dashed?'traffic-out':'traffic-in';
+      const label=document.createElement('span');label.textContent=spec.label;
+      const output=document.createElement('strong');output.textContent='—';
+      item.append(label,output);legend.append(item);return output;
+    });
+    const canvas=document.createElement('canvas');canvas.tabIndex=0;canvas.setAttribute('role','img');
+    canvas.setAttribute('aria-label','Débits entrant et sortant de '+iface.name+' sur 24 heures');
+    canvas.textContent='Graphique des débits entrant et sortant';
+    card.append(title,legend,canvas);el('metrics-network').append(card);
+    networkMetricCharts.push({canvas,outputs,points:iface.points});
+  }
+  el('metrics-network-section').hidden=networkMetricCharts.length===0;
+}
 function cancelMetrics() {
   metricRequest?.abort(); metricRequest=null;
   el('metrics-refresh').disabled=false;
 }
 function clearMetrics() {
   cancelMetrics();metricData=null;metricCheckedAt=0;metricIndex=-1;
+  clearNetworkCharts();
   for (const spec of metricSpecs) {
     const canvas=el('metrics-'+spec.id);canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
     setText(el('metrics-'+spec.id+'-value'),'—');
   }
   setText(el('metrics-time'),'—');setText(el('metrics-detail'),'');
-  el('metrics-position').disabled=true;el('metrics-empty').hidden=true;el('metrics-error').hidden=true;
+  el('metrics-empty').hidden=true;el('metrics-error').hidden=true;
   el('metrics-target').replaceChildren(new Option('Hôte','host'));
 }
 function metricsTabChanged() {
@@ -1782,9 +1811,9 @@ async function refreshMetrics(force=false) {
     if (data.entities.some(e=>e.id===target)) el('metrics-target').value=target;
     else {el('metrics-target').value='host';metricCheckedAt=0;metricData=null;queueMicrotask(()=>refreshMetrics(true));return;}
     el('metrics-error').hidden=true;
-    el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>Number.isFinite(p[spec.key])));
-    const slider=el('metrics-position');slider.max=String(Math.max(0,metricIndex));slider.value=String(Math.max(0,metricIndex));slider.disabled=metricIndex<0;
-    setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
+    buildNetworkCharts();
+    el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>Number.isFinite(p[spec.key]))) || (data.network || []).some(iface=>iface.points.some(p=>trafficSpecs.some(spec=>Number.isFinite(p[spec.key]))));
+    setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego. Réseau : débits moyens mesurés par interface.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
     renderMetricCharts();
   } catch(error) {
     if (metricRequest===controller && !controller.signal.aborted) {
@@ -1799,7 +1828,7 @@ async function refreshMetrics(force=false) {
 function selectMetricPoint(index) {
   if (!metricData?.points.length) return;
   metricIndex=Math.max(0,Math.min(metricData.points.length-1,index));
-  el('metrics-position').value=String(metricIndex);renderMetricCharts();
+  renderMetricCharts();
 }
 function renderMetricCharts() {
   if (!metricData || activeTab!=='historique' || document.hidden) return;
@@ -1808,58 +1837,81 @@ function renderMetricCharts() {
   for (const spec of metricSpecs) {
     const current=selected?.[spec.key];
     setText(el('metrics-'+spec.id+'-value'),Number.isFinite(current)?spec.format(current):'—');
-    const canvas=el('metrics-'+spec.id),width=canvas.clientWidth,height=220,dpr=window.devicePixelRatio||1;
-    if (!width) continue;
-    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-    const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.font='11px system-ui';
-    const from=Date.parse(metricData.from),to=Date.parse(metricData.to);
-    const values=points.map(p=>p[spec.key]).filter(Number.isFinite);
-    const max=spec.id==='cpu'?100:Math.max(1,...values)*1.15;
-    const axisFormat=spec.id==='cpu'?spec.format:(value=>numberFormatters[1].format(value/(max>=1024**3?1024**3:1024**2))+(max>=1024**3?' Gio':' Mio'));
-    const ticks=Array.from({length:5},(_,n)=>axisFormat(max*(1-n/4)));
-    const left=Math.ceil(Math.max(44,...ticks.map(text=>ctx.measureText(text).width+10))),right=12,top=16,bottom=32,w=width-left-right,h=height-top-bottom;
-    canvas.dataset.plotLeft=String(left);
-    const x=at=>left+(Date.parse(at)-from)/(to-from)*w;
-    const y=value=>top+h-Math.min(max,Math.max(0,value))/max*h;
-    ctx.lineWidth=1;
-    for (let n=0;n<=4;n++) {
-      const yy=top+h*n/4;ctx.strokeStyle='#e1e7d9';ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(width-right,yy);ctx.stroke();
-      ctx.fillStyle='#697267';ctx.textAlign='right';ctx.fillText(ticks[n],left-6,yy+4);
-    }
-    const timeTicks=w<230?2:4;
-    for (let n=0;n<=timeTicks;n++) {
-      const xx=left+w*n/timeTicks;ctx.textAlign=n===0?'left':n===timeTicks?'right':'center';
-      ctx.fillText(metricTimeFormat.format(new Date(from+(to-from)*n/timeTicks)),xx,height-8);
-    }
-    ctx.strokeStyle=spec.color;ctx.lineWidth=2;ctx.beginPath();let previous=null;
+    drawMetricChart(el('metrics-'+spec.id),points,[spec],spec.id==='cpu'?'cpu':'bytes');
+  }
+  for (const chart of networkMetricCharts) {
+    trafficSpecs.forEach((spec,i)=>setText(chart.outputs[i],trafficRate(chart.points[metricIndex]?.[spec.key])));
+    drawMetricChart(chart.canvas,chart.points,trafficSpecs,'traffic');
+  }
+}
+function drawMetricChart(canvas,points,series,unit) {
+  const width=canvas.clientWidth,height=220,dpr=window.devicePixelRatio||1;
+  if (!width) return;
+  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.font='11px system-ui';
+  const from=Date.parse(metricData.from),to=Date.parse(metricData.to);
+  const selected=points[metricIndex];
+  const values=points.flatMap(p=>series.map(spec=>p[spec.key])).filter(Number.isFinite);
+  const max=unit==='cpu'?100:Math.max(1,...values)*1.15;
+  const axisFormat=unit==='cpu'?series[0].format:unit==='traffic'?trafficRate:(value=>numberFormatters[1].format(value/(max>=1024**3?1024**3:1024**2))+(max>=1024**3?' Gio':' Mio'));
+  const ticks=Array.from({length:5},(_,n)=>axisFormat(max*(1-n/4)));
+  const left=Math.ceil(Math.max(44,...ticks.map(text=>ctx.measureText(text).width+10))),right=12,top=16,bottom=32,w=width-left-right,h=height-top-bottom;
+  canvas.dataset.plotLeft=String(left);
+  const x=at=>left+(Date.parse(at)-from)/(to-from)*w;
+  const y=value=>top+h-Math.min(max,Math.max(0,value))/max*h;
+  ctx.lineWidth=1;
+  for (let n=0;n<=4;n++) {
+    const yy=top+h*n/4;ctx.strokeStyle='#e1e7d9';ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(width-right,yy);ctx.stroke();
+    ctx.fillStyle='#697267';ctx.textAlign='right';ctx.fillText(ticks[n],left-6,yy+4);
+  }
+  const timeTicks=w<230?2:4;
+  for (let n=0;n<=timeTicks;n++) {
+    const xx=left+w*n/timeTicks;ctx.textAlign=n===0?'left':n===timeTicks?'right':'center';
+    ctx.fillText(metricTimeFormat.format(new Date(from+(to-from)*n/timeTicks)),xx,height-8);
+  }
+  for (const spec of series) {
+    const current=selected?.[spec.key];
+    ctx.strokeStyle=spec.color;ctx.lineWidth=2;ctx.setLineDash(spec.dashed?[6,3]:[]);ctx.beginPath();let previous=null;
     for (const point of points) {
       const v=point[spec.key],at=Date.parse(point.at);
       if (!Number.isFinite(v) || at<from || at>to) {previous=null;continue;}
-      if (!previous || at-previous>metricData.interval_seconds*1800) ctx.moveTo(x(point.at),y(v));
+      if (previous===null || at-previous>metricData.interval_seconds*1800) ctx.moveTo(x(point.at),y(v));
       else ctx.lineTo(x(point.at),y(v));
       previous=at;
     }
-    ctx.stroke();
+    ctx.stroke();ctx.setLineDash([]);
     // Small dots also show isolated samples and explicitly measured zeroes.
     ctx.fillStyle=spec.color;
-    for (const p of points) if (Number.isFinite(p[spec.key])) {ctx.beginPath();ctx.arc(x(p.at),y(p[spec.key]),1.6,0,2*Math.PI);ctx.fill();}
-    if (!values.length) {ctx.fillStyle='#697267';ctx.textAlign='center';ctx.fillText('Aucune mesure disponible',left+w/2,top+h/2);}
+    for (let i=0;i<points.length;i++) {
+      const p=points[i];if (!Number.isFinite(p[spec.key])) continue;
+      const adjacent=[points[i-1],points[i+1]].some(other=>other && Number.isFinite(other[spec.key]) && Math.abs(Date.parse(other.at)-Date.parse(p.at))<=metricData.interval_seconds*1800);
+      if (!spec.dashed || !adjacent) {ctx.beginPath();ctx.arc(x(p.at),y(p[spec.key]),1.6,0,2*Math.PI);ctx.fill();}
+    }
     if (selected) {
       const xx=x(selected.at);ctx.strokeStyle='#a0a79b';ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,top+h);ctx.stroke();ctx.setLineDash([]);
       if (Number.isFinite(current)) {ctx.fillStyle=spec.color;ctx.beginPath();ctx.arc(xx,y(current),4,0,2*Math.PI);ctx.fill();}
     }
   }
+  if (!values.length) {ctx.fillStyle='#697267';ctx.textAlign='center';ctx.fillText('Aucune mesure disponible',left+w/2,top+h/2);}
 }
 el('metrics-refresh').addEventListener('click',()=>refreshMetrics(true));
 el('metrics-target').addEventListener('change',()=>{cancelMetrics();metricCheckedAt=0;refreshMetrics(true);});
-el('metrics-position').addEventListener('input',event=>selectMetricPoint(Number(event.target.value)));
-for (const spec of metricSpecs) el('metrics-'+spec.id).addEventListener('pointermove',event=>{
+function inspectMetricPoint(event) {
   if (!metricData?.points.length) return;
-  const canvas=event.currentTarget,rect=canvas.getBoundingClientRect();
+  const canvas=event.target.closest('canvas');if (!canvas) return;
+  const rect=canvas.getBoundingClientRect();
   const left=Number(canvas.dataset.plotLeft)||54;
   const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left-left)/(rect.width-left-12)));
   const at=Date.parse(metricData.from)+(Date.parse(metricData.to)-Date.parse(metricData.from))*ratio;
   const index=metricData.points.reduce((best,p,i)=>Math.abs(Date.parse(p.at)-at)<Math.abs(Date.parse(metricData.points[best].at)-at)?i:best,0);
   selectMetricPoint(index);
+}
+el('panel-historique').addEventListener('pointermove',inspectMetricPoint);
+el('panel-historique').addEventListener('pointerdown',inspectMetricPoint);
+el('panel-historique').addEventListener('keydown',event=>{
+  if (event.target.tagName!=='CANVAS' || !metricData?.points.length) return;
+  const positions={ArrowLeft:metricIndex-1,ArrowRight:metricIndex+1,Home:0,End:metricData.points.length-1};
+  if (!Object.hasOwn(positions,event.key)) return;
+  event.preventDefault();selectMetricPoint(positions[event.key]);
 });
 new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));

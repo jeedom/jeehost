@@ -150,3 +150,52 @@ func TestConcurrentReadAndAppend(t *testing.T) {
 		t.Fatal(h, err)
 	}
 }
+
+func TestNetworkHistoryMigrationGapsAndRetention(t *testing.T) {
+	s, now := fixtureStore(t)
+	start := *now
+	// The previous release has no network field; its resources remain readable.
+	if err := s.Append(fixtureFrame(*now)); err != nil {
+		t.Fatal(err)
+	}
+	rx, tx := 0.0, 125000.0
+	*now = now.Add(Interval)
+	frame := fixtureFrame(*now)
+	frame.Network = []InterfaceMeasurement{{Name: "wlan0"}, {Name: "eth0", TrafficValues: TrafficValues{Receive: &rx, Transmit: &tx}}}
+	if err := s.Append(frame); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(Interval)
+	// eth0 disappears; wlan0 remains present with unavailable counters.
+	frame.At = *now
+	frame.Network = []InterfaceMeasurement{{Name: "wlan0"}}
+	if err := s.Append(frame); err != nil {
+		t.Fatal(err)
+	}
+	reopened := New(filepath.Dir(s.dir))
+	reopened.now = s.now
+	h, err := reopened.Read("host")
+	if err != nil || len(h.Network) != 2 || len(h.Points) != 3 {
+		t.Fatal(h, err)
+	}
+	eth := h.Network[0]
+	if eth.Name != "eth0" || len(eth.Points) != 3 || eth.Points[0].Receive != nil || eth.Points[1].Receive == nil || *eth.Points[1].Receive != 0 || eth.Points[1].Transmit == nil || *eth.Points[1].Transmit != tx || eth.Points[2].Receive != nil {
+		t.Fatal(eth)
+	}
+	for _, iface := range h.Network {
+		for i, point := range iface.Points {
+			if !point.At.Equal(h.Points[i].At) {
+				t.Fatal("network cursor is misaligned", point)
+			}
+		}
+	}
+	other, err := reopened.Read("jeedom")
+	if err != nil || len(other.Network) != 0 {
+		t.Fatal("network belongs to the host", other, err)
+	}
+	*now = start.Add(Retention + Interval)
+	h, err = reopened.Read("host")
+	if err != nil || len(h.Network) != 1 || h.Network[0].Name != "wlan0" || len(h.Network[0].Points) != 1 {
+		t.Fatal("expired network samples retained", h, err)
+	}
+}

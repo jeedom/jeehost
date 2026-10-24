@@ -49,6 +49,9 @@ try{
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  assert.equal(hardwareReads,0,'inventory is not part of background polling');
  assert.equal(await page.textContent('#machine-type'),'Luna');
+ assert.equal(await page.locator('#host-state').count(),0,'compatibility badge removed');
+ assert.equal(await page.locator('#panel-hote h2').filter({hasText:/^Machine$/}).count(),0,'redundant machine heading removed');
+ assert.equal(await page.locator('#hardware-open').evaluate(n=>n.parentElement.className),'card-head','Info replaces the badge');
  assert.equal(await page.locator('#update-check').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-hote');
  assert.equal(await page.locator('#storage-clean').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-services');
  assert.equal(await page.locator('#image-check').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-accueil');

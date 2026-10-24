@@ -21,7 +21,8 @@ func TestMetricsPrivateReadAndTarget(t *testing.T) {
 	defer sessions.Close()
 	store := metrics.New(t.TempDir())
 	cpu := 22.0
-	if err := store.Append(metrics.Frame{At: time.Now(), Measurements: []metrics.Measurement{{Entity: metrics.Entity{ID: "service:lns", Name: "LNS", Kind: "service"}, Values: metrics.Values{CPU: &cpu}}}}); err != nil {
+	rx, tx := 125000.0, 250000.0
+	if err := store.Append(metrics.Frame{At: time.Now(), Network: []metrics.InterfaceMeasurement{{Name: "eth0", TrafficValues: metrics.TrafficValues{Receive: &rx, Transmit: &tx}}}, Measurements: []metrics.Measurement{{Entity: metrics.Entity{ID: "service:lns", Name: "LNS", Kind: "service"}, Values: metrics.Values{CPU: &cpu}}}}); err != nil {
 		t.Fatal(err)
 	}
 	visits := 0
@@ -53,6 +54,14 @@ func TestMetricsPrivateReadAndTarget(t *testing.T) {
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("private history must not be cached")
 		}
+	}
+	r := httptest.NewRequest("GET", "https://127.0.0.1:81/api/v1/metrics?target=host", nil)
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var history metrics.History
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &history) != nil || len(history.Network) != 1 || history.Network[0].Points[0].Receive == nil || *history.Network[0].Points[0].Receive != rx || *history.Network[0].Points[0].Transmit != tx {
+		t.Fatal(w.Code, w.Body)
 	}
 	if visits != 0 {
 		t.Fatal("history must not renew the shared collector lease")

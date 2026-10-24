@@ -538,14 +538,22 @@ après rechargement du navigateur.
   services du catalogue et projets Compose regroupés. Ne pas historiser le cache
   UI conservé pendant un verrou. Un membre manquant invalide le total concerné ;
   seul un conteneur observé arrêté vaut zéro. Les volumes sont déjà dédupliqués.
+  Depuis 0.19.1, les débits RX/TX des interfaces du rapport réseau sont ajoutés
+  au même relevé borné, sans sondage supplémentaire. Un débit ancien, futur,
+  absent ou une interface déconnectée donne une lacune ; zéro reste une mesure.
 - La purge tourne au démarrage et aux échéances via la boucle existante, même
   sans navigateur ou pendant un défaut Docker. Chaque lecture/écriture purge
   aussi les relevés expirés et ceux devenus futurs après un recul d’horloge.
 - `internal/web/metrics.go` expose `GET /api/v1/metrics?target=…` sur le web privé,
   sans renouveler l’activité de collecte, sans extension de l’API machine.
-- `app.js` dessine trois canvas, un sélecteur de cible et un curseur de relevé.
+- `app.js` dessine trois canvas de ressources, un sélecteur de cible
+  et un canvas à deux courbes RX/TX par interface pour la cible Hôte.
+  Les séries réseau sont alignées sur les points de ressources, y compris les
+  anciens relevés sans réseau et les interfaces disparues. Le repère temporel est
+  commun ; inspection par survol/appui ou flèches sur un canvas, sans barre Relevé.
   Requête au plus par minute uniquement dans l’onglet visible ; annulation à la
   sortie, au masquage et à la déconnexion. Aucune archive dans le navigateur.
-- `.github/tests/metrics-ui.mjs` valide graphiques, trous, regroupement, inspection
-  clavier, erreurs/reprise et mobile ; il fait partie de la CI standard.
+- `.github/tests/metrics-ui.mjs` valide graphiques, RX/TX, migration, trous, vrais
+  zéros, regroupement, inspection par survol/appui/clavier, erreurs/reprise et
+  mobile ; il fait partie de la CI standard.
 - `docs/history.md` décrit les unités, la conservation et les limites du disque.

@@ -4,11 +4,11 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors=[],calls=[];
-let failed=false,empty=false,delayed=false;
+let failed=false,empty=false,delayed=false,legacy=false,oneInterface=false;
 const server=createServer(async(req,res)=>{
  const json=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
- if(req.url==='/api/v1/status'){json({version:'0.19.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:'Luna',docker:{state:'available'},resources:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/status'){json({version:'0.19.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:'Luna',docker:{state:'available'},resources:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url.startsWith('/api/v1/metrics?')){
@@ -17,7 +17,8 @@ const server=createServer(async(req,res)=>{
   if(failed){json({error:'Historique indisponible'},503);return;}
   const to=Date.now(),from=to-86400000;
   const points=empty?[]:Array.from({length:288},(_,i)=>({at:new Date(from+(i+1)*300000).toISOString(),cpu_percent:i===100?null:target==='service:lns'?30:10+Math.sin(i/10)*6,memory_bytes:i===100?null:1024**3+i*100000,disk_bytes:target==='compose:cloud'?null:12*1024**3+i*200000}));
-  json({target,from:new Date(from).toISOString(),to:new Date(to).toISOString(),interval_seconds:300,entities:[{id:'host',name:'Hôte',kind:'host'},{id:'jeedom',name:'Jeedom',kind:'jeedom'},{id:'service:lns',name:'LNS <script>alert(1)</script>',kind:'service'},{id:'compose:cloud',name:'Cloud',kind:'service'}],points});return;
+  const network=target==='host'&&!legacy&&!empty?['eth0','wlan0'].slice(0,oneInterface?1:2).map((name,n)=>({name,points:points.map((p,i)=>({at:p.at,receive_bytes_per_second:i===100?null:i===101?0:1250000+n*125000,transmit_bytes_per_second:i===100?null:i===101?0:250000+Math.cos(i/12)*100000}))})):[];
+  json({target,network,from:new Date(from).toISOString(),to:new Date(to).toISOString(),interval_seconds:300,entities:[{id:'host',name:'Hôte',kind:'host'},{id:'jeedom',name:'Jeedom',kind:'jeedom'},{id:'service:lns',name:'LNS <script>alert(1)</script>',kind:'service'},{id:'compose:cloud',name:'Cloud',kind:'service'}],points});return;
  }
  const filename=req.url==='/'?'index.html':req.url.slice(1);
  try {const data=await readFile('internal/web/static/'+filename);res.writeHead(200,{'Content-Type':filename.endsWith('.js')?'text/javascript':filename.endsWith('.css')?'text/css':filename.endsWith('.png')?'image/png':'text/html'});res.end(data);}catch{res.writeHead(404);res.end();}
@@ -29,14 +30,61 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
  await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
  await page.click('#tab-historique');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
- assert.equal(await page.locator('#panel-historique canvas').count(),3);
+ assert.equal(await page.locator('#panel-historique canvas').count(),5);
+ assert.equal(await page.locator('#metrics-position').count(),0,'Relevé bar removed');
+ const inspect=async(selector,index,pointerType='mouse')=>{
+  const canvas=page.locator(selector).first();await canvas.scrollIntoViewIfNeeded();
+  const position=await canvas.evaluate((node,index)=>{
+   const rect=node.getBoundingClientRect(),left=Number(node.dataset.plotLeft);
+   return {clientX:rect.left+left+(rect.width-left-12)*(index+1)/288,clientY:rect.top+100};
+  },index);
+  await canvas.dispatchEvent('pointerdown',{...position,pointerType});
+ };
+ assert.deepEqual(await page.locator('#metrics-network h3').allTextContents(),['eth0','wlan0']);
+ assert.match(await page.locator('#metrics-network .traffic-in strong').first().textContent(),/10 Mbit\/s/);
+ assert.match(await page.locator('#metrics-network .traffic-out strong').first().textContent(),/Mbit\/s/);
+ const colors=await page.locator('#metrics-network canvas').first().evaluate(canvas=>{
+  const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+  let incoming=false,outgoing=false;
+  for(let i=0;i<data.length;i+=4){
+   if(data[i]===57&&data[i+1]===121&&data[i+2]===174)incoming=true;
+   if(data[i]===184&&data[i+1]===94&&data[i+2]===45)outgoing=true;
+  }
+  return {incoming,outgoing};
+ });
+ assert.deepEqual(colors,{incoming:true,outgoing:true},'both traffic curves are drawn');
  assert.match(await page.textContent('#metrics-memory-value'),/Gio/);assert.equal(calls.length,1);
  await new Promise(r=>setTimeout(r,3000));assert.equal(calls.length,1,'status polling does not refetch a whole history');
+ await inspect('#metrics-network canvas',100);
+ assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'Indisponible');
+ await page.locator('#metrics-network canvas').first().focus();await page.keyboard.press('ArrowRight');
+ assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s');
+ assert.equal(await page.locator('#metrics-network .traffic-out strong').first().textContent(),'0 bit/s');
+ await page.locator('#metrics-network canvas').first().hover({position:{x:100,y:100}});
+ assert.notEqual(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s','traffic chart supports pointer inspection');
+ await mkdir('/tmp/jeego-ui',{recursive:true});
+ await page.screenshot({path:'/tmp/jeego-ui/history-network-desktop.png',fullPage:true});
+ for(const width of [375,320]){
+  await page.setViewportSize({width,height:900});
+  await inspect('#metrics-network canvas',100,'touch');
+  assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'Indisponible','touch selects a gap');
+  await inspect('#metrics-network canvas',101,'touch');
+  assert.equal(await page.locator('#metrics-network .traffic-out strong').first().textContent(),'0 bit/s','touch selects a measured zero');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'network fits '+width);
+  assert((await page.locator('#metrics-network canvas').evaluateAll(nodes=>nodes.map(n=>n.clientWidth))).every(w=>w>150));
+ }
+ await page.screenshot({path:'/tmp/jeego-ui/history-network-mobile.png',fullPage:true});
+ await page.setViewportSize({width:1280,height:1000});
+ legacy=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-network-section',{state:'hidden'});
+ assert.notEqual(await page.textContent('#metrics-cpu-value'),'—','old records retain resource charts');
+ legacy=false;oneInterface=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-network-section:visible');
+ assert.equal(await page.locator('#metrics-network canvas').count(),1,'removed interface charts are cleared');
+ oneInterface=false;
  await page.selectOption('#metrics-target','service:lns');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent==='30 %');
- assert.deepEqual(calls,['host','service:lns']);assert.equal(await page.locator('#metrics-target script').count(),0);
- await page.locator('#metrics-position').evaluate(input=>{input.value='100';input.dispatchEvent(new Event('input',{bubbles:true}));});
+ assert.deepEqual(calls,['host','host','host','service:lns']);assert.equal(await page.locator('#metrics-network-section').isVisible(),false,'host traffic is not attached to a service');assert.equal(await page.locator('#metrics-target script').count(),0);
+ await inspect('#metrics-cpu',100);
  assert.equal(await page.textContent('#metrics-cpu-value'),'—','missing sample is not zero');
- await page.focus('#metrics-position');await page.keyboard.press('ArrowRight');
+ await page.focus('#metrics-cpu');await page.keyboard.press('ArrowRight');
  assert.equal(await page.textContent('#metrics-cpu-value'),'30 %','keyboard inspection');
  await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/history-desktop.png'});
  for(const width of [375,320]){
@@ -49,14 +97,14 @@ try{
  await page.selectOption('#metrics-target','compose:cloud');await page.waitForFunction(()=>document.getElementById('metrics-detail').textContent.includes('externes'));
  assert.equal(await page.textContent('#metrics-disk-value'),'—');
  empty=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-empty:visible');
- assert.equal(await page.locator('#metrics-position').isDisabled(),true);
+ assert.equal(await page.locator('#metrics-network canvas').count(),0);assert.equal(await page.textContent('#metrics-time'),'—');
  empty=false;failed=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-error:visible');
- assert.equal(await page.textContent('#metrics-cpu-value'),'—','failure clears obsolete charts');
+ assert.equal(await page.textContent('#metrics-cpu-value'),'—','failure clears obsolete charts');assert.equal(await page.locator('#metrics-network canvas').count(),0);
  failed=false;await page.click('#metrics-refresh');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
  assert.equal(await page.locator('#metrics-error').isVisible(),false);
  delayed=true;await page.click('#metrics-refresh');await page.click('#tab-evenements');
  await page.waitForTimeout(800);assert.equal(await page.locator('#panel-evenements').isVisible(),true);
  const count=calls.length;await page.waitForTimeout(2800);assert.equal(calls.length,count,'leaving history stops fetching');
  assert.deepEqual(errors,[]);
- console.log('Metrics history: grouping, gaps, bounded polling, inspection, error/retry and desktop/mobile passed');
+ console.log('Metrics history: resources, network RX/TX curves, migration, gaps/zero, inspection, bounded polling and desktop/mobile passed');
 }finally{await browser.close();server.close();}

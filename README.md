@@ -26,7 +26,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.19.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.19.1`, publiée sur le canal stable après validation de la CI.**
+La [0.19.1](docs/releases/v0.19.1.md) ajoute les courbes de débits réseau par
+interface (entrant/sortant), compacte la fiche hôte et retire la barre Relevé.
+La connexion à l’interface est réservée au compte **root**.
+
 La [0.19](docs/releases/v0.19.0.md) ajoute **Historique** : courbes CPU, RAM et disque
 sur 24 h pour l’hôte, Jeedom et les services regroupés. Les relevés sont conservés
 après redémarrage, toutes les cinq minutes, sans dépasser 100 Mo. Les opérations
@@ -34,7 +38,7 @@ restent dans **Événements**. Voir le [fonctionnement de l’historique](docs/h
 
 La [0.18](docs/releases/v0.18.0.md) remplace automatiquement le mot de passe
 usine au démarrage d’une Luna avec récupération physique opérationnelle. Elle
-ajoute le type de machine et sa fiche matérielle dans **Hôte → Machine → Info**.
+ajoute le type de machine et sa fiche matérielle dans **Hôte → Info**.
 **Accueil** rassemble Jeedom, son image, ses sauvegardes et ses accès ; **Services**
 rassemble les conteneurs, le moteur Docker et son nettoyage ; **Hôte** regroupe
 le système, les réglages, HTTPS et les mises à jour système/Jeego. **Événements**

@@ -43,20 +43,38 @@ type Measurement struct {
 	Values
 }
 type Frame struct {
-	At           time.Time     `json:"at"`
-	Measurements []Measurement `json:"measurements"`
+	At           time.Time              `json:"at"`
+	Measurements []Measurement          `json:"measurements"`
+	Network      []InterfaceMeasurement `json:"network,omitempty"`
+}
+type TrafficValues struct {
+	Receive  *float64 `json:"receive_bytes_per_second"`
+	Transmit *float64 `json:"transmit_bytes_per_second"`
+}
+type InterfaceMeasurement struct {
+	Name string `json:"name"`
+	TrafficValues
+}
+type TrafficPoint struct {
+	At time.Time `json:"at"`
+	TrafficValues
+}
+type InterfaceHistory struct {
+	Name   string         `json:"name"`
+	Points []TrafficPoint `json:"points"`
 }
 type Point struct {
 	At time.Time `json:"at"`
 	Values
 }
 type History struct {
-	Target          string    `json:"target"`
-	Entities        []Entity  `json:"entities"`
-	Points          []Point   `json:"points"`
-	From            time.Time `json:"from"`
-	To              time.Time `json:"to"`
-	IntervalSeconds int       `json:"interval_seconds"`
+	Target          string             `json:"target"`
+	Entities        []Entity           `json:"entities"`
+	Points          []Point            `json:"points"`
+	Network         []InterfaceHistory `json:"network"`
+	From            time.Time          `json:"from"`
+	To              time.Time          `json:"to"`
+	IntervalSeconds int                `json:"interval_seconds"`
 }
 type record struct {
 	name string
@@ -186,7 +204,7 @@ func (s *Store) Read(target string) (History, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().UTC()
-	result := History{Target: target, From: now.Add(-Retention), To: now, IntervalSeconds: int(Interval / time.Second), Entities: []Entity{}, Points: []Point{}}
+	result := History{Target: target, From: now.Add(-Retention), To: now, IntervalSeconds: int(Interval / time.Second), Entities: []Entity{}, Points: []Point{}, Network: []InterfaceHistory{}}
 	if target == "" {
 		result.Target = "host"
 	}
@@ -195,6 +213,7 @@ func (s *Store) Read(target string) (History, error) {
 		return result, err
 	}
 	entities := map[string]Entity{"host": {ID: "host", Name: "Hôte", Kind: "host"}}
+	network := map[string][]TrafficPoint{}
 	for _, r := range records {
 		f, err := os.Open(filepath.Join(s.dir, r.name))
 		if err != nil {
@@ -221,7 +240,29 @@ func (s *Store) Read(target string) (History, error) {
 			}
 		}
 		result.Points = append(result.Points, point)
+		if result.Target == "host" {
+			// Keep all interfaces aligned with the resource cursor. Old records,
+			// disappeared interfaces and unavailable rates remain gaps, never zeroes.
+			for name := range network {
+				network[name] = append(network[name], TrafficPoint{At: frame.At})
+			}
+			for _, iface := range frame.Network {
+				points, exists := network[iface.Name]
+				if !exists {
+					points = make([]TrafficPoint, len(result.Points))
+					for i, p := range result.Points {
+						points[i].At = p.At
+					}
+				}
+				points[len(points)-1].TrafficValues = iface.TrafficValues
+				network[iface.Name] = points
+			}
+		}
 	}
+	for name, points := range network {
+		result.Network = append(result.Network, InterfaceHistory{Name: name, Points: points})
+	}
+	sort.Slice(result.Network, func(i, j int) bool { return result.Network[i].Name < result.Network[j].Name })
 	for _, e := range entities {
 		result.Entities = append(result.Entities, e)
 	}

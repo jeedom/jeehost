@@ -119,7 +119,7 @@
     <div id="panel-hote" role="tabpanel" aria-labelledby="tab-hote" tabindex="0" hidden>
 
 <section class="cards host-cards machine-cards" aria-label="Informations du serveur">
-        <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><span class="pill" id="host-state">…</span></div><div class="section-head"><h2>Machine</h2><button id="hardware-open" type="button" class="secondary" aria-haspopup="dialog">Info</button></div><p id="machine-type" class="machine-type">…</p><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><button id="hardware-open" type="button" class="secondary" aria-haspopup="dialog">Info</button></div><p id="machine-type" class="machine-type">…</p><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
 
         <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
       </section>
@@ -246,22 +246,22 @@
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>
       <section class="activity metrics-panel" aria-labelledby="metrics-title">
         <div class="section-head"><h2 id="metrics-title">Dernières 24 heures</h2><button id="metrics-refresh" class="secondary" type="button">Actualiser</button></div>
-        <div class="metrics-toolbar"><div><label for="metrics-target">Machine ou service</label><select id="metrics-target"><option value="host">Hôte</option></select></div><p class="muted">Un relevé toutes les 5 min · conservation 24 h</p></div>
+        <div class="metrics-toolbar"><div><label for="metrics-target">Machine ou service</label><select id="metrics-target"><option value="host">Hôte</option></select></div><p class="muted metrics-caption">Un relevé toutes les 5 min · conservation 24 h<span id="metrics-time">—</span></p></div>
         <p id="metrics-error" class="notice error" role="alert" hidden></p>
         <p id="metrics-empty" class="notice" role="status" hidden>L’historique se remplit au fil des relevés.</p>
         <div class="metrics-charts">
-          <article class="metric-chart"><h3>CPU</h3><p id="metrics-cpu-value" class="big">—</p><canvas id="metrics-cpu" role="img" aria-label="Utilisation CPU sur 24 heures">Graphique CPU</canvas></article>
-          <article class="metric-chart"><h3>RAM</h3><p id="metrics-memory-value" class="big">—</p><canvas id="metrics-memory" role="img" aria-label="Mémoire utilisée sur 24 heures">Graphique RAM</canvas></article>
-          <article class="metric-chart"><h3>Disque</h3><p id="metrics-disk-value" class="big">—</p><canvas id="metrics-disk" role="img" aria-label="Espace disque utilisé sur 24 heures">Graphique disque</canvas></article>
+          <article class="metric-chart"><h3>CPU</h3><p id="metrics-cpu-value" class="big">—</p><canvas tabindex="0" id="metrics-cpu" role="img" aria-label="Utilisation CPU sur 24 heures">Graphique CPU</canvas></article>
+          <article class="metric-chart"><h3>RAM</h3><p id="metrics-memory-value" class="big">—</p><canvas tabindex="0" id="metrics-memory" role="img" aria-label="Mémoire utilisée sur 24 heures">Graphique RAM</canvas></article>
+          <article class="metric-chart"><h3>Disque</h3><p id="metrics-disk-value" class="big">—</p><canvas tabindex="0" id="metrics-disk" role="img" aria-label="Espace disque utilisé sur 24 heures">Graphique disque</canvas></article>
         </div>
-        <div class="metrics-inspect"><label for="metrics-position">Relevé <output id="metrics-time" for="metrics-position">—</output></label><input id="metrics-position" type="range" min="0" max="0" value="0" disabled></div>
+        <section id="metrics-network-section" class="metrics-network" aria-labelledby="metrics-network-title" hidden><h3 id="metrics-network-title">Débits réseau</h3><div id="metrics-network" class="metrics-charts"></div></section>
         <p id="metrics-detail" class="muted"></p>
       </section>
     </div>
     <div id="panel-evenements" role="tabpanel" aria-labelledby="tab-evenements" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement des événements…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.19.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego · Version 0.19.1</span><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
   <dialog id="hardware-dialog" aria-labelledby="hardware-title">

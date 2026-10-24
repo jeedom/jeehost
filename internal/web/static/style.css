@@ -74,7 +74,7 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled),.session-actions button.secondary:hover:not(:disabled),.machine-cards button.secondary:hover:not(:disabled) { background: var(--soft); border-color: #d4e5af; }
 .activity button span { margin-left: 14px; }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,[role="tabpanel"]:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,canvas:focus-visible,[role="tabpanel"]:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
 .update-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .update-actions select,.instance-toolbar select { max-width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--paper); color: var(--ink); font: 600 12px system-ui; cursor: pointer; }
 select:disabled { opacity: .55; cursor: default; }
@@ -438,8 +438,14 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .metric-chart h3 { margin:0 8px 4px; font-size:13px; color:var(--muted); }
 .metric-chart .big { margin-left:8px; font-variant-numeric:tabular-nums; }
 .metric-chart canvas { display:block; width:100%; height:220px; }
-.metrics-inspect { margin:20px 0 12px; }
-.metrics-inspect label { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; }
-.metrics-inspect output { font-variant-numeric:tabular-nums; }
-.metrics-inspect input { width:100%; padding:0; accent-color:var(--green); }
-@media(max-width:900px) { .metrics-charts { grid-template-columns:1fr; } }
+.metrics-caption span { display:block; font-variant-numeric:tabular-nums; }
+.metrics-network { margin-top:28px; }
+.metrics-network>h3 { margin-bottom:0; }
+.metrics-network .metrics-charts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.metric-legend { display:flex; flex-wrap:wrap; gap:8px 24px; margin:12px 8px; }
+.metric-legend p { display:flex; flex-direction:column; gap:4px; margin:0; }
+.metric-legend span { font-size:12px; }
+.metric-legend strong { font-size:18px; font-variant-numeric:tabular-nums; }
+.traffic-in { color:#3979ae; }
+.traffic-out { color:#b85e2d; }
+@media(max-width:900px) { .metrics-charts,.metrics-network .metrics-charts { grid-template-columns:1fr; } }

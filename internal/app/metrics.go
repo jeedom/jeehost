@@ -7,6 +7,7 @@ import (
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/metrics"
+	"github.com/jeedom/jeego/internal/network"
 )
 
 func freshMetric(at, now time.Time) bool {
@@ -53,7 +54,7 @@ func diskValue(d *deploy.DiskResources, now time.Time) *uint64 {
 
 // Capture the raw observations, never the UI cache retained during a mutation.
 // Shared volumes are already deduplicated by the deployment disk collector.
-func metricFrame(now time.Time, h host.Info, j deploy.Report, services []deploy.ServiceStatus, external deploy.ExternalReport) metrics.Frame {
+func metricFrame(now time.Time, h host.Info, j deploy.Report, services []deploy.ServiceStatus, external deploy.ExternalReport, net network.Report) metrics.Frame {
 	frame := metrics.Frame{At: now.UTC()}
 	add := func(id, name, kind string, v metrics.Values) {
 		frame.Measurements = append(frame.Measurements, metrics.Measurement{Entity: metrics.Entity{ID: id, Name: name, Kind: kind}, Values: v})
@@ -68,6 +69,14 @@ func metricFrame(now time.Time, h host.Info, j deploy.Report, services []deploy.
 		hv.Disk = &used
 	}
 	add("host", "Hôte", "host", hv)
+	for _, iface := range net.Interfaces {
+		v := metrics.TrafficValues{}
+		if t := iface.Traffic; iface.Connected && t != nil && freshMetric(t.SampledAt, now) {
+			rx, tx := t.ReceiveBytesPerSecond, t.TransmitBytesPerSecond
+			v.Receive, v.Transmit = &rx, &tx
+		}
+		frame.Network = append(frame.Network, metrics.InterfaceMeasurement{Name: iface.Name, TrafficValues: v})
+	}
 	if j.State != nil {
 		v := resourceValues(j.Resources, j.ContainerStatus, now)
 		v.Disk = diskValue(j.Disk, now)

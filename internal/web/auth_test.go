@@ -128,7 +128,7 @@ func TestAuthenticationProtectsEveryPrivateRoute(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	for _, path := range []string{"/api/v1/status", "/api/v1/tasks", "/api/v1/backups", "/api/v1/backups/file.tar.gz", "/api/v1/host/hardware", "/api/v1/jeedom/accounts", "/api/v1/logs", "/api/v1/network/status", "/api/v1/console/ws", "/api/v1/tls", "/api/v1/services/catalog"} {
+	for _, path := range []string{"/api/v1/status", "/api/v1/metrics", "/api/v1/tasks", "/api/v1/backups", "/api/v1/backups/file.tar.gz", "/api/v1/host/hardware", "/api/v1/jeedom/accounts", "/api/v1/logs", "/api/v1/network/status", "/api/v1/console/ws", "/api/v1/tls", "/api/v1/services/catalog"} {
 		if w := call("GET", path, "", "", nil, true); w.Code != 401 {
 			t.Fatal("anonymous route", path, w.Code)
 		}
@@ -136,8 +136,15 @@ func TestAuthenticationProtectsEveryPrivateRoute(t *testing.T) {
 	if w := call("POST", "/api/v1/auth/login", `{"username":"root","password":"initial-root-password"}`, "", nil, false); w.Code != 426 || backend.calls != 0 {
 		t.Fatal("cleartext login reached PAM", w.Code)
 	}
-	if w := call("POST", "/api/v1/auth/login", `{"username":"admin","password":"initial-root-password"}`, "", nil, true); w.Code != 401 || backend.calls != 0 {
-		t.Fatal("non-root login reached PAM")
+	for _, username := range []string{"admin", "debian", "Root", "ROOT", " root", "root ", "root\u0000", "0", ""} {
+		body, err := json.Marshal(map[string]string{"username": username, "password": backend.password})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := call("POST", "/api/v1/auth/login", string(body), "", nil, true)
+		if w.Code != 401 || backend.calls != 0 || len(w.Result().Cookies()) != 0 {
+			t.Fatalf("non-root login %q accepted or reached PAM: %d", username, w.Code)
+		}
 	}
 	if w := call("POST", "/api/v1/auth/login", `{"username":"root","password":"wrong"}`, "", nil, true); w.Code != 401 {
 		t.Fatal("wrong password", w.Code)

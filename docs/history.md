@@ -1,9 +1,9 @@
 # Historique des ressources
 
 L’onglet **Historique** présente les dernières **24 heures**. Choisir **Hôte**,
-**Jeedom** ou un service pour afficher trois courbes. Le survol et le curseur
-sous les graphiques permettent de consulter un relevé précis ; le curseur est
-également utilisable au clavier et sur mobile. **Événements** conserve le suivi
+**Jeedom** ou un service pour afficher trois courbes. Le survol des courbes ou
+un appui sur mobile permet de consulter un relevé précis ; sa date apparaît
+au-dessus des graphiques. **Événements** conserve le suivi
 habituel des opérations.
 
 Les unités sont identiques aux cartes de Jeego : CPU de 0 à 100 % pour toute la
@@ -12,6 +12,14 @@ service sont additionnés ; un projet Compose constitue une seule cible. Aucun
 historique par conteneur membre n’est enregistré. Si une mesure manque, elle
 reste indisponible : la courbe est interrompue, sans interpolation des absences.
 Un conteneur explicitement observé arrêté consomme zéro CPU/RAM.
+
+Avec la cible **Hôte**, un graphique supplémentaire par interface présente deux
+courbes : **entrant** en bleu et **sortant** en orange pointillé. Les débits sont
+affichés en bit/s, kbit/s, Mbit/s ou Gbit/s et partagent le même repère temporel
+que CPU/RAM/disque. Il s’agit du trafic réellement mesuré, pas de la vitesse
+négociée du lien. Les interfaces sont celles proposées dans l’onglet Réseau.
+Une interface déconnectée, un premier relevé sans référence ou des compteurs
+indisponibles produisent une absence de mesure, jamais un faux zéro.
 
 Le disque de l’hôte est le système de fichiers qui contient les données de
 Jeego. Celui de Jeedom additionne ses volumes HTML et MySQL ; les services gérés
@@ -27,6 +35,11 @@ consulte l’interface. Les données viennent des observations existantes ; aucu
 sondage Docker ni processus supplémentaire n’est lancé. Le CPU reflète l’intervalle
 entre les relevés du collecteur ; avec une interface ouverte, cet intervalle est
 plus court. RAM et disque sont les valeurs disponibles au moment du relevé.
+Les débits réseau réutilisent les différences de compteurs du collecteur réseau
+existant ; ils sont moyennés sur son intervalle de mesure. Ils ne représentent
+donc pas tous les pics instantanés entre deux relevés. Aucun sondage supplémentaire
+n’est ajouté. Les relevés créés en 0.19.0 restent lisibles ; leurs données réseau
+ne sont pas reconstituées.
 Une mesure trop ancienne ou un cache conservé pendant une opération ne sont
 pas enregistrés comme de nouvelles mesures valides.
 
