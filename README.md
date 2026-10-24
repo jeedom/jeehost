@@ -27,7 +27,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.19.1`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.20.0`, publiée sur le canal stable après validation de la CI.**
+La [0.20.0](docs/releases/v0.20.0.md) ajoute ZeroTier, Cloudflared et VS Code
+au catalogue Docker, les liens des interfaces web dans un nouvel onglet et
+l’export ZIP des journaux Jeego/Jeedom avec masquage et limite de 5 Mo par fichier.
+
 La [0.19.1](docs/releases/v0.19.1.md) ajoute les courbes de débits réseau par
 interface (entrant/sortant), compacte la fiche hôte et retire la barre Relevé.
 La connexion à l’interface est réservée au compte **root**.
