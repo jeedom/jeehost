@@ -103,13 +103,17 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	if r.StatusCode != 200 {
 		t.Fatal(r.StatusCode)
 	}
+	client.CloseIdleConnections()
+	tr.CloseIdleConnections()
 	cancel()
 	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	// Run allows ten seconds for HTTP shutdown. New connections interrupted
+	// during startup/probing may take five seconds to become quiescent in net/http.
+	case <-time.After(12 * time.Second):
 		t.Fatal("shutdown did not finish")
 	}
 	good, err := config.Read(p.Config + ".last-good")

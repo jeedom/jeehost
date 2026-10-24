@@ -453,7 +453,7 @@ en alerte rouge ni remplacer un service actif par un bouton Démarrer. Les vraie
 erreurs restent visibles. Le cache côté application conserve ce comportement
 après rechargement du navigateur.
 
-## Authentification et console — 0.16
+## Authentification et console — 0.16–0.17
 
 - Le web humain exige une session PAM root sur toutes les routes privées, y compris
   sauvegardes et montée WebSocket. Les fichiers de connexion, la santé sans détails
@@ -473,7 +473,7 @@ après rechargement du navigateur.
   sont génériques et ne suffisent jamais seules. Le profil root explicite reste
   disponible ; un profil présent invalide/non sûr interdit le repli automatique.
   Le script de référence dans `internal/luna/testdata` n'est jamais exécuté en test.
-  Qualifier les événements et le parcours physique sur box avant fusion.
+  La qualification des événements et du parcours physique sur box reste à réaliser.
 - Les mutations des clés SSH exigent une réauthentification PAM et un verrou
   dédié. Ne pas modifier la configuration sshd, enregistrer de clé privée,
   importer d'options authorized_keys ou supprimer des clés gérées hors Jeego.

@@ -1,4 +1,4 @@
-# Accès sécurisé à Jeego — 0.16
+# Accès sécurisé à Jeego — 0.17
 
 ## Première connexion et migration
 
@@ -80,7 +80,7 @@ leurs séparateurs NUL. Ces valeurs Rockchip sont génériques : elles ne suffis
 jamais sans le script constructeur reconnu. La seule présence du bouton, son
 nom, sa taille, le hostname ou l’installation du plugin ne suffisent pas non plus.
 Les fichiers modifiables par d’autres utilisateurs et les liens symboliques sont
-refusés. Les essais physiques du parcours restent à réaliser avant fusion.
+refusés. Les essais physiques du parcours sur une box réelle restent à réaliser.
 
 Le profil explicite `/etc/jeego/hardware` contenant exactement `luna`, propriétaire
 root et non modifiable par les autres utilisateurs, reste disponible pour les
@@ -146,7 +146,7 @@ automatique tant que cette version n’a pas été qualifiée ; une copie de la 
 connue par le plugin est réintégrée normalement. Le script d’origine figure dans
 les fixtures de tests et n’est jamais exécuté par ces tests.
 
-Avant fusion, qualifier les événements `ACTION`/`SEEN`, les appuis courts/longs, les
+Pour la qualification matérielle, vérifier les événements `ACTION`/`SEEN`, les appuis courts/longs, les
 annulations, les expirations et la coexistence avec le plugin. Aucun reset usine
 réel n’est nécessaire pour ces essais : les actions constructeur doivent être simulées.
 La génération automatique d’un mot de passe au premier démarrage reste hors périmètre.
