@@ -8,7 +8,8 @@ const mqtt = JSON.parse(await readFile('internal/deploy/services/mosquitto.json'
 const lns = JSON.parse(await readFile('internal/deploy/services/lns.json','utf8'));
 const stack = {schema_version:1,id:'stack',name:'Application & Redis',description:'Service à deux conteneurs <script>unsafe</script>',parameters:[{id:'port',label:'Port HTTP',type:'port',default:'8080'},{id:'mode',label:'Mode',type:'string',default:'normal',choices:['normal','debug']}],containers:[{id:'db',image:'docker.io/library/redis:7-alpine'},{id:'app',image:'docker.io/library/nginx:alpine',ports:[{container:80,host:'{{port}}'}],depends_on:['db']}]};
 const actions = ['install','start','stop','restart','recreate','update','remove','configure','revert'];
-const catalog = [mqtt,redis,stack,lns].map(definition=>({id:definition.id,name:definition.name,definition,actions}));
+const remote = await Promise.all(['zerotier','cloudflared','vscode'].map(async id=>JSON.parse(await readFile('internal/deploy/services/'+id+'.json','utf8'))));
+const catalog = [mqtt,redis,stack,lns,...remote].map(definition=>({id:definition.id,name:definition.name,definition,actions}));
 let observingBusy=false;
 const states = new Map();const calls = [], logCalls = [], errors = [];
 const metrics = {cpu_percent:6,cpu_count:2,memory_bytes:16*1024**2,memory_limit_bytes:256*1024**2,memory_percent:6.25};
@@ -24,7 +25,7 @@ function applyPorts(id,ports={}) {
 }
 function install(id,parameters={},ports={}) {
  const d = catalog.find(item=>item.id===id).definition;
- states.set(id,{id,name:d.name,installed:true,config_ready:true,status:'running',parameters:Object.fromEntries((d.parameters||[]).map(p=>[p.id,parameters[p.id]??p.default])),disk:{bytes:42*1024**2,sampled_at:new Date().toISOString()},containers:d.containers.map(c=>({id:c.id,name:'jeego-'+id+'-'+c.id,status:'running',image:c.image,pinned_image:c.image.split(':')[0]+'@sha256:'+'a'.repeat(64),resources:metrics,image_history:[{reference:c.image,pinned_image:'docker.io/library/redis@sha256:'+'b'.repeat(64)}]}))});
+ states.set(id,{id,name:d.name,installed:true,config_ready:true,status:'running',parameters:Object.fromEntries((d.parameters||[]).filter(p=>p.type!=='secret').map(p=>[p.id,parameters[p.id]??p.default])),disk:{bytes:42*1024**2,sampled_at:new Date().toISOString()},containers:d.containers.map(c=>({id:c.id,name:'jeego-'+id+'-'+c.id,status:'running',image:c.image,pinned_image:c.image.split(':')[0]+'@sha256:'+'a'.repeat(64),resources:metrics,image_history:[{reference:c.image,pinned_image:'docker.io/library/redis@sha256:'+'b'.repeat(64)}]}))});
  applyPorts(id,ports);
 }
 const server = createServer(async(req,res)=>{
@@ -40,7 +41,7 @@ const server = createServer(async(req,res)=>{
   assert.equal(req.headers['x-jeego-csrf'],'test');let text='';for await(const chunk of req)text+=chunk;const body=JSON.parse(text);const [, , , ,id,action]=req.url.split('/');calls.push({id,action,body});
   if(['update','recreate','remove','configure','revert'].includes(action))assert.equal(body.confirm,true);
   if(action==='install')install(id,body.parameters,body.ports);
-  if(action==='configure'){if(body.parameters)Object.assign(states.get(id).parameters,body.parameters);applyPorts(id,body.ports);}
+  if(action==='configure'){if(body.parameters){const d=catalog.find(c=>c.id===id).definition;Object.assign(states.get(id).parameters,Object.fromEntries(Object.entries(body.parameters).filter(([key])=>!d.parameters.find(p=>p.id===key&&p.type==='secret'))));}applyPorts(id,body.ports);}
   if(['start','restart'].includes(action)){states.get(id).status='running';for(const c of states.get(id).containers)c.status='running';}
   if(action==='stop'){states.get(id).status='exited';for(const c of states.get(id).containers)c.status='exited';}
   if(action==='remove')states.delete(id);
@@ -55,7 +56,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
  const page = await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
- await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===4);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===7);
  await page.click('#services-add-open');await page.selectOption('#service-type','redis');
  const portInput=(scope,id,field,index=0)=>scope.locator('.service-port-editor[data-container="'+id+'"] .service-port-row').nth(index).locator('[data-port-field="'+field+'"]');
  assert.equal(await portInput(page.locator('#service-ports'),'redis','host').inputValue(),'6379');assert.equal(await page.isVisible('#service-setup'),false);
@@ -128,5 +129,49 @@ try {
  assert.equal(await lnsCard.locator('[data-member="chirpstack"] h3').getAttribute('title'),states.get('lns').containers.find(c=>c.id==='chirpstack').image+'\n'+states.get('lns').containers.find(c=>c.id==='chirpstack').pinned_image);
  for(const width of [1280,375,320]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'seven-container layout at '+width);if(width!==320)await lnsCard.screenshot({path:'/tmp/jeego-ui/lns-expanded-'+width+'.png'});}
  await lnsToggle.press('Space');assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false');
+
+ // A web interface is directly accessible even while LNS members are folded.
+ const lnsLink=page.locator('#lns-web-chirpstack');assert.equal(await lnsLink.isVisible(),true);
+ assert.equal(await lnsLink.getAttribute('href'),'http://127.0.0.1:8080/');
+ assert.equal(await lnsLink.getAttribute('target'),'_blank');assert.match(await lnsLink.getAttribute('rel'),/noopener/);
+ assert.equal(await page.locator('#jeedom-link').getAttribute('target'),'_blank');
+ assert.match(await page.locator('#jeedom-link').getAttribute('rel'),/noopener/);
+ await page.setViewportSize({width:1280,height:1000});
+ await page.click('#services-add-open');await page.selectOption('#service-type','zerotier');
+ assert.match(await page.textContent('#service-setup-text'),/ZeroTier Central/);
+ await page.fill('#install-network-id','wrong');await page.click('#service-install');assert.notEqual(calls.at(-1)?.id,'zerotier');
+ await page.fill('#install-network-id','0123456789abcdef');await page.click('#service-install');await page.waitForSelector('#service-zerotier');
+ assert.deepEqual(calls.at(-1).body,{parameters:{'network-id':'0123456789abcdef'}});
+ assert.equal(await page.locator('#zerotier-web-zerotier').isVisible(),false);
+ await page.click('#services-add-open');await page.selectOption('#service-type','cloudflared');
+ assert.equal(await page.getAttribute('#install-token','type'),'password');assert.equal(await page.getAttribute('#install-token','required'),'');
+ await page.fill('#install-token','private-cloudflare-token');await page.click('#service-install');await page.waitForSelector('#service-cloudflared');
+ assert.equal(await page.inputValue('#install-token'),'','secret cleared after install');
+ const tunnel=page.locator('#service-cloudflared');await tunnel.locator('summary').click();
+ assert.equal(await page.inputValue('#config-cloudflared-token'),'');
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/cloudflared/configure')&&r.status()===202),tunnel.getByText('Appliquer la configuration',{exact:true}).click()]);await page.waitForFunction(()=>!document.querySelector('#cloudflared-stop').disabled);assert.deepEqual(calls.at(-1).body,{confirm:true},'blank secret preserves private value');
+ await page.fill('#config-cloudflared-token','replacement-token');await page.waitForTimeout(2200);assert.equal(await page.inputValue('#config-cloudflared-token'),'replacement-token');
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/cloudflared/configure')&&r.status()===202),tunnel.getByText('Appliquer la configuration',{exact:true}).click()]);await page.waitForFunction(()=>document.querySelector('#config-cloudflared-token').value==='');assert.equal(calls.at(-1).body.parameters.token,'replacement-token');
+ assert.equal(await page.inputValue('#config-cloudflared-token'),'','secret cleared after configuration');
+ await page.click('#services-add-open');await page.selectOption('#service-type','vscode');
+ assert.match(await page.textContent('#service-setup-text'),/lecture et écriture dans \/host/);
+ await page.fill('#install-password','private-editor-password');await page.click('#service-install');await page.waitForSelector('#service-vscode');
+ const editor=page.locator('#service-vscode'),editorLink=page.locator('#vscode-web-code-server');
+ assert.equal(await editorLink.getAttribute('href'),'http://127.0.0.1:8443/');
+ await page.context().route('http://127.0.0.1:8443/**',route=>route.fulfill({contentType:'text/html',body:'<p>Editor fixture</p>'}));
+ const originURL=page.url(),popupPromise=page.waitForEvent('popup');await editorLink.click();const popup=await popupPromise;await popup.waitForLoadState();
+ assert.equal(popup.url(),'http://127.0.0.1:8443/');assert.equal(page.url(),originURL,'interface opens in a separate tab');await popup.close();
+ await editor.locator('summary').click();await portInput(editor,'code-server','host').fill('8444');await editor.getByText('Appliquer la configuration',{exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#vscode-web-code-server').href==='http://127.0.0.1:8444/');
+ assert.equal(calls.at(-1).body.parameters,undefined,'port edits never resend a saved password');
+ await page.click('#vscode-stop');await page.waitForFunction(()=>document.querySelector('#vscode-web-code-server').hidden);
+ await page.click('#vscode-start');await page.waitForFunction(()=>!document.querySelector('#vscode-web-code-server').hidden);
+ // Non-web and removed publications must never produce a guessed link.
+ const binding=states.get('vscode').containers[0].ports;states.get('vscode').containers[0].ports=[];
+ await page.waitForFunction(()=>document.querySelector('#vscode-web-code-server').hidden);
+ states.get('vscode').containers[0].ports=binding;await page.waitForFunction(()=>!document.querySelector('#vscode-web-code-server').hidden);
+ for(const width of [1280,375,320]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'remote service layout at '+width);}
+ await page.locator('#service-vscode').screenshot({path:'/tmp/jeego-ui/vscode-mobile.png'});
+ await page.setViewportSize({width:1280,height:1000});await page.locator('#service-cloudflared').screenshot({path:'/tmp/jeego-ui/cloudflared-desktop.png'});
  assert.equal(errors.length,0,errors.join('\n'));console.log('Service catalog UI: generated forms, ports, multi-container versions/logs, input preservation, confirmations and mobile passed.');
 } finally {await browser.close();server.close();}

@@ -35,6 +35,7 @@ type ServiceManifest struct {
 	ID            string             `json:"id"`
 	Name          string             `json:"name"`
 	Description   string             `json:"description,omitempty"`
+	SetupHint     string             `json:"setup_hint,omitempty"`
 	Integration   string             `json:"integration,omitempty"`
 	Parameters    []ServiceParameter `json:"parameters,omitempty"`
 	Containers    []ServiceContainer `json:"containers"`
@@ -42,24 +43,35 @@ type ServiceManifest struct {
 type ServiceParameter struct {
 	ID       string   `json:"id"`
 	Label    string   `json:"label"`
-	Type     string   `json:"type"` // string, integer, boolean, port
+	Type     string   `json:"type"` // string, secret, integer, boolean, port
 	Default  string   `json:"default"`
 	Required bool     `json:"required,omitempty"`
 	Min      *int     `json:"min,omitempty"`
 	Max      *int     `json:"max,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
+	Pattern  string   `json:"pattern,omitempty"`
+}
+type ServiceWeb struct {
+	Port   int    `json:"port"`
+	Scheme string `json:"scheme,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 type ServiceContainer struct {
-	ID          string            `json:"id"`
-	Image       string            `json:"image"`
-	User        string            `json:"user,omitempty"`
-	Command     []string          `json:"command,omitempty"`
-	Environment map[string]string `json:"environment,omitempty"`
-	Network     string            `json:"network,omitempty"` // bridge (private network) or host
-	DependsOn   []string          `json:"depends_on,omitempty"`
-	Ports       []ServicePort     `json:"ports,omitempty"`
-	LocalPorts  []ServicePort     `json:"local_ports,omitempty"`
-	Mounts      []ServiceMount    `json:"mounts,omitempty"`
+	Entrypoint         []string               `json:"entrypoint,omitempty"`
+	Capabilities       []string               `json:"capabilities,omitempty"`
+	Devices            []docker.DeviceMapping `json:"devices,omitempty"`
+	DisableHealthcheck bool                   `json:"disable_healthcheck,omitempty"`
+	Web                *ServiceWeb            `json:"web,omitempty"`
+	ID                 string                 `json:"id"`
+	Image              string                 `json:"image"`
+	User               string                 `json:"user,omitempty"`
+	Command            []string               `json:"command,omitempty"`
+	Environment        map[string]string      `json:"environment,omitempty"`
+	Network            string                 `json:"network,omitempty"` // bridge (private network) or host
+	DependsOn          []string               `json:"depends_on,omitempty"`
+	Ports              []ServicePort          `json:"ports,omitempty"`
+	LocalPorts         []ServicePort          `json:"local_ports,omitempty"`
+	Mounts             []ServiceMount         `json:"mounts,omitempty"`
 }
 type ServicePort struct {
 	Container int    `json:"container"`
@@ -154,7 +166,7 @@ func loadServiceManifests(dir string) ([]ServiceManifest, error) {
 }
 func (d ServiceManifest) Validate() error {
 	bad := func() error { return fmt.Errorf("description du service %q invalide", d.ID) }
-	if d.SchemaVersion != 1 || !serviceKey.MatchString(d.ID) || (d.ID == "jeedom" || d.ID == "catalog-error") || d.Name == "" || len(d.Name) > 80 || len(d.Description) > 1000 || len(d.Containers) < 1 || len(d.Containers) > 16 || len(d.Parameters) > 32 {
+	if d.SchemaVersion != 1 || !serviceKey.MatchString(d.ID) || (d.ID == "jeedom" || d.ID == "catalog-error") || d.Name == "" || len(d.Name) > 80 || len(d.Description) > 1000 || len(d.SetupHint) > 1000 || len(d.Containers) < 1 || len(d.Containers) > 16 || len(d.Parameters) > 32 {
 		return bad()
 	}
 	if d.Integration != "" && (d.ID != "mosquitto" || d.Integration != "mqtt2" || len(d.Containers) != 1 || len(d.Parameters) != 0) {
@@ -162,15 +174,27 @@ func (d ServiceManifest) Validate() error {
 	}
 	seenParams := map[string]bool{}
 	for _, p := range d.Parameters {
-		if !serviceKey.MatchString(p.ID) || seenParams[p.ID] || p.Label == "" || len(p.Label) > 100 || !slices.Contains([]string{"string", "integer", "boolean", "port"}, p.Type) || len(p.Choices) > 100 {
+		if !serviceKey.MatchString(p.ID) || seenParams[p.ID] || p.Label == "" || len(p.Label) > 100 || !slices.Contains([]string{"string", "secret", "integer", "boolean", "port"}, p.Type) || len(p.Choices) > 100 {
 			return bad()
 		}
 		if p.Min != nil && p.Max != nil && *p.Min > *p.Max {
 			return bad()
 		}
+
+		if p.Type == "secret" && (p.Default != "" || len(p.Choices) > 0) {
+			return bad()
+		}
+		if p.Pattern != "" {
+			if len(p.Pattern) > 256 || (p.Type != "string" && p.Type != "secret") {
+				return bad()
+			}
+			if _, err := regexp.Compile("^(?:" + p.Pattern + ")$"); err != nil {
+				return bad()
+			}
+		}
 		seenParams[p.ID] = true
 	}
-	values, err := d.Values(nil)
+	values, err := d.values(nil, true)
 	if err != nil {
 		return err
 	}
@@ -190,6 +214,28 @@ func (d ServiceManifest) Validate() error {
 	for _, c := range d.Containers {
 		if !serviceKey.MatchString(c.ID) || seenContainers[c.ID] || !referencePattern.MatchString(c.Image) || strings.Contains(c.Image, "..") || len(c.Image) > 512 || !slices.Contains([]string{"", "bridge", "host"}, c.Network) || len(c.Ports) > 64 || len(c.LocalPorts) > 64 || len(c.Mounts) > 64 || len(c.Environment) > 128 || len(c.Command) > 128 || !check(c.User) {
 			return bad()
+		}
+
+		if len(c.Entrypoint) > 128 || len(c.Capabilities) > 2 || len(c.Devices) > 1 {
+			return bad()
+		}
+		for _, capability := range c.Capabilities {
+			if !slices.Contains([]string{"NET_ADMIN", "SYS_ADMIN"}, capability) {
+				return bad()
+			}
+		}
+		for _, device := range c.Devices {
+			if device.PathOnHost != "/dev/net/tun" || device.PathInContainer != "/dev/net/tun" || device.CgroupPermissions != "rwm" {
+				return bad()
+			}
+		}
+		if c.Web != nil && (c.Web.Port < 1 || c.Web.Port > 65535 || !slices.Contains([]string{"", "http", "https"}, c.Web.Scheme) || (c.Web.Path != "" && (!strings.HasPrefix(c.Web.Path, "/") || strings.HasPrefix(c.Web.Path, "//"))) || strings.ContainsAny(c.Web.Path, "\x00\r\n\\") || len(c.Web.Path) > 1024) {
+			return bad()
+		}
+		for _, value := range c.Entrypoint {
+			if !check(value) {
+				return bad()
+			}
 		}
 		for _, dep := range c.DependsOn {
 			if !seenContainers[dep] {
@@ -223,7 +269,7 @@ func (d ServiceManifest) Validate() error {
 					if d.Integration != "mqtt2" || !mount.ReadOnly || !slices.Contains([]string{"jeedom:plugins/mqtt2/data", "jeedom:plugins/mqtt2/core/config"}, mount.Source) {
 						return bad()
 					}
-				} else if !filepath.IsAbs(mount.Source) || filepath.Clean(mount.Source) != mount.Source || mount.Source == "/" || strings.ContainsAny(mount.Source, "\x00\r\n") {
+				} else if !filepath.IsAbs(mount.Source) || filepath.Clean(mount.Source) != mount.Source || strings.ContainsAny(mount.Source, "\x00\r\n") {
 					return bad()
 				}
 			case "tmpfs":
@@ -268,6 +314,12 @@ func (d ServiceManifest) Validate() error {
 	return d.validatePorts(values)
 }
 func (d ServiceManifest) Values(input map[string]string) (map[string]string, error) {
+	return d.values(input, false)
+}
+
+// Partial validation permits absent required strings while checking manifests or
+// requests. The complete merged values are always checked under the task lock.
+func (d ServiceManifest) values(input map[string]string, partial bool) (map[string]string, error) {
 	result := map[string]string{}
 	known := map[string]bool{}
 	for _, p := range d.Parameters {
@@ -276,7 +328,12 @@ func (d ServiceManifest) Values(input map[string]string) (map[string]string, err
 		if chosen, ok := input[p.ID]; ok {
 			v = chosen
 		}
-		invalid := len(v) > 1024 || strings.ContainsAny(v, "\x00\r\n") || strings.Contains(v, "{{") || strings.Contains(v, "}}") || (p.Required && v == "")
+		_, supplied := input[p.ID]
+		if partial && !supplied && v == "" && (p.Type == "string" || p.Type == "secret") {
+			result[p.ID] = v
+			continue
+		}
+		invalid := len(v) > 4096 || strings.ContainsAny(v, "\x00\r\n") || strings.Contains(v, "{{") || strings.Contains(v, "}}") || (p.Required && v == "")
 		switch p.Type {
 		case "port", "integer":
 			n, err := strconv.Atoi(v)
@@ -286,6 +343,10 @@ func (d ServiceManifest) Values(input map[string]string) (map[string]string, err
 			}
 		case "boolean":
 			invalid = invalid || (v != "true" && v != "false")
+		}
+		if p.Pattern != "" && v != "" {
+			matched, err := regexp.MatchString("^(?:"+p.Pattern+")$", v)
+			invalid = invalid || err != nil || !matched
 		}
 		if len(p.Choices) > 0 && !slices.Contains(p.Choices, v) {
 			invalid = true
@@ -360,6 +421,14 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 	var spec docker.Create
 	spec.Image = pinned
 	spec.User = expandService(c.User, values)
+	for _, value := range c.Entrypoint {
+		spec.Entrypoint = append(spec.Entrypoint, expandService(value, values))
+	}
+	if c.DisableHealthcheck {
+		spec.Healthcheck = &docker.Healthcheck{Test: []string{"NONE"}}
+	}
+	spec.HostConfig.CapAdd = slices.Clone(c.Capabilities)
+	spec.HostConfig.Devices = slices.Clone(c.Devices)
 	spec.Labels = labels(id, serviceRole(d, c))
 	spec.StopTimeout = 30
 	for _, value := range c.Command {

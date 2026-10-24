@@ -238,6 +238,10 @@ try {
   assert.equal(fullInstalls,1);
   assert.match(await page.textContent('#install-state'),/Jeedom disponible/);
   assert.match(await page.getAttribute('#jeedom-link','href'),/^http:\/\/127\.0\.0\.1\/$/);
+  assert.equal(await page.getAttribute('#jeedom-link','target'),'_blank');assert.match(await page.getAttribute('#jeedom-link','rel'),/noopener/);
+  await page.context().route('http://127.0.0.1/',route=>route.fulfill({contentType:'text/html',body:'<p>Jeedom fixture</p>'}));
+  const jeegoURL=page.url(),jeedomPopupPromise=page.waitForEvent('popup');await page.click('#jeedom-link');const jeedomPopup=await jeedomPopupPromise;await jeedomPopup.waitForLoadState();
+  assert.equal(jeedomPopup.url(),'http://127.0.0.1/');assert.equal(page.url(),jeegoURL);await jeedomPopup.close();
   await waitFor(() => !document.getElementById('instance-mode').disabled);
   await waitFor(() => document.getElementById('instance-cpu').textContent === '12,5 %');
   assert.equal(await page.locator('#instance-cpu').evaluate(n=>n.closest('.resource-card').querySelectorAll('.resource-unit').length),0);

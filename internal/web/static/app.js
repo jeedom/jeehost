@@ -894,7 +894,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged(); }
- else { csrf='';clearMetrics();updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ else { for (const input of document.querySelectorAll('input[data-secret]')) input.value = '';csrf='';clearMetrics();updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
 window.JeegoAuth.ready.then(authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged();} });
 
@@ -1142,6 +1142,7 @@ el('services-add-open').addEventListener('click', () => {
 });
 el('service-type').addEventListener('change', fillServiceInstall);
 el('service-close').addEventListener('click', () => el('service-dialog').close());
+el('service-dialog').addEventListener('close', () => {for (const input of installFields.values()) if (input.dataset.secret) input.value = '';});
 el('service-dialog').addEventListener('cancel', event => { if (actionPending()) event.preventDefault(); });
 el('service-install').addEventListener('click', installCatalogService);
 
@@ -1418,13 +1419,15 @@ function parameterFields(parent, parameters, values = {}, prefix = 'parameter') 
       }
     } else {
       input = document.createElement('input');
-      input.type = ['integer','port'].includes(parameter.type) ? 'number' : 'text';
-      input.maxLength = 1024;
+      input.type = parameter.type === 'secret' ? 'password' : ['integer','port'].includes(parameter.type) ? 'number' : 'text';
+      input.maxLength = 4096;
+      if (parameter.pattern) input.pattern = parameter.pattern;
+      if (parameter.type === 'secret') {input.dataset.secret = 'true';input.autocomplete = 'new-password';input.spellcheck = false;if (prefix !== 'install') input.placeholder = 'Laisser vide pour conserver';}
       if (input.type === 'number') { input.step = '1'; if (parameter.min != null || parameter.type === 'port') input.min = parameter.min ?? 1; if (parameter.max != null || parameter.type === 'port') input.max = parameter.max ?? 65535; }
     }
     input.id = prefix + '-' + parameter.id; input.name = parameter.id;
     input.value = values[parameter.id] ?? parameter.default;
-    input.required = !!parameter.required; label.htmlFor = input.id;
+    input.required = !!parameter.required && !(parameter.type === 'secret' && prefix !== 'install'); label.htmlFor = input.id;
     input.dataset.parameter = parameter.id;
     fields.set(parameter.id,input); row.append(label,input); return row;
   });
@@ -1434,7 +1437,7 @@ function parameterFields(parent, parameters, values = {}, prefix = 'parameter') 
 }
 function collectParameters(fields) {
   const values = {};
-  for (const [key,input] of fields) { if (!input.reportValidity()) return null; values[key] = input.value; }
+  for (const [key,input] of fields) { if (!input.reportValidity()) return null; if (input.dataset.secret && !input.value && !input.required) continue; values[key] = input.value; }
   return values;
 }
 function serviceParameters(d) {
@@ -1513,8 +1516,7 @@ function selectedService() { return serviceCatalog.find(item => item.id === el('
 function fillServiceInstall() {
   const selected = selectedService(), d = selected?.definition;
   const status = serviceUIState?.services?.find(item => item.id === selected?.id);
-  el('service-setup').hidden = !selected?.setup_hint || !!status?.config_ready;
-  setText(el('service-setup-text'),selected?.setup_hint || '');
+  renderServiceSetup(selected,status);
   setText(el('service-error'),''); el('service-error').hidden = true;
   installFields = parameterFields(el('service-parameters'),serviceParameters(d),{},'install');
   el('service-ports').replaceChildren();installPorts = portFields(el('service-ports'),d,'install-ports');
@@ -1531,10 +1533,14 @@ function fillServiceInstall() {
   el('service-versions').replaceChildren(...rows);
   updateServiceInstallControls();
 }
+function renderServiceSetup(selected,status) {
+  const hint = (!status?.config_ready && selected?.setup_hint) || selected?.definition?.setup_hint || '';
+  el('service-setup').hidden = !hint;setText(el('service-setup-text'),hint);
+}
 function updateServiceInstallControls() {
   const selected = selectedService();
   const status = serviceUIState?.services?.find(item => item.id === selected?.id);
-  el('service-setup').hidden = !selected?.setup_hint || !!status?.config_ready;
+  renderServiceSetup(selected,status);
   const busy = !serviceUIState || serviceUIState.observation || !serviceUIState.installation?.enabled || operationBusy(serviceUIState);
   const blocked = busy || !selected || !!status?.observation_busy || ['conflict','unavailable','busy'].includes(status?.status) || (!!selected?.setup_hint && !status?.config_ready);
   el('service-type').disabled = busy;
@@ -1550,7 +1556,7 @@ async function installCatalogService() {
   const ports = installPorts?.collect();if (ports === null) return;if (ports && Object.keys(ports).length) body.ports = ports;
   if (installVersions.size) { body.versions = {}; for (const [key,input] of installVersions) if (input.value.trim()) body.versions[key] = input.value.trim(); }
   else if (el('service-version').value.trim()) body.version = el('service-version').value.trim();
-  if (await runAction('/api/v1/services/' + encodeURIComponent(selected.id) + '/install',body,'service-error')) el('service-dialog').close();
+  if (await runAction('/api/v1/services/' + encodeURIComponent(selected.id) + '/install',body,'service-error')) {for (const input of installFields.values()) if (input.dataset.secret) input.value = '';el('service-dialog').close();}
 }
 // One presentation for managed services, standalone containers and Compose members.
 function serviceCardFrame(key, heading = 'h2') {
@@ -1602,6 +1608,20 @@ function memberResources(members) {
   const available = key => members.every(member => member.status === 'running' && Number.isFinite(member.resources?.[key]));
   return {cpu_percent:available('cpu_percent') ? Math.min(100,members.reduce((sum,c)=>sum+c.resources.cpu_percent,0)) : null,memory_bytes:available('memory_bytes') ? members.reduce((sum,c)=>sum+c.resources.memory_bytes,0) : null};
 }
+function serviceWebURL(web, member) {
+  if (!web || !member || member.status !== 'running') return '';
+  const url = new URL(window.location.href);
+  url.protocol = web.scheme === 'https' ? 'https:' : 'http:';
+  let port = web.port;
+  if (member.network !== 'host') {
+    const binding = (member.ports || []).find(p => p.container === web.port && (!p.protocol || p.protocol === 'tcp') && (['0.0.0.0','::'].includes(p.address) || p.address === url.hostname.replace(/^\[|\]$/g,'') || ((!p.address || p.address === '127.0.0.1' || p.address === '::1') && ['localhost','127.0.0.1','[::1]'].includes(url.hostname))));
+    if (!binding) return '';
+    port = binding.host;
+  }
+  if (!/^\d+$/.test(String(port)) || Number(port) < 1 || Number(port) > 65535) return '';
+  url.port = String(port);url.pathname = web.path || '/';url.search = '';url.hash = '';url.username = '';url.password = '';
+  return url.href;
+}
 function catalogCard(definition) {
   const d = definition.definition;
   const signature = JSON.stringify(definition);
@@ -1621,7 +1641,8 @@ function catalogCard(definition) {
     const label = dockerElement('label','',multiple ? c.id + ' · version de l’image' : 'Version de l’image'),input = document.createElement('input');input.maxLength = 512;input.placeholder = c.image;input.id = 'version-' + d.id + '-' + c.id;label.htmlFor = input.id;
     const history = dockerElement('ul','image-history');history.id = 'history-' + d.id + '-' + c.id;
     config.append(label,input,history);card.details.insertBefore(config,card.advanced);versionInputs.set(c.id,input);
-    members.set(c.id,{...member,row,logs,history});
+    const web = dockerElement('a','button-link secondary','Ouvrir l’interface ↗');web.id = d.id + '-web-' + c.id;web.target = '_blank';web.rel = 'noopener noreferrer';web.hidden = true;card.lifecycle.append(web);
+    members.set(c.id,{...member,row,logs,history,web});
   }
   const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);
   const ports = portFields(form,d,'config-ports-' + d.id);
@@ -1647,7 +1668,7 @@ async function catalogServiceAction(id,action,extra = {}) {
   if (action === 'configure' && !status?.pending) {const parameters = collectParameters(card.fields),ports = card.ports.collect();if (!parameters || !ports) return;if (Object.keys(parameters).length) body.parameters = parameters;if (Object.keys(ports).length) body.ports = ports;}
   if (action === 'update' && !status?.pending) { body.versions = {};for (const [key,input] of card.versionInputs) if (input.value.trim()) body.versions[key] = input.value.trim(); }
   if (status?.pending) { delete body.parameters;delete body.ports;delete body.versions;delete body.image;delete body.container; }
-  if (await runAction('/api/v1/services/' + encodeURIComponent(id) + '/' + action,body,card.error.id)) for (const input of card.versionInputs.values()) input.value = '';
+  if (await runAction('/api/v1/services/' + encodeURIComponent(id) + '/' + action,body,card.error.id)) {for (const input of card.versionInputs.values()) input.value = '';for (const input of card.fields.values()) if (input.dataset.secret) input.value = '';}
 }
 function renderCatalogServices(s) {
   serviceUIState = s;
@@ -1672,7 +1693,7 @@ function renderCatalogServices(s) {
     const members = status?.containers || (multiple ? [] : [{...status,id:d.containers[0].id}]);
     const pending = !!status?.pending || !!status?.pending_image;
     renderServiceFrame(card,{...status,name:d.name,image:multiple ? '' : status?.image || members[0]?.image,pending_image:multiple ? '' : status?.pending_image,resources:multiple ? memberResources(members) : status?.resources || members[0]?.resources});
-    if (!card.loaded && status && !status.observation_busy) {for (const [key,input] of card.fields) input.value = status.parameters?.[key] ?? input.value;card.ports.load(status.parameters,status.ports,members);card.loaded = true;}
+    if (!card.loaded && status && !status.observation_busy) {for (const [key,input] of card.fields) if (!input.dataset.secret) input.value = status.parameters?.[key] ?? input.value;card.ports.load(status.parameters,status.ports,members);card.loaded = true;}
     if (status && !status.observation_busy && !pending) card.ports.load(status.parameters,status.ports,members);
     card.ports.observe(members);
     for (const input of [...card.fields.values(),...card.versionInputs.values()]) input.disabled = blocked || pending;
@@ -1683,6 +1704,7 @@ function renderCatalogServices(s) {
       const member = members.find(item => item.id === c.id),row = card.members.get(c.id);
       const ports = member?.network === 'host' ? 'Réseau hôte' : (member?.ports || status?.ports?.[c.id] || c.ports || []).map(port => {let host = String(port.host);for (const [key,value] of Object.entries(status?.parameters || {})) host = host.replaceAll('{{' + key + '}}',value);return (port.address || '127.0.0.1') + ':' + host + ' → ' + port.container + '/' + (port.protocol || 'tcp');}).join(' · ');
       renderServiceFrame(row,{...member,name:multiple ? c.id : d.name,status:multiple ? member?.status || 'missing' : status?.status,image:multiple ? member?.image || c.image : status?.image || member?.image || c.image,pending_image:status?.pending_image,pinned_image:member?.pinned_image || status?.pinned_image,resources:member?.resources || (!multiple ? status?.resources : null),disk:multiple ? null : status?.disk,ports,observation_busy:status?.observation_busy,error:multiple ? '' : status?.error});
+      const webURL = serviceWebURL(c.web,member);row.web.hidden = !webURL;if (webURL) row.web.href = webURL;else row.web.removeAttribute('href');
       row.logs.disabled = blocked || !member || member.status === 'missing';
       const option = dockerElement('option','',d.name + (multiple ? ' / ' + c.id : ''));option.value = 'service:' + d.id + ':' + c.id;logOptions.push(option);
       const images = member?.image_history || (!multiple ? status?.image_history : []) || [];

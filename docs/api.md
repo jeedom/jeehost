@@ -124,12 +124,18 @@ y compris la taille des volumes, avec leurs horodatages réels. Les appels machi
 ne maintiennent pas la cadence rapide de l'interface ; ils n'interrompent pas
 la collecte périodique ni la supervision de Jeedom.
 
-Le catalogue embarque `mosquitto`, `redis` et `lns` (ChirpStack) et inclut les descriptions locales
+Le catalogue embarque `mosquitto`, `redis`, `lns` (ChirpStack), `zerotier`,
+`cloudflared` et `vscode` (code-server) et inclut les descriptions locales
 valides dans `/etc/jeego/services.d`. Voir [le format des services](services.md).
 Chaque entrée expose `id`, `name`, `definition` et `actions`. Un `setup_hint`
 facultatif explique un prérequis lorsque `config_ready` est faux. Les paramètres et
-leurs valeurs sont des réglages publics ; les secrets ne sont pas pris en charge
-par ce format.
+leurs valeurs sont publics, sauf ceux de type `secret`. Un secret est fourni
+à l’installation dans `parameters` et conservé dans le plan privé en mode 0600 ;
+sa valeur est absente des états web et machine. Omettre sa clé à la configuration
+conserve sa valeur ; une nouvelle valeur la remplace. Une chaîne vide explicite
+est refusée pour un secret obligatoire. `definition.setup_hint` donne une
+indication d’installation et `definition.containers[].web` décrit l’interface HTTP
+facultative sans fournir d’URL contenant des identifiants.
 
 Depuis 0.15.6, `resources.cpu_percent` est normalisé sur la capacité totale de
 l’hôte : 100 % correspond à tous ses cœurs logiques, comme dans l’interface.

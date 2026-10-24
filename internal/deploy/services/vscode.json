@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "vscode",
+  "name": "Visual Studio Code",
+  "setup_hint": "La racine de la box est accessible en lecture et écriture dans /host. Utilisez le mot de passe choisi ici pour ouvrir code-server.",
+  "parameters": [
+    {
+      "id": "password",
+      "label": "Mot de passe de l’interface VS Code",
+      "type": "secret",
+      "default": "",
+      "required": true
+    },
+    {
+      "id": "port",
+      "label": "Port de l’interface web",
+      "type": "port",
+      "default": "8443",
+      "required": true
+    }
+  ],
+  "containers": [
+    {
+      "id": "code-server",
+      "image": "docker.io/codercom/code-server:latest",
+      "user": "0:0",
+      "entrypoint": [
+        "/usr/bin/dumb-init",
+        "--",
+        "/usr/bin/code-server"
+      ],
+      "command": [
+        "--bind-addr",
+        "0.0.0.0:8080",
+        "--auth",
+        "password",
+        "--disable-telemetry",
+        "--config",
+        "/data/config.yaml",
+        "--user-data-dir",
+        "/data/user-data",
+        "--extensions-dir",
+        "/data/extensions",
+        "/host"
+      ],
+      "environment": {
+        "PASSWORD": "{{password}}"
+      },
+      "ports": [
+        {
+          "container": 8080,
+          "host": "{{port}}",
+          "address": "0.0.0.0"
+        }
+      ],
+      "web": {
+        "port": 8080
+      },
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/",
+          "target": "/host"
+        },
+        {
+          "type": "volume",
+          "source": "data",
+          "target": "/data"
+        }
+      ]
+    }
+  ]
+}

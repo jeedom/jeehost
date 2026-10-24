@@ -140,6 +140,15 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 	if actual.Name != "/"+serviceName(plan.Definition, c) || !owned(actual.Config.Labels, s.ID, serviceRole(plan.Definition, c)) || actual.Image != member.ImageID || actual.Config.Image != member.PinnedImage || (member.ContainerID != "" && actual.ID != member.ContainerID) || !containerIDPattern.MatchString(actual.ID) || actual.HostConfig.Privileged || len(actual.HostConfig.Binds) > 0 || actual.HostConfig.NetworkMode != want.HostConfig.NetworkMode || actual.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || actual.Config.StopTimeout != want.StopTimeout || !reflect.DeepEqual(actual.HostConfig.LogConfig, want.HostConfig.LogConfig) || !equalServicePortBindings(actual.HostConfig.PortBindings, want.HostConfig.PortBindings) {
 		return conflict("conteneur de service", serviceName(plan.Definition, c))
 	}
+	if !slices.Equal(actual.HostConfig.CapAdd, want.HostConfig.CapAdd) || !slices.Equal(actual.HostConfig.Devices, want.HostConfig.Devices) {
+		return errors.New("permissions du service modifiées")
+	}
+	if len(want.Entrypoint) > 0 && !slices.Equal(actual.Config.Entrypoint, want.Entrypoint) {
+		return errors.New("point d’entrée du service modifié")
+	}
+	if want.Healthcheck != nil && (actual.Config.Healthcheck == nil || !slices.Equal(actual.Config.Healthcheck.Test, want.Healthcheck.Test)) {
+		return errors.New("contrôle de santé du service modifié")
+	}
 	if want.User != "" && actual.Config.User != want.User {
 		return errors.New("utilisateur du service modifié")
 	}
@@ -707,7 +716,12 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 		r.Status, r.Error = "conflict", err.Error()
 		return r
 	}
-	r.Parameters = s.Current.Parameters
+	r.Parameters = map[string]string{}
+	for _, parameter := range s.Current.Definition.Parameters {
+		if parameter.Type != "secret" {
+			r.Parameters[parameter.ID] = s.Current.Parameters[parameter.ID]
+		}
+	}
 	r.Ports = editableServicePorts(s.Current.Definition, s.Current.Parameters, s.Current.Ports)
 	r.Installed = !s.Removed
 	r.Pending = s.Pending != nil

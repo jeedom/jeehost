@@ -9,7 +9,7 @@ importés implicitement.
 ## Ajouter un service
 
 Les descriptions livrées sont dans `internal/deploy/services/` et embarquées dans
-le binaire : Mosquitto, Redis et LNS (ChirpStack). Ajouter un JSON dans ce dossier suffit pour
+le binaire : Mosquitto, Redis, LNS (ChirpStack), ZeroTier, Cloudflared et Visual Studio Code (code-server). Ajouter un JSON dans ce dossier suffit pour
 livrer un autre service sans ajouter de handler Go ou de composant JavaScript.
 
 Le guide [LNS (ChirpStack)](lns.md) décrit la pile autonome, ses accès et la
@@ -28,7 +28,7 @@ version par conteneur et de revenir aux deux images précédentes. Chaque
 conteneur en réseau privé possède le même éditeur : ajouter ou supprimer une
 correspondance, choisir le port de la box, le port du conteneur, TCP/UDP et un
 accès local uniquement ou depuis le réseau local. Les paramètres servant
-uniquement de port publié sont intégrés à cet éditeur. Les journaux s’ouvrent dans
+uniquement de port publié sont intégrés à cet éditeur. Les interfaces web déclarées (ChirpStack et VS Code) ont un bouton **Ouvrir l’interface** dans un nouvel onglet ; il suit le port TCP effectivement publié et disparaît si le conteneur est arrêté ou le port retiré. Le bouton Jeedom ouvre aussi un nouvel onglet. Les journaux s’ouvrent dans
 l’onglet Logs sur le conteneur choisi. CPU/RAM sont affichés par conteneur ; le
 disque additionne les volumes persistants appartenant au service, sans compter
 les montages hôte ou les couches d’image.
@@ -75,9 +75,14 @@ montre le réseau privé, les noms DNS et l’ordre de démarrage.
 | `schema_version` | `1`. Les champs inconnus et documents JSON supplémentaires sont refusés. |
 | `id` | Identifiant unique : lettre minuscule puis lettres minuscules, chiffres ou tirets ; 32 caractères maximum. `jeedom` et les identifiants embarqués sont réservés. |
 | `name`, `description` | Libellé et métadonnée descriptive facultative (non affichée sur les cartes). |
-| `parameters` | Jusqu’à 32 paramètres ; `id`, `label`, `type`, `default`, `required`, `min`, `max`, `choices`. |
+| `parameters` | Jusqu’à 32 paramètres ; `id`, `label`, `type`, `default`, `required`, `min`, `max`, `choices`, `pattern` (expression régulière complète pour une chaîne). |
 | `containers` | De 1 à 16 conteneurs, avec un `id` unique dans le service. |
 | `image` | Référence explicite registre/dépôt:tag ou registre/dépôt@sha256. |
+| `setup_hint` | Indication affichée dans le formulaire d’installation (par exemple autorisation ZeroTier ou accès `/host`). |
+| `entrypoint` | Tableau d’arguments de point d’entrée facultatif, fixé par la description locale. |
+| `capabilities`, `devices` | Permissions Docker explicites : `NET_ADMIN`/`SYS_ADMIN` et `/dev/net/tun` uniquement. Pas de mode privilégié global. |
+| `disable_healthcheck` | Désactive le contrôle de santé de l’image lorsque la disponibilité externe dépend d’une autorisation après installation. |
+| `web` | Interface HTTP : `port` interne, `scheme` (`http` par défaut ou `https`) et `path` absolu facultatif. Les ports effectifs déterminent le lien navigateur. |
 | `user`, `command`, `environment` | Utilisateur facultatif, tableau d’arguments facultatif, objet de variables d’environnement facultatif. |
 | `depends_on` | Identifiants des dépendances, à déclarer plus haut dans `containers`. Les cycles et références absentes sont refusés. |
 | `network` | `bridge` par défaut : réseau privé commun au service. `host` est disponible sans publication de ports. |
@@ -86,14 +91,13 @@ montre le réseau privé, les noms DNS et l’ordre de démarrage.
 | `mounts` | `type` (`volume`, `bind`, `tmpfs`), `source`, `target` absolu et `read_only` facultatif. |
 
 Les valeurs des paramètres sont des **chaînes JSON**, y compris les ports,
-entiers et booléens. Types disponibles : `string`, `integer`, `port` (1–65535),
+entiers et booléens. Types disponibles : `string`, `secret`, `integer`, `port` (1–65535),
 `boolean` (`"true"` / `"false"`). `choices` restreint les valeurs à une liste.
-Chaque valeur par défaut doit être valide. `min` et `max` bornent les nombres.
-Les paramètres sont des réglages ordinaires, visibles dans le catalogue/l’état ;
-ce format ne fournit pas de coffre de secrets.
+Chaque valeur par défaut doit être valide ; une chaîne obligatoire peut rester vide dans la description et doit alors être fournie à l’installation. `min` et `max` bornent les nombres.
+Les paramètres ordinaires sont visibles dans l’état. Un paramètre `secret` n’a pas de valeur par défaut : sa valeur est conservée dans le plan privé en mode 0600 et transmise au conteneur, mais jamais renvoyée par les états web/API. Les formulaires utilisent un champ mot de passe vide ; à la configuration, laisser ce champ vide conserve le secret existant, le renseigner le remplace. Les champs secrets sont effacés après succès, fermeture de l’installation ou déconnexion. Docker et root peuvent toujours lire l’environnement du conteneur : ce stockage ne constitue pas un coffre chiffré. Les valeurs sont bornées à 4096 octets.
 
 `{{identifiant}}` est substitué dans les arguments, valeurs d’environnement,
-utilisateur et port publié. Un port variable doit référencer exactement un
+utilisateur, point d’entrée et port publié. Un port variable doit référencer exactement un
 paramètre de type `port`. Les noms de conteneurs, sources de montage, chemins de
 destination et dépôts d’image restent fixés par le fichier. Aucun texte reçu
 par HTTP ne devient une commande hôte.
@@ -113,7 +117,7 @@ conteneur. Les conteneurs en réseau `host` n’ont pas de correspondances Docke
 Pour `volume`, `source` est une clé locale au service, telle que `data` : le
 volume réel s’appelle `jeego-<service>-data`. Il peut être partagé entre les
 conteneurs du même service. Pour `bind`, la source est un chemin hôte absolu,
-existant, sans lien symbolique. Pour `tmpfs`, omettre la source. Les volumes
+existant, sans lien symbolique. La source `/` est acceptée pour monter le système de fichiers de la box sous un autre chemin (VS Code utilise `/host` en écriture). Pour `tmpfs`, omettre la source. Les volumes
 déclarés par l’image doivent tous avoir un montage explicite pour éviter les
 volumes anonymes.
 
@@ -216,3 +220,23 @@ Pendant une opération exclusive, le dernier relevé reste affiché avec
 `observation_busy:true` et les commandes sont temporairement désactivées. Cela
 ne signifie pas que les autres services ont été arrêtés. Les relevés reprennent
 automatiquement ensuite ; les erreurs Docker réelles restent signalées.
+
+## ZeroTier, Cloudflared et VS Code
+
+| Service | Configuration | Accès |
+| --- | --- | --- |
+| ZeroTier | Identifiant réseau de 16 caractères hexadécimaux, puis autorisation du membre dans ZeroTier Central. | Image officielle `zerotier/zerotier`, réseau hôte, `/dev/net/tun`, `NET_ADMIN` et `SYS_ADMIN`. Aucun paquet installé sur l’hôte et aucun repli natif. |
+| Cloudflared | Token d’un tunnel géré dans Cloudflare ; origines/routage configurés dans Cloudflare. | Image officielle `cloudflare/cloudflared`, réseau hôte pour joindre Jeedom et les services locaux ; token passé dans `TUNNEL_TOKEN`. Pas d’interface locale. |
+| Visual Studio Code | Mot de passe obligatoire et port web modifiable (8443 par défaut). | `codercom/code-server`, utilisateur root, racine de la box en écriture sous `/host`. Interface HTTP sur `http://<box>:8443/`, paramètres/extensions conservés dans un volume. |
+
+ZeroTier conserve son identité dans `jeego-zerotier-data`. Changer l’identifiant
+réseau retire les anciennes adhésions de ce service et rejoint la nouvelle sans
+changer d’identité. Le processus fonctionne au premier démarrage même en attente
+d’autorisation : « Actif » signifie que le conteneur tourne, pas que ZeroTier
+Central a autorisé le réseau. La box doit disposer du périphérique `/dev/net/tun` ;
+Docker refuse le lancement s’il est absent. Les deux permissions suivent la
+[documentation Docker de ZeroTier](https://docs.zerotier.com/docker/).
+
+Cloudflared utilise la [configuration officielle par token](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/#token).
+VS Code utilise [code-server et son image Docker officielle](https://coder.com/docs/code-server/install#docker).
+Aucun de ces services ne dépend d’un conteneur Jeedom.

@@ -43,7 +43,15 @@ type Volume struct {
 	Mountpoint      string
 	Labels, Options map[string]string
 }
+type DeviceMapping struct {
+	PathOnHost, PathInContainer, CgroupPermissions string
+}
+type Healthcheck struct {
+	Test []string
+}
 type HostConfig struct {
+	CapAdd        []string                 `json:",omitempty"`
+	Devices       []DeviceMapping          `json:",omitempty"`
 	PortBindings  map[string][]PortBinding `json:",omitempty"`
 	NetworkMode   string
 	Privileged    bool
@@ -67,6 +75,8 @@ type VolumeMount struct {
 type VolumeOptions struct{ NoCopy bool }
 
 type ContainerConfig struct {
+	Entrypoint   []string            `json:",omitempty"`
+	Healthcheck  *Healthcheck        `json:",omitempty"`
 	ExposedPorts map[string]struct{} `json:",omitempty"`
 	Tty          bool                `json:",omitempty"`
 	Image        string

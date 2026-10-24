@@ -128,6 +128,7 @@
     },
     {
       "id": "chirpstack",
+      "web": {"port": 8080},
       "image": "docker.io/chirpstack/chirpstack:4.11.0",
       "command": [
         "-c",

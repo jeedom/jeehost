@@ -21,7 +21,8 @@ Voir le [guide d’authentification et HTTPS](docs/authentication.md).
 Après une mise à jour depuis 0.15, ouvrir explicitement `https://IP:81` :
 l’ancienne adresse HTTP ne fonctionne plus.
 
-Les services associés sont décrits en JSON : catalogue embarqué Mosquitto/Redis/LNS (ChirpStack),
+Les services associés sont décrits en JSON : catalogue embarqué
+Mosquitto, Redis, LNS (ChirpStack), ZeroTier, Cloudflared et VS Code (code-server),
 extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
@@ -217,7 +218,7 @@ actions individuelles et collectives. Un Compose à un conteneur garde une seule
 carte identifiée par son projet. Jeedom et Mosquitto conservent leur gestion dédiée.
 
 Les services non installés n’apparaissent pas dans la liste. **Ajouter un service**
-ouvre le sélecteur d’installation (Mosquitto actuellement). CPU et RAM disposent
+ouvre le sélecteur des services disponibles. CPU et RAM disposent
 de jauges ; le disque affiche le volume des données persistantes lorsqu’il est mesuré.
 
 Les actions permettent de démarrer, arrêter, redémarrer, supprimer, recréer et

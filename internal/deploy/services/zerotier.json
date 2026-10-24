@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "id": "zerotier",
+  "name": "ZeroTier",
+  "setup_hint": "Saisissez l’identifiant réseau de 16 caractères hexadécimaux, puis autorisez cette box dans ZeroTier Central. L’identité est conservée dans le volume du service.",
+  "parameters": [
+    {
+      "id": "network-id",
+      "label": "Identifiant réseau ZeroTier (16 caractères)",
+      "type": "string",
+      "default": "",
+      "required": true,
+      "pattern": "[0-9a-fA-F]{16}"
+    }
+  ],
+  "containers": [
+    {
+      "id": "zerotier",
+      "image": "docker.io/zerotier/zerotier:latest",
+      "network": "host",
+      "capabilities": [
+        "NET_ADMIN",
+        "SYS_ADMIN"
+      ],
+      "devices": [
+        {
+          "PathOnHost": "/dev/net/tun",
+          "PathInContainer": "/dev/net/tun",
+          "CgroupPermissions": "rwm"
+        }
+      ],
+      "disable_healthcheck": true,
+      "entrypoint": [
+        "sh",
+        "-ec"
+      ],
+      "command": [
+        "mkdir -p /var/lib/zerotier-one/networks.d; for file in /var/lib/zerotier-one/networks.d/*.conf; do case \"$file\" in */\"$1\".conf|*/\"$1\".local.conf) ;; *) rm -f -- \"$file\" ;; esac; done; touch \"/var/lib/zerotier-one/networks.d/$1.conf\"; exec /usr/sbin/zerotier-one",
+        "jeego-zerotier",
+        "{{network-id}}"
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "data",
+          "target": "/var/lib/zerotier-one"
+        }
+      ]
+    }
+  ]
+}

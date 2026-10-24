@@ -46,7 +46,7 @@ func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) 
 		return errors.New("ports réservés à l’installation et à la configuration")
 	}
 	// Partial configuration is merged with the persisted values inside the task.
-	values, err := d.Values(r.Parameters)
+	values, err := d.values(r.Parameters, true)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,16 @@ func (m *Manager) Services() []ServiceDefinition {
 		}
 		if i, ok := byID[id]; ok {
 			if !state.Removed {
-				definitions[i] = state.Current.Definition
+				installed := state.Current.Definition
+				installed.Containers = slices.Clone(installed.Containers)
+				for j, member := range installed.Containers {
+					for _, current := range definitions[i].Containers {
+						if member.ID == current.ID && member.Web == nil {
+							installed.Containers[j].Web = current.Web
+						}
+					}
+				}
+				definitions[i] = installed
 			}
 		} else {
 			byID[id] = len(definitions)

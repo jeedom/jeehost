@@ -64,7 +64,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
-| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS et extensions locales, paramètres typés, ports et génération des spécifications Docker. |
+| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS/ZeroTier/Cloudflared/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
 | `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
@@ -424,7 +424,18 @@ réinstaller permet d’adopter la nouvelle description tout en conservant les
 volumes. Une reprise réutilise le plan exact et ses images. Les deux images
 précédentes de chaque conteneur et les cibles en attente sont protégées du
 nettoyage. Un volume manquant après préparation exige une intervention explicite.
-Les paramètres sont des réglages publics, sans prise en charge des secrets.
+Les paramètres ordinaires sont publics. Les valeurs de type `secret` restent
+dans les plans privés en 0600 et l’environnement Docker, jamais dans les états
+web/API. Les champs UI secrets sont vides, masqués, omis à la configuration
+lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
+valeur obligatoire manquante est refusée après fusion sous verrou.
+Les descriptions locales de confiance peuvent fixer le point d’entrée, les
+permissions NET_ADMIN/SYS_ADMIN, `/dev/net/tun`, un montage de `/` sous `/host` et
+la désactivation du HEALTHCHECK ; ces choix sont reconnus à chaque action.
+Les métadonnées `web` déclarent un port HTTP interne ; les liens utilisent les
+ports réellement observés et ouvrent un nouvel onglet avec noopener/noreferrer.
+Une description déjà installée peut recevoir cette métadonnée depuis le
+catalogue courant sans réécriture du plan ni modification de ses conteneurs.
 
 Les requêtes `install` et `configure` peuvent fournir `ports`, indexé par
 identifiant de conteneur. Une clé remplace ses correspondances éditables ; un
