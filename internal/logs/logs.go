@@ -17,38 +17,64 @@ type Snapshot struct {
 // Buffer keeps a fixed-size tail, even for a single enormous line. It is used
 // directly as a command's stdout/stderr writer, never after CombinedOutput.
 type Buffer struct {
+	// Zero preserves the small live-view defaults; negative LineLimit disables
+	// the line cap for the separately bounded support export.
+	ByteLimit int
+	LineLimit int
 	data      []byte
+	start     int
 	truncated bool
 }
 
 func (b *Buffer) Write(p []byte) (int, error) {
 	n := len(p)
-	if len(b.data)+n > MaxBytes {
-		b.truncated = true
-		if n >= MaxBytes {
-			b.data = append(b.data[:0], p[n-MaxBytes:]...)
-			return n, nil
-		}
-		remove := len(b.data) + n - MaxBytes
-		copy(b.data, b.data[remove:])
-		b.data = b.data[:len(b.data)-remove]
+	limit := b.ByteLimit
+	if limit <= 0 {
+		limit = MaxBytes
 	}
-	b.data = append(b.data, p...)
+	b.truncated = b.truncated || len(b.data)+n > limit
+	if n >= limit {
+		b.data = append(b.data[:0], p[n-limit:]...)
+		b.start = 0
+		return n, nil
+	}
+	if len(b.data) < limit {
+		grow := min(len(p), limit-len(b.data))
+		b.data = append(b.data, p[:grow]...)
+		p = p[grow:]
+	}
+	// A ring avoids moving five megabytes for every 32 KiB input block when
+	// exporting a large gzip or Docker stream. Only Snapshot linearizes it.
+	if len(p) > 0 {
+		first := min(len(p), limit-b.start)
+		copy(b.data[b.start:], p[:first])
+		copy(b.data, p[first:])
+		b.start = (b.start + len(p)) % limit
+	}
 	return n, nil
 }
 
 func (b *Buffer) Snapshot() Snapshot {
 	data := b.data
+	if b.start > 0 {
+		data = make([]byte, len(b.data))
+		copy(data, b.data[b.start:])
+		copy(data[len(b.data)-b.start:], b.data[:b.start])
+	}
 	// Count display lines as well as journal entries (which can be multiline).
 	end := len(data)
 	if end > 0 && data[end-1] == '\n' {
 		end--
 	}
 	count := 0
+	lines := b.LineLimit
+	if lines == 0 {
+		lines = Lines
+	}
 	for i := end - 1; i >= 0; i-- {
 		if data[i] == '\n' {
 			count++
-			if count == Lines {
+			if count == lines {
 				data = data[i+1:]
 				break
 			}
@@ -56,8 +82,12 @@ func (b *Buffer) Snapshot() Snapshot {
 	}
 	text := strings.ToValidUTF8(string(data), "�")
 	truncated := b.truncated || len(data) != len(b.data)
-	if len(text) > MaxBytes {
-		text = text[len(text)-MaxBytes:]
+	limit := b.ByteLimit
+	if limit <= 0 {
+		limit = MaxBytes
+	}
+	if len(text) > limit {
+		text = text[len(text)-limit:]
 		for len(text) > 0 && !utf8.RuneStart(text[0]) {
 			text = text[1:]
 		}

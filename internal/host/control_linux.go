@@ -17,9 +17,10 @@ type Runner func(context.Context, string, ...string) ([]byte, error)
 
 // Controller operates on the host through fixed command arguments, never a shell.
 type Controller struct {
-	Root   string
-	Run    Runner
-	LogRun func(context.Context, ...string) (logs.Snapshot, error)
+	Root         string
+	Run          Runner
+	LogRun       func(context.Context, ...string) (logs.Snapshot, error)
+	LogExportRun func(context.Context, ...string) (logs.Snapshot, error)
 }
 
 func NewController() *Controller { return &Controller{Root: "/", Run: hostCommand} }

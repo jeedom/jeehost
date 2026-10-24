@@ -114,6 +114,13 @@ dans les journaux fige la lecture ; revenir en bas ou cliquer sur « Revenir au
 direct » la reprend. Le suivi peut aussi être mis en pause manuellement.
 Seul l’extrait courant est conservé ; les fichiers complets ne sont pas chargés.
 
+« Télécharger tous les logs » prépare une archive ZIP : journaux système,
+Jeego/Docker, conteneurs et fichiers internes de Jeedom, rotations gzip comprises.
+Chaque fichier exporté est limité à **5 Mo**, après masquage des mots de passe,
+jetons et adresses e-mail reconnaissables. Le masquage reste une détection au
+mieux : relire avant partage. Les originaux restent inchangés et le manifeste
+indique les sources absentes ou tronquées. Voir [les limites de l’export](docs/logs.md).
+
 Sur **Accueil**, « Réinitialiser un mot de passe » charge les comptes Jeedom
 uniquement au clic. Sélectionnez un compte et confirmez pour générer un nouveau
 mot de passe aléatoire via le CLI PHP du Core, sans accès SQL direct. Jeedom doit

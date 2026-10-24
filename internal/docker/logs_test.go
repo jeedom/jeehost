@@ -85,3 +85,39 @@ func TestLogSnapshotRequestsTailAndCancellation(t *testing.T) {
 		t.Fatal("cancellation ignored")
 	}
 }
+
+func TestDockerExportKeepsMoreThanLiveViewAndRetriesOversizedResponses(t *testing.T) {
+	for _, oversized := range []bool{false, true} {
+		t.Run(map[bool]string{false: "complete", true: "wire-limit"}[oversized], func(t *testing.T) {
+			calls := 0
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				tail := r.URL.Query().Get("tail")
+				if r.URL.Query().Get("follow") != "" {
+					t.Error("follow must stay disabled")
+				}
+				if oversized && tail == "all" {
+					io.Copy(w, io.LimitReader(zeroReader{}, 4*logs.ExportMaxBytes+100))
+					return
+				}
+				if !oversized && tail != "all" {
+					t.Error("unnecessary truncation")
+				}
+				io.WriteString(w, strings.Repeat("entry\n", 2000)+"LATEST\n")
+			}))
+			defer s.Close()
+			c := &Client{Base: s.URL, API: "/v1.47", HTTP: s.Client()}
+			out, err := c.ExportLog(context.Background(), "jeedom", true)
+			if err != nil || strings.Count(out.Logs, "\n") != 2001 || !strings.HasSuffix(out.Logs, "LATEST\n") || out.Truncated != oversized {
+				t.Fatal(len(out.Logs), out.Truncated, err)
+			}
+			if oversized && calls != 2 {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }

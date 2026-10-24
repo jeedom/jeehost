@@ -85,6 +85,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/docker/logs.go` | Extraits Docker bornés en lignes, octets et durée ; décodage multiplexé et TTY. |
 | `internal/docker/exec.go` | Exécution à arguments séparés comme www-data ; sortie multiplexée bornée, contrôle stderr/code de sortie et erreurs sans contenu de commande. |
 | `internal/logs/logs.go` | Tampon de fin borné et format commun des extraits système/Docker : 300 lignes et 256 Kio. |
+| `internal/logs/export.go` | ZIP de support, masquage heuristique, fins de fichiers/gzip, 5 Mo après masquage par entrée et borne globale. |
 | `internal/apikey/apikey.go` | Génération, persistance privée et comparaison de clé ; lien avec l’installation, la génération et le `boot_id`. |
 
 ## Interface web et API machine
@@ -116,6 +117,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
 | `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
+| `internal/deploy/log_export_linux.go` | Collecte groupée des conteneurs reconnus et fichiers `log/` Jeedom, sous verrou ; ouvertures par FD avec `openat`/`O_NOFOLLOW`, sans configuration ni liens. |
+| `internal/web/log_export.go`, `docs/logs.md` | Téléchargement privé `GET /api/v1/logs/download`, un ZIP temporaire masqué à la fois ; nettoyage après transfert, limites et manifeste. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
 | `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
 | `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Journaux, Console, Historique et Événements ; formulaires et dialogues. |
@@ -344,7 +347,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
 | `catalog-ui.mjs` | Formulaires générés, ports, versions et journaux par conteneur, entrées conservées pendant le polling, confirmations et mobile. |
 | `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
-| `logs-ui.mjs` | Direct toutes les deux secondes, lecture figée en remontant, annulation des requêtes, reprise, sources, erreurs et mémoire bornée sur ordinateur/mobile. |
+| `logs-ui.mjs` | Direct, lecture figée, annulation/reprise, sources, mémoire bornée, ZIP réel, erreurs/reprise de l’export, révocation et mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 | `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique, mobile, formateurs réutilisés et pause/reprise selon la visibilité. |
 | `clipboard-checks.mjs` | Vérification commune des boutons root/Jeedom par collage réel, API présente mais refusée, repli moderne, échec explicite et réponse tardive après effacement. |

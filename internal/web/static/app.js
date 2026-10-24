@@ -48,6 +48,7 @@ let updateBusy = false;
 let activeTab = 'accueil';
 let logsTimer = null;
 let logsRequest = null;
+let logsExportRequest = null;
 let logsGeneration = 0;
 let logsFollow = true;
 let logsLoaded = false;
@@ -600,6 +601,40 @@ el('logs-source').addEventListener('change', () => {
   resumeLogs();
 });
 el('logs-refresh').addEventListener('click', resumeLogs);
+el('logs-download').addEventListener('click', async () => {
+  if (logsExportRequest || !window.JeegoAuth.authenticated) return;
+  const controller = new AbortController(), generation = window.JeegoAuth.generation;
+  logsExportRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  const button = el('logs-download');
+  button.disabled = true;
+  button.textContent = 'Préparation du ZIP…';
+  el('logs-download-error').hidden = true;
+  try {
+    const response = await fetch('/api/v1/logs/download', {cache:'no-store', signal:controller.signal});
+    if (response.status === 401) window.JeegoAuth.lock('Session expirée. Reconnectez-vous.');
+    if (!response.ok) {
+      const body = await response.json();
+      throw new Error(body.error || 'Téléchargement impossible');
+    }
+    const blob = await response.blob();
+    if (controller.signal.aborted || !window.JeegoAuth.authenticated || generation !== window.JeegoAuth.generation) return;
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url;
+    link.download = /filename="(jeego-logs-[0-9-]+\.zip)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'jeego-logs.zip';
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    if (generation === window.JeegoAuth.generation && window.JeegoAuth.authenticated) {
+      setText(el('logs-download-error'), controller.signal.aborted ? 'Export interrompu ou trop long. Réessayez.' : error.message);
+      el('logs-download-error').hidden = false;
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (logsExportRequest === controller) logsExportRequest = null;
+    button.disabled = false; button.textContent = 'Télécharger tous les logs';
+  }
+});
 el('logs-resume').addEventListener('click', () => { el('logs-live').checked = true; resumeLogs(); });
 el('logs-live').addEventListener('change', () => {
   stopLogs();
@@ -859,7 +894,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged(); }
- else { csrf='';clearMetrics();updatePolling();stopLogs();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ else { csrf='';clearMetrics();updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
 window.JeegoAuth.ready.then(authenticated => { if (authenticated) {csrf=window.JeegoAuth.csrf;updatePolling();logsTabChanged();} });
 

@@ -49,3 +49,18 @@ func TestBufferLimitsMultilineEntriesAndSanitizesUTF8(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestBufferPreservesTailAcrossArbitraryChunkSizes(t *testing.T) {
+	var source strings.Builder
+	b := Buffer{ByteLimit: 31, LineLimit: -1}
+	for i := 0; i < 300; i++ {
+		chunk := strings.Repeat(fmt.Sprintf("%03d", i), i%19)
+		source.WriteString(chunk)
+		b.Write([]byte(chunk))
+		want := source.String()
+		want = want[max(0, len(want)-31):]
+		if got := b.Snapshot().Logs; got != want {
+			t.Fatalf("write %d: got %q, want %q", i, got, want)
+		}
+	}
+}

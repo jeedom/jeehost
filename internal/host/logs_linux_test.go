@@ -68,3 +68,30 @@ func TestJournalCommandUsesBoundedWritersAndCancellation(t *testing.T) {
 		t.Fatal("cancelled request ignored")
 	}
 }
+
+func TestJournalExportReadsRecentEntriesFirstAndStopsAtByteCap(t *testing.T) {
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "journalctl"), []byte("#!/bin/sh\nprintf 'NEWEST\\n'\nhead -c 6000000 /dev/zero\n"), 0700)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	s, err := journalExportCommand(context.Background(), "--reverse", "--lines=all")
+	if err != nil || !s.Truncated || s.Logs != "NEWEST\n" {
+		t.Fatal(len(s.Logs), s.Truncated, err)
+	}
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0700)
+	c := &Controller{Root: root, LogExportRun: func(ctx context.Context, args ...string) (logs.Snapshot, error) {
+		if !slices.Contains(args, "--reverse") || !slices.Contains(args, "--lines=all") || !slices.Contains(args, "--unit=jeego.service") {
+			t.Fatal(args)
+		}
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("unbounded export")
+		}
+		return logs.Snapshot{}, nil
+	}}
+	if _, err = c.ExportLogs(context.Background(), "jeego"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.ExportLogs(context.Background(), "jeego;id"); err == nil {
+		t.Fatal("untrusted source accepted")
+	}
+}

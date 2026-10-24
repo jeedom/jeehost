@@ -6,13 +6,19 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:[]}];
 const errors=[],reads=[];
-let sequence=0,failure=false,delay=0,large=false;
+let sequence=0,failure=false,delay=0,large=false,exportFailure=false,exportDelay=0,exports=0;
+const exportZip=Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==','base64');
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(url.pathname==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(url.pathname==='/api/v1/backups'){json({backups:[]});return;}
  if(url.pathname==='/api/v1/tasks'){json([]);return;}
+ if(url.pathname==='/api/v1/logs/download'){
+  exports++;await new Promise(r=>setTimeout(r,exportDelay));
+  if(exportFailure){json({error:'Une opération est en cours, réessayez.'},409);return;}
+  res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="jeego-logs-20261024-180000.zip"'});res.end(exportZip);return;
+ }
  if(url.pathname==='/api/v1/status'){
   json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},service_catalog:catalog,services:[{id:"mosquitto",name:"Mosquitto",installed:true,status:"running",image:manifest.containers[0].image,config_ready:true}]});return;
  }
@@ -36,6 +42,23 @@ try{
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('system '));
  assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
  assert.equal(await page.locator('#logs-output script').count(),0);
+ // A real download, duplicate click protection, explicit failure and retry.
+ exportDelay=300;
+ const downloaded=page.waitForEvent('download');
+ await page.locator('#logs-download').evaluate(button=>{button.click();button.click();});
+ assert.equal(await page.isDisabled('#logs-download'),true);
+ const download=await downloaded;
+ assert.equal(download.suggestedFilename(),'jeego-logs-20261024-180000.zip');
+ assert.deepEqual(await readFile(await download.path()),exportZip);
+ await page.waitForFunction(()=>!document.getElementById('logs-download').disabled);
+ assert.equal(exports,1);
+ exportDelay=0;exportFailure=true;await page.click('#logs-download');
+ await page.waitForFunction(()=>!document.getElementById('logs-download-error').hidden);
+ assert.match(await page.textContent('#logs-download-error'),/opération/);
+ assert.equal(await page.isDisabled('#logs-download'),false);
+ exportFailure=false;
+ const retry=page.waitForEvent('download');await page.click('#logs-download');await retry;
+ assert.equal(await page.isVisible('#logs-download-error'),false);
  await page.waitForFunction(()=>{const p=document.getElementById('logs-output');return p.scrollHeight-p.clientHeight-p.scrollTop<5;});
  const first=await page.textContent('#logs-output');
  await page.waitForFunction(first=>document.getElementById('logs-output').textContent!==first,first);
@@ -84,11 +107,18 @@ try{
  assert.equal((await page.textContent('#logs-output')).length,256*1024,'snapshots replace content without accumulating');
  large=false;await page.selectOption('#logs-source','kernel');await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('kernel '));
  await page.setViewportSize({width:375,height:900});
+ assert.equal(await page.isVisible('#logs-download'),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile fits viewport');
  await page.screenshot({path:'/tmp/jeego-ui/logs-mobile.png',fullPage:true});
  await page.check('#logs-live');
  await page.click('#tab-evenements');
  const hidden=reads.length;await page.waitForTimeout(2400);assert.equal(reads.length,hidden,'no polling outside logs tab');
+ await page.click('#tab-logs');exportDelay=1200;
+ let lateDownloads=0;page.on('download',()=>lateDownloads++);
+ const inFlight=page.waitForRequest(r=>r.url().endsWith('/api/v1/logs/download'));
+ await page.click('#logs-download');await inFlight;
+ await page.evaluate(()=>window.JeegoAuth.lock('Session expirée'));
+ await page.waitForTimeout(1500);assert.equal(lateDownloads,0,'revoked session must cancel export');
  assert.deepEqual(errors,[]);
- console.log('Logs UI passed: live updates, frozen text/scroll and cancelled in-flight read, resume at bottom, manual mode, source races, failures, bounded DOM, escaped content, tab cleanup and mobile layout.');
+ console.log('Logs UI passed: ZIP download, duplicate clicks, export failure/retry/revocation, live updates, frozen reading, cancellation, bounded DOM and mobile layout.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

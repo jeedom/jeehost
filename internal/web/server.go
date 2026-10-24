@@ -83,6 +83,7 @@ type UpdateActions interface {
 type API struct {
 	consoles   *console.Hub
 	logReaders chan struct{}
+	logExports chan struct{}
 	options    Options
 	token      string
 	hostname   string
@@ -100,7 +101,7 @@ func New(options Options) (http.Handler, error) {
 		return nil, err
 	}
 	name, _ := os.Hostname()
-	a := &API{consoles: console.New(), options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: make(chan struct{}, 4)}
+	a := &API{consoles: console.New(), options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: make(chan struct{}, 4), logExports: make(chan struct{}, 1)}
 	if options.Console != nil {
 		a.consoles = options.Console
 	}
@@ -126,6 +127,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/status", a.status)
 	mux.HandleFunc("GET /api/v1/metrics", a.metricsHistory)
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
+	mux.HandleFunc("GET /api/v1/logs/download", a.downloadLogs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)
 	mux.HandleFunc("GET /api/v1/jeedom/accounts", a.accounts)
 	mux.HandleFunc("POST /api/v1/jeedom/password", a.resetPassword)
