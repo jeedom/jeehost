@@ -40,3 +40,24 @@ func TestNetworkTaskJournalUsesPublicMessagesAndFiltersOtherTasks(t *testing.T) 
 		}
 	}
 }
+
+func TestJeedomTaskJournalIncludesRecoveryAndBootKeyFailures(t *testing.T) {
+	var out bytes.Buffer
+	emit := networkTaskEvents(slog.New(slog.NewJSONHandler(&out, nil)))
+	for _, kind := range []string{"jeedom-recover", "jeedom-boot", "api-boot-rotate"} {
+		emit(tasks.Event{ID: "recovery", Kind: kind, Status: "failed", Message: "Démarrage refusé : stockage indisponible"})
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatal(out.String())
+	}
+	for _, line := range lines {
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if entry["subsystem"] != "jeedom" || entry["level"] != "WARN" || entry["task_id"] != "recovery" {
+			t.Fatal(entry)
+		}
+	}
+}

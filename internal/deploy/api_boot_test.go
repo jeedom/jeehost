@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,7 +177,14 @@ func TestBootRotationHasBoundedRetriesAcrossServiceRestarts(t *testing.T) {
 	f.stopErr = errors.New("stop refused")
 	for n := 0; n < 6; n++ {
 		restarted := *m
-		tick(t, &restarted)
+		err := restarted.Tick(context.Background())
+		m.Tasks.Wait()
+		if n < maxAPIBootAttempts && err != nil {
+			t.Fatal(err)
+		}
+		if n >= maxAPIBootAttempts && (err == nil || !strings.Contains(err.Error(), "trois échecs") || m.SupervisionError() == "") {
+			t.Fatal("exhausted rotation must explain its block", err)
+		}
 		*now = now.Add(2 * time.Minute)
 	}
 	if f.stops != maxAPIBootAttempts || f.creates != 1 {

@@ -27,21 +27,23 @@ type Manager struct {
 	priority   PriorityReport
 	applied    map[string]string
 
-	ApplyDelay          time.Duration
-	HotspotReadyTimeout time.Duration
-	Tasks               *tasks.Manager
-	Root                string
-	Run                 Runner
-	Timeout             time.Duration
-	Provision           provision.Maintainer
-	Addresses           func(string) ([]string, error)
-	Now                 func() time.Time
-	BeforeChange        func(context.Context) error
-	CanResumeSetup      func() bool
-	scans               map[string][]AccessPoint
-	mu                  sync.Mutex
-	trafficMu           sync.Mutex
-	traffic             map[string]trafficSample
+	ApplyDelay             time.Duration
+	HotspotReadyTimeout    time.Duration
+	ConnectionReadyTimeout time.Duration
+	Tasks                  *tasks.Manager
+	Root                   string
+	Run                    Runner
+	Timeout                time.Duration
+	Provision              provision.Maintainer
+	Addresses              func(string) ([]string, error)
+	Now                    func() time.Time
+	BeforeChange           func(context.Context) error
+	CanResumeSetup         func() bool
+	hotspotDiagnostics     map[string]string
+	scans                  map[string][]AccessPoint
+	mu                     sync.Mutex
+	trafficMu              sync.Mutex
+	traffic                map[string]trafficSample
 }
 
 // Only messages built by the network controller may reach public task errors.
@@ -179,7 +181,16 @@ func (m *Manager) Work(request Request) tasks.Work {
 			return m.rollback(p)
 		case <-time.After(m.ApplyDelay):
 		}
-		if err = apply(ctx); err != nil {
+		if err = apply(ctx); err == nil && (pending.Action == "" || pending.Action == "connect") {
+			if err = p.Step("Connexion en cours ; attente de l’adresse IP…"); err == nil {
+				var address string
+				address, err = m.waitConnection(ctx, pending)
+				if err == nil {
+					pending.ExpectedIP = address
+				}
+			}
+		}
+		if err != nil {
 			// Keep a useful, secret-free cause instead of losing an activation
 			// failure behind the generic unconfirmed-change message.
 			message := "application réseau en échec ; vérifiez les journaux NetworkManager"
@@ -191,6 +202,7 @@ func (m *Manager) Work(request Request) tasks.Work {
 		}
 		m.mu.Lock()
 		pending.Phase = "waiting"
+		pending.AppliedAt = time.Now().UTC()
 		timeout := m.Timeout
 		if timeout == 0 {
 			timeout = ConfirmTimeout
@@ -278,7 +290,7 @@ func (m *Manager) Confirm(id, localIP string, localCLI bool) error {
 		} else {
 			// DHCP and Wi-Fi addresses are only known after activation. Confirm on an address
 			// currently assigned to the selected interface, never via the old NIC or loopback.
-			nic, e := osInterfaceAddresses(p.Interface)
+			nic, e := m.Addresses(p.Interface)
 			if e != nil {
 				return e
 			}

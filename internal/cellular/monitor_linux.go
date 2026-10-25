@@ -96,6 +96,10 @@ func (m *Manager) Tick(ctx context.Context) {
 	}
 	if want == s.Fallback && device != "" && !s.NeedsApply {
 		if want {
+			if err := m.checkInternet(ctx, device); err != nil {
+				m.note("error", err.Error())
+				return
+			}
 			m.note("fallback", "")
 		} else {
 			m.note("standby", "")
@@ -147,15 +151,9 @@ func (m *Manager) Tick(ctx context.Context) {
 				return errors.New("interface 4G indisponible après connexion")
 			}
 		}
-		if want && !current.Fallback {
-			ipDevice, err := m.ipDevice(ctx, active)
-			if err != nil {
+		if want {
+			if err := m.checkInternet(ctx, active); err != nil {
 				return err
-			}
-			raw, err := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", active)
-			if err != nil || !m.Probe(ctx, ipDevice, strings.Fields(raw)) {
-				m.note("error", "La connexion de secours n’a pas accès à Internet.")
-				return errors.New("accès Internet 4G non confirmé ; priorités inchangées")
 			}
 		}
 		if current.Fallback != want || current.NeedsApply {
@@ -185,4 +183,17 @@ func (m *Manager) Tick(ctx context.Context) {
 		m.lastAttempt = now
 		m.mu.Unlock()
 	}
+}
+
+// Check the IP interface, which may differ from the modem's control device.
+func (m *Manager) checkInternet(ctx context.Context, device string) error {
+	ipDevice, err := m.ipDevice(ctx, device)
+	if err != nil {
+		return err
+	}
+	raw, err := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", device)
+	if err != nil || !m.Probe(ctx, ipDevice, strings.Fields(raw)) {
+		return errors.New("accès Internet 4G non confirmé ; vérifiez la réception, l’APN et le forfait")
+	}
+	return nil
 }

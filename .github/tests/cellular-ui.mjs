@@ -61,7 +61,7 @@ try {
  assert.deepEqual(calls.at(-1),{path:'/api/v1/network/setup',body:{}});
  assert.match(dialogs.at(-1),/redémarrage sera nécessaire/);
  assert.equal(await page.isDisabled('#network-apply'),true);
- assert.match(await page.textContent('#network-manager-reboot'),/Redémarrage nécessaire/);
+ assert.match(await page.textContent('#network-manager-reboot'),/Redémarrez la machine/);
  await page.click('#network-manager-cancel');
  await page.waitForFunction(()=>!networkBusy&&!document.getElementById('network-manager-install').hidden&&networkReport.setup.phase==='required');
  needReboot=false;

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/jeedom/jeego/internal/docker"
@@ -22,7 +23,8 @@ const (
 
 // Tick never waits for a recovery: the task runs independently of observation,
 // the HTTP server and the watchdog. The condition and action share one lock.
-func (m *Manager) Tick(ctx context.Context) error {
+func (m *Manager) Tick(ctx context.Context) (result error) {
+	defer func() { m.recordSupervision(result) }()
 	if m.Reason != "" {
 		return nil
 	}
@@ -67,6 +69,17 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 		}
 		return due, nil
 	}
+	blocked := func(reason string) (bool, error) {
+		s.Recovery.Failures = 0
+		s.Recovery.FailureSince = time.Time{}
+		s.Recovery.HealthySince = time.Time{}
+		s.Recovery.Reason = reason
+		due, err := save(false)
+		if err == nil && reason != before.Reason && m.Diagnostic != nil {
+			m.Diagnostic(reason)
+		}
+		return due, err
+	}
 	resetFailure := func(reason string) {
 		s.Recovery.Failures = 0
 		s.Recovery.FailureSince = time.Time{}
@@ -77,22 +90,18 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 	defer cancel()
 	engine, err := m.Engine()
 	if err != nil {
-		resetFailure("Contrôle Docker impossible : " + err.Error())
-		return save(false)
+		return blocked("Contrôle Docker impossible : " + err.Error())
 	}
 	defer engine.Close()
 	if _, err = engine.Negotiate(ctx); err != nil {
-		resetFailure("Docker inaccessible ; aucune réparation automatique du moteur")
-		return save(false)
+		return blocked("Docker inaccessible ; aucune réparation automatique du moteur")
 	}
 	c, err := engine.Container(ctx, ContainerName)
 	if errors.Is(err, docker.ErrNotFound) {
-		resetFailure("Conteneur absent ; restauration explicite nécessaire, données conservées")
-		return save(false)
+		return blocked("Conteneur absent ; restauration explicite nécessaire, données conservées")
 	}
 	if err != nil {
-		resetFailure("Contrôle du conteneur impossible")
-		return save(false)
+		return blocked("Contrôle du conteneur impossible")
 	}
 	if err = m.validateContainer(c, s); err != nil {
 		return false, err
@@ -112,8 +121,7 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 	}
 	now := m.Now()
 	if c.State.Paused {
-		resetFailure("Conteneur en pause ; intervention explicite nécessaire")
-		return save(false)
+		return blocked("Conteneur en pause ; intervention explicite nécessaire")
 	}
 	if c.State.Running && !c.State.Restarting && c.State.Health.Status == "healthy" {
 		s.Recovery.Failures, s.Recovery.FailureSince, s.Recovery.Reason = 0, time.Time{}, "Jeedom sain"
@@ -132,8 +140,7 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 		return save(false)
 	}
 	if c.State.Running && c.State.Health.Status != "unhealthy" && c.State.Health.Status != "starting" {
-		resetFailure("Santé Jeedom absente ou inconnue ; vérifiez le HEALTHCHECK de l'image")
-		return save(false)
+		return blocked("Santé Jeedom absente ou inconnue ; vérifiez le HEALTHCHECK de l'image")
 	}
 	s.Recovery.HealthySince = time.Time{}
 	if s.Recovery.Failures == 0 {
@@ -152,6 +159,9 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 		// Record suspension before touching Docker; a crash cannot reset the budget.
 		if err = SaveState(m.StatePath, s); err != nil {
 			return false, err
+		}
+		if m.Diagnostic != nil {
+			m.Diagnostic(s.Recovery.Reason)
 		}
 		return false, m.syncPolicy(ctx, engine, c, s)
 	}
@@ -241,5 +251,38 @@ func (m *Manager) recoverWork() tasks.Work {
 			return err
 		}
 		return p.Step("Jeedom sain ; budget réarmé après dix minutes de stabilité")
+	}
+}
+
+// Keep precondition errors visible even when StartWhen cannot create a task.
+// The pointer allows managers in restart fixtures to share synchronized diagnostics.
+type supervisionStatus struct {
+	mu    sync.Mutex
+	error string
+}
+
+func (m *Manager) SupervisionError() string {
+	if m.supervision == nil {
+		return ""
+	}
+	m.supervision.mu.Lock()
+	defer m.supervision.mu.Unlock()
+	return m.supervision.error
+}
+
+func (m *Manager) recordSupervision(err error) {
+	if m.supervision == nil {
+		return
+	}
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	m.supervision.mu.Lock()
+	changed := message != m.supervision.error
+	m.supervision.error = message
+	m.supervision.mu.Unlock()
+	if changed && message != "" && m.Diagnostic != nil {
+		m.Diagnostic(message)
 	}
 }

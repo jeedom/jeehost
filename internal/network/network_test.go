@@ -63,6 +63,18 @@ func (f *nmFake) run(_ context.Context, name string, args ...string) (string, er
 			}
 		}
 		return "", nil
+	case strings.Contains(s, "GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS"):
+		candidate := ""
+		for _, call := range f.calls {
+			parts := strings.Fields(call)
+			if strings.Contains(call, "connection clone") {
+				candidate = parts[len(parts)-1]
+			}
+			if strings.Contains(call, "connection load") {
+				candidate = strings.TrimSuffix(filepath.Base(parts[len(parts)-1]), ".nmconnection")
+			}
+		}
+		return "GENERAL.STATE:100 (connected)\nGENERAL.CONNECTION:" + candidate + "\nIP4.ADDRESS[1]:192.168.1.20/24", nil
 	case strings.Contains(s, "GENERAL.STATE"):
 		return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:" + oldUUID + "\nIP4.GATEWAY:192.168.1.1", nil
 	case strings.Contains(s, "GENERAL.CON-UUID"):

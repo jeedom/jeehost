@@ -9,10 +9,13 @@ import (
 
 func networkTaskEvents(logger *slog.Logger) func(tasks.Event) {
 	return func(event tasks.Event) {
-		if !strings.HasPrefix(event.Kind, "network-") && !strings.HasPrefix(event.Kind, "cellular-") {
+		subsystem := "network"
+		if strings.HasPrefix(event.Kind, "jeedom-") || event.Kind == "api-boot-rotate" {
+			subsystem = "jeedom"
+		} else if !strings.HasPrefix(event.Kind, "network-") && !strings.HasPrefix(event.Kind, "cellular-") {
 			return
 		}
-		attrs := []any{"subsystem", "network", "task", event.Kind, "task_id", event.ID, "status", event.Status}
+		attrs := []any{"subsystem", subsystem, "task", event.Kind, "task_id", event.ID, "status", event.Status}
 		if event.Status == "failed" || event.Status == "interrupted" {
 			logger.Warn(event.Message, attrs...)
 		} else {

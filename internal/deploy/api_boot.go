@@ -73,7 +73,10 @@ func (m *Manager) rotateAPIOnBoot(ctx context.Context) (pending bool, result err
 		if errors.Is(err, os.ErrNotExist) || attempt.InstanceID != s.ID || attempt.BootID != bootID {
 			attempt = apiBootRotation{SchemaVersion: 1, InstanceID: s.ID, BootID: bootID}
 		}
-		if attempt.Attempts >= maxAPIBootAttempts || m.Now().Before(attempt.RetryAt) {
+		if attempt.Attempts >= maxAPIBootAttempts {
+			return false, errors.New("renouvellement de l’accès API suspendu après trois échecs ; consultez les événements puis utilisez Forcer la recréation dans Images et maintenance")
+		}
+		if m.Now().Before(attempt.RetryAt) {
 			return false, nil
 		}
 

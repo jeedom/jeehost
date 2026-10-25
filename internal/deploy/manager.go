@@ -60,6 +60,8 @@ type Manager struct {
 	ComposeRun                            func(context.Context, string, ...string) ([]byte, error)
 	DiskSamplingInterval                  func() time.Duration
 	DiskSamplingWake                      <-chan struct{}
+	Diagnostic                            func(string)
+	supervision                           *supervisionStatus
 	disk                                  *diskSampler
 }
 
@@ -69,7 +71,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
 	}
-	return &Manager{ServiceCatalogPath: ServiceCatalogDir, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+	return &Manager{ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
 		Engine: func() (Engine, error) {
 			auth, e := RegistryAuth(RegistryAuthPath)
 			if e != nil {

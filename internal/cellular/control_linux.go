@@ -116,6 +116,7 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		m.healthySince = time.Time{}
 		m.lastAttempt = time.Time{}
 		m.mu.Unlock()
+		m.note("standby", "")
 		m.Refresh(ctx)
 		return p.Step("Secours 4G activé ; surveillance Internet indépendante du navigateur")
 	}
@@ -139,7 +140,12 @@ func profile(s *state) []byte {
 		text += "password=" + escape(r.Password) + "\npassword-flags=0\n"
 	}
 	for _, family := range []string{"ipv4", "ipv6"} {
-		text += fmt.Sprintf("\n[%s]\nmethod=auto\nroute-metric=%d\ndns-priority=%d\nmay-fail=true\n", family, metric, dns)
+		text += fmt.Sprintf("\n[%s]\nmethod=auto\nroute-metric=%d\ndns-priority=%d\n", family, metric, dns)
+		if family == "ipv4" {
+			text += "may-fail=false\n"
+		} else {
+			text += "may-fail=true\n"
+		}
 		if family == "ipv6" && !s.Fallback {
 			text += "never-default=true\n"
 		}
@@ -185,13 +191,14 @@ func (m *Manager) writeProfile(ctx context.Context, s *state) error {
 	return m.save(s)
 }
 func (m *Manager) device(ctx context.Context, s *state) (string, error) {
-	raw, err := m.nm(ctx, "--fields", "UUID,DEVICE", "connection", "show", "--active")
+	raw, err := m.nm(ctx, "--fields", "UUID,DEVICE,STATE", "connection", "show", "--active")
 	if err != nil {
 		return "", err
 	}
 	for _, line := range strings.Split(raw, "\n") {
-		id, device, ok := strings.Cut(line, ":")
-		if ok && id == s.UUID {
+		fields := strings.Split(line, ":")
+		if len(fields) == 3 && fields[0] == s.UUID && fields[2] == "activated" {
+			device := fields[1]
 			if !nicPattern.MatchString(device) {
 				return "", errors.New("interface 4G active invalide")
 			}
@@ -233,6 +240,11 @@ func (m *Manager) activate(ctx context.Context, s *state, d Modem, explicitPIN b
 	_, err := m.nm(ctx, "connection", "up", "uuid", s.UUID)
 	if err != nil {
 		return errors.New("connexion 4G en échec ; vérifiez SIM/PIN, APN, réception et forfait avant de réessayer")
+	}
+	// nmcli lists activating connections too: require the activated profile.
+	device, err := m.device(ctx, s)
+	if err != nil || device == "" {
+		return errors.New("connexion 4G non prête ; vérifiez l’adresse IP du modem dans les journaux réseau")
 	}
 	s.PINPending = false
 	if verified, err := m.modem(ctx, d.Path); err == nil && verified.SIM != "" {

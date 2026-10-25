@@ -283,7 +283,7 @@ try {
   await waitFor(() => document.getElementById('instance-cpu').textContent === '0 %');
   cpuPercent = 12.5;
   await page.selectOption('#instance-mode','manual');
-  await waitFor(() => document.getElementById('mode-description').textContent.includes('manuelles'));
+  await waitFor(() => document.getElementById('mode-description').textContent.includes('Vous démarrez'));
   assert.equal(mode,'manual');
   await page.selectOption('#instance-mode','maintenance');
   await waitFor(() => !document.getElementById('mode-resume').hidden && !document.getElementById('mode-resume').disabled);

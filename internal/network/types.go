@@ -212,6 +212,7 @@ type Pending struct {
 	Interface  string    `json:"interface"`
 	Manager    string    `json:"manager"`
 	Deadline   time.Time `json:"deadline"`
+	AppliedAt  time.Time `json:"applied_at,omitzero"`
 	ExpectedIP string    `json:"expected_ip,omitempty"`
 	Phase      string    `json:"phase"`
 	// Backup material is root-only and never serialized into API status.
@@ -229,12 +230,13 @@ type Change struct {
 	ID             string    `json:"id"`
 	Interface      string    `json:"interface"`
 	Deadline       time.Time `json:"deadline"`
+	AppliedAt      time.Time `json:"applied_at,omitzero"`
 	ExpectedIP     string    `json:"expected_ip,omitempty"`
 	Phase          string    `json:"phase"`
 }
 
 func (p Pending) Public() *Change {
-	return &Change{NoConfirmation: p.NoConfirmation, Action: p.Action, ID: p.ID, Interface: p.Interface, Deadline: p.Deadline, ExpectedIP: p.ExpectedIP, Phase: p.Phase}
+	return &Change{NoConfirmation: p.NoConfirmation, Action: p.Action, ID: p.ID, Interface: p.Interface, Deadline: p.Deadline, AppliedAt: p.AppliedAt, ExpectedIP: p.ExpectedIP, Phase: p.Phase}
 }
 
 type Report struct {

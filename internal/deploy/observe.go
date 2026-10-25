@@ -15,6 +15,7 @@ import (
 )
 
 type Report struct {
+	SupervisionError string               `json:"supervision_error,omitempty"`
 	CoreVersion      string               `json:"core_version,omitempty"`
 	CoreVersionError string               `json:"core_version_error,omitempty"`
 	Enabled          bool                 `json:"enabled"`
@@ -35,7 +36,7 @@ type Report struct {
 }
 
 func (m *Manager) Observe(ctx context.Context) (r Report) {
-	r = Report{Enabled: m.Reason == "", Reason: m.Reason, ContainerStatus: "not-installed", CheckedAt: m.Now()}
+	r = Report{SupervisionError: m.SupervisionError(), Enabled: m.Reason == "", Reason: m.Reason, ContainerStatus: "not-installed", CheckedAt: m.Now()}
 	defer func() { r.InstanceStatus = instanceStatus(r) }()
 	settings, e := LoadSettings(m.SettingsPath)
 	r.Settings = settings

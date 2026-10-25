@@ -20,6 +20,7 @@ type HotspotDevice struct {
 	Supported bool   `json:"supported"`
 }
 type HotspotReport struct {
+	Error            string          `json:"error,omitempty"`
 	WPA3Available    bool            `json:"wpa3_available"`
 	WPA3Reason       string          `json:"wpa3_reason,omitempty"`
 	Clients          []HotspotClient `json:"clients"`
@@ -160,6 +161,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 	if r.ClientConfigured && r.Reason == "" {
 		r.Reason = "Désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot."
 	}
+	r.Error = m.hotspotDiagnosticMessage()
 	if r.Active {
 		clients, err := m.hotspotClients(ctx, r.Interface, r.Address+"/24")
 		if err != nil {

@@ -76,6 +76,7 @@ function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego', 'self-update-check': 'Contrôle automatique de Jeego' };
+kinds['api-boot-rotate']='Renouvellement de l’accès Jeedom';
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const dateFormatter = new Intl.DateTimeFormat('fr-FR', {year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});
@@ -94,7 +95,7 @@ async function post(path, body = {}, options = {}) {
   csrf = (await request('/api/v1/session')).csrf_token;
   return request(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:JSON.stringify(body), ...options});
 }
-function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy || passwordBusy; }
+function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy || passwordBusy || networkBusy || cellularBusy; }
 function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || []).some(t => t.status === 'running'); }
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
@@ -172,7 +173,7 @@ function renderInstallation(s) {
   const healthy = i.container_status === 'running' && i.health === 'healthy';
   const instanceLabels = {absent:'Non installé',stopped:'Arrêté',starting:'Démarrage en cours',healthy:'Jeedom disponible',degraded:'Santé dégradée',error:'À vérifier'};
   pill('install-state', instanceLabels[i.instance_status] || (healthy ? 'Jeedom disponible' : states[i.container_status] || 'À vérifier'), healthy ? '' : 'warn');
-  setText(el('install-message'), running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : healthy ? 'Jeedom est disponible. Vos données sont conservées lors d’une réexécution.' : i.state ? 'Une installation est enregistrée. Vous pouvez la vérifier ou reprendre une opération interrompue.' : 'Prêt à installer Jeedom sur cette machine.'));
+  setText(el('install-message'), running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : healthy ? 'Jeedom est disponible.' : i.state ? 'Jeedom est installé. Vous pouvez vérifier ou reprendre l’installation.' : 'Prêt à installer Jeedom sur cette machine.'));
   el('install-message').hidden = ready && i.enabled && !running && !postingInstall;
   setText(el('install-image'), i.state?.pinned_image || i.settings?.image || '');
   const error = i.error || '';
@@ -197,7 +198,7 @@ function renderResources(i, ready) {
   setText(el('instance-memory'), memory ? memorySize(r.memory_bytes) : '—');
   const disk = diskAvailable(i.disk);
   setText(el('instance-disk'), disk ? memorySize(i.disk.bytes) : '—');
-  setText(el('disk-detail'), disk ? 'HTML et base MySQL' : 'Mesure indisponible');
+  setText(el('disk-detail'), disk ? 'Fichiers et base de données' : 'Mesure indisponible');
   el('instance-disk').title = disk ? 'Mesuré le ' + date(i.disk.sampled_at) + ' · Hors images et journaux Docker' : '';
   const unavailable = ['exited','created'].includes(i.container_status) ? 'Jeedom est arrêté' : 'Mesure indisponible';
   setText(el('cpu-detail'), cpu ? '' : unavailable); el('cpu-detail').hidden = cpu;
@@ -220,7 +221,7 @@ function renderSupervision(s, i, busy) {
   const engineUnavailable = i.container_status === 'unavailable';
   if (!postingAction) el('instance-mode').value = state?.mode || 'auto';
   el('instance-mode').disabled = disabled;
-  setText(el('mode-description'), {manual:'Relances manuelles',maintenance:'Relances suspendues'}[state?.mode] || ''); el('mode-description').hidden = state?.mode === 'auto';
+  setText(el('mode-description'), {auto:'Jeego relance Jeedom en cas de panne.',manual:'Vous démarrez et relancez Jeedom.',maintenance:'Les relances automatiques sont suspendues.'}[state?.mode] || ''); el('mode-description').hidden = !ready;
   el('mode-resume').hidden = state?.mode !== 'maintenance' || !state?.previous_mode;
   el('mode-resume').disabled = disabled;
   for (const action of ['start','stop','restart','retry']) el('instance-'+action).disabled = disabled;
@@ -233,13 +234,16 @@ function renderSupervision(s, i, busy) {
   el('instance-restart').disabled = disabled || engineUnavailable || stopped;
   el('instance-retry').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
   setText(el('desired-state'), state?.desired === 'running' ? 'démarré' : 'arrêté');
-  setText(el('recovery-message'), recovery.reason || 'Surveillance de Jeedom en cours.');
-  el('recovery-message').className = recovery.suspended ? 'notice error' : 'muted';
-  el('recovery-message').hidden = !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
+  const recoveryTask=(s.tasks || []).find(t=>['jeedom-recover','jeedom-boot','api-boot-rotate','jeedom-start','jeedom-restart','jeedom-retry'].includes(t.kind));
+  const failure=['failed','interrupted'].includes(recoveryTask?.status)&&i.instance_status!=='healthy'?recoveryTask.error:'';
+  const mismatch = state?.desired === 'running' && ['stopped','degraded','error'].includes(i.instance_status);
+  setText(el('recovery-message'), i.supervision_error || failure || recovery.reason || (mismatch ? 'Jeedom doit être démarré. Vérification de la relance en cours…' : 'Surveillance de Jeedom en cours.'));
+  el('recovery-message').className = recovery.suspended || i.supervision_error || failure ? 'notice error' : 'muted';
+  el('recovery-message').hidden = !i.supervision_error && !mismatch && !recovery.suspended && !(recovery.attempts > 0) && !['degraded','error'].includes(i.instance_status);
   setText(el('instance-health'), (i.container_status || 'inconnu') + ' / ' + (i.health || 'non disponible'));
   setText(el('recovery-attempts'), (recovery.attempts || 0) + ' / 3' + (recovery.suspended ? ' · suspendues' : ''));
   const next = new Date(recovery.next_attempt || 0);
-  setText(el('recovery-next'), next.getTime() > Date.now() ? date(next) : 'Après confirmation de panne et période de grâce');
+  setText(el('recovery-next'), next.getTime() > Date.now() ? date(next) : 'Après vérification de la panne');
   setText(el('recovery-result'), recovery.last_result || 'Aucune tentative');
   el('docker-start').hidden = s.host.docker.state === 'available';
   el('docker-start').disabled = !i.enabled || s.observation || busy || s.host.docker.state === 'available';
@@ -325,8 +329,8 @@ async function refresh() {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
       el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
-      el('update-progress').hidden = false; setText(el('update-step'), 'Gestionnaire en cours de redémarrage. Reconnexion automatique…');
-    } else { setText(el('error'), 'Connexion au gestionnaire impossible : ' + error.message); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
+      el('update-progress').hidden = false; setText(el('update-step'), 'Jeego redémarre. Reconnexion automatique…');
+    } else { setText(el('error'), 'Connexion à Jeego impossible : ' + error.message); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
   }
   finally { refreshing = false; }
 }
@@ -427,16 +431,16 @@ function renderMaintenance(s) {
   setText(el('image-update'), pendingImage ? 'Reprendre le remplacement' : 'Mettre à jour l’image');
   el('host-check').disabled = disabled || !!pendingImage;
   el('host-update').disabled = disabled || !!pendingImage || (!pendingHost && host?.status !== 'available');
-  setText(el('host-update'), pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour l’hôte');
+  setText(el('host-update'), pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour le système');
   const imageTask = (s.tasks || []).find(t => t.kind.startsWith('image-') && t.status === 'running');
   const hostTask = (s.tasks || []).find(t => ['host-check','host-update'].includes(t.kind) && t.status === 'running');
-  setText(el('image-message'), imageTask?.step || (pendingImage ? 'Remplacement en attente. La reprise conserve la cible enregistrée ; supervision suspendue.' : {current:'Image à jour.',available:'Mise à jour d’image disponible.',unknown:'Vérification impossible.'}[image?.status] || 'Aucun contrôle effectué.'));
+  setText(el('image-message'), imageTask?.step || (pendingImage ? 'Mise à jour interrompue. Reprenez-la pour réactiver les relances automatiques.' : {current:'Image à jour.',available:'Mise à jour d’image disponible.',unknown:'Vérification impossible.'}[image?.status] || 'Aucun contrôle effectué.'));
   setText(el('image-platform'), image?.platform || 'linux/' + (s.host.architecture || 'inconnu'));
   setText(el('image-active'), state?.pinned_image || 'Non installée');
   setText(el('image-available'), pendingImage?.target || image?.available || 'Non contrôlée');
   setText(el('image-checked'), image?.checked_at ? date(image.checked_at) : 'Non effectué');
   setText(el('image-error'), image?.error || ''); el('image-error').hidden = !image?.error;
-  setText(el('host-message'), hostTask?.step || (pendingHost ? 'Maintenance hôte en attente ; supervision suspendue. Consultez l’activité avant de reprendre.' : {current:'Système à jour.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'}[host?.status] || '') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
+  setText(el('host-message'), hostTask?.step || (pendingHost ? 'Mise à jour système interrompue. Consultez les événements avant de reprendre.' : {current:'Système à jour.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'}[host?.status] || '') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
   setText(el('host-error'), host?.error || ''); el('host-error').hidden = !host?.error; el('host-message').hidden = !host?.status && !hostTask && !pendingHost;
   setChildren(el('host-packages'), (host?.packages || []).map(pkg => { const li = document.createElement('li'); li.textContent = pkg.name + ' → ' + pkg.version; return li; }));
   el('host-packages-details').hidden = !host?.packages?.length;
@@ -708,7 +712,7 @@ function selectTab(name, focus = false) {
   window.JeegoConsole?.activate(activeTab,!focus && previousTab !== activeTab);
 }
 for (const tab of document.querySelectorAll('[role="tab"]')) {
-  tab.addEventListener('click', () => { window.location.hash = tab.dataset.tab; });
+  tab.addEventListener('click', () => { selectTab(tab.dataset.tab); window.location.hash = tab.dataset.tab; });
   tab.addEventListener('keydown', event => {
     const names = Object.keys(views);
     const current = names.indexOf(tab.dataset.tab);
@@ -723,7 +727,10 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
     selectTab(names[next], true);
   });
 }
-window.addEventListener('hashchange', () => selectTab(window.location.hash.slice(1)));
+window.addEventListener('hashchange', () => {
+  const name=window.location.hash.slice(1),next=Object.hasOwn(views,name)?name:'accueil';
+  if(next!==activeTab)selectTab(next);
+});
 el('history-refresh').addEventListener('click', refreshHistory);
 let backupsBusy = false;
 let backupsCheckedAt = 0;
@@ -931,7 +938,7 @@ function renderReset(s) {
   el('reset-panel').hidden = !resetState;
   el('reset-open').disabled = disabled;
   setText(el('reset-open'), pending ? 'Reprendre la réinitialisation' : 'Réinitialiser Jeedom');
-  setText(el('reset-message'), pending ? 'Réinitialisation confirmée en attente. La reprise continue l’étape enregistrée avec la même image, sans effacer à nouveau les volumes déjà recréés.' : 'Efface toutes les données Jeedom.');
+  setText(el('reset-message'), pending ? 'Réinitialisation interrompue. Reprenez-la pour terminer.' : 'Efface toutes les données Jeedom.');
   if (el('reset-dialog').open && (disabled || resetState?.id !== el('reset-form').dataset.instance)) el('reset-dialog').close();
 }
 function submitReset(body) {
@@ -962,7 +969,39 @@ let networkBusy = false;
 let networkSelection = '';
 let networkPageStatus = {};
 let hotspotInitialized = false;
-let networkTaskState = '';
+let networkTaskState = '', networkPendingState = '';
+let networkRead = null, networkReadAt = 0, networkActionError = '', cellularActionError = '';
+const userNetworkTask = task => task.kind.startsWith('network-') && !['network-priority','network-hotspot-firewall','network-hotspot-radio'].includes(task.kind);
+function taskNotice(tasks, predicate, id, submitting) {
+  const task = (tasks || []).find(predicate);
+  const message = submitting ? 'Envoi de la demande…' : task?.status === 'running' ? task.step || 'Opération en cours…' : task?.status === 'succeeded' ? task.step || 'Opération terminée.' : '';
+  setText(el(id), message); el(id).hidden = !message;
+  return task;
+}
+function networkObservationReady() {
+  const p = networkPending;
+  if (!p || !p.applied_at) return true;
+  if (!(Date.parse(networkReport?.checked_at) >= Date.parse(p.applied_at))) return false;
+  if (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action)) return true;
+  const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
+  return Date.parse(networkReport?.checked_at) >= Date.parse(p.applied_at) && nic?.connected === true && (nic.addresses || []).some(a => a.split('/')[0] === p.expected_ip);
+}
+async function refreshNetworkReport(manual = false) {
+  if (networkRead || document.hidden || !window.JeegoAuth.authenticated || (!manual && Date.now() - networkReadAt < 2000)) return;
+  const controller = new AbortController(), generation = window.JeegoAuth.generation;
+  networkRead = controller; networkReadAt = Date.now(); el('network-refresh').disabled = true;
+  try {
+    const report = await request('/api/v1/network/status', {signal:controller.signal});
+    if (!controller.signal.aborted && generation === window.JeegoAuth.generation && window.JeegoAuth.authenticated) renderNetwork({network:report});
+  } catch (error) {
+    if (manual && !controller.signal.aborted && generation === window.JeegoAuth.generation) {networkActionError=error.message;renderNetwork({});}
+  } finally {
+    if (networkRead === controller) {networkRead=null;el('network-refresh').disabled=false;}
+  }
+}
+function cancelNetworkRead() {networkRead?.abort();networkRead=null;networkReadAt=0;}
+window.addEventListener('jeego-auth',event=>{if(!event.detail){cancelNetworkRead();networkReport=null;networkPending=null;networkPageStatus={};networkBusy=false;cellularBusy=false;networkActionError='';cellularActionError='';cellularReport=null;cellularPageStatus={};cellularInitialized=false;networkSelection='';networkTaskState='';networkPendingState='';el('network-pending').hidden=true;}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelNetworkRead();});
 function networkURL(ip) { const url = new URL(window.location.href); url.hostname = ip; url.hash = 'reseau'; return url.href; }
 function selectedNetwork() { return networkReport?.interfaces?.find(i => i.name === el('network-interface').value); }
 function configurableNetworkInterfaces(report) {
@@ -1023,7 +1062,7 @@ function renderNetwork(s) {
   const setup = networkReport.setup;
   el('network-manager-panel').hidden = !setup || setup.ready;
   setText(el('network-manager-reason'), setup?.reason || '');
-  setText(el('network-manager-reboot'), setup?.pending_reboot ? 'Redémarrage nécessaire. La connexion actuelle est conservée jusque-là. Le retour automatique reste armé après redémarrage.' : setup?.reboot_required ? 'Un redémarrage sera nécessaire. Les connexions actuelles seront conservées pendant la préparation.' : setup?.can_install ? 'Aucun redémarrage nécessaire.' : '');
+  setText(el('network-manager-reboot'), setup?.pending_reboot ? 'Redémarrez la machine pour terminer. En cas d’échec, les anciens réglages seront restaurés.' : setup?.reboot_required ? 'Un redémarrage sera nécessaire. La connexion actuelle reste active pendant la préparation.' : setup?.can_install ? 'Aucun redémarrage nécessaire.' : '');
   el('network-manager-install').hidden = !setup?.can_install;
   el('network-manager-install').disabled = busy || !!networkPending || s.observation;
   setText(el('network-manager-install'), setup?.phase === 'preparing' ? 'Reprendre la préparation' : !setup?.installed ? 'Installer NetworkManager' : !setup?.active ? 'Activer NetworkManager' : 'Désactiver les gestionnaires concurrents');
@@ -1040,7 +1079,7 @@ function renderNetwork(s) {
   if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) setText(el('network-summary'), 'Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'); }
   el('network-summary').hidden = !el('network-summary').textContent;
   el('wifi-panel').hidden = !i?.wireless || !!i?.hotspot;
-  setText(el('wifi-state'), i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté');
+  setText(el('wifi-state'), i?.manager !== 'NetworkManager' ? 'Activez le gestionnaire réseau pour configurer le Wi-Fi.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté');
   for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager' || !!networkReport.hotspot?.enabled;
   const wifiButtons = [];
   for (const ap of networkReport.scans?.[i?.name] || []) {
@@ -1050,42 +1089,44 @@ function renderNetwork(s) {
     wifiButtons.push(b);
   }
   setChildren(el('wifi-networks'), wifiButtons);
-  const latestNetworkTask = (s.tasks || []).find(t => t.kind.startsWith('network-'));
+  const latestNetworkTask = taskNotice(s.tasks,userNetworkTask,'network-message',networkBusy);
   const taskState = latestNetworkTask ? latestNetworkTask.id + ':' + latestNetworkTask.status : '';
-  if (taskState !== networkTaskState) {
-    networkTaskState = taskState;
-    if (latestNetworkTask && ['succeeded','failed','interrupted'].includes(latestNetworkTask.status)) {
-      request('/api/v1/network/status').then(report => renderNetwork({network:report})).catch(() => {});
-    }
-  }
-  el('network-error').hidden = !!networkPending || latestNetworkTask?.status !== 'failed';
-  if (!el('network-error').hidden) setText(el('network-error'), latestNetworkTask.error || 'Configuration réseau en échec ; consultez les événements.');
+  const pendingState = networkPending ? networkPending.id + ':' + networkPending.phase : '';
+  const changed = taskState !== networkTaskState || pendingState !== networkPendingState;
+  networkTaskState=taskState;networkPendingState=pendingState;
+  if ((changed && (networkPending?.phase === 'waiting' || latestNetworkTask && latestNetworkTask.status !== 'running')) || networkPending?.phase === 'waiting' && !networkObservationReady()) refreshNetworkReport();
+  const error = networkActionError || (!networkBusy && ['failed','interrupted'].includes(latestNetworkTask?.status) ? latestNetworkTask.error || 'Configuration réseau en échec. Consultez les événements.' : '');
+  setText(el('network-error'),error);el('network-error').hidden=!error || !!networkPending;
+  setText(el('network-confirm-error'),networkActionError);el('network-confirm-error').hidden=!networkActionError || !networkPending;
   renderNetworkPending();
 }
 function renderNetworkPending() {
   const p = networkPending;
   el('network-pending').hidden = !p || !!p.no_confirmation;
   if (!p) return;
-  setText(el('network-pending-title'), p.phase === 'applying' ? 'Application du réseau en cours' : 'Vérifiez le nouvel accès');
+  setText(el('network-pending-title'), {applying:'Connexion en cours',rollback:'Retour aux anciens réglages',confirmed:'Accès confirmé'}[p.phase] || (!networkObservationReady() ? 'Actualisation de la connexion…' : 'Confirmez le nouvel accès'));
   const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
-  const countdown = p.phase === 'applying' ? 'Activation de l’interface ' + p.interface + '… Le délai de confirmation commencera après activation.' : p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
-  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? ' Vous pouvez confirmer depuis Ethernet ou la CLI locale.' : ''));
+  const countdown = p.phase === 'applying' ? 'Connexion sur ' + p.interface + '… Le délai commencera quand la connexion sera prête.' : p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
+  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? ' Confirmez depuis une connexion active ou la commande locale jeego network confirm.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
   const ip = ['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
   el('network-link').hidden = !ip || p.phase === 'applying';
   if (ip) { el('network-link').href = networkURL(ip); setText(el('network-link'), 'Ouvrir ' + networkURL(ip) + ' ↗'); }
   else {el('network-link').removeAttribute('href');setText(el('network-link'),'');}
-  el('network-confirm').disabled = p.phase !== 'waiting' || remaining === 0 || networkBusy || !networkOnline;
+  el('network-confirm').disabled = p.phase !== 'waiting' || !networkObservationReady() || remaining === 0 || networkBusy || !networkOnline;
   el('network-cancel').disabled = p.phase !== 'waiting' || networkBusy;
 }
 async function networkPost(path, body) {
   if (networkBusy) return;
-  networkBusy = true; el('network-error').hidden = true;
-  let failure;
-  try { await post(path, body); }
-  catch (error) { failure = error; }
-  finally { networkBusy = false; await refresh(); }
-  if (failure) { setText(el('network-error'), failure.message); el('network-error').hidden = false; }
+  cancelNetworkRead(); networkBusy=true;networkActionError='';renderNetwork({});
+  const generation=window.JeegoAuth.generation;
+  try {
+    const task=await post(path,body);
+    if (generation!==window.JeegoAuth.generation) return;
+    if (task.id && task.kind) networkPageStatus.tasks=[task,...(networkPageStatus.tasks || []).filter(t=>t.id!==task.id)];
+  } catch(error) {if(generation===window.JeegoAuth.generation)networkActionError=error.message;}
+  finally {if(generation===window.JeegoAuth.generation){networkBusy=false;if(window.JeegoAuth.authenticated){renderNetwork({});await refresh();}}}
+
 }
 el('network-interface').addEventListener('change', () => { updateNetworkFields(); if (networkReport) renderNetwork({network:networkReport}); });
 for (const id of ['network-mode','network-dns-mode','network-address']) el(id).addEventListener('input', networkPreview);
@@ -1094,7 +1135,7 @@ el('network-form').addEventListener('submit', event => {
   const body = {interface:el('network-interface').value,mode};
   if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim()});
   if (el('network-dns-mode').value === 'manual') body.dns = el('network-dns').value.split(/[,;\s]+/).filter(Boolean);
-  if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) { setText(el('network-error'), 'Renseignez de 1 à 4 serveurs DNS IPv4.'); el('network-error').hidden = false; return; }
+  if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) {networkActionError='Renseignez de 1 à 4 serveurs DNS IPv4.';renderNetwork({});return;}
   if (!window.confirm('Appliquer cette configuration ? ' + el('network-preview').textContent + ' Confirmez ensuite le nouvel accès sous deux minutes.')) return;
   networkPost('/api/v1/network/apply',body);
 });
@@ -1105,12 +1146,7 @@ el('network-manager-install').addEventListener('click', () => {
 el('network-manager-cancel').addEventListener('click', () => networkPost('/api/v1/network/setup/cancel',{}));
 el('network-confirm').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/confirm',{id:networkPending.id}); });
 el('network-cancel').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/cancel',{id:networkPending.id}); });
-el('network-refresh').addEventListener('click', async () => {
-  el('network-refresh').disabled = true;
-  try { const report = await request('/api/v1/network/status'); renderNetwork({network:report}); }
-  catch (error) { setText(el('network-error'), error.message); el('network-error').hidden = false; }
-  finally { el('network-refresh').disabled = false; }
-});
+el('network-refresh').addEventListener('click', () => {networkActionError='';refreshNetworkReport(true);});
 function wifiSecurity() { const open = el('wifi-security').value === 'open'; el('wifi-password').required = !open; el('wifi-password').hidden = open; if (open) el('wifi-password').value = ''; }
 el('wifi-security').addEventListener('change', wifiSecurity);
 el('wifi-scan').addEventListener('click', () => networkPost('/api/v1/wifi/scan',{interface:el('network-interface').value}));
@@ -2063,10 +2099,12 @@ function cellularOptions(id, options, preferred='') {
 }
 function renderCellular(s) {
   if (s.cellular === undefined) {el('cellular-panel').hidden=true;return;}
-  cellularPageStatus=s;cellularReport=s.cellular;
+  cellularPageStatus=s;
+  if (Date.parse(s.cellular.checked_at) < Date.parse(cellularReport?.checked_at)) s={...s,cellular:cellularReport};
+  cellularReport=s.cellular;
   const r=cellularReport,settings=r.settings;
   el('cellular-panel').hidden=false;
-  const states={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',standby:'4G en attente · priorité Ethernet puis Wi-Fi',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
+  const states={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',connecting:'Connexion 4G en cours',standby:'4G prête en secours',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
   setText(el('cellular-state'),states[r.phase] || 'État indisponible');
   const modems=r.modems || [];
   const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
@@ -2080,7 +2118,7 @@ function renderCellular(s) {
   }
   el('cellular-pin').placeholder=settings?.has_pin?'Enregistré · laisser vide pour conserver':'Si la SIM est protégée';
   el('cellular-password').placeholder=settings?.has_password?'Enregistré · laisser vide pour conserver':'';
-  el('cellular-install').hidden=r.installed&&r.phase!=='error';
+  el('cellular-install').hidden=r.installed;
   el('cellular-power').hidden=!r.luna_power||modems.length>0;
   el('cellular-form').hidden=!r.installed||!modems.length;
   const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
@@ -2089,23 +2127,29 @@ function renderCellular(s) {
   el('cellular-install').disabled=busy||!r.available;
   el('cellular-save').disabled=busy||!r.available;
   el('cellular-disable').disabled=busy||!settings;
-  const latest=(s.tasks || []).find(t=>t.kind.startsWith('cellular-'));
-  if (latest?.status==='failed') {setText(el('cellular-error'),latest.error || 'Opération 4G en échec.');el('cellular-error').hidden=false;}
+  const latest=taskNotice(s.tasks,t=>t.kind.startsWith('cellular-'),'cellular-message',cellularBusy);
+  const error=cellularActionError || (!cellularBusy && ['failed','interrupted'].includes(latest?.status)?latest.error || 'Opération 4G en échec.':'');
+  setText(el('cellular-error'),error);el('cellular-error').hidden=!error;
+
 }
 async function cellularPost(action,body={}) {
   if (cellularBusy) return;
-  cellularBusy=true;el('cellular-error').hidden=true;renderCellular(cellularPageStatus);
-  try {await post('/api/v1/cellular/'+action,body);}
-  catch(error) {setText(el('cellular-error'),error.message);el('cellular-error').hidden=false;}
-  finally {cellularBusy=false;clearCellularSecrets();await refresh();}
+  cellularBusy=true;cellularActionError='';renderCellular(cellularPageStatus);
+  const generation=window.JeegoAuth.generation;
+  try {
+    const task=await post('/api/v1/cellular/'+action,body);
+    if(generation===window.JeegoAuth.generation&&task.id&&task.kind)cellularPageStatus.tasks=[task,...(cellularPageStatus.tasks || []).filter(t=>t.id!==task.id)];
+  } catch(error) {if(generation===window.JeegoAuth.generation)cellularActionError=error.message;}
+  finally {if(generation===window.JeegoAuth.generation){cellularBusy=false;clearCellularSecrets();if(window.JeegoAuth.authenticated){renderCellular(cellularPageStatus);await refresh();}}}
+
 }
 el('cellular-refresh').addEventListener('click',async()=>{
   if (cellularBusy) return;
   cellularBusy=true;el('cellular-refresh').disabled=true;
   const generation=window.JeegoAuth.generation;
   try {const r=await request('/api/v1/cellular/status');if (generation===window.JeegoAuth.generation&&window.JeegoAuth.authenticated) renderCellular({...cellularPageStatus,cellular:r});}
-  catch(error) {setText(el('cellular-error'),error.message);el('cellular-error').hidden=false;}
-  finally {cellularBusy=false;if (cellularReport) renderCellular({...cellularPageStatus,cellular:cellularReport});}
+  catch(error) {if(generation===window.JeegoAuth.generation)cellularActionError=error.message;}
+  finally {if(generation===window.JeegoAuth.generation){cellularBusy=false;if(window.JeegoAuth.authenticated&&cellularReport)renderCellular({...cellularPageStatus,cellular:cellularReport});}}
 });
 el('cellular-install').addEventListener('click',()=>cellularPost('install'));
 el('cellular-power').addEventListener('click',()=>cellularPost('power'));
@@ -2142,9 +2186,9 @@ function renderHotspot(s) {
   const busy=networkBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
   const canConfigure=supported.length>0&&h.installed&&!h.client_configured&&!h.reason;
   const editing=canConfigure&&(!h.enabled||hotspotEditing);
-  const reason=h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
+  const reason=h.error || h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
   setText(el('hotspot-reason'),reason);
-  setText(el('hotspot-state'),applying?'Activation en cours…':h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
+  setText(el('hotspot-state'),applying?'Activation en cours…':h.error?'À vérifier':h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
   el('hotspot-form').hidden=!h.enabled&&!canConfigure;
   el('hotspot-ssid').hidden=!editing;
   el('hotspot-current-ssid').hidden=editing;

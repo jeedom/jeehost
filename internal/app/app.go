@@ -146,6 +146,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installationReason = "Jeego utilise le port 80 réservé à Jeedom ; configurez un autre port pour Jeego."
 	}
 	installation := deploy.New(m, installationReason)
+	installation.Diagnostic = func(reason string) {
+		logger.Warn("Supervision Jeedom : intervention ou nouveau contrôle nécessaire", "subsystem", "jeedom", "reason", reason)
+	}
 	installation.APIURL = loaded.Config.APIURL()
 	viewers := newViewers()
 	installation.DiskSamplingInterval = viewers.diskInterval
@@ -160,7 +163,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	cellularManager := cellular.New(m)
 	cellularManager.PrimaryInternet = networkManager.PrimaryInternet
 	networkManager.Diagnostic = func(reason string) {
-		logger.Warn("Priorité réseau suspendue", "subsystem", "network", "reason", reason)
+		logger.Warn("Contrôle réseau à vérifier", "subsystem", "network", "reason", reason)
 	}
 	cellularManager.Diagnostic = func(phase, reason string) {
 		logger.Warn("Secours 4G indisponible", "subsystem", "network", "phase", phase, "reason", reason)
@@ -331,9 +334,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			}
 		}
 		if plan.supervision {
-			if err := installation.Tick(ctx); err != nil {
-				logger.Error("Supervision suspendue pour ce relevé", "error", err)
-			}
+			// The controller publishes and deduplicates precondition failures itself.
+			_ = installation.Tick(ctx)
 		}
 		if plan.networkRecovery {
 			if err := networkManager.Recover(ctx); err != nil && !errors.Is(err, lock.ErrBusy) {

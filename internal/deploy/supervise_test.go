@@ -380,3 +380,52 @@ func TestExitedContainerAfterReplacementDoesNotWaitForStartupGrace(t *testing.T)
 		t.Fatal("exited container left stopped during grace", f.starts, stateOf(t, m).Recovery)
 	}
 }
+
+func TestSupervisionPreconditionFailureIsVisibleAndDeduplicated(t *testing.T) {
+	m, f, _ := supervised(t)
+	original := f.container.Config.Labels
+	f.container.Config.Labels = nil
+	var messages []string
+	m.Diagnostic = func(reason string) { messages = append(messages, reason); _ = m.SupervisionError() }
+	for n := 0; n < 3; n++ {
+		if err := m.Tick(context.Background()); err == nil {
+			t.Fatal("foreign container accepted")
+		}
+	}
+	if len(messages) != 1 || m.Observe(context.Background()).SupervisionError == "" {
+		t.Fatal("precondition error invisible or repeated", messages)
+	}
+	if f.restarts != 0 || f.starts != 1 {
+		t.Fatal("unsafe recovery")
+	}
+	f.container.Config.Labels = original
+	tick(t, m)
+	if m.SupervisionError() != "" {
+		t.Fatal("resolved error retained")
+	}
+}
+
+func TestSupervisionPassiveBlocksExplainWhyWithoutConsumingRetries(t *testing.T) {
+	for _, scenario := range []string{"paused", "no-health", "docker"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, f, _ := supervised(t)
+			switch scenario {
+			case "paused":
+				f.container.State.Paused = true
+			case "no-health":
+				f.container.State.Health.Status = ""
+			case "docker":
+				f.negotiateErr = errors.New("offline")
+			}
+			var messages []string
+			m.Diagnostic = func(reason string) { messages = append(messages, reason) }
+			for n := 0; n < 3; n++ {
+				tick(t, m)
+			}
+			s := stateOf(t, m)
+			if len(messages) != 1 || s.Recovery.Reason == "" || s.Recovery.Attempts != 0 || f.restarts != 0 {
+				t.Fatal(messages, s.Recovery)
+			}
+		})
+	}
+}

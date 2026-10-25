@@ -160,15 +160,26 @@ func (m *Manager) Refresh(ctx context.Context) Report {
 		}
 		if err == nil && len(r.Modems) == 0 {
 			r.Reason = "Aucun modem reconnu par ModemManager."
+			if s != nil && s.Enabled {
+				r.Phase = "error"
+			}
 		}
-		if s != nil && s.Enabled && s.Fallback {
-			r.Phase = "fallback"
+		if s != nil && s.Enabled && !s.PINPending && r.Reason == "" {
+			device, deviceErr := m.device(ctx, s)
+			switch {
+			case deviceErr != nil:
+				r.Phase, r.Reason = "error", "État de la connexion 4G indisponible."
+			case device == "" || s.NeedsApply:
+				r.Phase, r.Reason = "connecting", "Connexion du modem en attente ; Jeego réessaie automatiquement."
+			case s.Fallback:
+				r.Phase = "fallback"
+			}
 		}
 	}
 	m.mu.Lock()
 	// A manual refresh must not erase the monitor's last diagnostic.
-	if s != nil && s.Enabled && r.Reason == "" && m.report.Reason != "" {
-		r.Reason = m.report.Reason
+	if s != nil && s.Enabled && r.Reason == "" && m.lastNoteReason != "" {
+		r.Phase, r.Reason = m.lastNotePhase, m.lastNoteReason
 	}
 	m.report = r
 	m.mu.Unlock()

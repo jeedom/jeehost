@@ -109,6 +109,7 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 		}
 		profile.IPv4.DNS, profile.IPv4.IgnoreDNS = r.DNS, len(r.DNS) > 0
 		contents := strings.Replace(string(importKeyfile(profile)), "id=jeego-import-"+p.ID, "id="+p.Candidate, 1)
+		contents = strings.Replace(contents, "[ipv4]\n", "[ipv4]\nmay-fail=false\n", 1)
 		return p, func(ctx context.Context) error {
 			if err := atomicfile.Write(m.path(p.NewFile), []byte(contents), 0600); err != nil {
 				return err
@@ -138,7 +139,7 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 		if len(r.DNS) > 0 {
 			ignoreDNS = "yes"
 		}
-		args := []string{"connection", "modify", "id", p.Candidate, "connection.autoconnect", "yes", "connection.autoconnect-priority", "999", "connection.interface-name", i.Name, "ipv4.addresses", address, "ipv4.gateway", gateway, "ipv4.dns", strings.Join(r.DNS, ","), "ipv4.ignore-auto-dns", ignoreDNS, "ipv4.method", method}
+		args := []string{"connection", "modify", "id", p.Candidate, "connection.autoconnect", "yes", "connection.autoconnect-priority", "999", "connection.interface-name", i.Name, "ipv4.addresses", address, "ipv4.gateway", gateway, "ipv4.dns", strings.Join(r.DNS, ","), "ipv4.ignore-auto-dns", ignoreDNS, "ipv4.method", method, "ipv4.may-fail", "no"}
 		if _, err := m.nm(ctx, args...); err != nil {
 			return err
 		}
@@ -161,7 +162,7 @@ func wifiKeyfile(r Request, p *Pending) string {
 	if r.Security != "open" {
 		s += fmt.Sprintf("\n[wifi-security]\nkey-mgmt=%s\npsk=%s\n", r.Security, keyEscape(r.Password))
 	}
-	return s + "\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n"
+	return s + "\n[ipv4]\nmethod=auto\nmay-fail=false\n\n[ipv6]\nmethod=auto\n"
 }
 
 // Legacy reload is retained only to recover transactions written by an older Jeego.

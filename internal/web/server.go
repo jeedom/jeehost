@@ -299,6 +299,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		s.SelfUpdate = a.options.Updates.Status()
 	}
 	if a.options.Installation != nil {
+		s.Installation.SupervisionError = a.options.Installation.SupervisionError()
 		s.ImageUpdate = a.options.Installation.ImageStatus()
 		s.HostUpdate = a.options.Installation.HostStatus()
 	}

@@ -40,7 +40,7 @@
       <button id="factory-password-open" type="button">Remplacer le mot de passe</button>
     </section>
     <div id="app-content" hidden>
-    <div id="network-pending" class="activity notice" role="status" hidden><strong id="network-pending-title">Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
+    <div id="network-pending" class="activity notice" role="status" hidden><strong id="network-pending-title">Vérifiez le nouvel accès</strong><p id="network-countdown"></p><p id="network-confirm-error" class="notice error" role="alert" hidden></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
     <nav class="tabs" role="tablist" aria-label="Navigation principale">
       <button id="tab-accueil" role="tab" aria-selected="true" aria-controls="panel-accueil" data-tab="accueil" tabindex="0"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m3 9 7-6 7 6M5 8v9h10V8M8 17v-6h4v6"/></svg>Accueil</button>
       <button id="tab-hote" role="tab" aria-selected="false" aria-controls="panel-hote" data-tab="hote" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
@@ -64,16 +64,16 @@
       </div>
       <p id="core-version-row" class="core-version" hidden>Version <strong id="core-version">Indisponible</strong></p>
       <p id="install-message" class="muted install-message" aria-live="polite">Lecture de l’installation…</p>
-      <p id="install-hint" class="hint install-detail">Installation de Jeedom avec ses données persistantes.</p>
+      <p id="install-hint" class="hint install-detail">Installe Jeedom et conserve ses données sur cette machine.</p>
       <div id="instance-resources" class="resource-grid instance-resources" aria-label="Ressources utilisées par Jeedom" hidden>
         <div class="resource-card"><div class="resource-label"><span>Processeur</span></div><p id="instance-cpu" class="resource-value">—</p><p id="cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="memory-percent" class="resource-unit"></span></div><p id="instance-memory" class="resource-value">—</p><p id="memory-detail" class="muted">Mesure en cours…</p></div>
-        <div class="resource-card"><div class="resource-label"><span>Disque</span><span class="resource-unit">Données persistantes</span></div><p id="instance-disk" class="resource-value">—</p><p id="disk-detail" class="muted">HTML et base MySQL</p></div>
+        <div class="resource-card"><div class="resource-label"><span>Disque</span><span class="resource-unit">Données persistantes</span></div><p id="instance-disk" class="resource-value">—</p><p id="disk-detail" class="muted">Fichiers et base de données</p></div>
       </div>
       <p id="resources-error" class="hint resources-note" role="status" hidden></p>
       <div id="instance-controls" hidden>
         <div class="instance-control-grid">
-          <div class="mode-control"><div class="instance-toolbar"><label for="instance-mode">Supervision</label><select id="instance-mode" disabled><option value="auto">Auto</option><option value="manual">Manuel</option><option value="maintenance">Maintenance</option></select><button id="mode-resume" class="secondary" hidden disabled>Quitter la maintenance</button></div><p id="mode-description" class="muted"></p></div>
+          <div class="mode-control"><div class="instance-toolbar"><label for="instance-mode">Relance automatique</label><select id="instance-mode" disabled><option value="auto">Automatique</option><option value="manual">Manuel</option><option value="maintenance">Maintenance</option></select><button id="mode-resume" class="secondary" hidden disabled>Quitter la maintenance</button></div><p id="mode-description" class="muted"></p></div>
           <div class="lifecycle-control"><div class="instance-actions"><button id="instance-start" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m7 4 9 6-9 6Z"/></svg>Démarrer</button><button id="instance-stop" class="secondary" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1"/></svg>Arrêter</button><button id="instance-restart" class="secondary" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M16 9a6 6 0 1 0-1 4M16 4v5h-5"/></svg>Redémarrer</button><button id="instance-retry" class="secondary" hidden disabled>Réessayer</button></div></div>
         </div>
         <p id="recovery-message" class="muted" aria-live="polite" hidden></p>
@@ -81,18 +81,18 @@
       <div id="instance-error" class="notice error" role="alert" hidden></div>
       <div id="install-error" class="notice error" role="alert" hidden></div>
       <div class="instance-footer">
-        <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>État attendu</dt><dd id="desired-state">…</dd></div><div><dt>Conteneur / santé</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai au plus tôt</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
+        <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>État attendu</dt><dd id="desired-state">…</dd></div><div><dt>État technique</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
         <button id="install-full" disabled>Installer Docker et Jeedom</button>
       </div>
     </section>
     <section class="activity image-panel" aria-labelledby="image-title">
       <div class="section-head"><div><h2 id="image-title">Environnement Jeedom</h2></div><div class="update-actions"><button id="image-check" class="secondary" disabled>Vérifier l’image</button><button id="image-update" disabled>Mettre à jour l’image</button></div></div>
-      <div class="image-summary"><div><span class="hint">Référence suivie</span><p id="image-reference" class="image-reference">…</p></div><p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p></div>
+      <div class="image-summary"><div><span class="hint">Version suivie</span><p id="image-reference" class="image-reference">…</p></div><p id="image-message" class="muted" aria-live="polite">Aucun contrôle effectué.</p></div>
 
       <details class="image-maintenance"><summary>Images et maintenance</summary><form id="image-version-form" class="network-form image-version-form">
         <label for="image-version">Installer une autre version</label>
         <div class="image-version-fields"><input id="image-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="4.6.2 ou sha256:…" aria-describedby="image-version-hint" disabled><button id="image-select" type="submit" disabled>Installer cette version</button></div>
-        <p id="image-version-hint" class="hint">Tag de version ou digest SHA-256 du registre.</p>
+        <p id="image-version-hint" class="hint">Numéro de version (ex. 4.6.2) ou digest SHA-256.</p>
       </form><div class="image-history-section"><h3>Images précédentes</h3><ul id="image-history" class="image-history"></ul></div><dl><div><dt>Dépôt</dt><dd id="image-repository" class="image-reference">…</dd></div><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl><div class="update-actions"><button id="image-force" class="secondary" disabled>Forcer la recréation</button></div></details>
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
@@ -131,10 +131,10 @@
       </div></section>
 <div class="panel-grid host-settings">
 <section class="activity" aria-labelledby="hostname-title">
-        <div class="section-head"><div><h2 id="hostname-title">Nom d’hôte</h2></div></div>
+        <div class="section-head"><div><h2 id="hostname-title">Nom de la machine</h2></div></div>
         <p class="muted">Nom actuel : <strong id="hostname-current">—</strong></p>
         <form id="hostname-form" class="network-form">
-          <div><label for="hostname-input">Nom d’hôte</label><input id="hostname-input" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jeedom-luna" aria-describedby="hostname-hint" disabled><p id="hostname-hint" class="hint">Lettres, chiffres, tirets et points.</p></div>
+          <div><label for="hostname-input">Nom de la machine</label><input id="hostname-input" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jeedom-luna" aria-describedby="hostname-hint" disabled><p id="hostname-hint" class="hint">Lettres, chiffres, tirets et points.</p></div>
           <div class="update-actions"><button id="hostname-save" type="submit" disabled>Enregistrer</button></div>
         </form>
 
@@ -142,9 +142,9 @@
       </section>
 <section class="activity" aria-labelledby="time-title">
         <div class="section-head"><div><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
-        <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de l’hôte et synchronisation NTP.</p>
+        <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de la machine, réglée automatiquement.</p>
         <form id="time-form" class="network-form">
-          <div class="time-fields"><div><label for="time-servers">Serveurs NTP</label><input id="time-servers" placeholder="0.fr.pool.ntp.org, 192.168.1.1" autocomplete="off" spellcheck="false" disabled><p class="hint">Noms ou IP, séparés par des virgules.</p></div><div><label for="time-zone">Fuseau horaire</label><select id="time-zone" required disabled><option value="">Chargement…</option></select></div></div>
+          <div class="time-fields"><div><label for="time-servers">Serveurs de temps (NTP)</label><input id="time-servers" placeholder="0.fr.pool.ntp.org, 192.168.1.1" autocomplete="off" spellcheck="false" disabled><p class="hint">Noms ou IP, séparés par des virgules.</p></div><div><label for="time-zone">Fuseau horaire</label><select id="time-zone" required disabled><option value="">Chargement…</option></select></div></div>
           <div class="update-actions"><button id="time-save" type="submit" disabled>Enregistrer</button><button id="time-sync" class="secondary" type="button" disabled>Synchroniser</button></div>
         </form>
         <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
@@ -152,12 +152,12 @@
 </div>
 <div class="panel-grid host-updates">
 <section class="activity" aria-labelledby="host-title">
-      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour l’hôte</button></div></div>
+      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour le système</button></div></div>
       <p id="host-message" class="muted" aria-live="polite" hidden></p>
       <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
       <div id="host-error" class="notice error" role="alert" hidden></div>
     </section>
-<section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Rechercher</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><div class="automatic-update"><label class="automatic-toggle"><input id="update-automatic" type="checkbox" disabled><span>Mises à jour automatiques</span></label><p class="hint">Au démarrage de la box après 5 min, puis tous les 7 jours. Versions stables publiées depuis 48 h.</p><p id="update-automatic-status" class="hint" aria-live="polite"></p><p id="update-automatic-error" class="notice error" role="alert" hidden></p></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div><details class="manager-details"><summary>Informations Jeego</summary><section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section></details></section>
+<section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Rechercher</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><div class="automatic-update"><label class="automatic-toggle"><input id="update-automatic" type="checkbox" disabled><span>Mises à jour automatiques</span></label><p class="hint">Vérification 5 min après le démarrage, puis chaque semaine. Versions stables disponibles depuis 48 h.</p><p id="update-automatic-status" class="hint" aria-live="polite"></p><p id="update-automatic-error" class="notice error" role="alert" hidden></p></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div><details class="manager-details"><summary>Informations Jeego</summary><section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section></details></section>
 </div>
 <section class="activity" aria-labelledby="tls-title">
       <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
@@ -165,10 +165,10 @@
     </section>
 <div class="panel-grid host-tools">
 <section class="activity" aria-labelledby="power-title">
-        <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer l’hôte</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter l’hôte</button></div></div>
+        <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer la machine</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter la machine</button></div></div>
         <p id="power-message" class="muted" role="status" hidden></p><div id="power-error" class="notice error" role="alert" hidden></div>
       </section>
-<section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><h2 id="diagnostic-title">Diagnostic de l’hôte</h2></div><button id="diagnostic" class="secondary" disabled>Diagnostiquer <span aria-hidden="true">↗</span></button></div></section>
+<section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><h2 id="diagnostic-title">Diagnostic de la machine</h2></div><button id="diagnostic" class="secondary" disabled>Diagnostiquer <span aria-hidden="true">↗</span></button></div></section>
 </div>
     </div>
     <div id="panel-console" role="tabpanel" aria-labelledby="tab-console" tabindex="0" hidden>
@@ -206,20 +206,20 @@
         <div class="section-head"><div><h2 id="network-title">Réglages réseau</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
 
         <div id="network-manager-panel" class="notice" role="status" hidden>
-          <strong>Gestion du réseau par NetworkManager</strong>
+          <strong>Gestionnaire réseau</strong>
           <p id="network-manager-reason"></p><p id="network-manager-reboot"></p>
           <div class="update-actions"><button id="network-manager-install" type="button">Installer NetworkManager</button><button id="network-manager-cancel" class="secondary" type="button" hidden>Annuler la préparation</button><a id="network-manager-host" class="button-link" href="#hote" hidden>Redémarrer depuis Hôte</a></div>
         </div>
-        <div id="network-error" class="notice error" role="alert" hidden></div>
+        <p id="network-message" class="hint" role="status" hidden></p><div id="network-error" class="notice error" role="alert" hidden></div>
         <label class="network-label" for="network-interface">Connexion à configurer</label><select id="network-interface"></select>
-        <p id="network-hotspot-note" class="hint" hidden>Les interfaces réservées au hotspot se règlent dans Hotspot Wi-Fi.</p>
+        <p id="network-hotspot-note" class="hint" hidden>La connexion du hotspot se règle dans Hotspot Wi-Fi.</p>
         <p id="network-summary" class="network-summary muted" hidden></p>
         <p id="network-reason" class="hint"></p>
         <section id="wifi-panel" class="network-subsection" aria-labelledby="wifi-title" hidden>
           <div class="section-head"><div><h3 id="wifi-title">Connexion Wi-Fi</h3></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter</button></div></div>
           <p id="wifi-state" class="muted"></p><div id="wifi-networks" class="wifi-networks"></div>
           <form id="wifi-form" class="network-form">
-            <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
+            <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau Wi-Fi</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
             <button id="wifi-connect" type="submit">Connecter</button>
           </form>
         </section>
@@ -227,8 +227,8 @@
         <form id="network-form" class="network-form">
           <div class="network-choice-grid"><div><label for="network-mode">Adresse IPv4</label><select id="network-mode"><option value="dhcp">Automatique (DHCP)</option><option value="static">Adresse IP fixe</option></select></div><div><label for="network-dns-mode">DNS IPv4</label><select id="network-dns-mode"><option value="auto">Automatique (DHCP)</option><option value="manual">Serveurs personnalisés</option></select></div></div>
           <div id="network-static" class="network-fields" hidden>
-            <div><label for="network-address">Adresse IP / préfixe</label><input id="network-address" placeholder="192.168.1.20/24" autocomplete="off" spellcheck="false"></div>
-            <div><label for="network-gateway">Passerelle</label><input id="network-gateway" placeholder="192.168.1.1" autocomplete="off" spellcheck="false"></div>
+            <div><label for="network-address">Adresse IP (ex. 192.168.1.20/24)</label><input id="network-address" placeholder="192.168.1.20/24" autocomplete="off" spellcheck="false"></div>
+            <div><label for="network-gateway">Adresse du routeur</label><input id="network-gateway" placeholder="192.168.1.1" autocomplete="off" spellcheck="false"></div>
           </div>
 
           <div id="network-dns-fields" hidden><label for="network-dns">Serveurs DNS IPv4</label><input id="network-dns" placeholder="192.168.1.1, 1.1.1.1" autocomplete="off" spellcheck="false"><p class="hint">Adresses séparées par des virgules.</p></div>
@@ -256,14 +256,14 @@
               <p id="hotspot-password-hint" class="hint" hidden></p><p id="hotspot-password-error" class="notice error" role="alert" hidden></p>
             </div>
           </div>
-          <p id="hotspot-sharing-hint" class="hint" hidden>Partage d’Internet par Ethernet, puis 4G. Le mode Wi-Fi client doit rester désactivé. Aucun redémarrage nécessaire.</p>
+          <p id="hotspot-sharing-hint" class="hint" hidden>Partage la connexion Ethernet ou 4G. Déconnectez d’abord le Wi-Fi client.</p>
           <div class="update-actions"><button id="hotspot-edit" type="button" class="secondary" hidden>Modifier le hotspot</button><button id="hotspot-stop" type="button" class="secondary danger" hidden>Désactiver le hotspot</button><button id="hotspot-cancel-edit" class="secondary" type="button" hidden>Annuler</button><button id="hotspot-start" type="submit" hidden>Activer le hotspot</button></div>
         </form>
       </section>
       <section id="cellular-panel" class="activity" aria-labelledby="cellular-title" hidden>
         <div class="section-head"><h2 id="cellular-title">Secours 4G</h2><button id="cellular-refresh" class="secondary" type="button">Actualiser</button></div>
         <p id="cellular-state" role="status"></p><p id="cellular-reason" class="hint"></p>
-        <p id="cellular-error" class="notice error" role="alert" hidden></p>
+        <p id="cellular-message" class="hint" role="status" hidden></p><p id="cellular-error" class="notice error" role="alert" hidden></p>
         <div class="update-actions"><button id="cellular-install" type="button">Installer la prise en charge 4G</button><button id="cellular-power" type="button" class="secondary" hidden>Allumer le modem Luna</button></div>
         <form id="cellular-form" class="network-form" hidden>
           <div class="network-fields">
@@ -275,7 +275,7 @@
             <div><label for="cellular-username">Identifiant</label><input id="cellular-username" maxlength="128" autocomplete="off"></div>
             <div><label for="cellular-password">Mot de passe</label><input id="cellular-password" type="password" data-secret maxlength="128" autocomplete="new-password"></div>
           </div></details>
-          <p class="hint">Le secours concerne cette machine et ses conteneurs. Réservez le modem à la connexion 4G : le plugin SMS peut entrer en conflit.</p>
+          <p class="hint">La 4G prend le relais si Ethernet et Wi-Fi n’ont plus Internet. Réservez le modem à cet usage : le plugin SMS peut entrer en conflit.</p>
           <div class="update-actions"><button id="cellular-save" type="submit">Activer le secours automatique</button><button id="cellular-disable" type="button" class="secondary">Désactiver le secours</button></div>
         </form>
       </section>
@@ -292,7 +292,7 @@
         <p id="logs-truncated" class="notice" hidden>Dernières lignes disponibles.</p>
         <p id="logs-error" class="notice error" role="alert" hidden></p>
         <p id="logs-download-error" class="notice error" role="alert" hidden></p>
-        <pre id="logs-output" class="logs-output" tabindex="0" aria-label="Contenu des journaux">Sélectionnez une source pour consulter ses journaux.</pre>
+        <pre id="logs-output" class="logs-output" tabindex="0" aria-label="Contenu des journaux">Choisissez les journaux à consulter.</pre>
       </section>
     </div>
     <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" hidden>

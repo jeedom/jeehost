@@ -104,7 +104,7 @@ func (f *fixture) run(ctx context.Context, name string, args ...string) (string,
 		if device == "" {
 			device = "wwan0"
 		}
-		return "UUID-REPLACE:" + device, nil
+		return "UUID-REPLACE:" + device + ":activated", nil
 	case strings.Contains(line, "GENERAL.IP-IFACE"):
 		device := f.ipDevice
 		if device == "" {
@@ -529,5 +529,59 @@ func TestAutomaticPrimaryUsesWifiBeforeCellularAndAllowsCellularOnlyHost(t *test
 	s, _ = m.load()
 	if !s.Fallback {
 		t.Fatal("no uplink: cellular was not promoted")
+	}
+}
+
+func TestFallbackFailureSurvivesRefreshAndReconnectRequiresInternet(t *testing.T) {
+	m, f := setup(t)
+	configure(t, m, f)
+	f.primaryOnline = false
+	for n := 0; n < 3; n++ {
+		tick(m)
+		f.advance(20 * time.Second)
+	}
+	if m.Status().Phase != "fallback" {
+		t.Fatal(m.Status())
+	}
+	f.backupOnline = false
+	tick(m)
+	if r := m.Refresh(context.Background()); r.Phase != "error" || !strings.Contains(r.Reason, "Internet 4G") {
+		t.Fatal("refresh hid failure", r)
+	}
+	f.active = false
+	f.advance(time.Minute)
+	tick(m)
+	if r := m.Status(); r.Phase != "error" {
+		t.Fatal("reconnect announced fallback without Internet", r)
+	}
+	f.backupOnline = true
+	f.advance(time.Minute)
+	tick(m)
+	if r := m.Refresh(context.Background()); r.Phase != "fallback" || r.Reason != "" {
+		t.Fatal("recovery did not clear diagnostic", r)
+	}
+	f.noModems = true
+	if r := m.Refresh(context.Background()); r.Phase != "error" || !strings.Contains(r.Reason, "Aucun modem") {
+		t.Fatal("fallback concealed missing modem", r)
+	}
+}
+
+func TestActivatingMobileProfileIsNotConnected(t *testing.T) {
+	m, f := setup(t)
+	configure(t, m, f)
+	original := m.Run
+	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+		raw, err := original(ctx, name, args...)
+		if strings.Contains(strings.Join(args, " "), "UUID,DEVICE,STATE") {
+			raw = strings.ReplaceAll(raw, ":activated", ":activating")
+		}
+		return raw, err
+	}
+	s, _ := m.load()
+	if device, err := m.device(context.Background(), s); err != nil || device != "" {
+		t.Fatal(device, err)
+	}
+	if r := m.Refresh(context.Background()); r.Phase != "connecting" {
+		t.Fatal(r)
 	}
 }
