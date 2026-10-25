@@ -207,6 +207,11 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 			s.Expected = append(s.Expected, expectedLink{Name: name, UUID: p.UUID, Required: p.Required, Require4: active4[name], Require6: active6[name], IPv4: p.IPv4.Addresses, IPv6: p.IPv6.Addresses})
 		}
 	}
+	// Existing NM instances may still have the ifupdown plugin loaded.
+	// Imported devices require a fresh start with the prepared keyfile config.
+	if unitRunning(s.NM) && len(s.Profiles) > 0 {
+		s.Reboot = true
+	}
 	sort.Slice(s.Profiles, func(i, j int) bool { return s.Profiles[i].Name < s.Profiles[j].Name })
 	if allocate {
 		s.ID, err = newID()

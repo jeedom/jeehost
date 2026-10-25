@@ -257,6 +257,9 @@ func TestNetworkSetupWithoutRebootBlocksInactiveCompetitors(t *testing.T) {
 	}
 	setupRun(t, m, true)
 	setupStateAt(t, m, "complete")
+	if got := m.read(nmConfig); !strings.Contains(got, "wifi.backend=wpa_supplicant") {
+		t.Fatal(got)
+	}
 	if r = m.SetupStatus(context.Background()); !r.Ready {
 		t.Fatal(r)
 	}
@@ -411,5 +414,17 @@ func TestNetworkSetupDoesNotDeleteForeignKeyfileThroughNM(t *testing.T) {
 	}
 	if got := m.read(path); got != "foreign administrator edit" {
 		t.Fatal(got)
+	}
+}
+
+func TestNetworkSetupExistingNMNeedsRebootForImportedUnmanagedDevice(t *testing.T) {
+	m, f := setupFixture(t, true)
+	f.own = false
+	f.units["networking.service"] = unitState{Name: "networking.service", Load: "loaded", Active: "inactive", Enabled: "disabled"}
+	m.Addresses = func(string) ([]string, error) { return nil, nil }
+	writeFixture(t, m, "/etc/network/interfaces", "auto eth0\niface eth0 inet dhcp\n")
+	r := m.SetupStatus(context.Background())
+	if !r.CanInstall || !r.RebootRequired {
+		t.Fatal("loaded ifupdown plugin would survive without reboot", r)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
-const nmConfiguration = "[main]\nplugins=keyfile\nno-auto-default=*\ndhcp=internal\ndns=default\nrc-manager=auto\nhostname-mode=none\n\n[ifupdown]\nmanaged=false\n"
+const nmConfiguration = "[main]\nplugins=keyfile\nno-auto-default=*\ndhcp=internal\ndns=default\nrc-manager=auto\nhostname-mode=none\n\n[device]\nwifi.backend=wpa_supplicant\n\n[ifupdown]\nmanaged=false\n"
 
 func (m *Manager) InstallNetworkManagerWork() tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) (resultErr error) {

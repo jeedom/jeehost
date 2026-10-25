@@ -101,8 +101,8 @@ mise à niveau générale. Internet est nécessaire pour télécharger les paque
 
 Le besoin de redémarrage est affiché **avant** l’action et dans son résultat :
 
-- Si un ancien gestionnaire tourne ou qu’une interface connectée doit être
-  migrée, les profils sont préparés sans arrêter le réseau actuel. La bascule
+- Si un ancien gestionnaire tourne ou qu’une interface doit être
+  migrée dans un NetworkManager déjà démarré, les profils sont préparés sans arrêter le réseau actuel. La bascule
   attend le redémarrage explicite depuis **Hôte** ou la console.
 - Si NetworkManager peut gérer la machine directement et qu’aucun concurrent
   n’est actif, il est démarré si nécessaire : aucun redémarrage n’est requis.
