@@ -159,3 +159,14 @@ func (a *API) wifiScan(w http.ResponseWriter, r *http.Request) {
 		return p.Step("Recherche des réseaux Wi-Fi terminée")
 	})
 }
+
+func (a *API) hotspotInstall(w http.ResponseWriter, r *http.Request) {
+	if !a.networkAvailable(w, true) {
+		return
+	}
+	var empty struct{}
+	if !readBody(w, r, &empty) {
+		return
+	}
+	a.startTask(w, "network-hotspot-install", a.options.Network.InstallHotspotWork())
+}

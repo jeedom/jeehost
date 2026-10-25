@@ -18,7 +18,7 @@ func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(contex
 		return nil, nil, errors.New("choisissez une interface réseau prise en charge sans bridge ni bond")
 	}
 	i := m.managed(ctx, r.Interface)
-	if i.Reason != "" {
+	if i.Reason != "" && r.Action != "hotspot-stop" && r.Action != "wifi-disable" {
 		return nil, nil, errors.New(i.Reason)
 	}
 	if r.Action != "" && (!i.Wireless || i.Manager != "NetworkManager") {
@@ -43,6 +43,20 @@ func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(contex
 	return m.prepareNM(ctx, i, r, p)
 }
 func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pending) (*Pending, func(context.Context) error, error) {
+	if r.Action == "hotspot" || r.Action == "hotspot-stop" || r.Action == "wifi-disable" {
+		return m.prepareWifiMode(ctx, i, r, p)
+	}
+	if r.Action == "connect" {
+		profiles, err := m.wifiProfiles(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, profile := range profiles {
+			if profile.Mode == "ap" && (profile.Auto || profile.Device != "") {
+				return nil, nil, errors.New("désactivez d’abord le hotspot avant de connecter le Wi-Fi client")
+			}
+		}
+	}
 	p.OldProfile = i.Profile
 	p.Candidate = "jeego-" + p.ID
 	if i.Profile != "" {
@@ -193,6 +207,14 @@ func (m *Manager) reload(ctx context.Context, p *Pending) error {
 	return errors.Join(downErr, err)
 }
 func (m *Manager) undo(ctx context.Context, p *Pending) error {
+	if p.Action == "hotspot" && p.ExpectedIP != "" {
+		if err := m.hotspotForwarding(ctx, p.Interface, p.ExpectedIP+"/24", p.ID, false); err != nil {
+			return err
+		}
+	}
+	if p.Action == "wifi-disable" || p.Action == "hotspot-stop" {
+		return m.undoWifiProfiles(ctx, p)
+	}
 	if p.Manager == "NetworkManager" {
 		names, err := m.nm(ctx, "--get-values", "NAME", "connection", "show")
 		if err != nil {

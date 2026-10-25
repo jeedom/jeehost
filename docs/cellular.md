@@ -1,9 +1,9 @@
 # Secours Internet 4G
 
 Dans **Réseau → Secours 4G**, installer la prise en charge, actualiser la liste
-des modems, puis renseigner le modem, l’interface principale, l’APN et, si
-nécessaire, le PIN SIM et les identifiants opérateur. Le secours concerne l’hôte
-et ses conteneurs ; il ne transforme pas la machine en routeur pour tout le LAN.
+des modems, puis renseigner le modem, l’APN et, si
+nécessaire, le PIN SIM et les identifiants opérateur. La sélection est automatique : **Ethernet → Wi-Fi client → 4G**. Le secours concerne l’hôte
+et ses conteneurs, ainsi que les clients du hotspot lorsqu’il est activé. Il ne transforme pas la machine en passerelle du LAN Ethernet.
 
 ## Dépendances à la demande
 
@@ -20,7 +20,7 @@ La 4G exige **NetworkManager opérationnel et seul gestionnaire réseau**. Le pa
 Réseau propose son installation/activation et la migration des configurations
 simples depuis ifupdown/networkd, avec indication du redémarrage nécessaire.
 Voir le [guide réseau](network-0.6.md#networkmanager-uniquement).
-L’interface principale doit être une interface Ethernet ou Wi-Fi gérée par NM.
+Les connexions Ethernet/Wi-Fi utilisées doivent être gérées par NM. Aucun choix de connexion principale n’est nécessaire ; les anciennes configurations adoptent automatiquement la nouvelle sélection. La 4G peut aussi fonctionner en l’absence d’Ethernet ou de Wi-Fi client.
 Les pilotes du noyau restent un prérequis matériel ; aucun pilote tiers n’est
 compilé ou téléchargé par Jeego.
 
@@ -34,8 +34,8 @@ Il faut disposer d’Internet lors de la préparation des dépendances.
 ## Surveillance et bascule
 
 Le modem reste connecté en attente. Toutes les vingt secondes, même sans page
-ouverte, Jeego teste Internet sur l’interface principale. DNS et HTTPS sont liés
-à cette interface ; un succès par la 4G ne valide jamais le retour du lien principal.
+ouverte, Jeego teste Internet sur chaque accès Ethernet/Wi-Fi client admissible. DNS et HTTPS sont liés
+à l’interface testée ; un succès par la 4G ne valide jamais le retour du lien principal.
 Deux destinations HTTPS sont utilisées : Cloudflare puis Google, avec réponse
 204 attendue et sans redirection. Les DNS IPv4 de la connexion sont utilisés ;
 en leur absence, les sondes utilisent 1.1.1.1/9.9.9.9, uniquement pour ces tests.
@@ -43,13 +43,13 @@ Le port de commande du modem est distingué de son interface IP effective
 (par exemple ttyUSB2/ppp0 ou cdc-wdm0/wwan0).
 
 Après **trois échecs consécutifs**, Jeego vérifie l’accès Internet du secours
-avant de donner la priorité à la 4G. Le retour exige **deux minutes de succès
+avant de donner la priorité à la 4G, uniquement si aucun accès Ethernet/Wi-Fi n’a Internet. Le retour exige **deux minutes de succès
 continus** sur le lien principal. Les délais réels incluent les tests, la
 reconnexion éventuelle et l’attente d’une autre opération Jeego.
 
-Seul le profil GSM appartenant à Jeego est modifié : métrique 60000 en attente,
+Le profil GSM appartenant à Jeego est le seul profil mobile modifié : métrique 60000 en attente,
 1 en secours, et priorité DNS exclusive en secours. Les routes du réseau local,
-les profils Ethernet/Wi-Fi et les autres profils mobiles ne sont pas réécrits.
+les profils Ethernet/Wi-Fi enregistrés et les autres profils mobiles ne sont pas réécrits. Les métriques des connexions Ethernet/Wi-Fi actives sont ajustées temporairement par NetworkManager pour respecter leur priorité et dégrader un accès sans Internet ; elles sont recalculées après reconnexion.
 Les interfaces mobiles restent visibles dans les connexions actives, mais le
 formulaire IP ordinaire les renvoie vers Secours 4G pour éviter deux gestionnaires
 du même profil.
@@ -111,7 +111,7 @@ sudo jeego cellular status
 sudo jeego cellular install
 sudo jeego cellular power  # Luna identifiée seulement
 sudo jeego cellular configure --modem /org/freedesktop/ModemManager1/Modem/0 \
-  --primary eth0 --apn orange --pin-file /root/sim-pin
+  --apn orange --pin-file /root/sim-pin
 sudo jeego cellular disable
 ```
 
@@ -133,3 +133,5 @@ IPv4/IPv6, renouvellement opérateur et reconnexion des conteneurs/tunnels.
 retour sur la connexion principale, les reconnexions et les erreurs. Les actions
 restent aussi dans **Événements**. Le ZIP de diagnostic inclut `hote/network.log`.
 Voir les [limites des journaux](logs.md).
+
+Le [guide du hotspot](hotspot.md) décrit le partage Wi-Fi et son exclusion du mode client.

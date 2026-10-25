@@ -1,0 +1,141 @@
+package network
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
+	m, _ := fixture(t)
+	for _, dir := range []string{"/sys/class/net/wlan0/device", "/sys/class/net/wlan0/wireless", "/proc/sys/net/ipv4/conf/all", "/proc/sys/net/ipv4/conf/eth0", "/proc/sys/net/ipv4/conf/wlan0"} {
+		if err := os.MkdirAll(m.path(dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"all", "eth0", "wlan0"} {
+		writeFixture(t, m, "/proc/sys/net/ipv4/conf/"+name+"/rp_filter", "2")
+	}
+	online := map[string]bool{"eth0": true, "wlan0": true}
+	metrics := map[string]int{"eth0": 100, "wlan0": 600}
+	now := time.Now()
+	m.Now = func() time.Time { return now }
+	m.Probe = func(_ context.Context, name string, dns []string) bool {
+		if len(dns) != 1 || dns[0] != "192.168.1.1" {
+			t.Error("interface DNS lost", name, dns)
+		}
+		return online[name]
+	}
+	calls := []string{}
+	m.Run = func(_ context.Context, name string, args ...string) (string, error) {
+		line := strings.Join(args, " ")
+		calls = append(calls, name+" "+line)
+		nic := args[len(args)-1]
+		if name == "ip" {
+			return fmt.Sprintf(`[{"metric":%d}]`, metrics[nic]), nil
+		}
+		if strings.Contains(line, "GENERAL.STATE") {
+			kind, id := "ethernet", oldUUID
+			if nic == "wlan0" {
+				kind = "wifi"
+				id = "22222222-2222-4222-8222-222222222222"
+			}
+			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:" + kind + "\nGENERAL.CON-UUID:" + id + "\nIP4.DNS[1]:192.168.1.1", nil
+		}
+		if strings.Contains(line, "--get-values ipv4.method") {
+			return "auto", nil
+		}
+		if strings.Contains(line, "--get-values 802-11-wireless.mode") {
+			return "infrastructure", nil
+		}
+		if strings.Contains(line, "device modify") {
+			for i, v := range args {
+				if v == "modify" {
+					var metric int
+					fmt.Sscan(args[i+3], &metric)
+					metrics[args[i+1]] = metric
+					break
+				}
+			}
+			return "", nil
+		}
+		if strings.Contains(line, "--get-values") {
+			return "", nil
+		}
+		t.Fatal("unexpected command", name, line)
+		return "", nil
+	}
+	tick := func() {
+		t.Helper()
+		m.TickUplinks(context.Background())
+		m.Tasks.Wait()
+		if r := m.PriorityStatus(); r.Error != "" {
+			t.Fatal(r)
+		}
+	}
+	tick()
+	if m.PriorityStatus().Selected != "eth0" {
+		t.Fatal(m.PriorityStatus())
+	}
+	before := len(calls)
+	tick()
+	for _, call := range calls[before:] {
+		if strings.Contains(call, "device modify") {
+			t.Fatal("steady state was rewritten", call)
+		}
+	}
+	online["eth0"] = false
+	tick()
+	tick()
+	if metrics["eth0"] != 100 {
+		t.Fatal("failed too early", metrics)
+	}
+	tick()
+	if metrics["eth0"] != 20100 || metrics["wlan0"] != 600 || m.PriorityStatus().Selected != "wlan0" {
+		t.Fatal(metrics, m.PriorityStatus())
+	}
+	if ok, err := m.PrimaryInternet(context.Background()); !ok || err != nil {
+		t.Fatal("Wi-Fi must prevent cellular failover", ok, err)
+	}
+	online["eth0"] = true
+	now = now.Add(20 * time.Second)
+	tick()
+	now = now.Add(100 * time.Second)
+	tick()
+	if metrics["eth0"] != 20100 {
+		t.Fatal("returned too early")
+	}
+	now = now.Add(20 * time.Second)
+	tick()
+	if metrics["eth0"] != 100 || m.PriorityStatus().Selected != "eth0" {
+		t.Fatal("stable Ethernet did not regain priority")
+	}
+	metrics["eth0"] = 500 // NM reconnection restores the saved, unmodified profile.
+	tick()
+	if metrics["eth0"] != 100 {
+		t.Fatal("reconnected profile did not regain priority")
+	}
+	now = now.Add(2 * time.Minute)
+	if _, err := m.PrimaryInternet(context.Background()); err == nil {
+		t.Fatal("stale successful tests accepted")
+	}
+	for _, call := range calls {
+		if strings.Contains(call, "connection modify") || strings.Contains(call, "disconnect") {
+			t.Fatal("saved profile or LAN modified", call)
+		}
+	}
+}
+
+func TestPriorityInventoryFailureDoesNotDeclareAllUplinksOffline(t *testing.T) {
+	m, _ := fixture(t)
+	m.Run = func(context.Context, string, ...string) (string, error) {
+		return "", fmt.Errorf("NetworkManager unavailable")
+	}
+	m.TickUplinks(context.Background())
+	if _, err := m.PrimaryInternet(context.Background()); err == nil {
+		t.Fatal("incomplete inventory would promote 4G")
+	}
+}

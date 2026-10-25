@@ -217,3 +217,9 @@ La recette réseau réelle sur Debian 11/12/13, amd64/arm64, pour NetworkManager
 depuis ifupdown/networkd, ainsi que la recette Wi-Fi sur les différents matériels et les coupures électriques
 restent à réaliser. La publication sur le canal normal permet les essais ;
 ce jalon 0.x ne vaut pas qualification de la future 1.0.
+
+## Priorité Internet et hotspot — 0.23
+
+Jeego sélectionne automatiquement Ethernet, puis Wi-Fi client, puis 4G. Les contrôles Internet liés à chaque interface distinguent une coupure opérateur d’un simple câble branché. Trois échecs consécutifs dégradent une connexion ; son retour prioritaire exige deux minutes de succès. Les métriques et priorités DNS sont ajustées sur les connexions actives sans réécrire les profils enregistrés. Les interfaces LAN sans route par défaut, les bridges/bonds et les routes personnalisées ne sont pas repris automatiquement.
+
+Le panneau **Hotspot Wi-Fi** n’autorise l’activation que si NetworkManager annonce le support AP/WPA2 sur une interface physique admissible. L’installation des dépendances est explicite. Wi-Fi client et hotspot sont exclusifs ; le bouton de désactivation conserve les profils clients, mais coupe leurs reconnexions automatiques. Voir [Hotspot Wi-Fi](hotspot.md).

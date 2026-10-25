@@ -154,6 +154,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/network/setup", a.networkSetup)
 	mux.HandleFunc("POST /api/v1/network/setup/cancel", a.networkSetupCancel)
 	mux.HandleFunc("POST /api/v1/wifi/scan", a.wifiScan)
+	mux.HandleFunc("POST /api/v1/hotspot/install", a.hotspotInstall)
 	mux.HandleFunc("GET /api/v1/cellular/status", a.cellularStatus)
 	mux.HandleFunc("POST /api/v1/cellular/{action}", a.cellularAction)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
@@ -304,6 +305,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		pending, e := a.options.Network.PendingStatus()
 		s.Network.Pending = pending
 		s.Network.Scans = a.options.Network.Scans()
+		s.Network.Priority = a.options.Network.PriorityStatus()
 		if e != nil {
 			s.Network.Error = e.Error()
 		}

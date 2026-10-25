@@ -109,3 +109,32 @@ func TestNetworkManagerPackagesAreFixedOptInAndNeverStartedHere(t *testing.T) {
 		}
 	}
 }
+
+func TestHotspotInstallsOnlyFixedMissingPackages(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "etc/os-release"), []byte("ID=debian\nVERSION_ID=12\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := []string{}
+	m := Maintainer{Root: root, Run: func(_ context.Context, n string, a ...string) ([]byte, error) {
+		line := n + " " + strings.Join(a, " ")
+		calls = append(calls, line)
+		if n == "dpkg-query" {
+			return []byte("nftables\tinstalled\n"), nil
+		}
+		if n == "apt-cache" {
+			return []byte("release o=Debian,n=bookworm"), nil
+		}
+		return nil, nil
+	}}
+	if err := m.EnsureHotspot(context.Background(), func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(calls, "\n")
+	if !strings.Contains(all, "--no-remove --no-install-recommends --no-upgrade install dnsmasq-base") || strings.Contains(all, "install dnsmasq-base nftables") || strings.Contains(all, "systemctl") || strings.Contains(all, "hostapd") {
+		t.Fatal(all)
+	}
+}

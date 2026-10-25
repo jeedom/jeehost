@@ -1,0 +1,356 @@
+package network
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"strings"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+type HotspotDevice struct {
+	Name      string `json:"name"`
+	Supported bool   `json:"supported"`
+}
+type HotspotReport struct {
+	Devices          []HotspotDevice `json:"devices"`
+	Installed        bool            `json:"installed"`
+	Missing          []string        `json:"missing,omitempty"`
+	ClientConfigured bool            `json:"client_configured"`
+	Enabled          bool            `json:"enabled"`
+	Active           bool            `json:"active"`
+	Interface        string          `json:"interface,omitempty"`
+	SSID             string          `json:"ssid,omitempty"`
+	Reason           string          `json:"reason,omitempty"`
+}
+type wifiProfile struct {
+	UUID, Device, File, Mode string
+	Auto                     bool
+	Owned                    bool
+	SSID                     string
+}
+
+// Include inactive, autoconnecting profiles: disconnecting a client for the
+// current boot alone is insufficient to prevent client/AP competition later.
+func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
+	raw, err := m.nm(ctx, "--get-values", "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME", "connection", "show")
+	if err != nil {
+		return nil, errors.New("profils Wi-Fi indéterminés")
+	}
+	result := []wifiProfile{}
+	for _, line := range strings.Split(raw, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		f := strings.SplitN(line, ":", 5)
+		if len(f) != 5 || !uuidPattern.MatchString(f[0]) {
+			return nil, errors.New("inventaire des profils Wi-Fi invalide")
+		}
+		if f[1] != "wifi" && f[1] != "802-11-wireless" {
+			continue
+		}
+		if f[2] != "yes" && f[2] != "no" {
+			return nil, errors.New("activation Wi-Fi indéterminée")
+		}
+		device := f[3]
+		if device == "--" {
+			device = ""
+		}
+		if device != "" && !interfacePattern.MatchString(device) {
+			return nil, errors.New("interface Wi-Fi indéterminée")
+		}
+		p := wifiProfile{UUID: f[0], Device: device, File: f[4], Auto: f[2] == "yes"}
+		p.Mode, err = m.nmField(ctx, "802-11-wireless.mode", p.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if p.Mode == "ap" {
+			name, e := m.nmField(ctx, "connection.id", p.UUID)
+			if e != nil {
+				return nil, e
+			}
+			p.Owned = name == "jeego-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeego-"+p.UUID+".nmconnection"
+			p.SSID, err = m.nmField(ctx, "802-11-wireless.ssid", p.UUID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		result = append(result, p)
+		if len(result) > 128 {
+			return nil, errors.New("trop de profils Wi-Fi")
+		}
+	}
+	return result, nil
+}
+func (m *Manager) hotspotSupported(ctx context.Context, name string) bool {
+	if !m.supportedInterface(name) || !m.wireless(name) {
+		return false
+	}
+	raw, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,WIFI-PROPERTIES.AP,WIFI-PROPERTIES.WPA2", "device", "show", name)
+	if err != nil {
+		return false
+	}
+	values := map[string]string{}
+	for _, line := range strings.Split(raw, "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if ok {
+			values[k] = strings.TrimSpace(v)
+		}
+	}
+	return values["GENERAL.STATE"] != "" && strings.Fields(values["GENERAL.STATE"])[0] != "10" && values["WIFI-PROPERTIES.AP"] == "yes" && values["WIFI-PROPERTIES.WPA2"] == "yes"
+}
+
+func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *HotspotReport {
+	r := &HotspotReport{Devices: []HotspotDevice{}}
+	for _, i := range interfaces {
+		if i.Wireless {
+			r.Devices = append(r.Devices, HotspotDevice{i.Name, m.hotspotSupported(ctx, i.Name)})
+		}
+	}
+	if len(r.Devices) == 0 {
+		return nil
+	}
+	for _, p := range []struct {
+		name, command string
+		args          []string
+	}{{"dnsmasq-base", "dnsmasq", []string{"--version"}}, {"nftables", "nft", []string{"--version"}}} {
+		if _, err := m.Run(ctx, p.command, p.args...); err != nil {
+			r.Missing = append(r.Missing, p.name)
+		}
+	}
+	r.Installed = len(r.Missing) == 0
+	profiles, err := m.wifiProfiles(ctx)
+	if err != nil {
+		r.Reason = err.Error()
+		return r
+	}
+	for _, p := range profiles {
+		if p.Mode != "ap" && (p.Auto || p.Device != "") {
+			r.ClientConfigured = true
+		}
+		if p.Mode == "ap" && (p.Auto || p.Device != "") {
+			if !p.Owned {
+				r.Reason = "Un point d’accès géré hors de Jeego est configuré."
+				continue
+			}
+			r.Enabled = true
+			r.Active = p.Device != ""
+			r.Interface = p.Device
+			r.SSID = p.SSID
+			if r.Interface == "" {
+				r.Interface, _ = m.nmField(ctx, "connection.interface-name", p.UUID)
+			}
+		}
+	}
+	if r.ClientConfigured && r.Reason == "" {
+		r.Reason = "Désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot."
+	}
+	return r
+}
+
+func (m *Manager) InstallHotspotWork() tasks.Work {
+	return func(ctx context.Context, p *tasks.Progress) error {
+		if m.Blocked != nil && m.Blocked() {
+			return errors.New("opération réseau ou mise à jour en cours")
+		}
+		if m.BeforeChange != nil {
+			if err := m.BeforeChange(ctx); err != nil {
+				return err
+			}
+		}
+		entries, err := os.ReadDir(m.path("/sys/class/net"))
+		if err != nil {
+			return err
+		}
+		supported := false
+		for _, entry := range entries {
+			if m.hotspotSupported(ctx, entry.Name()) {
+				supported = true
+				break
+			}
+		}
+		if !supported {
+			return errors.New("aucune interface Wi-Fi ne prend en charge un hotspot WPA2")
+		}
+		return m.Provision.EnsureHotspot(ctx, p.Step)
+	}
+}
+
+func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p *Pending) (*Pending, func(context.Context) error, error) {
+	profiles, err := m.wifiProfiles(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if r.Action == "hotspot" {
+		p.Candidate = "jeego-" + p.ID
+		if !m.hotspotSupported(ctx, r.Interface) {
+			return nil, nil, errors.New("le système ou son pilote Wi-Fi ne prend pas en charge un hotspot WPA2")
+		}
+		for _, profile := range profiles {
+			if profile.Mode != "ap" && (profile.Auto || profile.Device != "") {
+				return nil, nil, errors.New("désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot")
+			}
+			if profile.Mode == "ap" && (profile.Auto || profile.Device != "") {
+				return nil, nil, errors.New("désactivez le hotspot existant avant d’en configurer un autre")
+			}
+		}
+		for _, cmd := range []string{"dnsmasq", "nft"} {
+			if _, err := m.Run(ctx, cmd, "--version"); err != nil {
+				return nil, nil, errors.New("installez la prise en charge du hotspot depuis Réseau")
+			}
+		}
+		radio, err := m.nm(ctx, "radio", "wifi")
+		if err != nil || radio != "enabled" {
+			return nil, nil, errors.New("activez la radio Wi-Fi de l’hôte avant le hotspot")
+		}
+		// Choose a subnet absent from every current host/container route.
+		raw, err := m.Run(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
+		if err != nil {
+			return nil, nil, err
+		}
+		address, err := hotspotAddress(raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		p.OldProfile = ""
+		p.NewFile = "/etc/NetworkManager/system-connections/" + p.Candidate + ".nmconnection"
+		p.ExpectedIP = strings.Split(address, "/")[0]
+		if _, err := os.Lstat(m.path(p.NewFile)); !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, errors.New("profil hotspot cible déjà présent ou inaccessible")
+		}
+		contents := hotspotKeyfile(r, p, address)
+		return p, func(ctx context.Context) error {
+			if err := atomicfile.Write(m.path(p.NewFile), []byte(contents), 0600); err != nil {
+				return errors.New("écriture du profil hotspot impossible")
+			}
+			if _, err := m.nm(ctx, "connection", "load", m.path(p.NewFile)); err != nil {
+				return err
+			}
+			if _, err := m.nm(ctx, "connection", "up", "uuid", p.ID, "ifname", i.Name); err != nil {
+				return err
+			}
+			return m.hotspotForwarding(ctx, i.Name, p.ExpectedIP+"/24", p.ID, true)
+		}, nil
+	}
+	p.OldProfile = ""
+	p.Candidate = ""
+	for _, profile := range profiles {
+		if r.Action == "wifi-disable" && profile.Mode != "ap" && (profile.Auto || profile.Device != "") || r.Action == "hotspot-stop" && profile.Mode == "ap" && profile.Owned && (profile.Auto || profile.Device != "") {
+			undo := WifiProfileUndo{UUID: profile.UUID, Autoconnect: profile.Auto, Device: profile.Device}
+			if r.Action == "hotspot-stop" {
+				undo.HotspotInterface, err = m.nmField(ctx, "connection.interface-name", profile.UUID)
+				if err != nil {
+					return nil, nil, err
+				}
+				undo.HotspotNetwork, err = m.nmField(ctx, "ipv4.addresses", profile.UUID)
+				if err != nil {
+					return nil, nil, err
+				}
+				if _, err := hotspotRules(undo.HotspotInterface, undo.HotspotNetwork, profile.UUID); err != nil {
+					return nil, nil, err
+				}
+			}
+			p.WifiProfiles = append(p.WifiProfiles, undo)
+		}
+	}
+	if len(p.WifiProfiles) == 0 {
+		return nil, nil, errors.New("aucune connexion Wi-Fi correspondante à désactiver")
+	}
+	return p, func(ctx context.Context) error {
+		for _, profile := range p.WifiProfiles {
+			if profile.HotspotInterface != "" {
+				if err := m.hotspotForwarding(ctx, profile.HotspotInterface, profile.HotspotNetwork, profile.UUID, false); err != nil {
+					return err
+				}
+			}
+			if _, err := m.nm(ctx, "connection", "modify", "uuid", profile.UUID, "connection.autoconnect", "no"); err != nil {
+				return err
+			}
+			if profile.Device != "" {
+				if _, err := m.nm(ctx, "connection", "down", "uuid", profile.UUID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}, nil
+}
+
+func hotspotKeyfile(r Request, p *Pending, address string) string {
+	data := wifiKeyfile(r, p)
+	data = strings.Replace(data, "mode=infrastructure", "mode=ap", 1)
+	data = strings.Replace(data, "[ipv4]\nmethod=auto", "[ipv4]\nmethod=shared\naddress1="+address, 1)
+	data = strings.Replace(data, "[ipv6]\nmethod=auto", "[ipv6]\nmethod=disabled", 1)
+	data = strings.Replace(data, "key-mgmt=wpa-psk", "key-mgmt=wpa-psk\nproto=rsn\npairwise=ccmp\ngroup=ccmp", 1)
+	return data
+}
+
+func (m *Manager) undoWifiProfiles(ctx context.Context, p *Pending) error {
+	for _, profile := range p.WifiProfiles {
+		current, err := m.nmField(ctx, "connection.autoconnect", profile.UUID)
+		if err != nil {
+			return err
+		}
+		// Already restored after an interrupted rollback is also valid.
+		want := "no"
+		if profile.Autoconnect {
+			want = "yes"
+		}
+		if current != "no" && current != want {
+			return errors.New("profil Wi-Fi modifié hors de Jeego ; restauration suspendue")
+		}
+		if _, err := m.nm(ctx, "connection", "modify", "uuid", profile.UUID, "connection.autoconnect", want); err != nil {
+			return err
+		}
+		if profile.Device != "" {
+			if _, err := m.nm(ctx, "connection", "up", "uuid", profile.UUID, "ifname", profile.Device); err != nil {
+				return err
+			}
+		}
+		if profile.HotspotInterface != "" && profile.Device != "" {
+			if err := m.hotspotForwarding(ctx, profile.HotspotInterface, profile.HotspotNetwork, profile.UUID, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func hotspotAddress(raw string) (string, error) {
+	var routes []struct {
+		Destination string `json:"dst"`
+	}
+	if err := json.Unmarshal([]byte(raw), &routes); err != nil {
+		return "", err
+	}
+	for n := 0; n < 256; n++ {
+		prefix := netip.MustParsePrefix(fmt.Sprintf("10.42.%d.0/24", n))
+		free := true
+		for _, route := range routes {
+			if route.Destination == "default" || route.Destination == "" {
+				continue
+			}
+			existing, err := netip.ParsePrefix(route.Destination)
+			if err != nil {
+				if addr, e := netip.ParseAddr(route.Destination); e == nil {
+					existing = netip.PrefixFrom(addr, 32)
+				} else {
+					return "", errors.New("route IPv4 indéterminée")
+				}
+			}
+			if existing.Bits() != 0 && existing.Overlaps(prefix) {
+				free = false
+				break
+			}
+		}
+		if free {
+			return fmt.Sprintf("10.42.%d.1/24", n), nil
+		}
+	}
+	return "", errors.New("aucun sous-réseau disponible pour le hotspot")
+}

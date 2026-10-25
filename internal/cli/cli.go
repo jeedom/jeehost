@@ -51,7 +51,7 @@ Usage :
   jeego wifi connect --interface wlan0 --ssid NOM --password-file CHEMIN
   jeego wifi disconnect --interface wlan0
   jeego cellular status|install|disable|power
-  jeego cellular configure --modem CHEMIN --primary eth0 --apn APN --pin-file CHEMIN
+  jeego cellular configure --modem CHEMIN --apn APN --pin-file CHEMIN
   jeego host check
   jeego host update --yes
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]

@@ -27,10 +27,12 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.22.4`, publiée sur le canal stable après validation de la CI.**
-La [0.22.4](docs/releases/v0.22.4.md) allège la CI automatique, harmonise la taille
-des boutons et simplifie les commandes des services : arrêt rouge et lien
-d'interface sous forme d'icône à côté de l'état.
+**Version : `0.23.0`, publiée sur le canal stable après validation de la CI.**
+La [0.23.0](docs/releases/v0.23.0.md) sélectionne automatiquement Ethernet, puis
+Wi-Fi, puis 4G, et ajoute un hotspot Wi-Fi sur les systèmes compatibles, avec
+installation des dépendances depuis l’interface. Voir le [guide du hotspot](docs/hotspot.md).
+
+La [0.22.4](docs/releases/v0.22.4.md) allège la CI automatique et harmonise les commandes des services.
 
 La [0.22.3](docs/releases/v0.22.3.md) corrige le bouton d’allumage du modem déjà
 reconnu, préserve les profils Ethernet pendant la migration NetworkManager et

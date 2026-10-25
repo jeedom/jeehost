@@ -13,11 +13,20 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/netprobe"
 	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
 type Manager struct {
+	Probe      func(context.Context, string, []string) bool
+	Blocked    func() bool
+	Diagnostic func(string)
+	uplinkMu   sync.Mutex
+	uplinks    map[string]uplinkHealth
+	priority   PriorityReport
+	applied    map[string]string
+
 	ApplyDelay     time.Duration
 	Tasks          *tasks.Manager
 	Root           string
@@ -35,7 +44,7 @@ type Manager struct {
 }
 
 func New(t *tasks.Manager) *Manager {
-	return &Manager{Tasks: t, Root: "/", Run: command, Timeout: ConfirmTimeout, ApplyDelay: 3 * time.Second, Provision: provision.DefaultMaintainer(), Addresses: osInterfaceAddresses, Now: time.Now}
+	return &Manager{Probe: netprobe.Probe, Tasks: t, Root: "/", Run: command, Timeout: ConfirmTimeout, ApplyDelay: 3 * time.Second, Provision: provision.DefaultMaintainer(), Addresses: osInterfaceAddresses, Now: time.Now}
 }
 func (m *Manager) pendingPath() string {
 	return filepath.Join(filepath.Dir(m.Tasks.Dir), "network-pending.json")
@@ -51,6 +60,19 @@ func (m *Manager) load() (*Pending, error) {
 	}
 	if !uuidPattern.MatchString(p.ID) || !interfacePattern.MatchString(p.Interface) || p.Deadline.IsZero() || (p.Manager != "NetworkManager" && p.Manager != "systemd-networkd" && p.Manager != "ifupdown") || (p.Phase != "applying" && p.Phase != "waiting" && p.Phase != "confirmed" && p.Phase != "rollback") {
 		return nil, errors.New("intention réseau invalide ; intervention locale nécessaire")
+	}
+	if len(p.WifiProfiles) > 128 {
+		return nil, errors.New("trop de profils Wi-Fi enregistrés")
+	}
+	for _, profile := range p.WifiProfiles {
+		if profile.HotspotInterface != "" {
+			if _, err := hotspotRules(profile.HotspotInterface, profile.HotspotNetwork, profile.UUID); err != nil {
+				return nil, err
+			}
+		}
+		if !uuidPattern.MatchString(profile.UUID) || profile.Device != "" && !interfacePattern.MatchString(profile.Device) {
+			return nil, errors.New("sauvegarde Wi-Fi invalide")
+		}
 	}
 	if p.Candidate != "" && p.Candidate != "jeego-"+p.ID {
 		return nil, errors.New("profil réseau enregistré invalide")
@@ -199,7 +221,7 @@ func (m *Manager) Confirm(id, localIP string, localCLI bool) error {
 			return errors.New("adresse locale de la requête indisponible")
 		}
 		local = local.Unmap()
-		if p.Action == "disconnect" {
+		if p.Action == "disconnect" || p.Action == "wifi-disable" || p.Action == "hotspot" || p.Action == "hotspot-stop" {
 			if !local.IsGlobalUnicast() || local.IsLoopback() {
 				return errors.New("confirmez depuis une connexion réseau active ou depuis la CLI locale")
 			}

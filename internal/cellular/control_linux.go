@@ -41,8 +41,12 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		if m.legacy(ctx) {
 			return errors.New("le gestionnaire LTE historique est encore actif ; désactivez-le avant de confier le modem à Jeego")
 		}
-		if _, err := m.primary(ctx, r.Primary); err != nil {
-			return err
+		if m.PrimaryInternet == nil {
+			if _, err := m.primary(ctx, r.Primary); err != nil {
+				return err
+			}
+		} else {
+			r.Primary = ""
 		}
 		ds, err := m.modems(ctx)
 		if err != nil {

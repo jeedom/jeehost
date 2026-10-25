@@ -28,7 +28,7 @@ var pinPattern = regexp.MustCompile(`^[0-9]{4,8}$`)
 
 type Request struct {
 	Modem    string `json:"modem"`
-	Primary  string `json:"primary"`
+	Primary  string `json:"primary,omitempty"`
 	APN      string `json:"apn"`
 	PIN      string `json:"pin,omitempty"`
 	Username string `json:"username,omitempty"`
@@ -39,7 +39,7 @@ func (r Request) Validate() error {
 	if !pathPattern.MatchString(r.Modem) {
 		return errors.New("sélectionnez un modem détecté")
 	}
-	if !nicPattern.MatchString(r.Primary) || r.Primary == "lo" {
+	if r.Primary != "" && (!nicPattern.MatchString(r.Primary) || r.Primary == "lo") {
 		return errors.New("interface principale invalide")
 	}
 	if !apnPattern.MatchString(r.APN) {
@@ -75,7 +75,7 @@ type Modem struct {
 type Settings struct {
 	Modem       string `json:"modem,omitempty"`
 	Enabled     bool   `json:"enabled"`
-	Primary     string `json:"primary"`
+	Primary     string `json:"primary,omitempty"`
 	APN         string `json:"apn"`
 	Username    string `json:"username,omitempty"`
 	HasPIN      bool   `json:"has_pin"`
@@ -107,6 +107,8 @@ type state struct {
 }
 type Runner func(context.Context, string, ...string) (string, error)
 type Manager struct {
+	PrimaryInternet func(context.Context) (bool, error)
+
 	Tasks          *tasks.Manager
 	Root           string
 	Run            Runner

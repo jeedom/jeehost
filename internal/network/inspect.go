@@ -49,7 +49,7 @@ func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, erro
 // reads. Multiline keys preserve empty fields and indexed DNS entries; splitting
 // only the first colon also preserves IPv6 addresses.
 func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string, error) {
-	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE,IP4.ADDRESS,IP6.ADDRESS", "device", "show", name)
+	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,GENERAL.CON-PATH,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE,IP4.ADDRESS,IP6.ADDRESS", "device", "show", name)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string,
 		switch key {
 		case "IP4.DNS", "IP6.DNS", "IP4.ADDRESS", "IP6.ADDRESS":
 			values[key] += strings.TrimSpace(value) + "\n"
-		case "GENERAL.STATE", "GENERAL.CON-UUID", "IP4.GATEWAY", "GENERAL.TYPE":
+		case "GENERAL.STATE", "GENERAL.CON-UUID", "GENERAL.CON-PATH", "IP4.GATEWAY", "GENERAL.TYPE":
 			values[key] = strings.TrimSpace(value)
 		}
 	}
@@ -112,6 +112,13 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		}
 		if i.Profile != "" {
 			i.Mode, _ = m.nmField(ctx, "ipv4.method", i.Profile)
+			if i.Wireless {
+				mode, _ := m.nmField(ctx, "802-11-wireless.mode", i.Profile)
+				i.Hotspot = mode == "ap"
+			}
+			if i.Hotspot {
+				i.Reason = "Point d’accès actif : utilisez le panneau Hotspot Wi-Fi."
+			}
 			i.Mode = strings.NewReplacer("auto", "dhcp", "manual", "static").Replace(i.Mode)
 			configured, _ := m.nmField(ctx, "ipv4.dns", i.Profile)
 			i.DNSConfigured = dnsAddresses(configured, true)
@@ -170,6 +177,8 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 			report.Interfaces = append(report.Interfaces, m.managed(ctx, e.Name()))
 		}
 	}
+	report.Hotspot = m.HotspotStatus(ctx, report.Interfaces)
+	report.Priority = m.PriorityStatus()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, err := m.load()

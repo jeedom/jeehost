@@ -28,7 +28,7 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	var r network.Request
 	var mobile cellular.Request
 	f.StringVar(&mobile.Modem, "modem", "", "chemin du modem fourni par cellular status")
-	f.StringVar(&mobile.Primary, "primary", "", "interface principale Ethernet/Wi-Fi")
+	f.StringVar(&mobile.Primary, "primary", "", "obsolète : Ethernet puis Wi-Fi sont sélectionnés automatiquement")
 	f.StringVar(&mobile.APN, "apn", "", "APN opérateur")
 	f.StringVar(&mobile.Username, "username", "", "identifiant opérateur")
 	pinFile := f.String("pin-file", "", "fichier privé contenant le PIN SIM")

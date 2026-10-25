@@ -378,7 +378,7 @@ détection avant de toucher les contrôles matériels, y compris pour une requê
 ancienne ou une invocation CLI.
 Les dépendances ne sont installées que par une action explicite, sous verrou
 commun. Seul le
-profil GSM Jeego peut être modifié ; ses empreintes avant/après permettent la
+profil GSM Jeego peut être modifié parmi les profils mobiles ; ses empreintes avant/après permettent la
 reprise, un fichier modifié par un tiers est conservé. Le PIN reste hors argv,
 logs et états publics, avec intention persistée avant une tentative : aucun
 nouvel essai automatique après échec/interruption. Le moniteur reste actif sans
@@ -669,3 +669,14 @@ après rechargement du navigateur.
 - Le fichier de politique reste séparé des anciens états ; erreur de lecture ou
   schéma invalide suspend les automatismes. Les réglages automatiques restent
   privés au web root, protégés par CSRF et le verrou commun.
+
+
+## Priorités Internet et hotspot — 0.23
+
+- `internal/netprobe/probe_linux.go` est la sonde DNS/HTTPS IPv4 liée à une interface, commune au réseau et à la 4G. Ne jamais valider un accès à travers un autre.
+- `internal/network/priority.go` choisit Ethernet puis Wi-Fi client ; la 4G consomme le même résultat par `PrimaryInternet`. La boucle réseau reste indépendante du navigateur et fonctionne sans modem. Les changements passent par les tâches/verrous, uniquement après préparation NM ; `device modify` ajuste les métriques/DNS en mémoire sans réécrire les profils. Conserver trois échecs/deux minutes de retour stable et reconnaître les reconnexions. Les profils/routages complexes restent protégés.
+- `internal/network/hotspot.go` détecte AP/WPA2 via NM, sur tout matériel admissible sans branche Luna. Installation opt-in de `dnsmasq-base`/`nftables` par le mainteneur APT commun ; aucune installation au relevé. La création exige l’absence de profil Wi-Fi client actif OU en autoconnect, sur toutes les radios. Le bouton explicite désactive leurs reconnexions sans supprimer les réglages. Toute connexion Wi-Fi client est refusée tant qu’un hotspot est activé.
+- Les actions `hotspot`, `hotspot-stop`, `wifi-disable` utilisent la transaction réseau existante, son délai de 120 secondes et sa reprise. Les anciennes valeurs autoconnect/connexions actives sont privées et persistées avant mutation. Confirmation possible depuis Ethernet ou la CLI locale. SSID/clé dans un keyfile 0600 ; jamais de clé dans argv, rapports publics, tâches ou logs.
+- `internal/network/hotspot_firewall.go` ajoute seulement deux règles précises dans `DOCKER-USER` pour le sous-réseau/interface du hotspot si cette chaîne existe. Ne jamais vider les règles, modifier une politique globale ou réécrire la configuration Docker. Retirer les règles à l’arrêt/rollback et réparer les règles manquantes après reboot/Docker. NetworkManager reste responsable du DHCP/DNS/NAT.
+- `internal/web/static/app.js` affiche les capacités, dépendances manquantes, blocage Wi-Fi et confirmation. Les mots de passe sont effacés après soumission, sortie de Réseau ou déconnexion ; le polling préserve la saisie. Le parcours manuel `cellular-ui.mjs` couvre aussi le hotspot sur ordinateur/mobile. Maintenir la CI automatique courte ; ne pas y ajouter les parcours navigateur ni de qualification matérielle.
+- `docs/hotspot.md` documente le parcours et les limites : capacités déclarées par le pilote, partage IPv4, forfait 4G et qualification réelle encore nécessaire.

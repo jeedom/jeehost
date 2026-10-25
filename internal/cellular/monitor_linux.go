@@ -55,12 +55,20 @@ func (m *Manager) Tick(ctx context.Context) {
 	serviceCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	dns, err := m.primary(ctx, s.Request.Primary)
+	var ok bool
+	if m.PrimaryInternet != nil {
+		ok, err = m.PrimaryInternet(ctx)
+	} else {
+		var dns []string
+		dns, err = m.primary(ctx, s.Request.Primary)
+		if err == nil {
+			ok = m.Probe(ctx, s.Request.Primary, dns)
+		}
+	}
 	if err != nil {
 		m.note("error", err.Error())
 		return
 	}
-	ok := m.Probe(ctx, s.Request.Primary, dns)
 	now := m.Now()
 	m.mu.Lock()
 	if ok {

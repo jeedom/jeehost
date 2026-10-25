@@ -502,3 +502,32 @@ func TestDiagnosticChangesAreReportedWithoutPollingSpamOrLock(t *testing.T) {
 		t.Fatal("new failure not journaled", count)
 	}
 }
+
+func TestAutomaticPrimaryUsesWifiBeforeCellularAndAllowsCellularOnlyHost(t *testing.T) {
+	m, f := setup(t)
+	online := true
+	m.PrimaryInternet = func(context.Context) (bool, error) { return online, nil }
+	configure(t, m, f)
+	s, _ := m.load()
+	if s.Request.Primary != "" {
+		t.Fatal("legacy primary selector was retained")
+	}
+	f.primaryOnline = false
+	for i := 0; i < 4; i++ {
+		f.advance(20 * time.Second)
+		tick(m)
+	}
+	s, _ = m.load()
+	if s.Fallback {
+		t.Fatal("working Wi-Fi was bypassed by 4G")
+	}
+	online = false // Includes the case where neither Ethernet nor client Wi-Fi exists.
+	for i := 0; i < 3; i++ {
+		f.advance(20 * time.Second)
+		tick(m)
+	}
+	s, _ = m.load()
+	if !s.Fallback {
+		t.Fatal("no uplink: cellular was not promoted")
+	}
+}

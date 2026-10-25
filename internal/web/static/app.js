@@ -680,7 +680,7 @@ function revealActiveTab() {
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
   const previousTab=activeTab;
-  if (name !== 'reseau') clearCellularSecrets();
+  if (name !== 'reseau') {clearCellularSecrets();el('hotspot-password').value='';}
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.dataset.tab === activeTab;
@@ -951,6 +951,8 @@ let networkReport = null;
 let networkPending = null;
 let networkBusy = false;
 let networkSelection = '';
+let networkPageStatus = {};
+let hotspotInitialized = false;
 function networkURL(ip) { const url = new URL(window.location.href); url.hostname = ip; url.hash = 'reseau'; return url.href; }
 function selectedNetwork() { return networkReport?.interfaces?.find(i => i.name === el('network-interface').value); }
 function updateNetworkFields() {
@@ -981,9 +983,13 @@ function networkPreview() {
   el('network-preview').hidden = !el('network-preview').textContent;
 }
 function renderNetwork(s) {
+  s={...networkPageStatus,...s};networkPageStatus=s;
   networkReport = s.network || {interfaces:[]};
   networkPending = networkReport.pending || null;
   renderConnections(networkReport);
+  const priority=networkReport.priority;
+  setText(el('network-priority'),priority?.error || (priority?.checked_at ? (priority.online ? 'Accès Internet disponible' + (priority.selected ? ' · '+priority.selected : '') : 'Aucun accès Ethernet/Wi-Fi à Internet confirmé') : ''));
+  renderHotspot(s);
   const interfaces = networkReport.interfaces || [];
   const select = el('network-interface');
   if (Array.from(select.options).map(o => o.value).join(',') !== interfaces.map(i => i.name).join(',')) {
@@ -1011,13 +1017,13 @@ function renderNetwork(s) {
   setText(el('network-reason'), networkReport.error || i?.reason || '');
   if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) setText(el('network-summary'), 'Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'); }
   el('network-summary').hidden = !el('network-summary').textContent;
-  el('wifi-panel').hidden = !i?.wireless;
+  el('wifi-panel').hidden = !i?.wireless || !!i?.hotspot;
   setText(el('wifi-state'), i?.manager !== 'NetworkManager' ? 'La configuration de la connexion Wi-Fi nécessite NetworkManager sur l’hôte.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté');
-  for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager';
+  for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager' || !!networkReport.hotspot?.enabled;
   const wifiButtons = [];
   for (const ap of networkReport.scans?.[i?.name] || []) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
-    b.disabled = disabled || /802\.1X|EAP/.test(ap.security);
+    b.disabled = disabled || !!networkReport.hotspot?.enabled || /802\.1X|EAP/.test(ap.security);
     b.addEventListener('click', () => { el('wifi-ssid').value = ap.ssid; el('wifi-security').value = !ap.security || ap.security === '--' ? 'open' : /WPA3/.test(ap.security) && !/WPA2/.test(ap.security) ? 'sae' : 'wpa-psk'; wifiSecurity(); el('wifi-password').focus(); });
     wifiButtons.push(b);
   }
@@ -1032,9 +1038,9 @@ function renderNetworkPending() {
   if (!p) return;
   const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
   const countdown = p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
-  setText(el('network-countdown'), countdown + (p.action === 'disconnect' ? ' Confirmez depuis Ethernet ou la CLI locale.' : ''));
+  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? ' Vous pouvez confirmer depuis Ethernet ou la CLI locale.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
-  const ip = p.action === 'disconnect' ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
+  const ip = ['disconnect','wifi-disable','hotspot-stop'].includes(p.action) ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
   el('network-link').hidden = !ip;
   if (ip) { el('network-link').href = networkURL(ip); setText(el('network-link'), 'Ouvrir ' + networkURL(ip) + ' ↗'); }
   el('network-confirm').disabled = p.phase !== 'waiting' || remaining === 0 || networkBusy || !networkOnline;
@@ -2022,17 +2028,15 @@ function renderCellular(s) {
   cellularPageStatus=s;cellularReport=s.cellular;
   const r=cellularReport,settings=r.settings;
   el('cellular-panel').hidden=false;
-  const states={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',standby:'4G en attente · priorité à la connexion principale',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
+  const states={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',standby:'4G en attente · priorité Ethernet puis Wi-Fi',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
   setText(el('cellular-state'),states[r.phase] || 'État indisponible');
   const modems=r.modems || [];
   const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
   const detail=selected?[selected.operator,Number.isFinite(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
   setText(el('cellular-reason'),r.reason || detail);
   cellularOptions('cellular-modem',modems.map(d=>[d.path,[d.manufacturer,d.model].filter(Boolean).join(' ') || d.path]),settings?.modem);
-  cellularOptions('cellular-primary',(networkReport?.interfaces || []).filter(i=>i.manager==='NetworkManager'&&!i.reason).map(i=>[i.name,i.name]),settings?.primary);
   if (settings&&!cellularInitialized) {
     el('cellular-apn').value=settings.apn || '';el('cellular-username').value=settings.username || '';
-    if (settings.primary) el('cellular-primary').value=settings.primary;
     if (settings.modem) el('cellular-modem').value=settings.modem;
     cellularInitialized=true;
   }
@@ -2045,7 +2049,7 @@ function renderCellular(s) {
   for (const input of el('cellular-panel').querySelectorAll('input,select,button')) input.disabled=busy;
   el('cellular-refresh').disabled=cellularBusy;
   el('cellular-install').disabled=busy||!r.available;
-  el('cellular-save').disabled=busy||!r.available||!el('cellular-primary').value;
+  el('cellular-save').disabled=busy||!r.available;
   el('cellular-disable').disabled=busy||!settings;
   const latest=(s.tasks || []).find(t=>t.kind.startsWith('cellular-'));
   if (latest?.status==='failed') {setText(el('cellular-error'),latest.error || 'Opération 4G en échec.');el('cellular-error').hidden=false;}
@@ -2070,8 +2074,49 @@ el('cellular-power').addEventListener('click',()=>cellularPost('power'));
 el('cellular-disable').addEventListener('click',()=>cellularPost('disable'));
 el('cellular-form').addEventListener('submit',event=>{
   event.preventDefault();
-  const body={modem:el('cellular-modem').value,primary:el('cellular-primary').value,apn:el('cellular-apn').value.trim(),username:el('cellular-username').value};
+  const body={modem:el('cellular-modem').value,apn:el('cellular-apn').value.trim(),username:el('cellular-username').value};
   if (el('cellular-pin').value) body.pin=el('cellular-pin').value;
   if (el('cellular-password').value) body.password=el('cellular-password').value;
   cellularPost('configure',body);
+});
+
+Object.assign(kinds, {'network-priority':'Priorité des connexions Internet','network-hotspot-install':'Installation de la prise en charge du hotspot'});
+function renderHotspot(s) {
+  const h=networkReport?.hotspot;
+  el('hotspot-panel').hidden=!h;
+  if (!h) return;
+  const supported=(h.devices || []).filter(d=>d.supported);
+  const select=el('hotspot-interface'),previous=select.value;
+  setChildren(select,(h.devices || []).map(d=>{const o=document.createElement('option');o.value=d.name;o.textContent=d.name+(d.supported?'':' · hotspot non pris en charge');o.disabled=!d.supported;return o;}));
+  if (supported.some(d=>d.name===previous)) select.value=previous;
+  else if (supported.length) select.value=supported[0].name;
+  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';hotspotInitialized=true;}
+  const busy=networkBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
+  const reason=h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
+  setText(el('hotspot-reason'),reason);
+  setText(el('hotspot-state'),h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
+  el('hotspot-install').hidden=h.installed||!supported.length;
+  el('hotspot-client-disable').hidden=!h.client_configured;
+  el('hotspot-stop').hidden=!h.enabled;
+  el('hotspot-form').hidden=h.enabled||!supported.length||!h.installed||h.client_configured||!!h.reason;
+  for (const input of el('hotspot-panel').querySelectorAll('input,select,button')) input.disabled=busy;
+  el('hotspot-start').disabled=busy||!h.installed||h.client_configured||!supported.length||!!h.reason;
+}
+el('hotspot-install').addEventListener('click',()=>{
+  if(window.confirm('Installer les paquets manquants pour le hotspot Wi-Fi ? Aucun redémarrage nécessaire.')) networkPost('/api/v1/hotspot/install',{});
+});
+el('hotspot-client-disable').addEventListener('click',()=>{
+  const nic=networkReport?.hotspot?.devices?.[0]?.name;
+  if(nic&&window.confirm('Désactiver les connexions Wi-Fi client et leur reconnexion automatique ? Leurs réglages seront conservés. Confirmez ensuite depuis Ethernet ou la CLI locale sous deux minutes.')) networkPost('/api/v1/network/apply',{interface:nic,action:'wifi-disable'});
+});
+el('hotspot-stop').addEventListener('click',()=>{
+  const nic=networkReport?.hotspot?.interface || el('hotspot-interface').value;
+  if(nic&&window.confirm('Désactiver le hotspot ? Confirmez ensuite depuis une autre connexion sous deux minutes.')) networkPost('/api/v1/network/apply',{interface:nic,action:'hotspot-stop'});
+});
+el('hotspot-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(el('hotspot-start').disabled||!window.confirm('Activer ce hotspot Wi-Fi ? Confirmez ensuite son fonctionnement sous deux minutes.'))return;
+  const body={interface:el('hotspot-interface').value,action:'hotspot',ssid:el('hotspot-ssid').value,password:el('hotspot-password').value};
+  el('hotspot-password').value='';
+  networkPost('/api/v1/network/apply',body);
 });

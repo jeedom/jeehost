@@ -158,6 +158,10 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	networkManager.BeforeChange = networkManager.RequireSetup
 	networkManager.CanResumeSetup = func() bool { return !loaded.Observation }
 	cellularManager := cellular.New(m)
+	cellularManager.PrimaryInternet = networkManager.PrimaryInternet
+	networkManager.Diagnostic = func(reason string) {
+		logger.Warn("Priorité réseau suspendue", "subsystem", "network", "reason", reason)
+	}
 	cellularManager.Diagnostic = func(phase, reason string) {
 		logger.Warn("Secours 4G indisponible", "subsystem", "network", "phase", phase, "reason", reason)
 	}
@@ -172,6 +176,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		u := updates.Status()
 		return u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running")
 	}
+	networkManager.Blocked = cellularManager.Blocked
 	updates.Automatic.Ready = func() bool {
 		if networkManager.SetupPending() {
 			return false
@@ -382,7 +387,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		initial, cancel := context.WithTimeout(serviceCtx, 6*time.Second)
 		cellularManager.Refresh(initial)
 		cancel()
-		cellularManager.RunMonitor(serviceCtx)
+		networkManager.RunMonitor(serviceCtx, cellularManager.Tick)
 	}()
 	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
 	ticker := time.NewTicker(interval)

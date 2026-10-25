@@ -44,9 +44,12 @@ func (r *Request) Validate() error {
 			return errors.New("séparez la configuration IP de la connexion Wi-Fi")
 		}
 		switch r.Action {
-		case "connect":
+		case "connect", "hotspot":
 			if len(r.SSID) == 0 || len(r.SSID) > 32 || strings.ContainsAny(r.SSID, "\x00\n\r") {
 				return errors.New("SSID invalide (1 à 32 octets)")
+			}
+			if r.Action == "hotspot" && r.Security != "" && r.Security != "wpa-psk" {
+				return errors.New("le hotspot exige WPA2 personnel")
 			}
 			if r.Security == "" {
 				r.Security = "wpa-psk"
@@ -68,7 +71,7 @@ func (r *Request) Validate() error {
 					}
 				}
 			}
-		case "disconnect":
+		case "disconnect", "wifi-disable", "hotspot-stop":
 			if r.SSID != "" || r.Password != "" || r.Security != "" {
 				return errors.New("déconnexion : aucun SSID ni secret attendu")
 			}
@@ -162,6 +165,7 @@ type Interface struct {
 	Radio     string   `json:"radio,omitempty"`
 	Name      string   `json:"name"`
 	Wireless  bool     `json:"wireless"`
+	Hotspot   bool     `json:"hotspot,omitempty"`
 	Mobile    bool     `json:"mobile,omitempty"`
 	Up        bool     `json:"up"`
 	Connected bool     `json:"connected"`
@@ -188,7 +192,16 @@ type AccessPoint struct {
 	Security string `json:"security"`
 	Active   bool   `json:"active"`
 }
+type WifiProfileUndo struct {
+	UUID             string `json:"uuid"`
+	Autoconnect      bool   `json:"autoconnect"`
+	Device           string `json:"device,omitempty"`
+	HotspotInterface string `json:"hotspot_interface,omitempty"`
+	HotspotNetwork   string `json:"hotspot_network,omitempty"`
+}
 type Pending struct {
+	WifiProfiles []WifiProfileUndo `json:"wifi_profiles,omitempty"`
+
 	Action     string    `json:"action,omitempty"`
 	After      []byte    `json:"after,omitempty"`
 	ID         string    `json:"id"`
@@ -220,6 +233,9 @@ func (p Pending) Public() *Change {
 }
 
 type Report struct {
+	Hotspot  *HotspotReport  `json:"hotspot,omitempty"`
+	Priority *PriorityReport `json:"priority,omitempty"`
+
 	Setup      *SetupReport             `json:"setup,omitempty"`
 	Interfaces []Interface              `json:"interfaces"`
 	Scans      map[string][]AccessPoint `json:"scans,omitempty"`
