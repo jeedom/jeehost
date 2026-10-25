@@ -82,6 +82,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,
 .automatic-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .automatic-toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
 .automatic-update p { margin: 4px 0; overflow-wrap: anywhere; }
+#update-message a { color: var(--green); text-underline-offset: 3px; }
 .update-actions select,.instance-toolbar select { max-width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--paper); color: var(--ink); font: 600 12px system-ui; cursor: pointer; }
 select:disabled { opacity: .55; cursor: default; }
 .update-progress,.operation-banner { display: flex; align-items: center; gap: 12px; padding: 13px 16px; background: var(--soft); border: 1px solid #dbe9bd; border-radius: 10px; color: var(--green); font-size: 12px; }

@@ -135,10 +135,17 @@ function renderUpdate(s) {
   let text = '';
   if (!u.enabled) text = u.reason;
   else if (u.state === 'checking') text = 'Recherche de la dernière version publiée…';
-  else if (u.state === 'available') text = 'Version ' + u.result.latest + ' disponible.';
   else if (u.state === 'current') text = 'Jeego est à jour.';
   else if (worker?.status === 'succeeded') text = 'Opération terminée.';
-  setText(el('update-message'), text); el('update-message').hidden = !text;
+  if (u.enabled && u.state === 'available') {
+    const link = document.createElement('a');
+    link.textContent = u.result.latest;
+    link.href = 'https://github.com/jeedom/jeego/releases/tag/v' + encodeURIComponent(u.result.latest);
+    link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.title = 'Voir le changelog de cette version (nouvel onglet)';
+    setChildren(el('update-message'), [document.createTextNode('Version '), link, document.createTextNode(' disponible.')]);
+  } else setText(el('update-message'), text);
+  el('update-message').hidden = !(u.enabled && u.state === 'available') && !text;
   const error = u.error || (worker?.status === 'failed' ? worker.error : '');
   setText(el('update-error'), error || ''); el('update-error').hidden = !error;
   el('update-progress').hidden = !updateBusy && !postingUpdate;
