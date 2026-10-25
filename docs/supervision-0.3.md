@@ -205,8 +205,11 @@ Le budget concerne les **actions Jeego**. Docker dispose en plus de trois
 relances sur sortie non nulle par cycle `on-failure`; son compteur est distinct.
 Jeego ne concurrence pas un conteneur déjà en cours de relance Docker. Une
 pause, une santé absente, une perte temporaire du moteur ou une erreur de lecture
-ne déclenche pas de redémarrage de Jeedom. Les tentatives sur santé dégradée ou
-conteneur arrêté ne commencent qu'après grâce et confirmation.
+ne déclenche pas de redémarrage de Jeedom. Les tentatives sur santé dégradée
+attendent la grâce et la confirmation. Un conteneur arrêté n’attend pas la grâce
+de démarrage : en mode auto avec l’état souhaité démarré, la confirmation de
+panne (trois relevés sur au moins vingt secondes) permet sa reprise. Le budget,
+le délai entre tentatives et un arrêt volontaire restent respectés.
 
 Une fois trois tentatives consommées, une nouvelle panne confirmée avant dix
 minutes de stabilité suspend la récupération et désactive la politique Docker.

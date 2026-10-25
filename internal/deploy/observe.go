@@ -137,6 +137,7 @@ func instanceStatus(r Report) string {
 		}
 		if r.State != nil {
 			var c docker.Container
+			c.State.Running = true
 			c.State.StartedAt = r.StartedAt
 			if inGrace(c, *r.State, r.CheckedAt) {
 				return "starting"

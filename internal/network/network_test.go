@@ -508,3 +508,29 @@ func TestWiFiDisconnectOnGenericHost(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestConfirmationWindowStartsAfterSlowActivation(t *testing.T) {
+	m, f := fixture(t)
+	m.Timeout = 200 * time.Millisecond
+	m.Run = func(ctx context.Context, n string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "connection up id jeego-") {
+			time.Sleep(250 * time.Millisecond)
+		}
+		return f.run(ctx, n, args...)
+	}
+	if _, err := m.Tasks.Start(context.Background(), "network-change", m.Work(staticRequest())); err != nil {
+		t.Fatal(err)
+	}
+	pending := waitPending(t, m)
+	if time.Until(pending.Deadline) < 100*time.Millisecond {
+		t.Fatal("activation consumed confirmation window", pending)
+	}
+	if err := m.Confirm(pending.ID, "192.168.1.20", false); err != nil {
+		t.Fatal(err)
+	}
+	m.Tasks.Wait()
+	items, _ := m.Tasks.List()
+	if items[0].Status != "succeeded" {
+		t.Fatal(items)
+	}
+}

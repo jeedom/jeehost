@@ -200,7 +200,8 @@ type WifiProfileUndo struct {
 	HotspotNetwork   string `json:"hotspot_network,omitempty"`
 }
 type Pending struct {
-	WifiProfiles []WifiProfileUndo `json:"wifi_profiles,omitempty"`
+	NoConfirmation bool              `json:"no_confirmation,omitempty"`
+	WifiProfiles   []WifiProfileUndo `json:"wifi_profiles,omitempty"`
 
 	Action     string    `json:"action,omitempty"`
 	After      []byte    `json:"after,omitempty"`
@@ -220,21 +221,23 @@ type Pending struct {
 	NewFile    string `json:"new_file,omitempty"`
 }
 type Change struct {
-	Action     string    `json:"action,omitempty"`
-	ID         string    `json:"id"`
-	Interface  string    `json:"interface"`
-	Deadline   time.Time `json:"deadline"`
-	ExpectedIP string    `json:"expected_ip,omitempty"`
-	Phase      string    `json:"phase"`
+	NoConfirmation bool      `json:"no_confirmation,omitempty"`
+	Action         string    `json:"action,omitempty"`
+	ID             string    `json:"id"`
+	Interface      string    `json:"interface"`
+	Deadline       time.Time `json:"deadline"`
+	ExpectedIP     string    `json:"expected_ip,omitempty"`
+	Phase          string    `json:"phase"`
 }
 
 func (p Pending) Public() *Change {
-	return &Change{Action: p.Action, ID: p.ID, Interface: p.Interface, Deadline: p.Deadline, ExpectedIP: p.ExpectedIP, Phase: p.Phase}
+	return &Change{NoConfirmation: p.NoConfirmation, Action: p.Action, ID: p.ID, Interface: p.Interface, Deadline: p.Deadline, ExpectedIP: p.ExpectedIP, Phase: p.Phase}
 }
 
 type Report struct {
-	Hotspot  *HotspotReport  `json:"hotspot,omitempty"`
-	Priority *PriorityReport `json:"priority,omitempty"`
+	CheckedAt time.Time       `json:"checked_at"`
+	Hotspot   *HotspotReport  `json:"hotspot,omitempty"`
+	Priority  *PriorityReport `json:"priority,omitempty"`
 
 	Setup      *SetupReport             `json:"setup,omitempty"`
 	Interfaces []Interface              `json:"interfaces"`
@@ -246,7 +249,11 @@ type Report struct {
 type Runner func(context.Context, string, ...string) (string, error)
 
 func command(ctx context.Context, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	timeout := 20 * time.Second
+	if name == "nmcli" && len(args) >= 2 && args[0] == "--wait" && args[1] == "90" {
+		timeout = 105 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C", "SYSTEMD_COLORS=0")

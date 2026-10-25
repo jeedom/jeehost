@@ -7,7 +7,11 @@ import (
 )
 
 func (m *Manager) nm(ctx context.Context, args ...string) (string, error) {
-	return m.Run(ctx, "nmcli", append([]string{"--wait", "15", "--terse", "--escape", "no"}, args...)...)
+	wait := "15"
+	if len(args) >= 2 && args[0] == "connection" && args[1] == "up" {
+		wait = "90"
+	}
+	return m.Run(ctx, "nmcli", append([]string{"--wait", wait, "--terse", "--escape", "no"}, args...)...)
 }
 func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, error) {
 	return m.nm(ctx, "--get-values", field, "connection", "show", "uuid", uuid)

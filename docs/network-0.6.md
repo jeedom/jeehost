@@ -61,8 +61,12 @@ est `network.pending.id` dans `jeego status`, ou `pending.id` dans `network stat
 
 Avant toute mutation, Jeego enregistre sur disque l’ancienne configuration et
 l’intention de retour. Il attend brièvement avant d’appliquer pour laisser à
-l’interface le temps d’afficher la future URL. La période totale de validation
-est de **120 secondes**, application comprise.
+l’interface le temps d’afficher la future URL. La période de validation
+est de **120 secondes après la fin de l’application**. L’activation NetworkManager
+dispose de 90 secondes ; elle n’est plus interrompue après 15 secondes.
+La première activation d’un hotspot est conservée automatiquement après
+vérification de l’interface et de son adresse, sans confirmation utilisateur.
+Une modification de son nom ou de sa clé exige toujours une confirmation.
 
 Ouvrir la nouvelle adresse et cliquer **Confirmer cet accès**. En fixe, une
 requête reçue sur l’ancienne IP ne confirme pas le changement. En DHCP/Wi-Fi,

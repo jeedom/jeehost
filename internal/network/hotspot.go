@@ -26,6 +26,7 @@ type HotspotReport struct {
 	Active           bool            `json:"active"`
 	Interface        string          `json:"interface,omitempty"`
 	SSID             string          `json:"ssid,omitempty"`
+	Address          string          `json:"address,omitempty"`
 	Reason           string          `json:"reason,omitempty"`
 }
 type wifiProfile struct {
@@ -129,9 +130,14 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 				continue
 			}
 			r.Enabled = true
-			r.Active = p.Device != ""
+			for _, i := range interfaces {
+				if i.Name == p.Device && i.Profile == p.UUID && i.Connected && i.Hotspot {
+					r.Active = true
+				}
+			}
 			r.Interface = p.Device
 			r.SSID = p.SSID
+			r.Address = strings.Split(p.Address, "/")[0]
 			if r.Interface == "" {
 				r.Interface = p.Interface
 			}
@@ -177,6 +183,7 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 		return nil, nil, err
 	}
 	if r.Action == "hotspot" {
+		var previous *wifiProfile
 		p.Candidate = "jeego-" + p.ID
 		if !m.hotspotSupported(ctx, r.Interface) {
 			return nil, nil, errors.New("le système ou son pilote Wi-Fi ne prend pas en charge un hotspot WPA2")
@@ -186,7 +193,11 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 				return nil, nil, errors.New("désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot")
 			}
 			if profile.Mode == "ap" && (profile.Auto || profile.Device != "") {
-				return nil, nil, errors.New("désactivez le hotspot existant avant d’en configurer un autre")
+				if !profile.Owned || profile.Interface != i.Name || previous != nil {
+					return nil, nil, errors.New("un autre hotspot est déjà configuré ; modification refusée")
+				}
+				copy := profile
+				previous = &copy
 			}
 		}
 		for _, cmd := range []string{"dnsmasq", "nft"} {
@@ -198,14 +209,24 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 		if err != nil || radio != "enabled" {
 			return nil, nil, errors.New("activez la radio Wi-Fi de l’hôte avant le hotspot")
 		}
-		// Choose a subnet absent from every current host/container route.
-		raw, err := m.Run(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
-		if err != nil {
-			return nil, nil, err
-		}
-		address, err := hotspotAddress(raw)
-		if err != nil {
-			return nil, nil, err
+		address := ""
+		if previous != nil {
+			address = previous.Address
+			if _, err := hotspotRules(i.Name, address, previous.UUID); err != nil {
+				return nil, nil, err
+			}
+			p.WifiProfiles = []WifiProfileUndo{{UUID: previous.UUID, Autoconnect: previous.Auto, Device: previous.Device, HotspotInterface: i.Name, HotspotNetwork: address}}
+		} else {
+			// Choose a subnet absent from every current host/container route.
+			raw, err := m.Run(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
+			if err != nil {
+				return nil, nil, err
+			}
+			address, err = hotspotAddress(raw)
+			if err != nil {
+				return nil, nil, err
+			}
+			p.NoConfirmation = true
 		}
 		p.OldProfile = ""
 		p.NewFile = "/etc/NetworkManager/system-connections/" + p.Candidate + ".nmconnection"
@@ -221,7 +242,13 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 			if _, err := m.nm(ctx, "connection", "load", m.path(p.NewFile)); err != nil {
 				return err
 			}
+			if err := m.disableWifiProfiles(ctx, p.WifiProfiles); err != nil {
+				return err
+			}
 			if _, err := m.nm(ctx, "connection", "up", "uuid", p.ID, "ifname", i.Name); err != nil {
+				return err
+			}
+			if err := m.verifyHotspot(ctx, i.Name, p.ID, address); err != nil {
 				return err
 			}
 			return m.hotspotForwarding(ctx, i.Name, p.ExpectedIP+"/24", p.ID, true)
@@ -244,32 +271,50 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 	if len(p.WifiProfiles) == 0 {
 		return nil, nil, errors.New("aucune connexion Wi-Fi correspondante à désactiver")
 	}
-	return p, func(ctx context.Context) error {
-		for _, profile := range p.WifiProfiles {
-			if profile.HotspotInterface != "" {
-				if err := m.hotspotForwarding(ctx, profile.HotspotInterface, profile.HotspotNetwork, profile.UUID, false); err != nil {
-					return err
-				}
-			}
-			if _, err := m.nm(ctx, "connection", "modify", "uuid", profile.UUID, "connection.autoconnect", "no"); err != nil {
+	return p, func(ctx context.Context) error { return m.disableWifiProfiles(ctx, p.WifiProfiles) }, nil
+}
+
+func (m *Manager) disableWifiProfiles(ctx context.Context, profiles []WifiProfileUndo) error {
+	for _, profile := range profiles {
+		if profile.HotspotInterface != "" {
+			if err := m.hotspotForwarding(ctx, profile.HotspotInterface, profile.HotspotNetwork, profile.UUID, false); err != nil {
 				return err
 			}
-			if profile.Device != "" {
-				if _, err := m.nm(ctx, "connection", "down", "uuid", profile.UUID); err != nil {
-					return err
-				}
+		}
+		if _, err := m.nm(ctx, "connection", "modify", "uuid", profile.UUID, "connection.autoconnect", "no"); err != nil {
+			return err
+		}
+		if profile.Device != "" {
+			if _, err := m.nm(ctx, "connection", "down", "uuid", profile.UUID); err != nil {
+				return err
 			}
 		}
-		return nil
-	}, nil
+	}
+	return nil
+}
+
+func (m *Manager) verifyHotspot(ctx context.Context, device, id, address string) error {
+	v, err := m.nmDevice(ctx, device)
+	state := strings.Fields(v["GENERAL.STATE"])
+	if err != nil || len(state) == 0 || state[0] != "100" || v["GENERAL.CON-UUID"] != id {
+		return errors.New("le hotspot n'est pas actif sur l'interface attendue")
+	}
+	found := false
+	for _, value := range strings.Fields(v["IP4.ADDRESS"]) {
+		found = found || value == address
+	}
+	if !found {
+		return errors.New("adresse du hotspot absente ; vérifiez le partage IPv4 dans NetworkManager")
+	}
+	return nil
 }
 
 func hotspotKeyfile(r Request, p *Pending, address string) string {
 	data := wifiKeyfile(r, p)
-	data = strings.Replace(data, "mode=infrastructure", "mode=ap", 1)
+	data = strings.Replace(data, "mode=infrastructure", "mode=ap\nband=bg\nchannel=6\npowersave=2", 1)
 	data = strings.Replace(data, "[ipv4]\nmethod=auto", "[ipv4]\nmethod=shared\naddress1="+address, 1)
 	data = strings.Replace(data, "[ipv6]\nmethod=auto", "[ipv6]\nmethod=disabled", 1)
-	data = strings.Replace(data, "key-mgmt=wpa-psk", "key-mgmt=wpa-psk\nproto=rsn\npairwise=ccmp\ngroup=ccmp", 1)
+	data = strings.Replace(data, "key-mgmt=wpa-psk", "key-mgmt=wpa-psk\nproto=rsn\npairwise=ccmp\ngroup=ccmp\npmf=1", 1)
 	return data
 }
 

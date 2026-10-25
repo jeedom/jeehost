@@ -18,7 +18,7 @@ func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(contex
 		return nil, nil, errors.New("choisissez une interface réseau prise en charge sans bridge ni bond")
 	}
 	i := m.managed(ctx, r.Interface)
-	if i.Reason != "" && r.Action != "hotspot-stop" && r.Action != "wifi-disable" {
+	if i.Reason != "" && r.Action != "hotspot-stop" && r.Action != "wifi-disable" && !(r.Action == "hotspot" && i.Hotspot) {
 		return nil, nil, errors.New(i.Reason)
 	}
 	if r.Action != "" && (!i.Wireless || i.Manager != "NetworkManager") {
@@ -231,7 +231,11 @@ func (m *Manager) undo(ctx context.Context, p *Pending) error {
 				return err
 			}
 		}
-		if p.OldProfile != "" {
+		if p.Action == "hotspot" && len(p.WifiProfiles) > 0 {
+			if err = m.undoWifiProfiles(ctx, p); err != nil {
+				return err
+			}
+		} else if p.OldProfile != "" {
 			if _, err = m.nm(ctx, "connection", "up", "uuid", p.OldProfile, "ifname", p.Interface); err != nil {
 				return err
 			}

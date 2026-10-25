@@ -24,10 +24,36 @@ func hotspotFixture(t *testing.T) (*Manager, *[]string, *bool, *bool) {
 	}
 	calls := []string{}
 	supported, client := true, false
+	activeID, candidate, address := "", "", ""
 	m.Run = func(_ context.Context, n string, a ...string) (string, error) {
 		line := n + " " + strings.Join(a, " ")
 		calls = append(calls, line)
 		switch {
+		case strings.Contains(line, "connection load"):
+			b, err := os.ReadFile(a[len(a)-1])
+			if err != nil {
+				return "", err
+			}
+			for _, row := range strings.Split(string(b), "\n") {
+				if value, ok := strings.CutPrefix(row, "uuid="); ok {
+					candidate = value
+				}
+				if value, ok := strings.CutPrefix(row, "address1="); ok {
+					address = value
+				}
+			}
+			return "", nil
+		case strings.Contains(line, "connection up uuid"):
+			activeID = a[8]
+			return "", nil
+		case strings.Contains(line, "connection down"), strings.Contains(line, "device disconnect"):
+			activeID = ""
+			return "", nil
+		case strings.Contains(line, "--get-values NAME connection show"):
+			if candidate != "" {
+				return "jeego-" + candidate, nil
+			}
+			return "", nil
 		case strings.Contains(line, "--fields 802-11-wireless.mode,"):
 			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "infrastructure"}), nil
 		case n == "iptables":
@@ -48,6 +74,9 @@ func hotspotFixture(t *testing.T) (*Manager, *[]string, *bool, *bool) {
 			}
 			return "", nil
 		case strings.Contains(line, "GENERAL.STATE"):
+			if activeID != "" {
+				return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:" + activeID + "\nGENERAL.TYPE:wifi\nIP4.ADDRESS[1]:" + address, nil
+			}
 			return "GENERAL.STATE:30 (disconnected)\nGENERAL.TYPE:wifi", nil
 		case strings.Contains(line, "802-11-wireless.mode"):
 			return "infrastructure", nil
@@ -122,7 +151,7 @@ func TestHotspotProfileUsesSharedWPA2NonConflictingSubnetAndNoSecretArguments(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{"mode=ap", "method=shared", "address1=10.42.1.1/24", "method=disabled", "proto=rsn", "psk=private-secret", "autoconnect=true"} {
+	for _, value := range []string{"mode=ap", "band=bg", "channel=6", "powersave=2", "pmf=1", "method=shared", "address1=10.42.1.1/24", "method=disabled", "proto=rsn", "psk=private-secret", "autoconnect=true"} {
 		if !strings.Contains(string(b), value) {
 			t.Fatal("missing setting", value, string(b))
 		}
@@ -228,10 +257,10 @@ func TestDockerHotspotRulesAreScopedIdempotentAndRemovable(t *testing.T) {
 	}
 }
 
-func TestHotspotTransactionConfirmsFromEthernetOrRollsBack(t *testing.T) {
+func TestHotspotUpdateConfirmsFromEthernetOrRollsBack(t *testing.T) {
 	for _, confirm := range []bool{false, true} {
 		t.Run(fmt.Sprint(confirm), func(t *testing.T) {
-			m, calls, _, _ := hotspotFixture(t)
+			m, calls := existingHotspotFixture(t)
 			m.Timeout = time.Second
 			if !confirm {
 				m.Timeout = 20 * time.Millisecond
@@ -323,5 +352,85 @@ func TestHotspotStopCanRestoreAndBlocksClientOnAnotherRadio(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(*calls, "\n"), "connection up uuid "+wifiUUID+" ifname wlan0") {
 		t.Fatal("AP not restored", *calls)
+	}
+}
+
+func existingHotspotFixture(t *testing.T) (*Manager, *[]string) {
+	t.Helper()
+	m, calls, _, _ := hotspotFixture(t)
+	run := m.Run
+	m.Run = func(ctx context.Context, n string, a ...string) (string, error) {
+		line := strings.Join(a, " ")
+		if strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME") {
+			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeego-" + wifiUUID + ".nmconnection", nil
+		}
+		if strings.Contains(line, "--fields 802-11-wireless.mode,") {
+			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless.ssid": "Ancien hotspot"}), nil
+		}
+		return run(ctx, n, a...)
+	}
+	return m, calls
+}
+
+func TestInitialHotspotCommitsWithoutConfirmationButRejectsFailedActivation(t *testing.T) {
+	for _, scenario := range []string{"success", "activation-error", "inactive", "missing-address"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, calls, _, _ := hotspotFixture(t)
+			m.Timeout = time.Millisecond
+			run := m.Run
+			m.Run = func(ctx context.Context, n string, a ...string) (string, error) {
+				line := strings.Join(a, " ")
+				if strings.Contains(line, "connection up uuid") && scenario == "activation-error" {
+					return "", errors.New("private-secret-from-command")
+				}
+				out, err := run(ctx, n, a...)
+				if strings.Contains(line, "--fields GENERAL.STATE,") && strings.Contains(out, "100 (connected)") {
+					if scenario == "inactive" {
+						return "GENERAL.STATE:30 (disconnected)", nil
+					}
+					if scenario == "missing-address" {
+						out = strings.Split(out, "IP4.ADDRESS")[0]
+					}
+				}
+				return out, err
+			}
+			task, err := m.Tasks.Run(context.Background(), "network-change", m.Work(Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "keep-this-private"}))
+			if (err == nil) != (scenario == "success") {
+				t.Fatal(task, err, *calls)
+			}
+			pending, e := m.PendingStatus()
+			if e != nil || pending != nil {
+				t.Fatal(pending, e)
+			}
+			files, _ := filepath.Glob(m.path("/etc/NetworkManager/system-connections/*.nmconnection"))
+			if (len(files) == 1) != (scenario == "success") {
+				t.Fatal(files, task, *calls)
+			}
+			b, _ := json.Marshal(task)
+			if strings.Contains(string(b), "keep-this-private") || strings.Contains(string(b), "private-secret-from-command") {
+				t.Fatal("secret exposed", string(b))
+			}
+			if scenario == "success" && !strings.Contains(strings.Join(*calls, "\n"), "--wait 90") {
+				t.Fatal("activation timeout too short", *calls)
+			}
+		})
+	}
+}
+
+func TestHotspotStatusRequiresObservedActiveProfile(t *testing.T) {
+	m, _ := existingHotspotFixture(t)
+	i := Interface{Name: "wlan0", Wireless: true, Profile: wifiUUID, Hotspot: true, Connected: false}
+	r := m.HotspotStatus(context.Background(), []Interface{i})
+	if !r.Enabled || r.Active || r.Address != "10.42.0.1" {
+		t.Fatal(r)
+	}
+	i.Connected = true
+	r = m.HotspotStatus(context.Background(), []Interface{i})
+	if !r.Active {
+		t.Fatal(r)
+	}
+	i.Profile = oldUUID
+	if r = m.HotspotStatus(context.Background(), []Interface{i}); r.Active {
+		t.Fatal("wrong profile reported active", r)
 	}
 }

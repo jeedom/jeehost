@@ -46,6 +46,7 @@ let postingInstall = false;
 let postingAction = false;
 let updateBusy = false;
 let activeTab = 'accueil';
+let hotspotEditing = false;
 let cellularReport = null, cellularBusy = false, cellularInitialized = false;
 let logsTimer = null;
 let logsRequest = null;
@@ -680,7 +681,7 @@ function revealActiveTab() {
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
   const previousTab=activeTab;
-  if (name !== 'reseau') {clearCellularSecrets();el('hotspot-password').value='';}
+  if (name !== 'reseau') {clearCellularSecrets();el('hotspot-password').value='';hotspotEditing=false;}
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.dataset.tab === activeTab;
@@ -953,6 +954,7 @@ let networkBusy = false;
 let networkSelection = '';
 let networkPageStatus = {};
 let hotspotInitialized = false;
+let networkTaskState = '';
 function networkURL(ip) { const url = new URL(window.location.href); url.hostname = ip; url.hash = 'reseau'; return url.href; }
 function selectedNetwork() { return networkReport?.interfaces?.find(i => i.name === el('network-interface').value); }
 function updateNetworkFields() {
@@ -984,8 +986,13 @@ function networkPreview() {
 }
 function renderNetwork(s) {
   s={...networkPageStatus,...s};networkPageStatus=s;
-  networkReport = s.network || {interfaces:[]};
-  networkPending = networkReport.pending || null;
+  const incoming = s.network || {interfaces:[]};
+  // A manual/task-completion read can be newer than the observation snapshot.
+  // Pending is always read live by the server and must never be cached here.
+  networkPending = incoming.pending || null;
+  networkReport = Date.parse(incoming.checked_at) < Date.parse(networkReport?.checked_at)
+    ? {...networkReport,pending:networkPending,priority:incoming.priority,scans:incoming.scans}
+    : incoming;
   renderConnections(networkReport);
   const priority=networkReport.priority;
   setText(el('network-priority'),priority?.error || (priority?.checked_at ? (priority.online ? 'Accès Internet disponible' + (priority.selected ? ' · '+priority.selected : '') : 'Aucun accès Ethernet/Wi-Fi à Internet confirmé') : ''));
@@ -1029,19 +1036,28 @@ function renderNetwork(s) {
   }
   setChildren(el('wifi-networks'), wifiButtons);
   const latestNetworkTask = (s.tasks || []).find(t => t.kind.startsWith('network-'));
-  if (!networkPending && latestNetworkTask?.status === 'failed') { setText(el('network-error'), latestNetworkTask.error || 'Configuration réseau en échec ; consultez les événements.'); el('network-error').hidden = false; }
+  const taskState = latestNetworkTask ? latestNetworkTask.id + ':' + latestNetworkTask.status : '';
+  if (taskState !== networkTaskState) {
+    networkTaskState = taskState;
+    if (latestNetworkTask && ['succeeded','failed','interrupted'].includes(latestNetworkTask.status)) {
+      request('/api/v1/network/status').then(report => renderNetwork({network:report})).catch(() => {});
+    }
+  }
+  el('network-error').hidden = !!networkPending || latestNetworkTask?.status !== 'failed';
+  if (!el('network-error').hidden) setText(el('network-error'), latestNetworkTask.error || 'Configuration réseau en échec ; consultez les événements.');
   renderNetworkPending();
 }
 function renderNetworkPending() {
   const p = networkPending;
-  el('network-pending').hidden = !p;
+  el('network-pending').hidden = !p || !!p.no_confirmation;
   if (!p) return;
+  setText(el('network-pending-title'), p.phase === 'applying' ? 'Application du réseau en cours' : 'Vérifiez le nouvel accès');
   const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
-  const countdown = p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
+  const countdown = p.phase === 'applying' ? 'Activation de l’interface ' + p.interface + '… Le délai de confirmation commencera après activation.' : p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
   setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? ' Vous pouvez confirmer depuis Ethernet ou la CLI locale.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
   const ip = ['disconnect','wifi-disable','hotspot-stop'].includes(p.action) ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
-  el('network-link').hidden = !ip;
+  el('network-link').hidden = !ip || p.phase === 'applying';
   if (ip) { el('network-link').href = networkURL(ip); setText(el('network-link'), 'Ouvrir ' + networkURL(ip) + ' ↗'); }
   el('network-confirm').disabled = p.phase !== 'waiting' || remaining === 0 || networkBusy || !networkOnline;
   el('network-cancel').disabled = p.phase !== 'waiting' || networkBusy;
@@ -2091,17 +2107,27 @@ function renderHotspot(s) {
   if (supported.some(d=>d.name===previous)) select.value=previous;
   else if (supported.length) select.value=supported[0].name;
   if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';hotspotInitialized=true;}
+  const applying=networkPending?.action==='hotspot'&&networkPending.phase==='applying';
   const busy=networkBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
   const reason=h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
   setText(el('hotspot-reason'),reason);
-  setText(el('hotspot-state'),h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
+  setText(el('hotspot-state'),applying?'Activation en cours…':h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
+  el('hotspot-link').hidden=!h.active||!h.address||applying;
+  if(h.active&&h.address) {el('hotspot-link').href=networkURL(h.address);setText(el('hotspot-link'),'Ouvrir '+networkURL(h.address)+' ↗');}
   el('hotspot-install').hidden=h.installed||!supported.length;
   el('hotspot-client-disable').hidden=!h.client_configured;
   el('hotspot-stop').hidden=!h.enabled;
-  el('hotspot-form').hidden=h.enabled||!supported.length||!h.installed||h.client_configured||!!h.reason;
+  el('hotspot-edit').hidden=!h.enabled;
+  el('hotspot-form').hidden=(h.enabled&&!hotspotEditing)||!supported.length||!h.installed||h.client_configured||!!h.reason;
+  setText(el('hotspot-start'),h.enabled?'Appliquer les modifications':'Activer le hotspot');
   for (const input of el('hotspot-panel').querySelectorAll('input,select,button')) input.disabled=busy;
   el('hotspot-start').disabled=busy||!h.installed||h.client_configured||!supported.length||!!h.reason;
 }
+el('hotspot-edit').addEventListener('click',()=>{
+  hotspotEditing=!hotspotEditing;el('hotspot-password').value='';
+  if(hotspotEditing) el('hotspot-ssid').value=networkReport?.hotspot?.ssid || 'Jeego';
+  renderHotspot(networkPageStatus);
+});
 el('hotspot-install').addEventListener('click',()=>{
   if(window.confirm('Installer les paquets manquants pour le hotspot Wi-Fi ? Aucun redémarrage nécessaire.')) networkPost('/api/v1/hotspot/install',{});
 });
@@ -2115,8 +2141,10 @@ el('hotspot-stop').addEventListener('click',()=>{
 });
 el('hotspot-form').addEventListener('submit',event=>{
   event.preventDefault();
-  if(el('hotspot-start').disabled||!window.confirm('Activer ce hotspot Wi-Fi ? Confirmez ensuite son fonctionnement sous deux minutes.'))return;
+  if(el('hotspot-start').disabled)return;
+  if(networkReport?.hotspot?.enabled&&!window.confirm('Modifier le nom ou la clé du hotspot ? Reconnectez-vous puis confirmez sous deux minutes ; sinon les anciens réglages seront rétablis.'))return;
   const body={interface:el('hotspot-interface').value,action:'hotspot',ssid:el('hotspot-ssid').value,password:el('hotspot-password').value};
   el('hotspot-password').value='';
+  hotspotEditing=false;
   networkPost('/api/v1/network/apply',body);
 });

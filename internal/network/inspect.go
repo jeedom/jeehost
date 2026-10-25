@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (m *Manager) path(s string) string { return filepath.Join(m.Root, s) }
@@ -137,7 +138,7 @@ func parseEnvironment(data string) map[string]string {
 	return v
 }
 func (m *Manager) Inspect(ctx context.Context) Report {
-	report := Report{Interfaces: []Interface{}, Scans: m.Scans()}
+	report := Report{CheckedAt: time.Now().UTC(), Interfaces: []Interface{}, Scans: m.Scans()}
 	setup := m.SetupStatus(ctx)
 	report.Setup = &setup
 	entries, err := os.ReadDir(m.path("/sys/class/net"))

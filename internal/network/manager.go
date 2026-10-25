@@ -64,6 +64,9 @@ func (m *Manager) load() (*Pending, error) {
 	if len(p.WifiProfiles) > 128 {
 		return nil, errors.New("trop de profils Wi-Fi enregistrés")
 	}
+	if p.NoConfirmation && (p.Action != "hotspot" || len(p.WifiProfiles) != 0 || p.OldProfile != "") {
+		return nil, errors.New("validation automatique réseau invalide ; configuration conservée")
+	}
 	for _, profile := range p.WifiProfiles {
 		if profile.HotspotInterface != "" {
 			if _, err := hotspotRules(profile.HotspotInterface, profile.HotspotNetwork, profile.UUID); err != nil {
@@ -139,7 +142,11 @@ func (m *Manager) Work(request Request) tasks.Work {
 			m.mu.Unlock()
 			return err
 		}
-		if err = p.Step("Ancienne configuration conservée ; retour automatique armé pour 120 secondes"); err != nil {
+		message := "Ancienne configuration conservée ; confirmation requise après application"
+		if pending.NoConfirmation {
+			message = "Activation du hotspot ; restauration automatique en cas d'échec"
+		}
+		if err = p.Step(message); err != nil {
 			m.mu.Unlock()
 			return err
 		}
@@ -155,14 +162,30 @@ func (m *Manager) Work(request Request) tasks.Work {
 		case <-time.After(m.ApplyDelay):
 		}
 		if err = apply(ctx); err != nil {
-			return m.rollback(p)
+			// Keep a useful, secret-free cause instead of losing an activation
+			// failure behind the generic unconfirmed-change message.
+			return errors.Join(errors.New("application réseau en échec ; vérifiez les journaux NetworkManager"), m.rollback(p))
 		}
 		m.mu.Lock()
 		pending.Phase = "waiting"
+		timeout := m.Timeout
+		if timeout == 0 {
+			timeout = ConfirmTimeout
+		}
+		pending.Deadline = time.Now().UTC().Add(timeout)
+		if pending.NoConfirmation {
+			pending.Phase = "confirmed"
+		}
 		err = m.save(pending)
+		if err == nil && pending.NoConfirmation {
+			err = m.clear()
+		}
 		m.mu.Unlock()
 		if err != nil {
 			return errors.Join(err, m.rollback(p))
+		}
+		if pending.NoConfirmation {
+			return p.Step("Hotspot actif ; configuration conservée sans confirmation")
 		}
 		if err = p.Step("Réseau appliqué ; confirmez le nouvel accès avant expiration du délai"); err != nil {
 			return errors.Join(err, m.rollback(p))

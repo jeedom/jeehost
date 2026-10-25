@@ -159,6 +159,11 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 }
 
 func inGrace(c docker.Container, s State, now time.Time) bool {
+	// A health grace period protects a running startup, never a container that
+	// has already exited (including immediately after an image replacement).
+	if !c.State.Running {
+		return false
+	}
 	if now.Before(s.Recovery.GraceUntil) {
 		return true
 	}

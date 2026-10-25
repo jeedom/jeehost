@@ -365,3 +365,20 @@ func TestInstanceReportDistinguishesHealthFromRunningContainer(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestExitedContainerAfterReplacementDoesNotWaitForStartupGrace(t *testing.T) {
+	m, f, now := supervised(t)
+	f.container.State.Running = false
+	f.container.State.Status = "exited"
+	f.container.State.Health.Status = "unhealthy"
+	f.container.State.StartedAt = *now
+	s := stateOf(t, m)
+	s.Recovery = Recovery{GraceUntil: now.Add(30 * time.Minute), LastResult: "Image remplacée ; données et état souhaité conservés"}
+	if err := SaveState(m.StatePath, s); err != nil {
+		t.Fatal(err)
+	}
+	confirm(t, m, now)
+	if f.starts != 2 || f.restarts != 0 || stateOf(t, m).Recovery.Attempts != 1 {
+		t.Fatal("exited container left stopped during grace", f.starts, stateOf(t, m).Recovery)
+	}
+}
