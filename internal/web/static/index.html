@@ -237,7 +237,7 @@
       <section id="hotspot-panel" class="activity" aria-labelledby="hotspot-title" hidden>
         <div class="section-head"><h2 id="hotspot-title">Hotspot Wi-Fi</h2><span id="hotspot-state" class="pill neutral"></span></div>
         <p id="hotspot-reason" class="hint" role="status"></p>
-        <a id="hotspot-link" class="button-link secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>Ouvrir Jeego sur le hotspot ↗</a>
+        <button id="hotspot-clients" class="secondary" type="button" aria-haspopup="dialog" hidden>Clients connectés</button>
         <div class="update-actions"><button id="hotspot-install" type="button" hidden>Installer la prise en charge du hotspot</button><button id="hotspot-client-disable" type="button" class="secondary" hidden>Désactiver les connexions Wi-Fi</button><button id="hotspot-edit" type="button" class="secondary" hidden>Modifier le hotspot</button><button id="hotspot-stop" type="button" class="secondary" hidden>Désactiver le hotspot</button></div>
         <form id="hotspot-form" class="network-form" hidden>
           <div class="network-fields"><div><label for="hotspot-interface">Interface Wi-Fi</label><select id="hotspot-interface" required></select></div><div><label for="hotspot-ssid">Nom du hotspot (SSID)</label><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeego"></div></div>
@@ -302,6 +302,13 @@
     <footer><span>Jeego</span><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
+  <dialog id="hotspot-clients-dialog" aria-labelledby="hotspot-clients-title">
+    <div class="section-head"><h2 id="hotspot-clients-title">Clients du hotspot</h2><button id="hotspot-clients-close" class="secondary" type="button">Fermer</button></div>
+    <p id="hotspot-clients-message" class="hint" role="status"></p>
+    <div class="hotspot-clients-table-wrap" tabindex="0" role="region" aria-label="Liste des clients connectés" hidden>
+      <table class="hotspot-clients-table"><thead><tr><th scope="col">Nom du client</th><th scope="col">Adresse MAC</th><th scope="col">Adresse IP</th></tr></thead><tbody id="hotspot-clients-rows"></tbody></table>
+    </div>
+  </dialog>
   <dialog id="hardware-dialog" aria-labelledby="hardware-title">
     <div class="section-head"><h2 id="hardware-title">Informations machine</h2><button id="hardware-close" class="secondary" type="button">Fermer</button></div>
     <p id="hardware-message" class="hint" role="status">Lecture du matériel…</p>

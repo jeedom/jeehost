@@ -109,7 +109,7 @@ func (m Maintainer) ensurePackages(ctx context.Context, label string, names []st
 
 // EnsureHotspot only installs fixed dependencies; NetworkManager owns dnsmasq/NAT.
 func (m Maintainer) EnsureHotspot(ctx context.Context, step func(string) error) error {
-	if err := m.ensurePackages(ctx, "hotspot", []string{"dnsmasq-base", "nftables"}, step); err != nil {
+	if err := m.ensurePackages(ctx, "hotspot", []string{"dnsmasq-base", "nftables", "iw"}, step); err != nil {
 		return err
 	}
 	return step("Prise en charge du hotspot installée ; aucun redémarrage nécessaire")

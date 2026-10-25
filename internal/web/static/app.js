@@ -688,7 +688,7 @@ function revealActiveTab() {
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
   const previousTab=activeTab;
-  if (name !== 'reseau') {clearCellularSecrets();el('hotspot-password').value='';hotspotEditing=false;}
+  if (name !== 'reseau') {clearCellularSecrets();el('hotspot-password').value='';hotspotEditing=false;el('hotspot-clients-dialog').close();}
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.dataset.tab === activeTab;
@@ -1136,7 +1136,8 @@ function renderConnections(report) {
   const list = el('connections-list');
   const cards = [];
   const connected = (report.interfaces || []).filter(i => i.connected === true);
-  setText(el('connections-count'), connected.length + (connected.length === 1 ? ' connexion active' : ' connexions actives'));
+  const uplinks = connected.filter(i => !i.hotspot);
+  setText(el('connections-count'), uplinks.length + (uplinks.length === 1 ? ' connexion active' : ' connexions actives'));
   if (!connected.length) {
     const p = document.createElement('p'); p.className = 'empty'; p.textContent = report.error ? 'État des connexions indisponible : ' + report.error : 'Aucune connexion active détectée.'; setChildren(list, [p]); return;
   }
@@ -1145,8 +1146,8 @@ function renderConnections(report) {
     const head = document.createElement('div'); head.className = 'connection-head';
     const icon = document.createElementNS('http://www.w3.org/2000/svg','svg'); icon.setAttribute('viewBox','0 0 24 24'); icon.setAttribute('aria-hidden','true');
     const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',i.wireless ? 'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 3h.01' : 'M7 3h10v10H7zM10 3v4m4-4v4M12 13v7m-5 0h10'); icon.append(path);
-    const title = document.createElement('h3'); title.textContent = i.mobile ? 'Réseau mobile' : i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
-    const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'Connecté'; head.append(icon,title,badge);
+    const title = document.createElement('h3'); title.textContent = i.hotspot ? 'Hotspot' + (i.ssid ? ' · ' + i.ssid : '') : i.mobile ? 'Réseau mobile' : i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
+    const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = i.hotspot ? 'Actif' : 'Connecté'; head.append(icon,title,badge);
     const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
     const details = document.createElement('dl');
     function row(label,value,css='',title='') { const div=document.createElement('div'); const dt=document.createElement('dt'); dt.textContent=label; const dd=document.createElement('dd'); dd.textContent=value; dd.className=css; if (title) dd.title=title; div.append(dt,dd); details.append(div); }
@@ -1156,14 +1157,19 @@ function renderConnections(report) {
     if (ipv4.length) row('IPv4',ipv4.join(' · '),'connection-address');
     if (ipv6.length) row('IPv6',ipv6.join(' · '),'connection-address');
     if (!addresses.length) row('Adresse IP','En attente d’adresse');
-    row('DNS actifs',i.dns?.length ? i.dns.join(' · ') : 'Indisponibles','connection-address');
+    if (!i.hotspot) row('DNS actifs',i.dns?.length ? i.dns.join(' · ') : 'Indisponibles','connection-address');
     const trafficTitle = i.traffic ? 'Moyenne sur ' + number(i.traffic.interval_seconds,0) + ' s · ' + date(i.traffic.sampled_at) : 'Disponible après deux relevés des compteurs réseau';
     row('↓ Réception',trafficRate(i.traffic?.receive_bytes_per_second),'',trafficTitle);
     row('↑ Envoi',trafficRate(i.traffic?.transmit_bytes_per_second),'',trafficTitle);
-    if (i.wireless) row('Signal',networkSignal(i) || 'Indisponible');
+    if (i.wireless && !i.hotspot) row('Signal',networkSignal(i) || 'Indisponible');
     const speed = linkSpeed(i.speed_mbps); const rx = linkSpeed(i.rx_bitrate_mbps);
-    if (speed) row(i.wireless ? 'Lien Wi-Fi ↑' : 'Vitesse du lien',speed);
-    if (i.wireless && rx) row('Lien Wi-Fi ↓',rx);
+    if (!i.hotspot && speed) row(i.wireless ? 'Lien Wi-Fi ↑' : 'Vitesse du lien',speed);
+    if (i.wireless && !i.hotspot && rx) row('Lien Wi-Fi ↓',rx);
+    if (i.hotspot && report.hotspot?.interface === i.name) {
+      row('Clients connectés','');
+      const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.hotspotClients='';button.setAttribute('aria-haspopup','dialog');button.textContent=hotspotClientCount(report.hotspot);
+      details.lastElementChild.querySelector('dd').append(button);
+    }
     card.append(head,name,details); cards.push(card);
   }
   setChildren(list, cards);
@@ -2107,6 +2113,7 @@ Object.assign(kinds, {'network-priority':'Priorité des connexions Internet','ne
 function renderHotspot(s) {
   const h=networkReport?.hotspot;
   el('hotspot-panel').hidden=!h;
+  renderHotspotClients();
   if (!h) return;
   const supported=(h.devices || []).filter(d=>d.supported);
   const select=el('hotspot-interface'),previous=select.value;
@@ -2120,8 +2127,8 @@ function renderHotspot(s) {
   const reason=h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
   setText(el('hotspot-reason'),reason);
   setText(el('hotspot-state'),applying?'Activation en cours…':h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
-  el('hotspot-link').hidden=!h.active||!h.address||applying;
-  if(h.active&&h.address) {el('hotspot-link').href=networkURL(h.address);setText(el('hotspot-link'),'Ouvrir '+networkURL(h.address)+' ↗');}
+  el('hotspot-clients').hidden=!h.active||applying;
+  setText(el('hotspot-clients'),hotspotClientCount(h));
   el('hotspot-install').hidden=h.installed||!supported.length;
   el('hotspot-client-disable').hidden=!h.client_configured;
   el('hotspot-stop').hidden=!h.enabled;
@@ -2129,8 +2136,39 @@ function renderHotspot(s) {
   el('hotspot-form').hidden=(h.enabled&&!hotspotEditing)||!supported.length||!h.installed||h.client_configured||!!h.reason;
   setText(el('hotspot-start'),h.enabled?'Appliquer les modifications':'Activer le hotspot');
   for (const input of el('hotspot-panel').querySelectorAll('input,select,button')) input.disabled=busy;
+  el('hotspot-clients').disabled=false;
   el('hotspot-start').disabled=busy||!h.installed||h.client_configured||!supported.length||!!h.reason;
 }
+function hotspotClientCount(h) {
+  if (!h?.clients_known) return 'Clients indisponibles';
+  const count=(h.clients || []).length;
+  return count+(count===1?' client connecté':' clients connectés');
+}
+function renderHotspotClients() {
+  if (!el('hotspot-clients-dialog').open) return;
+  const h=networkReport?.hotspot;
+  const clients=h?.active&&h.clients_known ? h.clients || [] : [];
+  const rows=clients.map(client=>{
+    const row=document.createElement('tr');
+    for (const value of [client.name || 'Nom indisponible',client.mac,client.ip || 'Indisponible']) {
+      const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+    }
+    return row;
+  });
+  setChildren(el('hotspot-clients-rows'),rows);
+  el('hotspot-clients-rows').closest('.hotspot-clients-table-wrap').hidden=!clients.length;
+  setText(el('hotspot-clients-message'),!h?.active?'Le hotspot est désactivé.':!h.clients_known?h.clients_error || 'Lecture des clients indisponible.':!clients.length?'Aucun client connecté.':hotspotClientCount(h)+(networkReport.checked_at?' · Relevé du '+date(networkReport.checked_at):''));
+}
+function openHotspotClients() {
+  if (!window.JeegoAuth.authenticated) return;
+  if (!el('hotspot-clients-dialog').open) el('hotspot-clients-dialog').showModal();
+  renderHotspotClients();
+}
+el('hotspot-clients').addEventListener('click',openHotspotClients);
+el('connections-list').addEventListener('click',event=>{if(event.target.closest('[data-hotspot-clients]'))openHotspotClients();});
+el('hotspot-clients-close').addEventListener('click',()=>el('hotspot-clients-dialog').close());
+el('hotspot-clients-dialog').addEventListener('close',()=>el('hotspot-clients-rows').replaceChildren());
+window.addEventListener('jeego-auth',event=>{if(!event.detail){el('hotspot-clients-dialog').close();el('hotspot-clients-rows').replaceChildren();}});
 el('hotspot-edit').addEventListener('click',()=>{
   hotspotEditing=!hotspotEditing;el('hotspot-password').value='';
   if(hotspotEditing) {el('hotspot-ssid').value=networkReport?.hotspot?.ssid || 'Jeego';el('hotspot-security').value=networkReport?.hotspot?.security || 'wpa-psk';}

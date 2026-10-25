@@ -134,7 +134,7 @@ func TestHotspotInstallsOnlyFixedMissingPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := strings.Join(calls, "\n")
-	if !strings.Contains(all, "--no-remove --no-install-recommends --no-upgrade install dnsmasq-base") || strings.Contains(all, "install dnsmasq-base nftables") || strings.Contains(all, "systemctl") || strings.Contains(all, "hostapd") {
+	if !strings.Contains(all, "--no-remove --no-install-recommends --no-upgrade install dnsmasq-base iw") || strings.Contains(all, "install dnsmasq-base nftables") || strings.Contains(all, "systemctl") || strings.Contains(all, "hostapd") {
 		t.Fatal(all)
 	}
 }

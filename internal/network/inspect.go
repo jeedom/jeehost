@@ -97,7 +97,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 			if i.Hotspot {
 				i.Reason = "Point d’accès actif : utilisez le panneau Hotspot Wi-Fi."
 			}
-			if i.Wireless {
+			if i.Wireless && !i.Hotspot {
 				signals, _ := m.nm(ctx, "--fields", "IN-USE,SIGNAL", "device", "wifi", "list", "ifname", name, "--rescan", "no")
 				for _, line := range strings.Split(signals, "\n") {
 					if s, ok := strings.CutPrefix(line, "*:"); ok {

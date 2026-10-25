@@ -10,6 +10,11 @@ import (
 // Link observation is read-only. Missing tools or driver metrics must not block
 // network configuration, report a fabricated speed, or trigger an active scan.
 func (m *Manager) linkMetrics(ctx context.Context, i Interface) Interface {
+	if i.Hotspot {
+		i.Signal, i.SignalDBM = nil, nil
+		i.SpeedMbps, i.RxMbps = 0, 0
+		return i
+	}
 	if !i.Connected {
 		i.SSID = ""
 		i.Signal = nil

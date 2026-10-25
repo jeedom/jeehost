@@ -433,13 +433,24 @@ func TestHotspotStatusRequiresObservedActiveProfile(t *testing.T) {
 	m, _ := existingHotspotFixture(t)
 	i := Interface{Name: "wlan0", Wireless: true, Profile: wifiUUID, Hotspot: true, Connected: false}
 	r := m.HotspotStatus(context.Background(), []Interface{i})
-	if !r.Enabled || r.Active || r.Address != "10.42.0.1" {
+	if !r.Enabled || r.Active || r.Address != "10.42.0.1" || r.ClientsKnown {
 		t.Fatal(r)
 	}
 	i.Connected = true
 	r = m.HotspotStatus(context.Background(), []Interface{i})
-	if !r.Active {
+	if !r.Active || !r.ClientsKnown || len(r.Clients) != 0 {
 		t.Fatal(r)
+	}
+	run := m.Run
+	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+		if name == "iw" && strings.Contains(strings.Join(args, " "), "station dump") {
+			return "", errors.New("driver unsupported")
+		}
+		return run(ctx, name, args...)
+	}
+	r = m.HotspotStatus(context.Background(), []Interface{i})
+	if !r.Active || r.ClientsKnown || r.ClientsError == "" {
+		t.Fatal("client lookup failure must not alter hotspot availability", r)
 	}
 	i.Profile = oldUUID
 	if r = m.HotspotStatus(context.Background(), []Interface{i}); r.Active {

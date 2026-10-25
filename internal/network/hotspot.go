@@ -20,6 +20,9 @@ type HotspotDevice struct {
 	Supported bool   `json:"supported"`
 }
 type HotspotReport struct {
+	Clients          []HotspotClient `json:"clients"`
+	ClientsKnown     bool            `json:"clients_known"`
+	ClientsError     string          `json:"clients_error,omitempty"`
 	Devices          []HotspotDevice `json:"devices"`
 	Installed        bool            `json:"installed"`
 	Missing          []string        `json:"missing,omitempty"`
@@ -114,7 +117,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 	for _, p := range []struct {
 		name, command string
 		args          []string
-	}{{"dnsmasq-base", "dnsmasq", []string{"--version"}}, {"nftables", "nft", []string{"--version"}}} {
+	}{{"dnsmasq-base", "dnsmasq", []string{"--version"}}, {"nftables", "nft", []string{"--version"}}, {"iw", "iw", []string{"--version"}}} {
 		if _, err := m.Run(ctx, p.command, p.args...); err != nil {
 			r.Missing = append(r.Missing, p.name)
 		}
@@ -151,6 +154,14 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 	}
 	if r.ClientConfigured && r.Reason == "" {
 		r.Reason = "Désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot."
+	}
+	if r.Active {
+		clients, err := m.hotspotClients(ctx, r.Interface, r.Address+"/24")
+		if err != nil {
+			r.ClientsError = err.Error()
+		} else {
+			r.Clients, r.ClientsKnown = clients, true
+		}
 	}
 	return r
 }

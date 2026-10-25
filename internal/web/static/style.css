@@ -266,6 +266,15 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .connection-card dl>div { padding: 6px 0; align-items: baseline; }
 .connection-card dd { font-size: 12px; font-weight: 600; }
 .connection-card .connection-address { font-family: ui-monospace,monospace; }
+.connection-card dd button { max-width: 100%; white-space: normal; }
+#hotspot-clients-dialog { width: min(760px,calc(100vw - 32px)); }
+#hotspot-clients-dialog .section-head { display: flex; align-items: center; gap: 16px; }
+#hotspot-clients-dialog h2 { margin: 0; overflow-wrap: anywhere; }
+.hotspot-clients-table-wrap { max-width: 100%; overflow-x: auto; }
+.hotspot-clients-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.hotspot-clients-table th,.hotspot-clients-table td { padding: 12px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.hotspot-clients-table th { color: var(--muted); font-weight: 600; }
+.hotspot-clients-table td:nth-child(2),.hotspot-clients-table td:nth-child(3) { font-family: ui-monospace,monospace; }
 #wifi-form input,#wifi-form select { min-height: 46px; padding: 12px 14px; font-size: 14px; }
 #wifi-form .network-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr); }
 @media(max-width:640px) { #wifi-form .network-fields { grid-template-columns: 1fr; } }
