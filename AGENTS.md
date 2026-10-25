@@ -145,6 +145,10 @@ reçoit un nonce aléatoire par réponse pour les feuilles dynamiques de xterm.j
 ne jamais ajouter `unsafe-inline`. Les dépendances terminal sont embarquées et
 épinglées ; `scripts/vendor-terminal.py` reproduit leur import et le correctif nonce.
 
+Les réglages Hôte utilisent deux piles indépendantes (`host-layout` /
+`settings-stack`), sans alignement des cartes entre colonnes ni hauteur imposée.
+Sur mobile, les piles passent en une colonne.
+
 L’apparence est indépendante de l’état serveur et des opérations : ne pas désactiver
 son sélecteur pendant une tâche. Le mode automatique est le défaut ; les accès au
 stockage navigateur restent facultatifs. Les composants et canvas utilisent les

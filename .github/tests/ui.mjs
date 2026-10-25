@@ -129,7 +129,7 @@ try {
   assert.equal(await page.locator('[role="tab"]').count(),8);
   assert.equal(await page.isVisible('#panel-accueil'),true);
   assert.equal(await page.isVisible('#panel-hote'),false);
-  await page.locator('.jeedom-logo').evaluate(img => img.decode());
+  assert.equal(await page.locator('.jeedom-logo').count(), 0);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#94ca02');
   await page.click('#tab-hote');
   await waitFor(() => !document.getElementById('panel-hote').hidden);

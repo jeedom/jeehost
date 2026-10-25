@@ -21,7 +21,7 @@
     <header>
       <a class="brand" href="#accueil" aria-label="Jeego, accueil"><img class="brand-symbol" src="/jeedom-symbol.png" width="40" height="40" alt=""><span class="brand-name">jeego</span><span class="version" id="version">…</span></a>
       <div id="session-actions" class="session-actions" hidden><span class="pill">root</span><button id="root-password-open" type="button" class="secondary">Mot de passe</button><button id="ssh-keys-open" type="button" class="secondary" hidden>Clés SSH</button><button id="logout" type="button" class="secondary">Déconnexion</button></div>
-      <div class="header-meta"><img class="jeedom-logo" src="/jeedom-logo.png" width="108" height="48" alt="Jeedom"><span class="local">Réseau local</span></div>
+      <div class="header-meta"><span class="local">Réseau local</span></div>
     </header>
     <section id="login-panel" class="activity login-panel" aria-labelledby="login-title">
       <h1 id="login-title">Connexion à Jeego</h1>
@@ -131,7 +131,7 @@
         <div class="resource-card"><div class="resource-label"><span>Processeur</span></div><p id="host-cpu" class="resource-value">—</p><progress id="host-cpu-meter" max="100" value="0" aria-label="Utilisation du processeur de l’hôte" hidden></progress><p id="host-cpu-detail" class="muted">Mesure en cours…</p></div>
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
       </div></section>
-<div class="panel-grid host-settings">
+<div class="panel-grid host-layout">
 <div class="settings-stack">
 <section class="activity" aria-labelledby="appearance-title">
         <h2 id="appearance-title">Apparence</h2>
@@ -148,7 +148,22 @@
 
         <p id="hostname-message" class="hint" role="status"></p><div id="hostname-error" class="notice error" role="alert" hidden></div>
       </section>
+<section class="activity" aria-labelledby="host-title">
+      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour le système</button></div></div>
+      <p id="host-message" class="muted" aria-live="polite" hidden></p>
+      <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
+      <div id="host-error" class="notice error" role="alert" hidden></div>
+    </section>
+<section class="activity" aria-labelledby="tls-title">
+      <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
+      <p class="hint">Empreinte SHA-256 du certificat à importer</p><code id="tls-fingerprint" class="tls-fingerprint">Lecture…</code>
+    </section>
+<section class="activity" aria-labelledby="power-title">
+        <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer la machine</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter la machine</button></div></div>
+        <p id="power-message" class="muted" role="status" hidden></p><div id="power-error" class="notice error" role="alert" hidden></div>
+      </section>
 </div>
+<div class="settings-stack">
 <section class="activity" aria-labelledby="time-title">
         <div class="section-head"><div><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
         <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de la machine, réglée automatiquement.</p>
@@ -158,26 +173,9 @@
         </form>
         <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
       </section>
-</div>
-<div class="panel-grid host-updates">
-<section class="activity" aria-labelledby="host-title">
-      <div class="section-head"><div><h2 id="host-title">Mises à jour système</h2></div><div class="update-actions"><button id="host-check" class="secondary" disabled>Rechercher</button><button id="host-update" disabled>Mettre à jour le système</button></div></div>
-      <p id="host-message" class="muted" aria-live="polite" hidden></p>
-      <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
-      <div id="host-error" class="notice error" role="alert" hidden></div>
-    </section>
 <section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" class="secondary" disabled>Rechercher</button><button id="update-install" hidden disabled>Mettre à jour Jeego</button></div></div><div class="automatic-update"><label class="automatic-toggle"><input id="update-automatic" type="checkbox" disabled><span>Mises à jour automatiques</span></label><p class="hint">Vérification 5 min après le démarrage, puis chaque semaine. Versions stables disponibles depuis 48 h.</p><p id="update-automatic-status" class="hint" aria-live="polite"></p><p id="update-automatic-error" class="notice error" role="alert" hidden></p></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div><details class="manager-details"><summary>Informations Jeego</summary><section class="manager-strip" aria-label="Gestionnaire Jeego"><div class="manager-strip-title"><strong>Jeego</strong><span id="jeego-state" class="pill">…</span></div><dl><div><dt>Interface</dt><dd id="listen">…</dd></div><div><dt>Service</dt><dd id="uptime">…</dd></div></dl></section></details></section>
-</div>
-<section class="activity" aria-labelledby="tls-title">
-      <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
-      <p class="hint">Empreinte SHA-256 du certificat à importer</p><code id="tls-fingerprint" class="tls-fingerprint">Lecture…</code>
-    </section>
-<div class="panel-grid host-tools">
-<section class="activity" aria-labelledby="power-title">
-        <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" class="secondary" disabled>Redémarrer la machine</button><button id="host-poweroff" class="secondary danger" disabled>Arrêter la machine</button></div></div>
-        <p id="power-message" class="muted" role="status" hidden></p><div id="power-error" class="notice error" role="alert" hidden></div>
-      </section>
 <section class="activity diagnostic-panel" aria-labelledby="diagnostic-title"><div class="section-head"><div><h2 id="diagnostic-title">Diagnostic de la machine</h2></div><button id="diagnostic" class="secondary" disabled>Diagnostiquer <span aria-hidden="true">↗</span></button></div></section>
+</div>
 </div>
     </div>
     <div id="panel-console" role="tabpanel" aria-labelledby="tab-console" tabindex="0" hidden>
@@ -322,7 +320,7 @@
     <div id="panel-evenements" role="tabpanel" aria-labelledby="tab-evenements" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement des événements…</p></div></section>
     </div>
-    <footer><span>Jeego</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
   <dialog id="hotspot-clients-dialog" aria-labelledby="hotspot-clients-title">
