@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeego/internal/cellular"
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/console"
 	"github.com/jeedom/jeego/internal/deploy"
@@ -36,6 +37,7 @@ var assets embed.FS
 type Status struct {
 	Power          *tasks.PowerRequest        `json:"power,omitempty"`
 	Network        network.Report             `json:"network"`
+	Cellular       *cellular.Report           `json:"cellular,omitempty"`
 	Version        string                     `json:"version"`
 	Commit         string                     `json:"commit"`
 	StartedAt      time.Time                  `json:"started_at"`
@@ -71,6 +73,7 @@ type Options struct {
 	Updates      UpdateActions
 	Installation *deploy.Manager
 	Network      *network.Manager
+	Cellular     *cellular.Manager
 	Host         *host.Controller
 }
 
@@ -149,6 +152,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/network/confirm", a.networkConfirm)
 	mux.HandleFunc("POST /api/v1/network/cancel", a.networkCancel)
 	mux.HandleFunc("POST /api/v1/wifi/scan", a.wifiScan)
+	mux.HandleFunc("GET /api/v1/cellular/status", a.cellularStatus)
+	mux.HandleFunc("POST /api/v1/cellular/{action}", a.cellularAction)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
 	mux.HandleFunc("GET /api/v1/storage", a.storage)
@@ -300,6 +305,10 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			s.Network.Error = e.Error()
 		}
+	}
+	if a.options.Cellular != nil {
+		r := a.options.Cellular.Status()
+		s.Cellular = &r
 	}
 	reply(w, 200, s)
 }

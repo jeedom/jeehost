@@ -228,6 +228,26 @@
           <button id="wifi-connect" type="submit">Connecter</button>
         </form>
       </section>
+      <section id="cellular-panel" class="activity" aria-labelledby="cellular-title" hidden>
+        <div class="section-head"><h2 id="cellular-title">Secours 4G</h2><button id="cellular-refresh" class="secondary" type="button">Actualiser</button></div>
+        <p id="cellular-state" role="status"></p><p id="cellular-reason" class="hint"></p>
+        <p id="cellular-error" class="notice error" role="alert" hidden></p>
+        <div class="update-actions"><button id="cellular-install" type="button">Installer la prise en charge 4G</button><button id="cellular-power" type="button" class="secondary" hidden>Allumer le modem Luna</button></div>
+        <form id="cellular-form" class="network-form" hidden>
+          <div class="network-fields">
+            <div><label for="cellular-modem">Modem</label><select id="cellular-modem" required></select></div>
+            <div><label for="cellular-primary">Connexion principale</label><select id="cellular-primary" required></select></div>
+            <div><label for="cellular-apn">APN de l’opérateur</label><input id="cellular-apn" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="orange, free…"></div>
+            <div><label for="cellular-pin">Code PIN de la SIM</label><input id="cellular-pin" type="password" data-secret inputmode="numeric" minlength="4" maxlength="8" pattern="[0-9]{4,8}" autocomplete="new-password"></div>
+          </div>
+          <details><summary>Identifiants opérateur, si nécessaires</summary><div class="network-fields">
+            <div><label for="cellular-username">Identifiant</label><input id="cellular-username" maxlength="128" autocomplete="off"></div>
+            <div><label for="cellular-password">Mot de passe</label><input id="cellular-password" type="password" data-secret maxlength="128" autocomplete="new-password"></div>
+          </div></details>
+          <p class="hint">Le secours concerne cette machine et ses conteneurs. Réservez le modem à la connexion 4G : le plugin SMS peut entrer en conflit.</p>
+          <div class="update-actions"><button id="cellular-save" type="submit">Activer le secours automatique</button><button id="cellular-disable" type="button" class="secondary">Désactiver le secours</button></div>
+        </form>
+      </section>
     </div>
     <div id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
       <section class="activity logs-panel" aria-labelledby="logs-title">

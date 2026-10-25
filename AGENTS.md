@@ -229,6 +229,9 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
 | `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
 | `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
+| `internal/provision/cellular_linux.go` | Installation opt-in de la liste fixe de dépendances 4G, sans installation/migration de NetworkManager ni suppression de paquet. |
+| `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |
+| `internal/web/cellular.go`, `internal/cli/cellular_linux.go` | Routes 4G privées et lecture confinée des fichiers secrets de la CLI ; commandes `jeego cellular` via le socket root. |
 
 ## Tâches, verrous et fichiers sur la box
 
@@ -260,6 +263,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
 | `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
+| `/var/lib/jeego/cellular.json` | Configuration privée 4G, identité modem/SIM, secrets et intentions interrompues ; `internal/cellular`. Ne jamais exposer cet état en HTTP. |
 | `/var/lib/jeego/automatic-update.json` | Activation, boot Linux, dernier/prochain contrôle et versions bloquées ; `internal/update/automatic.go`. |
 | `/var/lib/jeego/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
 | `/run/jeego/service.lock`, `/run/jeego/operation.lock` | Unicité du service et exclusion des opérations. |
@@ -321,6 +325,20 @@ ou le frontend.
   suppression de volumes pendant un test unitaire.
 
 ## Tests et validation
+
+La 4G utilise uniquement NetworkManager déjà actif : ne jamais installer un
+gestionnaire réseau pour rendre le matériel détectable. Distinguer prise en
+charge absente, service indisponible et aucun modem reconnu. Les dépendances
+ne sont installées que par une action explicite, sous verrou commun. Seul le
+profil GSM Jeego peut être modifié ; ses empreintes avant/après permettent la
+reprise, un fichier modifié par un tiers est conservé. Le PIN reste hors argv,
+logs et états publics, avec intention persistée avant une tentative : aucun
+nouvel essai automatique après échec/interruption. Le moniteur reste actif sans
+navigateur, suspend les mutations pendant un retour réseau/mise à jour Jeego,
+et teste DNS/HTTPS via l’interface visée. Trois échecs avant bascule ; deux minutes
+de retour stable. `docs/cellular.md` décrit les limites et la qualification
+matérielle encore nécessaire. `.github/tests/cellular-ui.mjs` fait partie de la
+CI Chromium standard. Les tests Go emploient exclusivement des commandes simulées.
 
 Les tests Go sont à côté du code dans les fichiers `*_test.go`. Les tests
 `systemd_integration_test.go` complètent les tests unitaires et nécessitent

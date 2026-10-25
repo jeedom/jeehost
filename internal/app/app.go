@@ -17,6 +17,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/auth"
 	"github.com/jeedom/jeego/internal/buildinfo"
+	"github.com/jeedom/jeego/internal/cellular"
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
@@ -153,6 +154,18 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
 	networkManager := network.New(m)
+	cellularManager := cellular.New(m)
+	cellularManager.Blocked = func() bool {
+		if loaded.Observation {
+			return true
+		}
+		pending, err := networkManager.PendingStatus()
+		if err != nil || pending != nil {
+			return true
+		}
+		u := updates.Status()
+		return u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running")
+	}
 	updates.Automatic.Ready = func() bool {
 		s := snapshot()
 		if s.Observation || !s.Installation.Enabled || s.Installation.Error != "" {
@@ -165,6 +178,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	var keys *sshkeys.Manager
 	if paths == DefaultPaths() {
 		button := luna.DefaultButton()
+		cellularManager.IsLuna = button.Available
 		if err := button.Ensure(); err != nil {
 			logger.Warn("Intégration du bouton Luna indisponible", "error", err)
 		}
@@ -179,7 +193,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := metricStore.Prune(); err != nil {
 		logger.Warn("Purge des métriques impossible", "error", err)
 	}
-	handler, err := web.New(web.Options{Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Host: host.NewController()})
+	handler, err := web.New(web.Options{Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}
@@ -234,6 +248,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 
 	errorsCh := make(chan error, 3)
+	var cellularDone chan struct{}
 	go func() { errorsCh <- server.ServeTLS(listener, "", "") }()
 	go func() { errorsCh <- controlServer.Serve(control) }()
 	if apiListener != nil {
@@ -247,6 +262,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		_ = server.Shutdown(stopCtx)
 		_ = controlServer.Shutdown(stopCtx)
 		_ = apiServer.Shutdown(stopCtx)
+		if cellularDone != nil {
+			<-cellularDone
+		}
 		m.Wait()
 	}()
 	probeAddress := listener.Addr().(*net.TCPAddr)
@@ -349,6 +367,14 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
+	cellularDone = make(chan struct{})
+	go func() {
+		defer close(cellularDone)
+		initial, cancel := context.WithTimeout(serviceCtx, 6*time.Second)
+		cellularManager.Refresh(initial)
+		cancel()
+		cellularManager.RunMonitor(serviceCtx)
+	}()
 	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

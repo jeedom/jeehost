@@ -49,6 +49,8 @@ Usage :
   jeego wifi status|scan --interface wlan0
   jeego wifi connect --interface wlan0 --ssid NOM --password-file CHEMIN
   jeego wifi disconnect --interface wlan0
+  jeego cellular status|install|disable|power
+  jeego cellular configure --modem CHEMIN --primary eth0 --apn APN --pin-file CHEMIN
   jeego host check
   jeego host update --yes
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
@@ -112,7 +114,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	case "api":
 		return apiCommand(ctx, args, out, stderr)
-	case "network", "wifi":
+	case "network", "wifi", "cellular":
 		return networkCommand(ctx, args, out, stderr)
 	case "reset":
 		return reset(ctx, args[1:], out, stderr)

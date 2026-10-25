@@ -46,6 +46,7 @@ let postingInstall = false;
 let postingAction = false;
 let updateBusy = false;
 let activeTab = 'accueil';
+let cellularReport = null, cellularBusy = false, cellularInitialized = false;
 let logsTimer = null;
 let logsRequest = null;
 let logsExportRequest = null;
@@ -286,6 +287,7 @@ async function refresh() {
     renderHostControls(s);
     networkOnline = true;
     renderNetwork(s);
+    renderCellular(s);
     renderServices(s);
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
@@ -678,6 +680,7 @@ function revealActiveTab() {
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
   const previousTab=activeTab;
+  if (name !== 'reseau') clearCellularSecrets();
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.dataset.tab === activeTab;
@@ -1985,3 +1988,70 @@ el('panel-historique').addEventListener('keydown',event=>{
   event.preventDefault();selectMetricPoint(positions[event.key]);
 });
 new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));
+
+Object.assign(kinds, {'cellular-install':'Installation de la prise en charge 4G','cellular-configure':'Configuration du secours 4G','cellular-disable':'Désactivation du secours 4G','cellular-power':'Alimentation du modem Luna','cellular-reconcile':'Secours Internet 4G'});
+let cellularPageStatus = {};
+function clearCellularSecrets() {for (const id of ['cellular-pin','cellular-password']) el(id).value='';}
+function cellularOptions(id, options, preferred='') {
+  const select=el(id), selected=select.value || preferred;
+  setChildren(select,options.map(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;return option;}));
+  if (options.some(([value])=>value===selected)) select.value=selected;
+}
+function renderCellular(s) {
+  if (s.cellular === undefined) {el('cellular-panel').hidden=true;return;}
+  cellularPageStatus=s;cellularReport=s.cellular;
+  const r=cellularReport,settings=r.settings;
+  el('cellular-panel').hidden=false;
+  const states={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',standby:'4G en attente · priorité à la connexion principale',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
+  setText(el('cellular-state'),states[r.phase] || 'État indisponible');
+  const modems=r.modems || [];
+  const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
+  const detail=selected?[selected.operator,Number.isFinite(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
+  setText(el('cellular-reason'),r.reason || detail);
+  cellularOptions('cellular-modem',modems.map(d=>[d.path,[d.manufacturer,d.model].filter(Boolean).join(' ') || d.path]),settings?.modem);
+  cellularOptions('cellular-primary',(networkReport?.interfaces || []).filter(i=>i.manager==='NetworkManager'&&!i.reason).map(i=>[i.name,i.name]),settings?.primary);
+  if (settings&&!cellularInitialized) {
+    el('cellular-apn').value=settings.apn || '';el('cellular-username').value=settings.username || '';
+    if (settings.primary) el('cellular-primary').value=settings.primary;
+    if (settings.modem) el('cellular-modem').value=settings.modem;
+    cellularInitialized=true;
+  }
+  el('cellular-pin').placeholder=settings?.has_pin?'Enregistré · laisser vide pour conserver':'Si la SIM est protégée';
+  el('cellular-password').placeholder=settings?.has_password?'Enregistré · laisser vide pour conserver':'';
+  el('cellular-install').hidden=r.installed&&r.phase!=='error';
+  el('cellular-power').hidden=!r.luna_power;
+  el('cellular-form').hidden=!r.installed||!modems.length;
+  const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending;
+  for (const input of el('cellular-panel').querySelectorAll('input,select,button')) input.disabled=busy;
+  el('cellular-refresh').disabled=cellularBusy;
+  el('cellular-install').disabled=busy||!r.available;
+  el('cellular-save').disabled=busy||!r.available||!el('cellular-primary').value;
+  el('cellular-disable').disabled=busy||!settings;
+  const latest=(s.tasks || []).find(t=>t.kind.startsWith('cellular-'));
+  if (latest?.status==='failed') {setText(el('cellular-error'),latest.error || 'Opération 4G en échec.');el('cellular-error').hidden=false;}
+}
+async function cellularPost(action,body={}) {
+  if (cellularBusy) return;
+  cellularBusy=true;el('cellular-error').hidden=true;renderCellular(cellularPageStatus);
+  try {await post('/api/v1/cellular/'+action,body);}
+  catch(error) {setText(el('cellular-error'),error.message);el('cellular-error').hidden=false;}
+  finally {cellularBusy=false;clearCellularSecrets();await refresh();}
+}
+el('cellular-refresh').addEventListener('click',async()=>{
+  if (cellularBusy) return;
+  cellularBusy=true;el('cellular-refresh').disabled=true;
+  const generation=window.JeegoAuth.generation;
+  try {const r=await request('/api/v1/cellular/status');if (generation===window.JeegoAuth.generation&&window.JeegoAuth.authenticated) renderCellular({...cellularPageStatus,cellular:r});}
+  catch(error) {setText(el('cellular-error'),error.message);el('cellular-error').hidden=false;}
+  finally {cellularBusy=false;if (cellularReport) renderCellular({...cellularPageStatus,cellular:cellularReport});}
+});
+el('cellular-install').addEventListener('click',()=>cellularPost('install'));
+el('cellular-power').addEventListener('click',()=>cellularPost('power'));
+el('cellular-disable').addEventListener('click',()=>cellularPost('disable'));
+el('cellular-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  const body={modem:el('cellular-modem').value,primary:el('cellular-primary').value,apn:el('cellular-apn').value.trim(),username:el('cellular-username').value};
+  if (el('cellular-pin').value) body.pin=el('cellular-pin').value;
+  if (el('cellular-password').value) body.password=el('cellular-password').value;
+  cellularPost('configure',body);
+});

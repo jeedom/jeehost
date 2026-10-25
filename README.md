@@ -83,6 +83,13 @@ ainsi que le Wi-Fi sur tout hôte équipé et géré par NetworkManager (depuis 
 120 secondes ou rétablis automatiquement, y compris après interruption.
 NetworkManager, systemd-networkd et ifupdown sont intégrés avec des restrictions
 explicites ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
+
+La branche de développement ajoute **Réseau → Secours 4G**, générique pour les
+modems reconnus par ModemManager, avec NetworkManager déjà actif. Les dépendances
+s’installent au clic, puis le formulaire configure APN/PIN et la bascule Internet
+automatique. Aucun gestionnaire réseau n’est installé ni migré implicitement.
+Voir le [guide 4G et ses prérequis](docs/cellular.md) ; la qualification matérielle
+Luna/autres modems reste à réaliser.
 La 0.6.2 affiche les connexions actives, leurs adresses IP, le SSID/signal Wi-Fi
 et les vitesses de liaison disponibles, avec des champs Wi-Fi élargis.
 La 0.7 permet de télécharger les sauvegardes Jeedom locales existantes depuis
