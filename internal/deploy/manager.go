@@ -104,8 +104,8 @@ func checkSpace(path string) error {
 	if e := syscall.Statfs(path, &s); e != nil {
 		return e
 	}
-	if s.Bavail*uint64(s.Bsize) < 5<<30 {
-		return errors.New("au moins 5 Gio disponibles requis pour le premier déploiement")
+	if s.Bavail*uint64(s.Bsize) < 2<<30 {
+		return errors.New("au moins 2 Gio disponibles requis sur le disque Docker")
 	}
 	return nil
 }
