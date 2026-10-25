@@ -30,6 +30,8 @@ func hotspotFixture(t *testing.T) (*Manager, *[]string, *bool, *bool) {
 		line := n + " " + strings.Join(a, " ")
 		calls = append(calls, line)
 		switch {
+		case n == "wpa_supplicant" && strings.Join(a, " ") == "-v":
+			return "wpa_supplicant v2.10\nCopyright", nil
 		case strings.Contains(line, "connection load"):
 			b, err := os.ReadFile(a[len(a)-1])
 			if err != nil {

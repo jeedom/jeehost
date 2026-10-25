@@ -20,6 +20,8 @@ type HotspotDevice struct {
 	Supported bool   `json:"supported"`
 }
 type HotspotReport struct {
+	WPA3Available    bool            `json:"wpa3_available"`
+	WPA3Reason       string          `json:"wpa3_reason,omitempty"`
 	Clients          []HotspotClient `json:"clients"`
 	ClientsKnown     bool            `json:"clients_known"`
 	ClientsError     string          `json:"clients_error,omitempty"`
@@ -115,6 +117,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 	if len(r.Devices) == 0 {
 		return nil
 	}
+	r.WPA3Available, r.WPA3Reason = m.hotspotWPA3(ctx)
 	for _, p := range []struct {
 		name, command string
 		args          []string
@@ -202,6 +205,11 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 		return nil, nil, err
 	}
 	if r.Action == "hotspot" {
+		if r.Security == "sae" {
+			if available, reason := m.hotspotWPA3(ctx); !available {
+				return nil, nil, errors.New(reason)
+			}
+		}
 		var previous *wifiProfile
 		p.Candidate = "jeego-" + p.ID
 		if !m.hotspotSupported(ctx, r.Interface) {

@@ -2130,7 +2130,12 @@ function renderHotspot(s) {
   if (h.enabled&&supported.some(d=>d.name===h.interface)) select.value=h.interface;
   else if (supported.some(d=>d.name===previous)) select.value=previous;
   else if (supported.length) select.value=supported[0].name;
-  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';el('hotspot-security').value=h.security || 'wpa-psk';hotspotInitialized=true;}
+  const security=el('hotspot-security');
+  const wpa3Option=security.querySelector('option[value="sae"]');
+  if(h.wpa3_available===true&&!wpa3Option) {const option=document.createElement('option');option.value='sae';option.textContent='WPA3 personnel (SAE)';security.append(option);}
+  else if(h.wpa3_available!==true&&wpa3Option) wpa3Option.remove();
+  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';security.value=h.security || 'wpa-psk';hotspotInitialized=true;}
+  if(!security.value) security.value='wpa-psk';
   hotspotSecurity();
   const applying=networkPending?.action==='hotspot'&&networkPending.phase==='applying';
   const busy=networkBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
@@ -2159,6 +2164,7 @@ function renderHotspot(s) {
   for (const input of el('hotspot-panel').querySelectorAll('input,select,button')) input.disabled=busy;
   el('hotspot-clients').disabled=false;
   el('hotspot-interface').disabled=busy||h.enabled;
+  security.disabled=busy||h.wpa3_available!==true;
   el('hotspot-saved-password-toggle').disabled=!!hotspotPasswordRequest||(el('hotspot-saved-password').type==='password'&&(busy||!h.profile));
   el('hotspot-start').disabled=busy||!h.installed||h.client_configured||!supported.length||!!h.reason;
 }
@@ -2256,6 +2262,8 @@ el('hotspot-form').addEventListener('submit',event=>{
 function hotspotSecurity() {
  const wpa3=el('hotspot-security').value==='sae';
  el('hotspot-password').maxLength=wpa3?63:64;
- setText(el('hotspot-security-hint'),wpa3?'WPA3 nécessite un système, un pilote et des appareils clients compatibles SAE/PMF. Aucun repli automatique vers WPA2.':'WPA2 offre la meilleure compatibilité avec les appareils existants.');
+ const unavailable=networkReport?.hotspot?.wpa3_available!==true;
+ const reason=networkReport?.hotspot?.wpa3_reason || 'WPA3 indisponible : version de wpa_supplicant non vérifiée.';
+ setText(el('hotspot-security-hint'),wpa3?'WPA3 nécessite un système, un pilote et des appareils clients compatibles SAE/PMF. Aucun repli automatique vers WPA2.':(unavailable?reason+' ':'')+'WPA2 offre la meilleure compatibilité avec les appareils existants.');
 }
 el('hotspot-security').addEventListener('change',hotspotSecurity);
