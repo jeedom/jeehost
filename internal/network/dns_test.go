@@ -66,8 +66,8 @@ func TestDNSObservationSeparatesConfiguredAndActive(t *testing.T) {
 	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		s := strings.Join(args, " ")
 		switch {
-		case strings.Contains(s, "--get-values ipv4.dns "):
-			return "9.9.9.9, 1.1.1.1", nil
+		case strings.Contains(s, "--fields ipv4.method,"):
+			return profileReply(args[8], map[string]string{"ipv4.method": "auto", "ipv4.dns": "9.9.9.9, 1.1.1.1"}), nil
 		case strings.Contains(s, "--mode multiline --fields GENERAL.STATE,"):
 			return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:" + oldUUID + "\nIP4.DNS[1]:192.168.1.1\nIP4.DNS[2]:1.1.1.1\nIP6.DNS[1]:2001:4860:4860::8888\nIP6.DNS[2]:--", nil
 		}
@@ -118,7 +118,7 @@ func TestNetworkManagerObservationBatchesDeviceReads(t *testing.T) {
 			deviceReads++
 		}
 	}
-	if deviceReads != 1 || nmCalls != 3 {
+	if deviceReads != 1 || nmCalls != 2 {
 		t.Fatal("repeated NM device queries", f.calls)
 	}
 	// Empty values, multiple indexed DNS entries and IPv6 colons survive parsing.

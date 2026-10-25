@@ -45,11 +45,8 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 			}
 			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:" + kind + "\nGENERAL.CON-UUID:" + id + "\nIP4.DNS[1]:192.168.1.1", nil
 		}
-		if strings.Contains(line, "--get-values ipv4.method") {
-			return "auto", nil
-		}
-		if strings.Contains(line, "--get-values 802-11-wireless.mode") {
-			return "infrastructure", nil
+		if strings.Contains(line, "--fields ipv4.method,") {
+			return profileReply(args[8], map[string]string{"ipv4.method": "auto", "802-11-wireless.mode": "infrastructure"}), nil
 		}
 		if strings.Contains(line, "device modify") {
 			for i, v := range args {

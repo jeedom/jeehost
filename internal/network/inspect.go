@@ -38,37 +38,6 @@ func (m *Manager) wireless(name string) bool {
 	}
 	return false
 }
-func (m *Manager) nm(ctx context.Context, args ...string) (string, error) {
-	return m.Run(ctx, "nmcli", append([]string{"--wait", "15", "--terse", "--escape", "no"}, args...)...)
-}
-func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, error) {
-	return m.nm(ctx, "--get-values", field, "connection", "show", "uuid", uuid)
-}
-
-// One process and one NM query replace separate state, profile, DNS and gateway
-// reads. Multiline keys preserve empty fields and indexed DNS entries; splitting
-// only the first colon also preserves IPv6 addresses.
-func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string, error) {
-	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,GENERAL.CON-PATH,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE,IP4.ADDRESS,IP6.ADDRESS", "device", "show", name)
-	if err != nil {
-		return nil, err
-	}
-	values := make(map[string]string)
-	for _, line := range strings.Split(output, "\n") {
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		key, _, _ = strings.Cut(key, "[")
-		switch key {
-		case "IP4.DNS", "IP6.DNS", "IP4.ADDRESS", "IP6.ADDRESS":
-			values[key] += strings.TrimSpace(value) + "\n"
-		case "GENERAL.STATE", "GENERAL.CON-UUID", "GENERAL.CON-PATH", "IP4.GATEWAY", "GENERAL.TYPE":
-			values[key] = strings.TrimSpace(value)
-		}
-	}
-	return values, nil
-}
 func (m *Manager) managed(ctx context.Context, name string) Interface {
 	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, DNSConfigured: []string{}, Mode: "unknown"}
 	i.Connected = m.read("/sys/class/net/"+name+"/carrier") == "1" || m.read("/sys/class/net/"+name+"/operstate") == "up"
@@ -111,19 +80,23 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 			return m.linkMetrics(ctx, i)
 		}
 		if i.Profile != "" {
-			i.Mode, _ = m.nmField(ctx, "ipv4.method", i.Profile)
+			fields := "ipv4.method,ipv4.dns"
 			if i.Wireless {
-				mode, _ := m.nmField(ctx, "802-11-wireless.mode", i.Profile)
-				i.Hotspot = mode == "ap"
+				fields += ",802-11-wireless.mode,802-11-wireless.ssid"
+			}
+			profile, err := m.nmProfile(ctx, i.Profile, fields)
+			if err != nil {
+				i.Reason = "Lecture du profil NetworkManager indisponible"
+			} else {
+				i.Mode = strings.NewReplacer("auto", "dhcp", "manual", "static").Replace(profile["ipv4.method"])
+				i.DNSConfigured = dnsAddresses(profile["ipv4.dns"], true)
+				i.Hotspot = profile["802-11-wireless.mode"] == "ap"
+				i.SSID = profile["802-11-wireless.ssid"]
 			}
 			if i.Hotspot {
 				i.Reason = "Point d’accès actif : utilisez le panneau Hotspot Wi-Fi."
 			}
-			i.Mode = strings.NewReplacer("auto", "dhcp", "manual", "static").Replace(i.Mode)
-			configured, _ := m.nmField(ctx, "ipv4.dns", i.Profile)
-			i.DNSConfigured = dnsAddresses(configured, true)
 			if i.Wireless {
-				i.SSID, _ = m.nmField(ctx, "802-11-wireless.ssid", i.Profile)
 				signals, _ := m.nm(ctx, "--fields", "IN-USE,SIGNAL", "device", "wifi", "list", "ifname", name, "--rescan", "no")
 				for _, line := range strings.Split(signals, "\n") {
 					if s, ok := strings.CutPrefix(line, "*:"); ok {

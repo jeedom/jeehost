@@ -96,10 +96,7 @@ func (m *Manager) ReconcileHotspot(ctx context.Context) {
 		if !profile.Owned || profile.Mode != "ap" || profile.Device == "" {
 			continue
 		}
-		address, err := m.nmField(ctx, "ipv4.addresses", profile.UUID)
-		if err != nil {
-			continue
-		}
+		address := profile.Address
 		if ready, err := m.hotspotFirewallReady(ctx, profile.Device, address, profile.UUID); err != nil || ready {
 			continue
 		}

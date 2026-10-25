@@ -28,6 +28,8 @@ func hotspotFixture(t *testing.T) (*Manager, *[]string, *bool, *bool) {
 		line := n + " " + strings.Join(a, " ")
 		calls = append(calls, line)
 		switch {
+		case strings.Contains(line, "--fields 802-11-wireless.mode,"):
+			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "infrastructure"}), nil
 		case n == "iptables":
 			return "", errors.New("Docker user chain absent")
 		case n == "dnsmasq" || n == "nft":
@@ -289,14 +291,8 @@ func TestHotspotStopCanRestoreAndBlocksClientOnAnotherRadio(t *testing.T) {
 		switch {
 		case strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME"):
 			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeego-" + wifiUUID + ".nmconnection", nil
-		case strings.Contains(line, "--get-values 802-11-wireless.mode"):
-			return "ap", nil
-		case strings.Contains(line, "--get-values connection.id"):
-			return "jeego-" + wifiUUID, nil
-		case strings.Contains(line, "--get-values connection.interface-name"):
-			return "wlan0", nil
-		case strings.Contains(line, "--get-values ipv4.addresses"):
-			return "10.42.0.1/24", nil
+		case strings.Contains(line, "--fields 802-11-wireless.mode,"):
+			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24"}), nil
 		}
 		return run(ctx, n, a...)
 	}

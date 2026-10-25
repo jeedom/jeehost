@@ -27,7 +27,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.23.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.24.0`, publiée sur le canal stable après validation de la CI.**
+La [0.24.0](docs/releases/v0.24.0.md) consolide les lectures NetworkManager,
+réduit les commandes de surveillance et évite de redécoder le catalogue embarqué
+des services à chaque relevé.
+
 La [0.23.0](docs/releases/v0.23.0.md) sélectionne automatiquement Ethernet, puis
 Wi-Fi, puis 4G, et ajoute un hotspot Wi-Fi sur les systèmes compatibles, avec
 installation des dépendances depuis l’interface. Voir le [guide du hotspot](docs/hotspot.md).

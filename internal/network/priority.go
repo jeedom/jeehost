@@ -134,19 +134,20 @@ func (m *Manager) uplinkInventory(ctx context.Context) ([]uplink, error) {
 		if !uuidPattern.MatchString(id) {
 			return nil, errors.New("profil Internet indéterminé")
 		}
-		method, err := m.nmField(ctx, "ipv4.method", id)
+		fields := "ipv4.method,ipv4.routes,ipv4.routing-rules,ipv6.routes,ipv6.routing-rules"
+		if kind == "wifi" {
+			fields += ",802-11-wireless.mode"
+		}
+		profile, err := m.nmProfile(ctx, id, fields)
 		if err != nil {
 			return nil, err
 		}
+		method := profile["ipv4.method"]
 		if method == "shared" || method == "disabled" || method == "link-local" {
 			continue
 		}
 		if kind == "wifi" {
-			mode, err := m.nmField(ctx, "802-11-wireless.mode", id)
-			if err != nil {
-				return nil, err
-			}
-			if mode == "ap" {
+			if profile["802-11-wireless.mode"] == "ap" {
 				continue
 			}
 		}
@@ -159,8 +160,8 @@ func (m *Manager) uplinkInventory(ctx context.Context) ([]uplink, error) {
 		} // LAN-only links are never made Internet gateways.
 		for _, family := range []string{"ipv4", "ipv6"} {
 			for _, setting := range []string{"routes", "routing-rules"} {
-				value, err := m.nmField(ctx, family+"."+setting, id)
-				if err != nil || value != "" && value != "--" {
+				value := profile[family+"."+setting]
+				if value != "" && value != "--" {
 					return nil, errors.New("routes personnalisées : priorité automatique suspendue")
 				}
 			}

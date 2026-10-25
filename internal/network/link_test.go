@@ -95,7 +95,7 @@ func TestWiFiZeroPercentIsKnown(t *testing.T) {
 	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		s := strings.Join(args, " ")
 		if strings.Contains(s, "802-11-wireless.ssid") {
-			return "Maison", nil
+			return profileReply(args[8], map[string]string{"ipv4.method": "auto", "802-11-wireless.mode": "infrastructure", "802-11-wireless.ssid": "Maison"}), nil
 		}
 		if strings.Contains(s, "IN-USE,SIGNAL") {
 			return "*:0", nil
@@ -107,7 +107,7 @@ func TestWiFiZeroPercentIsKnown(t *testing.T) {
 	}
 	writeFixture(t, m, "/sys/class/net/eth0/wireless/marker", "")
 	i := m.managed(context.Background(), "eth0")
-	if !i.Connected || i.Signal == nil || *i.Signal != 0 {
+	if !i.Connected || i.Signal == nil || *i.Signal != 0 || i.SSID != "Maison" || i.Reason != "" {
 		t.Fatal(i)
 	}
 }

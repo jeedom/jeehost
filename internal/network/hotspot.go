@@ -30,6 +30,7 @@ type HotspotReport struct {
 }
 type wifiProfile struct {
 	UUID, Device, File, Mode string
+	Interface, Address       string
 	Auto                     bool
 	Owned                    bool
 	SSID                     string
@@ -65,20 +66,15 @@ func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
 			return nil, errors.New("interface Wi-Fi indéterminée")
 		}
 		p := wifiProfile{UUID: f[0], Device: device, File: f[4], Auto: f[2] == "yes"}
-		p.Mode, err = m.nmField(ctx, "802-11-wireless.mode", p.UUID)
+		values, err := m.nmProfile(ctx, p.UUID, "802-11-wireless.mode,connection.id,802-11-wireless.ssid,connection.interface-name,ipv4.addresses")
 		if err != nil {
 			return nil, err
 		}
+		p.Mode = values["802-11-wireless.mode"]
+		p.Interface, p.Address = values["connection.interface-name"], values["ipv4.addresses"]
 		if p.Mode == "ap" {
-			name, e := m.nmField(ctx, "connection.id", p.UUID)
-			if e != nil {
-				return nil, e
-			}
-			p.Owned = name == "jeego-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeego-"+p.UUID+".nmconnection"
-			p.SSID, err = m.nmField(ctx, "802-11-wireless.ssid", p.UUID)
-			if err != nil {
-				return nil, err
-			}
+			p.Owned = values["connection.id"] == "jeego-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeego-"+p.UUID+".nmconnection"
+			p.SSID = values["802-11-wireless.ssid"]
 		}
 		result = append(result, p)
 		if len(result) > 128 {
@@ -91,18 +87,12 @@ func (m *Manager) hotspotSupported(ctx context.Context, name string) bool {
 	if !m.supportedInterface(name) || !m.wireless(name) {
 		return false
 	}
-	raw, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,WIFI-PROPERTIES.AP,WIFI-PROPERTIES.WPA2", "device", "show", name)
+	values, err := m.nmProperties(ctx, "GENERAL.STATE,WIFI-PROPERTIES.AP,WIFI-PROPERTIES.WPA2", "device", "show", name)
 	if err != nil {
 		return false
 	}
-	values := map[string]string{}
-	for _, line := range strings.Split(raw, "\n") {
-		k, v, ok := strings.Cut(line, ":")
-		if ok {
-			values[k] = strings.TrimSpace(v)
-		}
-	}
-	return values["GENERAL.STATE"] != "" && strings.Fields(values["GENERAL.STATE"])[0] != "10" && values["WIFI-PROPERTIES.AP"] == "yes" && values["WIFI-PROPERTIES.WPA2"] == "yes"
+	state := strings.Fields(values["GENERAL.STATE"])
+	return len(state) > 0 && state[0] != "10" && values["WIFI-PROPERTIES.AP"] == "yes" && values["WIFI-PROPERTIES.WPA2"] == "yes"
 }
 
 func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *HotspotReport {
@@ -143,7 +133,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 			r.Interface = p.Device
 			r.SSID = p.SSID
 			if r.Interface == "" {
-				r.Interface, _ = m.nmField(ctx, "connection.interface-name", p.UUID)
+				r.Interface = p.Interface
 			}
 		}
 	}
@@ -243,14 +233,7 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 		if r.Action == "wifi-disable" && profile.Mode != "ap" && (profile.Auto || profile.Device != "") || r.Action == "hotspot-stop" && profile.Mode == "ap" && profile.Owned && (profile.Auto || profile.Device != "") {
 			undo := WifiProfileUndo{UUID: profile.UUID, Autoconnect: profile.Auto, Device: profile.Device}
 			if r.Action == "hotspot-stop" {
-				undo.HotspotInterface, err = m.nmField(ctx, "connection.interface-name", profile.UUID)
-				if err != nil {
-					return nil, nil, err
-				}
-				undo.HotspotNetwork, err = m.nmField(ctx, "ipv4.addresses", profile.UUID)
-				if err != nil {
-					return nil, nil, err
-				}
+				undo.HotspotInterface, undo.HotspotNetwork = profile.Interface, profile.Address
 				if _, err := hotspotRules(undo.HotspotInterface, undo.HotspotNetwork, profile.UUID); err != nil {
 					return nil, nil, err
 				}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -102,18 +101,15 @@ func decodeService(data []byte) (ServiceManifest, error) {
 	return d, d.Validate()
 }
 func loadServiceManifests(dir string) ([]ServiceManifest, error) {
-	var result []ServiceManifest
-	entries, _ := fs.ReadDir(serviceFiles, "services")
-	for _, entry := range entries {
-		b, err := serviceFiles.ReadFile("services/" + entry.Name())
-		if err != nil {
-			return nil, err
-		}
-		d, err := decodeService(b)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, d)
+	builtins, err := builtinServiceManifests()
+	if err != nil {
+		return nil, err
+	}
+	// Embedded definitions never change. Callers still own independent copies;
+	// local files below are deliberately reloaded and revalidated on every call.
+	result := make([]ServiceManifest, len(builtins))
+	for i, d := range builtins {
+		result[i] = cloneServiceManifest(d)
 	}
 	if dir == "" {
 		return result, nil

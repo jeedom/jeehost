@@ -66,6 +66,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
 | `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS/ZeroTier/Cloudflared/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
+| `internal/deploy/service_catalog_builtin.go` | Décodage/validation unique des seuls JSON embarqués et copies profondes indépendantes pour chaque appelant ; aucune mémorisation des fichiers locaux. |
 | `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
@@ -169,6 +170,10 @@ L’observation applicative appelle `ObserveServiceCatalog` pour partager un seu
 chargement entre catalogue et états des services. Ne pas mémoriser les descriptions
 locales entre les relevés : elles restent relues, et les services installés gardent
 leur description persistée. Les actions revalident toujours leur état sous verrou.
+Seul le catalogue immuable embarqué est décodé/validé une fois. Toujours passer par
+`loadServiceManifests` pour en obtenir une copie profonde ; ne jamais exposer ni
+modifier les originaux de `builtinServiceManifests`. Tout nouveau champ mutable
+doit être copié dans `cloneServiceManifest` et couvert par le test d’indépendance.
 
 Les statistiques Docker utilisent `stream=false&one-shot=true` (API 1.41 minimum).
 Le CPU est normalisé sur la capacité totale de l’hôte : 100 % pour tous les cœurs,
@@ -225,6 +230,7 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
 | `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; lecture NM groupée état/profil/DNS/passerelle, scan Wi-Fi et vérification de la cible. |
+| `internal/network/nmcli.go` | Commandes NM et décodage multiligne commun aux interfaces, priorités et hotspot ; lectures groupées de profils sans cache, avec rejet des champs attendus manquants. |
 | `internal/network/adapters.go` | Application NetworkManager uniquement ; restauration de compatibilité des anciennes transactions ifupdown/networkd. |
 | `internal/network/setup_*.go` | Préparation opt-in de NetworkManager, import ponctuel des anciens formats simples, masques concurrents, état privé, annulation et validation/retour après reboot. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
@@ -674,6 +680,7 @@ après rechargement du navigateur.
 ## Priorités Internet et hotspot — 0.23
 
 - `internal/netprobe/probe_linux.go` est la sonde DNS/HTTPS IPv4 liée à une interface, commune au réseau et à la 4G. Ne jamais valider un accès à travers un autre.
+- Les lectures de plusieurs propriétés d’un profil passent par `nmProfile`, en une commande sans secrets. Garder les noms des propriétés et rejeter toute réponse incomplète : un champ absent n’est pas une route vide. Ne pas mémoriser les profils entre les contrôles ; les changements externes doivent être revérifiés.
 - `internal/network/priority.go` choisit Ethernet puis Wi-Fi client ; la 4G consomme le même résultat par `PrimaryInternet`. La boucle réseau reste indépendante du navigateur et fonctionne sans modem. Les changements passent par les tâches/verrous, uniquement après préparation NM ; `device modify` ajuste les métriques/DNS en mémoire sans réécrire les profils. Conserver trois échecs/deux minutes de retour stable et reconnaître les reconnexions. Les profils/routages complexes restent protégés.
 - `internal/network/hotspot.go` détecte AP/WPA2 via NM, sur tout matériel admissible sans branche Luna. Installation opt-in de `dnsmasq-base`/`nftables` par le mainteneur APT commun ; aucune installation au relevé. La création exige l’absence de profil Wi-Fi client actif OU en autoconnect, sur toutes les radios. Le bouton explicite désactive leurs reconnexions sans supprimer les réglages. Toute connexion Wi-Fi client est refusée tant qu’un hotspot est activé.
 - Les actions `hotspot`, `hotspot-stop`, `wifi-disable` utilisent la transaction réseau existante, son délai de 120 secondes et sa reprise. Les anciennes valeurs autoconnect/connexions actives sont privées et persistées avant mutation. Confirmation possible depuis Ethernet ou la CLI locale. SSID/clé dans un keyfile 0600 ; jamais de clé dans argv, rapports publics, tâches ou logs.

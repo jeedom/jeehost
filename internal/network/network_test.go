@@ -36,12 +36,23 @@ type nmFake struct {
 	assertUndoArmed func()
 }
 
+// Named multiline replies include empty properties, just as nmcli does.
+func profileReply(fields string, values map[string]string) string {
+	var lines []string
+	for _, field := range strings.Split(fields, ",") {
+		lines = append(lines, field+":"+values[field])
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (f *nmFake) run(_ context.Context, name string, args ...string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := strings.Join(args, " ")
 	f.calls = append(f.calls, name+" "+s)
 	switch {
+	case strings.Contains(s, "--mode multiline --fields ipv4.method,"):
+		return profileReply(args[8], map[string]string{"ipv4.method": "auto"}), nil
 	case strings.Contains(s, "--get-values NAME connection show"):
 		if f.candidate {
 			for _, call := range f.calls {
