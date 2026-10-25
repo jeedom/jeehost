@@ -514,7 +514,7 @@ mode de livraison demandés par l’utilisateur.
 
 | Chemin | Rôle |
 | --- | --- |
-| `install.sh` | Téléchargement de la release adaptée à l’architecture, vérification et installation du service. |
+| `install.sh` | Installateur Bash/curl des releases publiques, sans Python, jq ni token : résolution du tag stable, téléchargements bornés du même tag, SHA-256, extraction du seul binaire régulier et contrôle ELF amd64/arm64 avant installation du service. |
 | `luna-fix-docker.sh` | Préparation/correction des dépôts, du réseau réservé à NetworkManager et du stockage Docker d’une Luna. `--network-only` désactive/masque la même liste de concurrents que Jeego et leurs instances ; vérifie NM actif/propriétaire, préserve son supplicant global/résolveur et n’arrête pas les gestionnaires réseau à chaud. Nettoyage wmsgd différé s’il est actif. |
 | `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
 | `README.md` | Présentation, capacités et premiers accès. |

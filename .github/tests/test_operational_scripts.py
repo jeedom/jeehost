@@ -5,13 +5,14 @@ import os
 import re
 from pathlib import Path
 import shutil
+import shlex
+import sys
 import subprocess
 import tarfile
 import tempfile
 import types
 import tomllib
 import unittest
-import urllib.request
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +28,6 @@ def load_script(name):
 class OperationalScripts(unittest.TestCase):
     def setUp(self):
         self.luna = load_script('luna-fix-docker.sh')
-        self.installer = load_script('install.sh')
 
     def test_shell_syntax_and_cleanup_protections(self):
         for script in ('clean-old-install.sh', 'luna-fix-docker.sh', 'install.sh'):
@@ -579,62 +579,235 @@ collect_packages "$1"
                     self.assertEqual((luna.BASE / 'jeego-runtime' / root.name / 'cache').read_text(), root.name)
                     self.assertEqual((root / 'cache').read_text(), root.name)
 
-    def installer_fixture(self, arch='amd64', bad_checksum=False):
-        binary = bytearray(64)
-        binary[:6] = b'\x7fELF\x02\x01'
-        binary[18:20] = {'amd64': 62, 'arm64': 183}[arch].to_bytes(2, 'little')
+
+class InstallerShell(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='jeego-installer-test-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        self.work = self.root / 'work'
+        self.work.mkdir()
+        # Python is only the test driver; neither Python nor jq is on the installer's PATH.
+        for tool in ('bash', 'dpkg', 'tar', 'gzip', 'sha256sum', 'mktemp', 'head',
+                     'stat', 'od', 'chmod', 'rm', 'timeout', 'cp'):
+            (self.bin / tool).symlink_to(shutil.which(tool))
+        curl = self.bin / 'curl'
+        curl.write_text('#!' + sys.executable + '\n' + r'''
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+root = Path(os.environ['TEST_FIXTURE'])
+with (root / 'curl.jsonl').open('a') as log:
+    log.write(json.dumps(args) + '\n')
+if os.environ.get('TEST_DOWNLOAD_ERROR'):
+    sys.exit(22)
+if '--head' in args:
+    print(os.environ.get('TEST_LATEST_URL', 'https://github.com/jeedom/jeego/releases/tag/v0.3.2'), end='')
+else:
+    sys.stdout.buffer.write((root / args[-1].rsplit('/', 1)[-1]).read_bytes())
+''')
+        curl.chmod(0o755)
+        apt = self.bin / 'apt-get'
+        apt.write_text('#!/bin/sh\nexit 99\n')
+        apt.chmod(0o755)
+        self.env = {**os.environ, 'TEST_BIN': str(self.bin), 'TEST_FIXTURE': str(self.root),
+                    'TMPDIR': str(self.work), 'TEST_ARCH': 'amd64', 'TEST_CURRENT': '',
+                    'GH_TOKEN': 'must-not-be-used', 'GITHUB_TOKEN': 'must-not-be-used'}
+        self.make_release()
+
+    def make_release(self, arch='amd64', binary=None, members=None, checksums=None):
+        if binary is None:
+            binary = bytearray(64)
+            binary[:6] = b'\x7fELF\x02\x01'
+            binary[18:20] = {'amd64': 62, 'arm64': 183}[arch].to_bytes(2, 'little')
+        self.binary = bytes(binary)
+        name = f'jeego_linux_{arch}.tar.gz'
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode='w:gz') as archive:
-            member = tarfile.TarInfo('jeego')
-            member.size = len(binary)
-            archive.addfile(member, io.BytesIO(binary))
+            for member_name, kind in members or [('jeego', tarfile.REGTYPE)]:
+                member = tarfile.TarInfo(member_name)
+                member.type = kind
+                if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+                    member.linkname = '/etc/passwd'
+                    archive.addfile(member)
+                else:
+                    member.size = len(binary)
+                    archive.addfile(member, io.BytesIO(binary))
         data = stream.getvalue()
-        name = 'jeego_linux_%s.tar.gz' % arch
-        checksum = '0' * 64 if bad_checksum else hashlib.sha256(data).hexdigest()
-        release = {'tag_name': 'v0.3.2', 'draft': False, 'prerelease': False, 'assets': [{'name': name, 'id': 1, 'state': 'uploaded'}, {'name': 'SHA256SUMS', 'id': 2, 'state': 'uploaded'}]}
+        (self.root / name).write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        (self.root / 'SHA256SUMS').write_text(
+            checksums if checksums is not None else f'{digest}  {name}\n')
 
-        def download(url, destination, *args, **kwargs):
-            content = data if url.endswith('/assets/1') else (checksum + '  ' + name + '\n').encode() if url.endswith('/assets/2') else json.dumps(release).encode()
-            Path(destination).write_bytes(content)
-        return download
+    def shell(self, command, *args, mock_binary=True):
+        script = '''
+source ./install.sh
+PATH="$TEST_BIN"
+check_host() { :; }
+platform_architecture() { echo "$TEST_ARCH"; }
+installed_version() { echo "$TEST_CURRENT"; }
+'''
+        if mock_binary:
+            script += '''
+run_jeego() {
+    printf '%s\\n' "$@" > "$TEST_FIXTURE/invocation"
+    stat -c %a "$1" > "$TEST_FIXTURE/mode"
+    cp "$1" "$TEST_FIXTURE/verified-binary"
+    return "${TEST_INSTALL_STATUS:-0}"
+}
+'''
+        return subprocess.run(['/bin/bash', '-c', script + command, 'test', *args],
+                              cwd=ROOT, env=self.env, capture_output=True, text=True)
 
-    def test_verified_install_selects_each_architecture_and_service_command(self):
+    def calls(self):
+        log = self.root / 'curl.jsonl'
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def assert_rejected(self, result, message):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertFalse((self.root / 'invocation').exists())
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_public_install_without_python_or_jq_for_each_architecture(self):
         for arch in ('amd64', 'arm64'):
-            with self.subTest(arch=arch), patch.object(self.installer, 'download', self.installer_fixture(arch)), patch.object(self.installer, 'installed_version', return_value=None), patch.object(self.installer, 'run_jeego') as run:
-                self.installer.install_release(arch, None, '', ['--port', '82'])
-                self.assertEqual(run.call_args.args[1], ['--port', '82'])
-                self.assertEqual(run.call_args.args[0].name, 'jeego')
+            with self.subTest(arch=arch):
+                self.env['TEST_ARCH'] = arch
+                self.make_release(arch)
+                result = self.shell('if command -v python3 || command -v jq; then exit 98; fi; main "$@"',
+                                    '--address', '192.0.2.10', '--port', '0082')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                invocation = (self.root / 'invocation').read_text().splitlines()
+                self.assertEqual(invocation[1:], ['--address', '192.0.2.10', '--port', '82'])
+                self.assertEqual(Path(invocation[0]).name, 'jeego')
+                self.assertEqual((self.root / 'verified-binary').read_bytes(), self.binary)
+                self.assertEqual((self.root / 'mode').read_text().strip(), '755')
+                self.assertEqual(list(self.work.iterdir()), [])
+        for call in self.calls():
+            self.assertEqual(call[0], '--disable')
+            self.assertIn('--proto', call)
+            self.assertIn('--proto-redir', call)
+            self.assertEqual(call[call.index('--proto-redir') + 1], '=https')
+            self.assertNotIn('must-not-be-used', ' '.join(call))
+            self.assertNotIn('api.github.com', call[-1])
+            if '--head' not in call:
+                self.assertIn('/releases/download/v0.3.2/', call[-1])
 
-    def test_bad_checksum_never_executes_binary(self):
-        with patch.object(self.installer, 'download', self.installer_fixture(bad_checksum=True)), patch.object(self.installer, 'installed_version', return_value=None), patch.object(self.installer, 'run_jeego') as run:
-            with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
-                self.installer.install_release('amd64', '0.3.2', '', [])
-            run.assert_not_called()
+    def test_explicit_prerelease_bypasses_latest_and_allows_requested_downgrade(self):
+        self.env['TEST_CURRENT'] = '0.4.0-beta.1'
+        result = self.shell('main "$@"', '--version', 'v0.3.2-beta.1+build.7')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls()), 2)
+        self.assertTrue(all('/download/v0.3.2-beta.1+build.7/' in call[-1] for call in self.calls()))
 
-    def test_default_install_never_downgrades_newer_beta(self):
-        with patch.object(self.installer, 'download', self.installer_fixture()), patch.object(self.installer, 'installed_version', return_value='0.4.0-beta.1'), patch.object(self.installer, 'run_jeego') as run:
-            with self.assertRaisesRegex(RuntimeError, 'plus récent'):
-                self.installer.install_release('amd64', None, '', [])
-            run.assert_not_called()
+    def test_equals_options_and_help(self):
+        help_result = self.shell('main --help')
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn('Usage', help_result.stdout)
+        self.assertEqual(self.calls(), [])
+        result = self.shell('main "$@"', '--version=0.3.2', '--address=192.0.2.10', '--port=82')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / 'invocation').read_text().splitlines()[1:],
+                         ['--address', '192.0.2.10', '--port', '82'])
 
-    def test_archive_symlink_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            archive = Path(directory) / 'bad.tar.gz'
-            with tarfile.open(archive, 'w:gz') as source:
-                member = tarfile.TarInfo('jeego')
-                member.type = tarfile.SYMTYPE
-                member.linkname = '/etc/passwd'
-                source.addfile(member)
-            with self.assertRaises(RuntimeError):
-                self.installer.extract_binary(archive, Path(directory) / 'jeego', 'amd64')
+    def test_default_install_does_not_downgrade_newer_beta(self):
+        self.env['TEST_CURRENT'] = '0.4.0-beta.1'
+        self.assert_rejected(self.shell('main'), 'plus récent')
+        self.assertEqual(len(self.calls()), 1)
 
-    def test_private_token_is_not_forwarded_to_asset_redirect(self):
-        handler = self.installer.HTTPSRedirect()
-        request = urllib.request.Request(self.installer.API + '/releases/assets/1', headers={'Authorization': 'Bearer secret'})
-        redirected = handler.redirect_request(request, None, 302, 'Found', {}, 'https://objects.githubusercontent.com/asset')
-        self.assertFalse(redirected.has_header('Authorization'))
-        with self.assertRaises(RuntimeError):
-            handler.redirect_request(request, None, 302, 'Found', {}, 'http://objects.githubusercontent.com/asset')
+    def test_semver_comparison(self):
+        cases = [('0.4.0-beta.1', '0.3.2', True), ('0.3.2-beta.1', '0.3.2', False),
+                 ('0.3.2', '0.3.2-beta.1', True), ('v0.3.2+new', '0.3.2+old', False),
+                 ('1.0.0-beta.10', '1.0.0-beta.2', True),
+                 ('1.0.0-beta.2', '1.0.0-beta.10', False),
+                 ('1.0.0-beta', '1.0.0-alpha', True), ('1.0.0-2', '1.0.0-beta', False),
+                 ('1.0.0-beta', '1.0.0-2', True), ('1.0.0-beta.1', '1.0.0-beta', True),
+                 ('1.0.0-beta', '1.0.0-beta.1', False), ('1.2.9', '1.10.0', False)]
+        commands = [f'if version_newer {shlex.quote(a)} {shlex.quote(b)}; then echo yes; else echo no; fi'
+                    for a, b, _ in cases]
+        result = self.shell('\n'.join(commands))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ['yes' if newer else 'no' for _, _, newer in cases])
+
+    def test_latest_rejects_wrong_origin_bad_version_and_prerelease(self):
+        for url in ('https://example.org/releases/tag/v0.3.2',
+                    'https://github.com/jeedom/jeego/releases/tag/bad',
+                    'https://github.com/jeedom/jeego/releases/tag/v0.4.0-beta.1'):
+            with self.subTest(url=url):
+                self.env['TEST_LATEST_URL'] = url
+                self.assert_rejected(self.shell('main'), 'release')
+
+    def test_cli_rejects_invalid_options_before_downloading(self):
+        for args in (['--version'], ['--version', '../bad'], ['--address', '--port'], ['--port', '0'],
+                     ['--port', '65536'], ['--port', 'abc'], ['--token-file', '/tmp/token']):
+            with self.subTest(args=args):
+                self.assert_rejected(self.shell('main "$@"', *args), 'ERREUR')
+        self.assertEqual(self.calls(), [])
+
+    def test_checksum_absent_ambiguous_or_wrong_never_executes_binary(self):
+        name = 'jeego_linux_amd64.tar.gz'
+        digest = hashlib.sha256((self.root / name).read_bytes()).hexdigest()
+        for checksums in ('', f'{digest}  other.tar.gz\n', f'{"0" * 64}  {name}\n',
+                          f'{digest}  {name}\n{digest}  {name}\n', f'bad  {name}\n'):
+            with self.subTest(checksums=checksums):
+                (self.root / 'SHA256SUMS').write_text(checksums)
+                self.assert_rejected(self.shell('main'), 'SHA-256')
+
+    def test_checksum_accepts_uppercase_and_binary_marker_without_final_newline(self):
+        name = 'jeego_linux_amd64.tar.gz'
+        digest = hashlib.sha256((self.root / name).read_bytes()).hexdigest().upper()
+        (self.root / 'SHA256SUMS').write_text(f'{digest} *{name}')
+        result = self.shell('main')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_archive_rejects_links_duplicate_missing_or_wrong_binary(self):
+        for members in ([('jeego', tarfile.SYMTYPE)], [('jeego', tarfile.LNKTYPE)],
+                        [('jeego', tarfile.DIRTYPE)], [('other', tarfile.REGTYPE)],
+                        [('jeego', tarfile.REGTYPE), ('jeego', tarfile.REGTYPE)]):
+            with self.subTest(members=members):
+                self.make_release(members=members)
+                self.assert_rejected(self.shell('main'), 'Archive invalide')
+        for data in (b'not an ELF', b'', b'\x7fELF\x01\x01' + b'\0' * 58):
+            with self.subTest(binary=data):
+                self.make_release(binary=data)
+                self.assert_rejected(self.shell('main'), 'ne correspond pas')
+        self.make_release('arm64')
+        shutil.copyfile(self.root / 'jeego_linux_arm64.tar.gz', self.root / 'jeego_linux_amd64.tar.gz')
+        digest = hashlib.sha256((self.root / 'jeego_linux_amd64.tar.gz').read_bytes()).hexdigest()
+        (self.root / 'SHA256SUMS').write_text(f'{digest}  jeego_linux_amd64.tar.gz\n')
+        self.assert_rejected(self.shell('main'), 'linux/amd64')
+
+    def test_archive_only_streams_jeego_and_never_extracts_other_paths(self):
+        self.make_release(members=[('../escaped', tarfile.REGTYPE), ('jeego', tarfile.REGTYPE)])
+        result = self.shell('main')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / 'escaped').exists())
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_download_failure_and_size_limits_cleanup_without_execution(self):
+        self.env['TEST_DOWNLOAD_ERROR'] = '1'
+        self.assert_rejected(self.shell('main "$@"', '--version', '0.3.2'), 'Téléchargement')
+        del self.env['TEST_DOWNLOAD_ERROR']
+        self.assert_rejected(self.shell('MAX_BINARY_SIZE=20; main'), 'volumineux')
+        self.make_release(binary=self.binary + b'x' * 256)
+        self.assert_rejected(self.shell('MAX_BINARY_SIZE=200; main'), 'volumineux')
+
+    def test_real_binary_receives_install_service_arguments(self):
+        arch = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip()
+        self.env['TEST_ARCH'] = arch
+        self.make_release(arch, binary=Path('/bin/echo').read_bytes())
+        result = self.shell('main "$@"', '--version', '0.3.2', '--port', '82', mock_binary=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('install service --port 82', result.stdout)
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_failed_service_install_keeps_failure_status_and_cleans_workdir(self):
+        self.env['TEST_INSTALL_STATUS'] = '73'
+        result = self.shell('main')
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertEqual(list(self.work.iterdir()), [])
 
 
 class LNSService(unittest.TestCase):

@@ -1,208 +1,203 @@
 #!/usr/bin/env bash
-# Installe le gestionnaire Jeego uniquement, depuis une release GitHub vérifiée.
+# Installe Jeego depuis une release GitHub publique, sans Python ni analyse JSON.
 set -Eeuo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
 umask 077
 
-if ! command -v python3 >/dev/null; then
-    if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-        echo 'Usage : sudo bash install.sh [--version VERSION] [--token-file FICHIER] [--address IP] [--port PORT]'
-        exit 0
-    fi
-    (( EUID == 0 )) || { echo 'Lancer avec sudo ou root.' >&2; exit 1; }
+RELEASES=https://github.com/jeedom/jeego/releases
+VERSION_PATTERN='^v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$'
+MAX_BINARY_SIZE=$((64 * 1024 * 1024))
+
+die() { echo "ERREUR : $*" >&2; exit 1; }
+usage() {
+    echo 'Usage : sudo bash install.sh [--version VERSION] [--address IP] [--port PORT]'
+    echo 'Installe la dernière stable publique, ou la version demandée (exemple : --version 0.3.2).'
+}
+
+check_host() {
+    (( EUID == 0 )) || die 'Lancer avec sudo ou root.'
     # shellcheck source=/etc/os-release
     . /etc/os-release
-    [[ ${ID:-} == debian && ${VERSION_ID:-} =~ ^(11|12|13)$ ]] || { echo 'Debian 11/12/13 requis.' >&2; exit 1; }
-    apt-get -o DPkg::Lock::Timeout=60 -o APT::Update::Error-Mode=any update
-    DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --no-install-recommends install python3 ca-certificates
+    [[ ${ID:-} == debian && ${VERSION_ID:-} =~ ^(11|12|13)$ && -d /run/systemd/system ]] ||
+        die 'Debian 11/12/13 avec systemd actif requis.'
+}
+
+ensure_tools() {
+    if ! command -v curl >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+        apt-get -o DPkg::Lock::Timeout=60 -o APT::Update::Error-Mode=any update
+        DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --no-install-recommends install curl ca-certificates
+    fi
+    local tool
+    for tool in curl dpkg tar gzip sha256sum mktemp head stat od chmod rm timeout; do
+        command -v "$tool" >/dev/null || die "Commande requise absente : $tool"
+    done
+}
+
+platform_architecture() {
+    local arch
+    arch=$(dpkg --print-architecture)
+    [[ $arch == amd64 || $arch == arm64 ]] || die "Architecture non prise en charge : $arch ; amd64/arm64 requis."
+    echo "$arch"
+}
+
+https() {
+    # Ignorer .curlrc ; aucun transfert ni redirection hors HTTPS.
+    curl --disable --fail --silent --show-error --location --max-redirs 5 \
+        --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 "$@"
+}
+
+latest_tag() {
+    local url tag version
+    url=$(https --head --output /dev/null --write-out '%{url_effective}' "$RELEASES/latest") ||
+        die 'Dernière release publique inaccessible ; vérifier réseau, DNS et certificats.'
+    [[ $url == "$RELEASES/tag/"* ]] || die 'Redirection de release inattendue.'
+    tag=${url#"$RELEASES/tag/"}
+    [[ $tag == v* && $tag =~ $VERSION_PATTERN ]] || die 'Version de release invalide.'
+    version=${tag%%+*}
+    [[ $version != *-* ]] || die 'La dernière release doit être une version stable.'
+    echo "$tag"
+}
+
+installed_version() {
+    local output version
+    [[ -f /usr/local/bin/jeego ]] || return 0
+    output=$(timeout 15 /usr/local/bin/jeego --version 2>/dev/null) || return 0
+    if [[ $output =~ ^jeego\ ([^[:space:]]+) ]]; then
+        version=${BASH_REMATCH[1]}
+        [[ $version =~ $VERSION_PATTERN ]] || return 0
+        echo "$version"
+    fi
+}
+
+# Comparaison SemVer : une stable suit ses préversions ; les métadonnées sont ignorées.
+version_newer() {
+    local left=${1#v} right=${2#v} left_core right_core i a b
+    local -a left_ids right_ids
+    left=${left%%+*}; right=${right%%+*}
+    left_core=${left%%-*}; right_core=${right%%-*}
+    dpkg --compare-versions "$left_core" gt "$right_core" && return 0
+    dpkg --compare-versions "$left_core" eq "$right_core" || return 1
+    [[ $left == "$right" ]] && return 1
+    [[ $left != *-* ]] && return 0
+    [[ $right != *-* ]] && return 1
+    IFS=. read -r -a left_ids <<< "${left#*-}"
+    IFS=. read -r -a right_ids <<< "${right#*-}"
+    for ((i = 0; i < ${#left_ids[@]}; i++)); do
+        (( i < ${#right_ids[@]} )) || return 0
+        a=${left_ids[i]}; b=${right_ids[i]}
+        [[ $a == "$b" ]] && continue
+        if [[ $a =~ ^[0-9]+$ && $b =~ ^[0-9]+$ ]]; then
+            dpkg --compare-versions "$a" eq "$b" && continue
+            dpkg --compare-versions "$a" gt "$b"; return
+        fi
+        [[ $a =~ ^[0-9]+$ ]] && return 1
+        [[ $b =~ ^[0-9]+$ ]] && return 0
+        [[ $a > $b ]]; return
+    done
+    return 1
+}
+
+download() {
+    local url=$1 destination=$2 limit=$3
+    # head borne aussi les réponses sans Content-Length sur les anciens curl.
+    https --max-filesize "$limit" "$url" | head -c "$((limit + 1))" > "$destination" ||
+        die 'Téléchargement de release publique impossible ou trop volumineux.'
+    (( $(stat -c %s "$destination") <= limit )) || die 'Téléchargement trop volumineux.'
+}
+
+verify_checksum() {
+    local directory=$1 name=$2 hash filename extra expected='' count=0 actual
+    while read -r hash filename extra || [[ -n $hash ]]; do
+        [[ $filename == "$name" || $filename == "*$name" ]] || continue
+        [[ $hash =~ ^[0-9a-fA-F]{64}$ && -z $extra ]] || die 'Somme SHA-256 invalide.'
+        expected=${hash,,}
+        count=$((count + 1))
+    done < "$directory/SHA256SUMS"
+    [[ $count == 1 ]] || die 'Somme SHA-256 absente ou ambiguë.'
+    actual=$(sha256sum "$directory/$name")
+    [[ ${actual%% *} == "$expected" ]] || die 'Somme SHA-256 incorrecte ; aucun binaire exécuté.'
+}
+
+extract_binary() {
+    local archive=$1 binary=$2 arch=$3 entry header machine
+    # Lire un unique fichier régulier vers stdout, sans extraire les chemins de l'archive.
+    entry=$(tar -tvzf "$archive" --numeric-owner --quoting-style=literal --no-recursion -- jeego) ||
+        die 'Archive invalide.'
+    [[ $entry == -* && $entry != *$'\n'* ]] || die 'Archive invalide : un unique fichier Jeego régulier est requis.'
+    tar -xOzf "$archive" --no-recursion -- jeego | head -c "$((MAX_BINARY_SIZE + 1))" > "$binary" ||
+        die 'Extraction du binaire impossible.'
+    (( $(stat -c %s "$binary") <= MAX_BINARY_SIZE )) || die 'Binaire trop volumineux.'
+    header=$(od -An -v -tx1 -N20 "$binary")
+    header=${header//[[:space:]]/}
+    case $arch in amd64) machine=3e00 ;; arm64) machine=b700 ;; esac
+    [[ ${#header} == 40 && ${header:0:12} == 7f454c460201 && ${header:36:4} == "$machine" ]] ||
+        die "Le binaire téléchargé ne correspond pas à linux/$arch."
+    chmod 755 "$binary"
+}
+
+run_jeego() {
+    local binary=$1
+    shift
+    "$binary" install service "$@"
+}
+
+install_release() (
+    local tag=$1 arch=$2 name directory
+    shift 2
+    name=jeego_linux_$arch.tar.gz
+    directory=$(mktemp -d -t jeego-install-XXXXXXXX)
+    trap 'rm -rf -- "$directory"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    echo "Jeego $tag — linux/$arch : téléchargement et vérification."
+    download "$RELEASES/download/$tag/$name" "$directory/$name" "$MAX_BINARY_SIZE"
+    download "$RELEASES/download/$tag/SHA256SUMS" "$directory/SHA256SUMS" 65536
+    verify_checksum "$directory" "$name"
+    extract_binary "$directory/$name" "$directory/jeego" "$arch"
+    run_jeego "$directory/jeego" "$@"
+)
+
+main() {
+    local version='' arch tag current port
+    local -a arguments=()
+    while (( $# )); do
+        case $1 in
+            --version=*|--address=*|--port=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+        esac
+        case $1 in
+            --help|-h) usage; return ;;
+            --version|--address|--port)
+                (( $# >= 2 )) && [[ -n $2 && $2 != --* ]] || die "Valeur manquante pour $1."
+                case $1 in
+                    --version) version=$2 ;;
+                    --address) arguments+=(--address "$2") ;;
+                    --port)
+                        [[ $2 =~ ^[0-9]{1,5}$ ]] || die 'Port invalide ; valeur attendue entre 1 et 65535.'
+                        port=$((10#$2))
+                        (( port >= 1 && port <= 65535 )) || die 'Port invalide ; valeur attendue entre 1 et 65535.'
+                        arguments+=(--port "$port") ;;
+                esac
+                shift 2 ;;
+            *) die "Option inconnue : $1." ;;
+        esac
+    done
+    [[ -z $version || $version =~ $VERSION_PATTERN ]] || die 'Version invalide ; exemple : 0.3.2 ou v0.3.2.'
+    check_host
+    arch=$(platform_architecture)
+    ensure_tools
+    if [[ -n $version ]]; then
+        tag=v${version#v}
+    else
+        tag=$(latest_tag)
+        current=$(installed_version)
+        if [[ -n $current ]] && version_newer "$current" "$tag"; then
+            die "Jeego $current est plus récent que la dernière stable ; utiliser jeego update ou demander une --version explicite."
+        fi
+    fi
+    install_release "$tag" "$arch" "${arguments[@]}"
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main "$@"
 fi
-
-exec python3 - "$@" <<'PYTHON'
-import argparse
-import hashlib
-import json
-import os
-from pathlib import Path
-import re
-import shlex
-import shutil
-import subprocess
-import sys
-import tarfile
-import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
-
-API = 'https://api.github.com/repos/jeedom/jeego'
-VERSION = re.compile(r'v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\Z')
-
-
-class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        target = urllib.parse.urlsplit(newurl)
-        if target.scheme != 'https':
-            raise RuntimeError('Redirection de téléchargement hors HTTPS refusée.')
-        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if target.netloc != urllib.parse.urlsplit(req.full_url).netloc:
-            redirected.remove_header('Authorization')
-        return redirected
-
-
-def download(url, destination, token='', binary=False, limit=64 << 20):
-    headers = {'User-Agent': 'jeego-installer', 'Accept': 'application/octet-stream' if binary else 'application/vnd.github+json'}
-    if token:
-        headers['Authorization'] = 'Bearer ' + token
-    request = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.build_opener(HTTPSRedirect()).open(request, timeout=120) as response, open(destination, 'wb') as output:
-            size = 0
-            while True:
-                chunk = response.read(1 << 20)
-                if not chunk:
-                    break
-                size += len(chunk)
-                if size > limit:
-                    raise RuntimeError('Téléchargement trop volumineux, installation interrompue.')
-                output.write(chunk)
-    except urllib.error.HTTPError as error:
-        raise RuntimeError('GitHub répond HTTP %s ; vérifier la release et les droits du token.' % error.code) from None
-    except (urllib.error.URLError, TimeoutError):
-        raise RuntimeError('Téléchargement GitHub impossible ; vérifier réseau, DNS et certificats.') from None
-
-
-def read_token(path):
-    if path is None:
-        token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
-        if token:
-            return token.strip()
-        path = '/etc/jeego/github-token'
-        if not Path(path).exists():
-            return ''
-    file = Path(path)
-    if not file.is_file() or file.is_symlink() or file.stat().st_mode & 0o077:
-        raise RuntimeError('Le fichier de token doit être un fichier privé (chmod 600).')
-    return file.read_text().strip()
-
-
-def platform_architecture():
-    if os.uname().sysname != 'Linux':
-        raise RuntimeError('Linux requis.')
-    arch = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip()
-    if arch not in ('amd64', 'arm64'):
-        raise RuntimeError('Architecture non prise en charge : %s ; amd64/arm64 requis.' % arch)
-    return arch
-
-
-def extract_binary(archive, destination, arch):
-    with tarfile.open(archive, 'r:gz') as source:
-        members = [member for member in source.getmembers() if member.name == 'jeego']
-        if len(members) != 1 or not members[0].isfile() or not 0 < members[0].size <= 64 << 20:
-            raise RuntimeError('Archive invalide : un unique binaire Jeego régulier est requis.')
-        # Extraction de ce seul fichier : aucun chemin ou lien de l'archive n'est suivi.
-        with source.extractfile(members[0]) as input_file, open(destination, 'xb') as output:
-            shutil.copyfileobj(input_file, output)
-    header = Path(destination).read_bytes()[:20]
-    machine = {'amd64': 62, 'arm64': 183}[arch]
-    if len(header) != 20 or header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != machine:
-        raise RuntimeError('Le binaire téléchargé ne correspond pas à linux/%s.' % arch)
-    Path(destination).chmod(0o755)
-
-
-def run_jeego(binary, arguments):
-    subprocess.run([str(binary), 'install', 'service', *arguments], check=True)
-
-
-def version_key(version):
-    version = VERSION.fullmatch(version).group(1).split('+', 1)[0]
-    core, separator, pre = version.partition('-')
-    identifiers = tuple((0, int(value)) if value.isdigit() else (1, value) for value in pre.split('.')) if separator else ()
-    return (*map(int, core.split('.')), not separator, identifiers)
-
-
-def installed_version():
-    binary = Path('/usr/local/bin/jeego')
-    if not binary.is_file():
-        return None
-    result = subprocess.run([str(binary), '--version'], text=True, capture_output=True, timeout=15)
-    match = re.match(r'jeego (\S+)', result.stdout)
-    return match[1] if result.returncode == 0 and match and VERSION.fullmatch(match[1]) else None
-
-
-def install_release(arch, version, token, arguments):
-    tag = None
-    if version:
-        match = VERSION.fullmatch(version)
-        if not match:
-            raise RuntimeError('Version invalide ; exemple : 0.3.2 ou v0.3.2.')
-        tag = 'v' + match.group(1)
-    with tempfile.TemporaryDirectory(prefix='jeego-install-') as directory:
-        work = Path(directory)
-        download(API + ('/releases/tags/' + urllib.parse.quote(tag, safe='') if tag else '/releases/latest'), work / 'release.json', token, limit=2 << 20)
-        release = json.loads((work / 'release.json').read_text())
-        release_tag = release.get('tag_name', '')
-        if release.get('draft') or not VERSION.fullmatch(release_tag) or (tag and release_tag != tag) or (not tag and release.get('prerelease')):
-            raise RuntimeError('La release demandée n’est pas publiée sur le canal attendu.')
-        current = installed_version()
-        if current and not tag and version_key(current) > version_key(release_tag):
-            raise RuntimeError('Jeego %s est plus récent que la dernière stable ; utiliser jeego update ou demander une --version explicite.' % current)
-        archive_name = 'jeego_linux_%s.tar.gz' % arch
-        assets = {}
-        for asset in release.get('assets', []):
-            if asset.get('name') in (archive_name, 'SHA256SUMS'):
-                if asset['name'] in assets or asset.get('state') != 'uploaded' or type(asset.get('id')) is not int or asset['id'] <= 0:
-                    raise RuntimeError('Assets de release invalides ou incomplets.')
-                assets[asset['name']] = asset['id']
-        if set(assets) != {archive_name, 'SHA256SUMS'}:
-            raise RuntimeError('Archive %s ou SHA256SUMS absent de la release.' % archive_name)
-        print('Jeego %s — linux/%s : téléchargement et vérification.' % (release_tag, arch), flush=True)
-        for name, asset_id in assets.items():
-            download(API + '/releases/assets/' + str(asset_id), work / name, token, binary=True, limit=(1 << 16) if name == 'SHA256SUMS' else (64 << 20))
-        checksums = []
-        for line in (work / 'SHA256SUMS').read_text().splitlines():
-            match = re.fullmatch(r'([0-9a-fA-F]{64})[ \t]+\*?(.+)', line)
-            if match and match.group(2) == archive_name:
-                checksums.append(match.group(1).lower())
-        if len(checksums) != 1 or hashlib.sha256((work / archive_name).read_bytes()).hexdigest() != checksums[0]:
-            raise RuntimeError('Somme SHA-256 absente, ambiguë ou incorrecte ; aucun binaire exécuté.')
-        binary = work / 'jeego'
-        extract_binary(work / archive_name, binary, arch)
-        run_jeego(binary, arguments)
-
-
-def main():
-    parser = argparse.ArgumentParser(prog='install.sh', description='Télécharge la dernière stable adaptée et lance jeego install service. Docker et Jeedom sont installés ensuite depuis Jeego.')
-    parser.add_argument('--version', help='Version exacte, y compris une préversion ; dernière stable par défaut.')
-    parser.add_argument('--token-file', help='Token GitHub Contents en lecture ; sinon GH_TOKEN/GITHUB_TOKEN ou /etc/jeego/github-token.')
-    parser.add_argument('--address', help='Adresse initiale du serveur web ; configuration existante conservée.')
-    parser.add_argument('--port', type=int, help='Port initial du serveur web ; 81 par défaut.')
-    args = parser.parse_args()
-    if os.geteuid() != 0:
-        raise RuntimeError('Lancer avec sudo ou root.')
-    release = {}
-    for line in Path('/etc/os-release').read_text().splitlines():
-        key, separator, value = line.partition('=')
-        if separator and key in ('ID', 'VERSION_ID'):
-            release[key] = shlex.split(value)[0]
-    if release.get('ID') != 'debian' or release.get('VERSION_ID') not in ('11', '12', '13') or not Path('/run/systemd/system').is_dir():
-        raise RuntimeError('Debian 11/12/13 avec systemd actif requis.')
-    arguments = []
-    if args.address is not None:
-        arguments += ['--address', args.address]
-    if args.port is not None:
-        if not 1 <= args.port <= 65535:
-            raise RuntimeError('Port invalide ; valeur attendue entre 1 et 65535.')
-        arguments += ['--port', str(args.port)]
-    token = read_token(args.token_file)
-    if any(character.isspace() for character in token):
-        raise RuntimeError('Token GitHub invalide.')
-    install_release(platform_architecture(), args.version, token, arguments)
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except (RuntimeError, OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError) as error:
-        print('ERREUR : %s' % error, file=sys.stderr)
-        sys.exit(1)
-PYTHON
