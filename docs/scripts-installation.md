@@ -67,6 +67,29 @@ sudo bash luna-fix-docker.sh
   préparer ces chemins avant même que Docker soit installé.
 - Une installation déjà corrigée par ce script ou par la procédure manuelle
   Jeego est reconnue ; les données ne sont pas recopiées à chaque exécution.
+- Le réseau est préparé pour **NetworkManager uniquement**, avec la même liste
+  de concurrents que Jeego : ifupdown (`networking`/`ifup@`), networkd et son
+  socket/attente, ConnMan, dhcpcd, dhclient, Wicd, wmsgd, iwd et les instances
+  de wpa_supplicant par interface. Les services activés sont désactivés puis
+  tous sont masqués durablement, y compris les modèles et les instances détectées.
+  Les paquets système et les configurations d’interface sont conservés.
+- NetworkManager est activé au démarrage. Son service doit déjà être actif,
+  non masqué et piloter les interfaces physiques ; les profils connectés doivent
+  être enregistrés durablement sur disque et en connexion automatique. Un profil
+  temporaire dans `/run` est refusé. Sinon, le script refuse la préparation et
+  indique d’effectuer la migration depuis Jeego. Un backend Wi-Fi iwd nécessite
+  également une migration préalable. Le script n’installe pas un gestionnaire
+  réseau et ne convertit pas les anciens profils.
+- Le service global `wpa_supplicant`, le résolveur `systemd-resolved`,
+  ModemManager et les interfaces Docker sont préservés. Les modèles non
+  instanciés ne sont pas interrogés comme des services actifs. Les bridges avec
+  des ports physiques et les interfaces virtuelles networkd doivent déjà être
+  pilotés par NetworkManager pour être conservés au prochain démarrage.
+- Si un concurrent tourne encore, il est laissé en cours jusqu’au **redémarrage
+  de la Luna**. Aucun `stop`, `--now`, `ifdown` ni retrait d’adresse à chaud n’est
+  effectué pendant la préparation réseau. Le script annonce le besoin de
+  redémarrage ; après ce reboot, Jeego peut constater NetworkManager seul.
+  Une préparation sans concurrent actif ne nécessite pas de reboot.
 - Le service constructeur `wmsgd`, qui peut lancer un deuxième client DHCP sur
   Ethernet en parallèle de NetworkManager, est désactivé et masqué. S'il tourne
   encore, le script ne l'arrête pas à chaud : redémarrer la Luna, puis relancer
@@ -78,12 +101,16 @@ sudo bash luna-fix-docker.sh
   les fichiers constructeur `/etc/init.d/wmsgd` et `/usr/bin/wmsgd` non gérés
   par dpkg sont sauvegardés puis supprimés. Les fichiers appartenant à un autre
   paquet constructeur restent présents, avec le service masqué. Les composants
-  réseau système, dont NetworkManager et le client DHCP, sont conservés.
+  réseau système, dont NetworkManager et le binaire du client DHCP, sont conservés ;
+  leurs services concurrents restent masqués.
 
 Python 3 est requis. Les configurations modifiées sont sauvegardées sous
-`/root/jeego-luna-fix-*`. Les chemins Docker personnalisés, les montages étrangers
+`/root/jeego-luna-fix-*`. Les unités locales et leurs liens sont sauvegardés ;
+`network-units.json` conserve leurs états avant préparation. Les chemins Docker personnalisés, les montages étrangers
 et les moteurs contenant des conteneurs bloquent la migration automatique.
-Une opération Jeego en cours bloque également la correction du stockage.
+Une opération Jeego en cours bloque également la préparation réseau et la correction
+du stockage. Une migration réseau Jeego en attente doit être terminée ou annulée
+depuis Jeego avant de lancer la préparation réseau.
 Les services actifs sont arrêtés pendant la copie, puis relancés. En cas d'échec
 avant validation, les modifications de configuration et les nouveaux montages
 sont annulés ; les copies déjà effectuées sont conservées pour examen. Une
@@ -99,7 +126,7 @@ sudo bash luna-fix-docker.sh --network-only --check
 sudo bash luna-fix-docker.sh --network-only
 ```
 
-Le correctif traite les dépôts, le conflit DHCP constructeur et le stockage ;
+Le correctif traite les dépôts, les gestionnaires réseau concurrents et le stockage ;
 il ne remplace pas le noyau constructeur et ne constitue pas une qualification
 complète de Docker sur tous les modèles Luna.
 
@@ -138,7 +165,9 @@ installer Docker et Jeedom depuis l'interface, ou lancer `sudo jeego install ful
 La CI vérifie la syntaxe Bash, les transformations APT, les protections de la
 purge, les sauvegardes de configuration, la préparation/réexécution des montages
 sur fixtures, le nettoyage de `wmsgd` (aperçu, absence, activité, purge dédiée,
-propriété des fichiers et réexécution) et le téléchargement/extraction vérifiés
+propriété des fichiers et réexécution), la préparation NetworkManager
+(aperçu, masques, instances, liens locaux, diagnostics et absence d’arrêt réseau
+à chaud) et le téléchargement/extraction vérifiés
 pour les deux architectures.
 Ces tests n'effectuent aucune purge ni aucun montage réel sur les runners.
 

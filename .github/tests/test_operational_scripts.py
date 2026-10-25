@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -224,7 +225,7 @@ collect_packages "$1"
             original = unit.read_text()
             saved = self.luna.SavedFiles(directory)
             with patch.object(self.luna, 'command', command):
-                self.luna.fix_network(True, saved)
+                self.luna.cleanup_wmsgd(True, saved)
             self.assertEqual(unit.read_text(), original)
             self.assertTrue(state['packaged'])
             self.assertIsNone(saved.directory)
@@ -238,8 +239,8 @@ collect_packages "$1"
                 original = unit.read_text()
                 saved = self.luna.SavedFiles(directory)
                 with patch.object(self.luna, 'command', command):
-                    self.luna.fix_network(False, saved)
-                    self.luna.fix_network(False, saved)
+                    self.luna.cleanup_wmsgd(False, saved)
+                    self.luna.cleanup_wmsgd(False, saved)
                 self.assertEqual(unit.readlink(), Path('/dev/null'))
                 self.assertTrue(state['running'])
                 self.assertTrue(all(path.exists() for path in self.luna.WMSGD_FILES))
@@ -253,8 +254,8 @@ collect_packages "$1"
             command, commands, state, unit = self.wmsgd_fixture(directory)
             saved = self.luna.SavedFiles(directory)
             with patch.object(self.luna, 'command', command):
-                self.luna.fix_network(False, saved)
-                self.luna.fix_network(False, saved)
+                self.luna.cleanup_wmsgd(False, saved)
+                self.luna.cleanup_wmsgd(False, saved)
             self.assertEqual(unit.readlink(), Path('/dev/null'))
             self.assertTrue(all(not path.exists() for path in self.luna.WMSGD_FILES))
             for path in self.luna.WMSGD_FILES:
@@ -269,7 +270,7 @@ collect_packages "$1"
                 directory = Path(directory)
                 command, commands, state, unit = self.wmsgd_fixture(directory, packaged=status)
                 with patch.object(self.luna, 'command', command):
-                    self.luna.fix_network(False, self.luna.SavedFiles(directory))
+                    self.luna.cleanup_wmsgd(False, self.luna.SavedFiles(directory))
                 self.assertFalse(state['packaged'])
                 self.assertEqual(unit.readlink(), Path('/dev/null'))
                 self.assertLess(commands.index(('dpkg', '--no-act', '--purge', 'wmsgd')), commands.index(('dpkg', '--purge', 'wmsgd')))
@@ -280,7 +281,7 @@ collect_packages "$1"
             directory = Path(directory)
             command, commands, state, unit = self.wmsgd_fixture(directory, owner='vendor-hardware-bundle')
             with patch.object(self.luna, 'command', command):
-                self.luna.fix_network(False, self.luna.SavedFiles(directory))
+                self.luna.cleanup_wmsgd(False, self.luna.SavedFiles(directory))
             self.assertTrue(all(path.exists() for path in self.luna.WMSGD_FILES))
             self.assertEqual(unit.readlink(), Path('/dev/null'))
             self.assertFalse(any(args[0] == 'dpkg' for args in commands))
@@ -299,7 +300,7 @@ collect_packages "$1"
                     return command(*arguments, check=check)
 
                 with patch.object(self.luna, 'command', failing), self.assertRaises(RuntimeError):
-                    self.luna.fix_network(False, self.luna.SavedFiles(directory))
+                    self.luna.cleanup_wmsgd(False, self.luna.SavedFiles(directory))
                 self.assertFalse(unit.is_symlink())
                 self.assertTrue(all(path.exists() for path in self.luna.WMSGD_FILES))
                 self.assertFalse(any(args[:2] in (('systemctl', 'disable'), ('systemctl', 'mask')) for args in commands))
@@ -312,10 +313,194 @@ collect_packages "$1"
                 path.unlink()
             with patch.object(self.luna, 'command', command):
                 saved = self.luna.SavedFiles(directory)
-                self.luna.fix_network(False, saved)
+                self.luna.cleanup_wmsgd(False, saved)
             self.assertFalse(unit.is_symlink())
             self.assertIsNone(saved.directory)
             self.assertTrue(all(args[0] == 'dpkg-query' or args[:2] == ('systemctl', 'show') for args in commands))
+
+    def network_fixture(self, directory, running=True):
+        luna = self.luna
+        luna.UNIT_DIR = directory / 'systemd'
+        luna.UNIT_DIR.mkdir()
+        luna.NET_CLASS = directory / 'net'
+        (luna.NET_CLASS / 'eth0/device').mkdir(parents=True)
+        luna.NETWORK_PENDING = directory / 'network-pending.json'
+        luna.NETWORK_SETUP = directory / 'network-setup.json'
+        luna.NETWORK_LINKS = directory / 'networkd-links'
+        luna.NETWORK_LINKS.mkdir()
+        luna.NETWORK_PROFILE_DIRS = (directory / 'nm-profiles',)
+        luna.NETWORK_PROFILE_DIRS[0].mkdir()
+        profile = luna.NETWORK_PROFILE_DIRS[0] / 'wired.nmconnection'
+        profile.write_text('[connection]\ntype=ethernet\n')
+        luna.WMSGD_FILES = (directory / 'init.d/wmsgd', directory / 'usr/bin/wmsgd')
+        state = {'nm_active': True, 'nm_enabled': 'enabled', 'backend': 'wpa_supplicant',
+                 'device_state': '100 (connected)', 'autoconnect': 'yes', 'profile': str(profile),
+                 'units': {'networking.service': {'enabled': 'enabled', 'active': 'active' if running else 'inactive'},
+                           'wpa_supplicant@.service': {'enabled': 'disabled', 'active': 'inactive'}},
+                 'links': [{'ifname': 'eth0', 'ifindex': 2, 'addr_info': [{'scope': 'global'}]},
+                           {'ifname': 'docker0', 'ifindex': 3, 'addr_info': [{'scope': 'global'}]}]}
+        commands = []
+
+        def mode(name):
+            path = luna.UNIT_DIR / name
+            return 'masked' if path.is_symlink() and os.readlink(path) == '/dev/null' else state['units'].get(name, {}).get('enabled', '')
+
+        def command(*arguments, check=True):
+            arguments = tuple(str(value) for value in arguments)
+            commands.append(arguments)
+            code, output = 0, ''
+            if arguments[:2] == ('systemctl', 'list-unit-files'):
+                self.assertIn('ifup@*.service', arguments)
+                self.assertNotIn('docker.service', arguments)
+                output = 'NetworkManager.service %s enabled\n' % state['nm_enabled']
+                for name in set(state['units']) | set(luna.NETWORK_UNITS):
+                    if mode(name):
+                        output += '%s %s -\n' % (name, mode(name))
+            elif arguments[:2] == ('systemctl', 'list-units'):
+                self.assertIn('dhcpcd@*.service', arguments)
+                output = 'NetworkManager.service loaded %s running NetworkManager\n' % ('active' if state['nm_active'] else 'inactive')
+                for name, unit in state['units'].items():
+                    if '@.' not in name:
+                        output += '%s loaded %s running service\n' % (name, unit['active'])
+            elif arguments[:2] == ('systemctl', 'show'):
+                self.assertNotIn('@.', arguments[2], 'Never query a template as a runtime unit')
+                output = ('masked' if mode(arguments[2]) == 'masked' else 'loaded' if mode(arguments[2]) else 'not-found') if '--property=LoadState' in arguments else mode(arguments[2])
+            elif arguments[:2] == ('systemctl', 'is-active'):
+                code = 0 if state['units'].get(arguments[-1], {}).get('active') == 'active' else 3
+            elif arguments[:2] == ('systemctl', 'enable'):
+                self.assertEqual(arguments[2], 'NetworkManager.service')
+                state['nm_enabled'] = 'enabled'
+            elif arguments[:2] == ('systemctl', 'disable'):
+                state['units'][arguments[2]]['enabled'] = 'disabled'
+            elif arguments[:2] == ('systemctl', 'mask'):
+                (luna.UNIT_DIR / arguments[2]).symlink_to('/dev/null')
+            elif arguments == ('systemctl', 'daemon-reload'):
+                pass
+            elif arguments == ('NetworkManager', '--print-config'):
+                output = '[device]\nwifi.backend=%s\n' % state['backend']
+            elif arguments[0] == 'nmcli':
+                output = 'yes' if state['autoconnect'] == 'yes' else 'no'
+                if 'UUID,TYPE,FILENAME' in arguments:
+                    output = '11111111-1111-4111-8111-111111111111:ethernet:%s' % state['profile']
+                if arguments[-2:] == ('device', 'show'):
+                    output = 'GENERAL.DEVICE:eth0\nGENERAL.TYPE:ethernet\nGENERAL.STATE:%s\nGENERAL.CON-UUID:11111111-1111-4111-8111-111111111111\n' % state['device_state']
+            elif arguments[0] == 'ip':
+                output = json.dumps(state['links'])
+            elif arguments[:2] == ('dpkg-query', '--show'):
+                code = 1
+            else:
+                self.fail('Unexpected command (possibly network mutation): %s' % (arguments,))
+            result = types.SimpleNamespace(returncode=code, stdout=output, stderr='')
+            if check and code:
+                raise RuntimeError('fixture command failed')
+            return output if check else result
+        return command, commands, state
+
+    def test_luna_preparation_masks_all_jeego_managers_and_keeps_live_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state = self.network_fixture(directory)
+            state['units']['dhcpcd@eth0.service'] = {'enabled': 'enabled', 'active': 'active'}
+            state['units']['connman.service'] = {'enabled': 'enabled', 'active': 'inactive'}
+            native = self.luna.UNIT_DIR / 'connman.service'
+            native.write_text('[Service]\nExecStart=/custom/connman\n')
+            alias = self.luna.UNIT_DIR / 'dhcpcd5.service'
+            alias.symlink_to('/lib/systemd/system/dhcpcd.service')
+            saved = self.luna.SavedFiles(directory)
+            output = io.StringIO()
+            with patch.object(self.luna, 'command', command), patch('sys.stdout', output):
+                self.luna.fix_network(False, saved)
+            self.assertIn('Redémarrage nécessaire', output.getvalue())
+            self.assertEqual(state['units']['networking.service']['active'], 'active')
+            self.assertEqual(state['units']['dhcpcd@eth0.service']['active'], 'active')
+            self.assertTrue(state['nm_active'])
+            for name in (*self.luna.NETWORK_UNITS, 'dhcpcd@eth0.service'):
+                self.assertEqual((self.luna.UNIT_DIR / name).readlink(), Path('/dev/null'))
+            for name in ('NetworkManager.service', 'wpa_supplicant.service', 'systemd-resolved.service', 'docker.service', 'ModemManager.service'):
+                self.assertFalse((self.luna.UNIT_DIR / name).exists())
+                self.assertFalse((self.luna.UNIT_DIR / name).is_symlink())
+            self.assertFalse(any(args[0] in ('ifdown', 'ifup', 'dhclient') or args[:2] in (('systemctl', 'stop'), ('systemctl', 'restart')) or '--now' in args for args in commands))
+            backup = saved.directory / str(native).lstrip('/')
+            self.assertIn('/custom/connman', backup.read_text())
+            self.assertEqual((saved.directory / str(alias).lstrip('/')).readlink(), Path('/lib/systemd/system/dhcpcd.service'))
+            self.assertEqual((saved.directory / 'network-units.json').stat().st_mode & 0o777, 0o600)
+            saved.restore([native, alias])
+            self.assertIn('/custom/connman', native.read_text())
+            self.assertEqual(alias.readlink(), Path('/lib/systemd/system/dhcpcd.service'))
+
+    def test_luna_network_preview_is_read_only_and_after_reboot_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state = self.network_fixture(directory)
+            saved = self.luna.SavedFiles(directory)
+            with patch.object(self.luna, 'command', command), patch('sys.stdout', io.StringIO()):
+                self.luna.fix_network(True, saved)
+                self.assertEqual(list(self.luna.UNIT_DIR.iterdir()), [])
+                self.assertIsNone(saved.directory)
+                self.assertFalse(any(args[:2] in (('systemctl', 'enable'), ('systemctl', 'disable'), ('systemctl', 'mask')) for args in commands))
+                self.luna.fix_network(False, saved)
+                for unit in state['units'].values():
+                    unit['active'] = 'inactive'  # reboot: blocked units do not start
+                fresh = self.luna.SavedFiles(directory)
+                out = io.StringIO()
+                with patch('sys.stdout', out):
+                    self.luna.fix_network(False, fresh)
+                self.assertIsNone(fresh.directory)
+                self.assertIn('aucun redémarrage nécessaire', out.getvalue())
+
+    def test_luna_network_refuses_unowned_links_inactive_nm_and_pending_jeego(self):
+        for case in ('inactive', 'unmanaged', 'external', 'autoconnect', 'temporary-profile', 'missing-profile', 'iwd', 'pending', 'setup'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                command, commands, state = self.network_fixture(directory)
+                if case == 'inactive': state['nm_active'] = False
+                if case == 'unmanaged': state['device_state'] = '10 (unmanaged)'
+                if case == 'external': state['device_state'] = '100 (connected (externally))'
+                if case == 'autoconnect': state['autoconnect'] = 'no'
+                if case == 'temporary-profile': state['profile'] = '/run/NetworkManager/system-connections/temporary.nmconnection'
+                if case == 'missing-profile': Path(state['profile']).unlink()
+                if case == 'iwd': state['backend'] = 'iwd'
+                if case == 'pending': self.luna.NETWORK_PENDING.write_text('{}')
+                if case == 'setup': self.luna.NETWORK_SETUP.write_text('{"phase":"awaiting-reboot"}')
+                saved = self.luna.SavedFiles(directory)
+                with patch.object(self.luna, 'command', command), self.assertRaises(RuntimeError):
+                    self.luna.fix_network(False, saved)
+                self.assertEqual(list(self.luna.UNIT_DIR.iterdir()), [])
+                self.assertIsNone(saved.directory)
+                self.assertFalse(any(args[:2] in (('systemctl', 'enable'), ('systemctl', 'disable'), ('systemctl', 'mask')) for args in commands))
+
+    def test_luna_network_preserves_active_vendor_daemon_until_reboot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            command, commands, state = self.network_fixture(directory)
+            state['units']['wmsgd.service'] = {'enabled': 'enabled', 'active': 'active'}
+            (self.luna.UNIT_DIR / 'wmsgd.service').write_text('[Service]\nExecStart=/usr/bin/wmsgd\n')
+            with patch.object(self.luna, 'command', command), patch('sys.stdout', io.StringIO()):
+                self.luna.fix_network(False, self.luna.SavedFiles(directory))
+            self.assertEqual(state['units']['wmsgd.service']['active'], 'active')
+            self.assertEqual((self.luna.UNIT_DIR / 'wmsgd.service').readlink(), Path('/dev/null'))
+            self.assertFalse(any(args[0] == 'dpkg' or args[:2] == ('systemctl', 'stop') for args in commands))
+
+    def test_luna_network_refuses_unmanaged_physical_bridge_and_networkd_virtual_link(self):
+        for name in ('br0', 'wg0'):
+            with self.subTest(interface=name), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                command, commands, state = self.network_fixture(directory)
+                state['links'].append({'ifname': name, 'ifindex': 4, 'addr_info': [{'scope': 'global'}]})
+                if name == 'br0':
+                    (self.luna.NET_CLASS / 'br0/brif/eth0').mkdir(parents=True)
+                else:
+                    (self.luna.NETWORK_LINKS / '4').write_text('NETWORK_FILE=/etc/systemd/network/wg0.network\n')
+                with patch.object(self.luna, 'command', command), self.assertRaisesRegex(RuntimeError, 'pas pilotée'):
+                    self.luna.fix_network(False, self.luna.SavedFiles(directory))
+                self.assertEqual(list(self.luna.UNIT_DIR.iterdir()), [])
+
+    def test_luna_and_jeego_share_the_competing_manager_allowlist(self):
+        # This is a compatibility contract: the script must prepare every unit
+        # that the installed application would otherwise flag as a conflict.
+        source = (ROOT / 'internal/network/setup_types.go').read_text()
+        units = source.split('var legacyUnits = []string{', 1)[1].split('}', 1)[0]
+        self.assertEqual(set(self.luna.NETWORK_UNITS), set(re.findall(r'"([^"]+)"', units)))
 
     def test_fstab_adopts_manual_fix_and_rejects_conflicts(self):
         initial = '/swapfile none swap defaults 0 0\n'

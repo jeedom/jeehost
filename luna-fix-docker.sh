@@ -28,6 +28,21 @@ UNIT_DIR = Path('/etc/systemd/system')
 BEGIN, END = '# BEGIN JEEGO LUNA STORAGE', '# END JEEGO LUNA STORAGE'
 WMSGD_UNIT = 'wmsgd.service'
 WMSGD_FILES = (Path('/etc/init.d/wmsgd'), Path('/usr/bin/wmsgd'))
+# Keep this allow-list aligned with internal/network legacyUnits. The standalone
+# preparation script must work before Jeego is installed.
+NETWORK_UNITS = (
+    'networking.service', 'ifup@.service', 'systemd-networkd.service',
+    'systemd-networkd.socket', 'systemd-networkd-wait-online.service',
+    'connman.service', 'dhcpcd.service', 'dhcpcd5.service', 'dhcpcd@.service',
+    'dhclient.service', 'dhclient@.service', 'wicd.service', 'wmsgd.service',
+    'iwd.service', 'wpa_supplicant@.service', 'wpa_supplicant-nl80211@.service',
+    'wpa_supplicant-wired@.service',
+)
+NET_CLASS = Path('/sys/class/net')
+NETWORK_SETUP = Path('/var/lib/jeego/network-setup.json')
+NETWORK_PENDING = Path('/var/lib/jeego/network-pending.json')
+NETWORK_LINKS = Path('/run/systemd/netif/links')
+NETWORK_PROFILE_DIRS = (Path('/etc/NetworkManager/system-connections'), Path('/usr/lib/NetworkManager/system-connections'))
 
 
 def say(message):
@@ -35,7 +50,7 @@ def say(message):
 
 
 def command(*arguments, check=True):
-    result = subprocess.run([str(argument) for argument in arguments], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run([str(argument) for argument in arguments], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, 'LC_ALL': 'C', 'LANG': 'C', 'SYSTEMD_COLORS': '0'})
     if check and result.returncode:
         raise RuntimeError('%s a échoué : %s' % (arguments[0], result.stderr.strip() or result.stdout.strip()))
     return result.stdout.strip() if check else result
@@ -108,23 +123,29 @@ def transform_deb822(text):
 class SavedFiles:
     def __init__(self, backup_parent=Path('/root')):
         self.parent, self.directory, self.originals = backup_parent, None, {}
+        self.symlinks = {}
 
-    def backup(self, path):
+    def backup(self, path, allow_symlink=False):
         path = Path(path)
-        if path.is_symlink():
+        link = path.is_symlink()
+        if link and not allow_symlink:
             raise RuntimeError('Configuration symbolique refusée : %s' % path)
-        original = path.read_bytes() if path.exists() else None
-        if path not in self.originals:
-            metadata = path.stat() if original is not None else None
-            self.originals[path] = (original, metadata)
-            if self.directory is None:
-                self.directory = Path(tempfile.mkdtemp(prefix='jeego-luna-fix-', dir=self.parent))
-            backup = self.directory / str(path).lstrip('/')
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            if original is not None:
-                shutil.copy2(path, backup)
-            else:
-                backup.with_name(backup.name + '.absent').touch()
+        if path in self.originals:
+            return
+        original = path.read_bytes() if not link and path.exists() else None
+        metadata = path.lstat() if link or original is not None else None
+        self.originals[path] = (original, metadata)
+        if self.directory is None:
+            self.directory = Path(tempfile.mkdtemp(prefix='jeego-luna-fix-', dir=self.parent))
+        backup = self.directory / str(path).lstrip('/')
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        if link:
+            self.symlinks[path] = os.readlink(path)
+            backup.symlink_to(self.symlinks[path])
+        elif original is not None:
+            shutil.copy2(path, backup)
+        else:
+            backup.with_name(backup.name + '.absent').touch()
 
     def save(self, path, text):
         path = Path(path)
@@ -135,11 +156,11 @@ class SavedFiles:
         self.write(path, content, self.originals[path][1])
         return True
 
-    def remove(self, path):
+    def remove(self, path, allow_symlink=False):
         path = Path(path)
         if not path.exists() and not path.is_symlink():
             return False
-        self.backup(path)
+        self.backup(path, allow_symlink=allow_symlink)
         path.unlink()
         return True
 
@@ -163,7 +184,10 @@ class SavedFiles:
     def restore(self, paths):
         for path in reversed(paths):
             original, metadata = self.originals[path]
-            if original is None:
+            if path in self.symlinks:
+                path.unlink(missing_ok=True)
+                path.symlink_to(self.symlinks[path])
+            elif original is None:
                 path.unlink(missing_ok=True)
             else:
                 self.write(path, original, metadata)
@@ -298,7 +322,7 @@ def unowned_wmsgd_files():
     return files
 
 
-def fix_network(check, saved):
+def cleanup_wmsgd(check, saved):
     # The vendor daemon runs another dhclient on eth0 alongside NetworkManager.
     # Never stop it or run its package hooks while active: dhclient's STOP hook
     # can flush all IPv4 addresses, including the one used to reach this script.
@@ -344,7 +368,169 @@ def fix_network(check, saved):
             saved.remove(unit_file)
         command('systemctl', 'mask', WMSGD_UNIT)
     command('systemctl', 'daemon-reload')
-    say('Réseau : wmsgd neutralisé ; NetworkManager et les clients DHCP système sont conservés.')
+    say('Réseau : wmsgd neutralisé ; paquets NetworkManager et DHCP système conservés.')
+
+
+def network_unit(name):
+    if name in NETWORK_UNITS:
+        return True
+    return '/' not in name and len(name) <= 128 and any(
+        '@.' in unit and name.startswith(unit.split('@.')[0] + '@') and name.endswith('.service')
+        for unit in NETWORK_UNITS
+    )
+
+
+def network_inventory():
+    patterns = tuple(name.replace('@.', '@*.') for name in ('NetworkManager.service', *NETWORK_UNITS))
+    files = command('systemctl', 'list-unit-files', '--full', '--no-pager', '--no-legend', '--type=service,socket', *patterns)
+    runtime = command('systemctl', 'list-units', '--all', '--full', '--plain', '--no-pager', '--no-legend', '--type=service,socket', *patterns)
+    units = {name: {'enabled': '', 'active': 'inactive'} for name in NETWORK_UNITS}
+    manager = {'enabled': '', 'active': 'inactive'}
+    for line in files.splitlines():
+        fields = line.split()
+        if len(fields) < 2:
+            continue
+        name = fields[0]
+        if name == 'NetworkManager.service':
+            manager['enabled'] = fields[1]
+        elif network_unit(name):
+            units.setdefault(name, {'enabled': '', 'active': 'inactive'})['enabled'] = fields[1]
+    for line in runtime.splitlines():
+        fields = line.split()
+        if len(fields) < 4 or '@.' in fields[0]:
+            continue
+        name = fields[0]
+        if name == 'NetworkManager.service':
+            manager['active'] = fields[2]
+        elif network_unit(name):
+            units.setdefault(name, {'enabled': '', 'active': 'inactive'})['active'] = fields[2]
+    if len(units) > 64:
+        raise RuntimeError('Trop d’instances réseau pour la préparation automatique.')
+    for name, state in units.items():
+        if state['active'] not in ('inactive', 'failed') and not state['enabled'] and '@.' not in name:
+            state['enabled'] = command('systemctl', 'show', name, '--property=UnitFileState', '--value')
+            if not state['enabled']:
+                raise RuntimeError('Activation de %s indéterminée.' % name)
+    return manager, units
+
+
+def verify_network_manager(manager):
+    if NETWORK_PENDING.exists():
+        raise RuntimeError('Un changement réseau Jeego attend sa validation ou son retour ; le terminer avant cette préparation.')
+    if NETWORK_SETUP.exists() and json.loads(NETWORK_SETUP.read_text()).get('phase') not in ('complete', 'rolled-back'):
+        raise RuntimeError('Une migration réseau Jeego est déjà préparée ; la terminer ou l’annuler depuis Jeego.')
+    if manager['active'] != 'active' or not manager['enabled'] or manager['enabled'].startswith('masked'):
+        raise RuntimeError('NetworkManager doit être installé, actif et non masqué ; utiliser la préparation réseau de Jeego pour migrer un autre gestionnaire.')
+    config = command('NetworkManager', '--print-config')
+    if re.search(r'^\s*wifi\.backend\s*=\s*iwd\s*(?:[#;].*)?$', config, re.M):
+        raise RuntimeError('NetworkManager utilise iwd ; migrer son backend Wi-Fi avant de désactiver iwd.')
+    raw = command('nmcli', '--wait', '15', '--terse', '--escape', 'no', '--mode', 'multiline', '--fields', 'GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,GENERAL.CON-UUID', 'device', 'show')
+    devices, current = {}, None
+    for line in raw.splitlines():
+        key, separator, value = line.partition(':')
+        if not separator:
+            continue
+        if key == 'GENERAL.DEVICE':
+            current = devices.setdefault(value.strip(), {})
+        elif current is not None:
+            current[key] = value.strip()
+    persistent = set()
+    profiles = command('nmcli', '--wait', '15', '--terse', '--escape', 'no', '--get-values', 'UUID,TYPE,FILENAME', 'connection', 'show')
+    for line in profiles.splitlines():
+        fields = line.split(':', 2)
+        if len(fields) != 3:
+            raise RuntimeError('Inventaire des profils NetworkManager persistants invalide.')
+        path = Path(fields[2])
+        if path.parent in NETWORK_PROFILE_DIRS and path.is_file() and not path.is_symlink():
+            persistent.add(fields[0])
+    links = json.loads(command('ip', '-j', 'address', 'show'))
+    if not isinstance(links, list):
+        raise RuntimeError('Inventaire des adresses réseau invalide.')
+    with_address = {link.get('ifname') for link in links if any(address.get('scope') == 'global' for address in link.get('addr_info', []))}
+    physical = [path for path in NET_CLASS.iterdir() if (path / 'device').exists()]
+    if not physical:
+        raise RuntimeError('Aucune interface physique détectée ; préparation réseau refusée.')
+
+    def verify_device(name, require_connection=False):
+        device = devices.get(name, {})
+        state = device.get('GENERAL.STATE', '')
+        code = state.split()[0] if state else ''
+        if not code.isdigit() or int(code) < 20 or 'externally' in state or require_connection and code != '100':
+            raise RuntimeError('%s n’est pas pilotée par NetworkManager ; migrer cette interface depuis Jeego avant de désactiver les autres gestionnaires.' % name)
+        if code == '100':
+            uuid = device.get('GENERAL.CON-UUID', '')
+            if not re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', uuid):
+                raise RuntimeError('Profil NetworkManager actif indéterminé pour %s.' % name)
+            if uuid not in persistent:
+                raise RuntimeError('Le profil actif de %s doit être enregistré durablement ; effectuer la migration depuis Jeego avant cette préparation.' % name)
+            if command('nmcli', '--wait', '15', '--get-values', 'connection.autoconnect', 'connection', 'show', 'uuid', uuid) != 'yes':
+                raise RuntimeError('Le profil actif de %s doit être en connexion automatique avant cette préparation.' % name)
+
+    for path in physical:
+        if path.name.startswith('wwan') or devices.get(path.name, {}).get('GENERAL.TYPE') in ('gsm', 'cdma'):
+            continue
+        verify_device(path.name, path.name in with_address)
+    # Keep Docker/veth interfaces outside this preparation, but never ignore
+    # a bridge with physical ports or a networkd-owned virtual interface.
+    physical_names = {path.name for path in physical}
+    for link in links:
+        name = link.get('ifname', '')
+        if name == 'lo' or name in physical_names:
+            continue
+        if not re.fullmatch(r'[a-zA-Z0-9_.:-]{1,15}', name):
+            raise RuntimeError('Nom d’interface réseau invalide.')
+        path = NET_CLASS / name
+        bridge = path / 'brif'
+        physical_ports = bridge.is_dir() and any(port.name in physical_names for port in bridge.iterdir())
+        index = str(link.get('ifindex', ''))
+        state_file = NETWORK_LINKS / index if index.isdigit() else None
+        networkd = state_file is not None and state_file.is_file() and re.search(r'^NETWORK_FILE=.+', state_file.read_text(), re.M)
+        if physical_ports or networkd:
+            verify_device(name, True)
+
+
+def fix_network(check, saved):
+    manager, units = network_inventory()
+    verify_network_manager(manager)
+    for name in units:
+        path = UNIT_DIR / name
+        if path.exists() and not path.is_symlink() and not path.is_file():
+            raise RuntimeError('Unité réseau non régulière : %s.' % path)
+    running = [name for name, state in units.items() if state['active'] not in ('inactive', 'failed')]
+    say('Réseau : NetworkManager sera le seul gestionnaire réseau activé au démarrage.')
+    say('Redémarrage nécessaire ; les gestionnaires actifs restent en cours jusqu’au reboot : %s.' % ', '.join(sorted(running)) if running else 'Réseau : aucun redémarrage nécessaire pour cette préparation.')
+    if check:
+        for name in sorted(units):
+            say('À désactiver et masquer : %s' % name)
+        cleanup_wmsgd(True, saved)
+        return
+    changed = manager['enabled'] != 'enabled' or any(not (UNIT_DIR / name).is_symlink() or os.readlink(UNIT_DIR / name) != '/dev/null' for name in units)
+    if changed:
+        for name in units:
+            saved.backup(UNIT_DIR / name, allow_symlink=True)
+        states = saved.directory / 'network-units.json'
+        states.write_text(json.dumps({'NetworkManager.service': manager, **units}, indent=2) + '\n')
+        states.chmod(0o600)
+    command('systemctl', 'enable', 'NetworkManager.service')
+    cleanup_wmsgd(False, saved)
+    for name, state in sorted(units.items()):
+        path = UNIT_DIR / name
+        if path.is_symlink() and os.readlink(path) == '/dev/null':
+            continue
+        if state['enabled'] in ('enabled', 'enabled-runtime'):
+            command('systemctl', 'disable', name)
+        saved.remove(path, allow_symlink=True)
+        command('systemctl', 'mask', name)
+    command('systemctl', 'daemon-reload')
+    manager_after, after = network_inventory()
+    if manager_after['active'] != 'active' or manager_after['enabled'] != 'enabled':
+        raise RuntimeError('NetworkManager actif et activé au démarrage non confirmé ; examiner la sauvegarde.')
+    for name in units:
+        if after[name]['enabled'] != 'masked':
+            raise RuntimeError('Le masque persistant de %s n’est pas confirmé ; examiner la sauvegarde et relancer.' % name)
+    say('Réseau préparé : NetworkManager activé, gestionnaires concurrents désactivés et masqués.')
+    if running:
+        say('Redémarrer la Luna pour terminer la préparation réseau ; aucun arrêt réseau à chaud effectué.')
 
 
 def verify_default_roots():
@@ -476,12 +662,12 @@ def fix_storage(args, saved):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog='luna-fix-docker.sh', description='Corrige les dépôts Debian 11 archivés, neutralise le DHCP concurrent wmsgd et place le stockage Docker de la Luna directement sur userdata/ext4. Peut être exécuté avant l’installation de Docker.')
+    parser = argparse.ArgumentParser(prog='luna-fix-docker.sh', description='Corrige les dépôts Debian 11 archivés, réserve le réseau à NetworkManager et place le stockage Docker de la Luna directement sur userdata/ext4. Peut être exécuté avant l’installation de Docker.')
     parser.add_argument('--check', action='store_true', help='Vérifier et afficher les corrections, sans modification.')
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--apt-only', action='store_true', help='Réparer uniquement les sources APT.')
     scope.add_argument('--docker-only', action='store_true', help='Réparer uniquement le stockage Docker.')
-    scope.add_argument('--network-only', action='store_true', help='Neutraliser et nettoyer uniquement le service constructeur wmsgd.')
+    scope.add_argument('--network-only', action='store_true', help='Préparer uniquement le réseau avec NetworkManager et neutraliser les gestionnaires concurrents.')
     parser.add_argument('--device', help='Partition userdata ext4 explicite ; sinon détection par PARTLABEL.')
     args = parser.parse_args()
     if os.geteuid() != 0:
