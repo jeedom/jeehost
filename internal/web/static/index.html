@@ -167,6 +167,8 @@
 <section class="activity" aria-labelledby="time-title">
         <div class="section-head"><div><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
         <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de la machine, réglée automatiquement.</p>
+        <p id="time-setup-hint" class="hint" hidden></p>
+        <button id="time-setup" data-icon="download" type="button" hidden disabled>Installer Chrony</button>
         <form id="time-form" class="network-form">
           <div class="time-fields"><div><label for="time-servers">Serveurs de temps (NTP)</label><input id="time-servers" placeholder="0.fr.pool.ntp.org, 192.168.1.1" autocomplete="off" spellcheck="false" disabled><p class="hint">Noms ou IP, séparés par des virgules.</p></div><div><label for="time-zone">Fuseau horaire</label><select id="time-zone" required disabled><option value="">Chargement…</option></select></div></div>
           <div class="update-actions"><button id="time-save" data-icon="save" type="submit" disabled>Enregistrer</button><button id="time-sync" data-icon="refresh" class="secondary" type="button" disabled>Synchroniser</button></div>

@@ -6,7 +6,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let hardwareReads=0,hardwareError=false,usbConnected=true;
-let timeEnabled=true,timeSynchronized=true;
+let chronyInstalled=false,timeEnabled=false,timeSynchronized=false,otherTimeServices=['systemd-timesyncd.service'],timeSetupCount=0;
 let now=Date.parse('2026-10-22T12:30:00Z');
 const server=createServer(async(req,res)=>{
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
@@ -22,7 +22,8 @@ const server=createServer(async(req,res)=>{
   json({machine_type:'Luna',model:'Rockchip RK3328 EVB',cpu:'Rockchip RK3328',cpu_count:4,frequency_mhz:1200,min_frequency_mhz:408,max_frequency_mhz:1512,memory_bytes:2*1024**3,swap_bytes:0,kernel:'6.12-fixture',architecture:'arm64',uptime_seconds:90061,checked_at:new Date().toISOString(),disks:[{name:'/dev/mmcblk0',bytes:32*1024**3}],usb:usbConnected?[{name:'Radio <script>unsafe</script>',port:'1-2.3',bus:'1',address:'4',vendor_id:'10c4',product_id:'ea60',speed_mbps:'12',devices:['/dev/ttyUSB0']}]:[]});return;
  }
  if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){
-  json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:'systemd-timesyncd.service',servers,enabled:timeEnabled,synchronized:timeSynchronized,server:servers[0],error:timeError});return;
+  const needsSetup=!chronyInstalled||!timeEnabled||otherTimeServices.length>0;
+  json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:chronyInstalled?'chrony.service':'',chrony_installed:chronyInstalled,needs_setup:needsSetup,other_services:otherTimeServices,servers,enabled:timeEnabled,synchronized:!needsSetup&&timeSynchronized,server:!needsSetup?servers[0]:'',error:timeError});return;
  }
  if(req.method==='POST'&&req.url.startsWith('/api/v1/host/')){
   assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
@@ -32,6 +33,7 @@ const server=createServer(async(req,res)=>{
    else{hostname=body.hostname;tasks=[{id:'hostname-saved',kind:'host-hostname-configure',status:'succeeded',step:'Nom d’hôte enregistré et appliqué : '+hostname,logs:[],started_at:new Date().toISOString()}];}
   }
   if(req.url==='/api/v1/host/time'){zone=body.timezone;servers=body.servers;tasks=[{id:'saved',kind:'host-time-configure',status:'succeeded',step:'Configuration enregistrée',logs:[],started_at:new Date().toISOString()}];}
+  if(req.url==='/api/v1/host/time/setup'){assert.deepEqual(body,{});chronyInstalled=true;timeEnabled=true;timeSynchronized=true;otherTimeServices=[];timeSetupCount++;tasks=[{id:'chrony-setup-'+timeSetupCount,kind:'host-time-setup',status:'succeeded',step:'Chrony activé ; synchronisation automatique en cours',logs:[],started_at:new Date().toISOString()}];}
   if(req.url==='/api/v1/host/time/sync'){tasks=[{id:'sync',kind:'host-time-sync',status:'failed',step:'Attente',error:'Serveur NTP inaccessible',logs:[],started_at:new Date().toISOString()}];}
   if(req.url==='/api/v1/host/power'){assert.equal(body.confirm,true);power={action:body.action,expires_at:new Date(Date.now()+120000).toISOString()};}
   json({id:'host-task'},202);return;
@@ -47,6 +49,25 @@ try{
  const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
+ await page.waitForSelector('#time-setup:visible');
+ assert.equal(await page.textContent('#time-setup'),'Installer Chrony');
+ assert.equal(await page.isHidden('#time-form'),true,'NTP fields wait for Chrony setup');
+ assert.equal(actions.length,0,'reading the time never installs or disables a daemon');
+ await page.setViewportSize({width:375,height:900});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Chrony setup fits mobile');
+ await page.screenshot({path:'/tmp/jeego-ui/chrony-install-mobile.png',fullPage:true});
+ await page.click('#time-setup');
+ await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
+ assert.equal(timeSetupCount,1);
+ assert.equal(await page.isHidden('#time-setup'),true);
+ timeEnabled=false;otherTimeServices=['ntpsec.service'];
+ await page.waitForSelector('#time-setup:visible');
+ assert.equal(await page.textContent('#time-setup'),'Configurer Chrony');
+ assert.match(await page.textContent('#time-setup-hint'),/désactive les autres/);
+ await page.click('#time-setup');
+ await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
+ assert.equal(timeSetupCount,2);assert.deepEqual(otherTimeServices,[]);
+ await page.setViewportSize({width:1280,height:1100});
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  await page.emulateMedia({colorScheme:'dark'});
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
@@ -122,7 +143,7 @@ try{
  await page.selectOption('#time-zone','America/New_York');
  await page.click('#time-save');
  await page.waitForFunction(()=>document.getElementById('time-message').textContent==='Dernière opération : Configuration enregistrée');
- assert.deepEqual(actions[0],['/api/v1/host/time',{timezone:'America/New_York',servers:['192.168.1.1','2001:db8::1']}]);
+ assert.deepEqual(actions.find(([path])=>path==='/api/v1/host/time'),['/api/v1/host/time',{timezone:'America/New_York',servers:['192.168.1.1','2001:db8::1']}]);
  await page.waitForFunction(()=>document.getElementById('host-clock').textContent.includes('08:30:'));
  await page.click('#time-sync');
  await page.waitForFunction(()=>document.getElementById('time-error').textContent==='Serveur NTP inaccessible');
@@ -135,7 +156,7 @@ try{
  await page.waitForFunction(()=>document.getElementById('time-state').textContent==='Synchronisée');
  assert.equal(await page.isDisabled('#time-sync'),false);
  timeEnabled=false;timeSynchronized=false;
- await page.waitForFunction(()=>document.getElementById('time-state').textContent==='NTP arrêté');
+ await page.waitForFunction(()=>document.getElementById('time-state').textContent==='À configurer');
  assert.equal(await page.isDisabled('#time-sync'),true,'a previous successful task does not imply the NTP service is running');
  timeEnabled=true;tasks=[];
  await page.waitForFunction(()=>!document.getElementById('time-sync').disabled);

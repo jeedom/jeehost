@@ -25,6 +25,7 @@ import (
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/sshkeys"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
@@ -59,21 +60,22 @@ type Status struct {
 }
 
 type Options struct {
-	Metrics      *metrics.Store
-	Recovery     *auth.Recovery
-	SSHKeys      *sshkeys.Manager
-	Auth         *auth.Manager
-	Console      *console.Hub
-	TLS          *webtls.Provider
-	Context      context.Context
-	Snapshot     func() Status
-	ViewActivity func() // Authenticated web status requests only.
-	Tasks        *tasks.Manager
-	Updates      UpdateActions
-	Installation *deploy.Manager
-	Network      *network.Manager
-	Cellular     *cellular.Manager
-	Host         *host.Controller
+	InstallChrony func(context.Context, func(string) error) error
+	Metrics       *metrics.Store
+	Recovery      *auth.Recovery
+	SSHKeys       *sshkeys.Manager
+	Auth          *auth.Manager
+	Console       *console.Hub
+	TLS           *webtls.Provider
+	Context       context.Context
+	Snapshot      func() Status
+	ViewActivity  func() // Authenticated web status requests only.
+	Tasks         *tasks.Manager
+	Updates       UpdateActions
+	Installation  *deploy.Manager
+	Network       *network.Manager
+	Cellular      *cellular.Manager
+	Host          *host.Controller
 }
 
 type UpdateActions interface {
@@ -98,6 +100,9 @@ func New(options Options) (http.Handler, error) {
 	}
 	if options.Context == nil {
 		options.Context = context.Background()
+	}
+	if options.InstallChrony == nil {
+		options.InstallChrony = provision.DefaultMaintainer().EnsureChrony
 	}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
@@ -166,6 +171,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)
 	mux.HandleFunc("POST /api/v1/host/hostname", a.hostHostnameConfigure)
 	mux.HandleFunc("GET /api/v1/host/time", a.hostTime)
+	mux.HandleFunc("POST /api/v1/host/time/setup", a.hostTimeSetup)
 	mux.HandleFunc("POST /api/v1/host/time", a.hostTimeConfigure)
 	mux.HandleFunc("POST /api/v1/host/time/sync", a.hostTimeSync)
 	mux.HandleFunc("GET /api/v1/services/catalog", a.serviceCatalog)

@@ -100,6 +100,30 @@ func (a *API) hostTime(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, report)
 }
+func (a *API) hostTimeSetup(w http.ResponseWriter, r *http.Request) {
+	if !a.hostAllowed(w, true) {
+		return
+	}
+	var body struct{}
+	if !readBody(w, r, &body) {
+		return
+	}
+	a.startTask(w, "host-time-setup", func(ctx context.Context, p *tasks.Progress) error {
+		ctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
+		defer cancel()
+		if err := a.options.InstallChrony(ctx, p.Step); err != nil {
+			return err
+		}
+		if err := p.Step("Activation de Chrony et désactivation des autres services de temps"); err != nil {
+			return err
+		}
+		if err := a.options.Host.SetupChrony(ctx); err != nil {
+			return err
+		}
+		return p.Step("Chrony activé ; synchronisation automatique en cours")
+	})
+}
+
 func (a *API) hostTimeConfigure(w http.ResponseWriter, r *http.Request) {
 	if !a.hostAllowed(w, true) {
 		return

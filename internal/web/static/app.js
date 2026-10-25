@@ -100,7 +100,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -340,7 +340,7 @@ async function refresh() {
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle)')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
@@ -1365,14 +1365,14 @@ el('docker-services').addEventListener('click',async event => {
   await runAction('/api/v1/docker-services/' + action,{target:target.id,revision:target.revision,confirm:['remove','recreate','update'].includes(action)},'docker-services-error');
 });
 
-Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
+Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-setup':'Activation de Chrony','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
 let hostHostnameDirty = false;
 let clockSample = null;
 let hostTimeReport = null;
 let hostTimeChecked = -Infinity;
 let hostTimeLoading = false;
 let hostTimeDirty = false;
-let hostTimeConfiguredTask = '';
+let hostTimeCompletedTask = '';
 let hostStatus = null;
 let hostPowerPending = '';
 let hostPowerStarted = '';
@@ -1406,25 +1406,39 @@ function renderHostControls(s) {
   for (const id of ['host-reboot','host-poweroff']) el(id).disabled = disabled;
   el('power-message').hidden = !s.power && !hostPowerPending;
   const report = hostTimeReport;
-  for (const input of el('time-form').querySelectorAll('input,select,button')) input.disabled = disabled || !report || !!report.error;
+  const needsSetup = !!report?.needs_setup;
+  el('time-setup').hidden = !report || !needsSetup;
+  el('time-setup').disabled = disabled || !report || !!report.error;
+  setText(el('time-setup'), report?.chrony_installed ? 'Configurer Chrony' : 'Installer Chrony');
+  el('time-setup').dataset.icon = report?.chrony_installed ? 'start' : 'download';
+  el('time-setup-hint').hidden = !report || !needsSetup;
+  setText(el('time-setup-hint'), report?.chrony_installed ? 'Active Chrony et désactive les autres services de synchronisation.' : 'Installe Chrony et remplace si nécessaire les anciens paquets de synchronisation.');
+  el('time-form').hidden = needsSetup;
+  for (const input of el('time-form').querySelectorAll('input,select,button')) input.disabled = disabled || !report || needsSetup || !!report.error;
   el('time-sync').disabled ||= !report?.enabled;
-  if (activeTab === 'hote' && !hostTimeLoading && performance.now() - hostTimeChecked > 5000) refreshHostTime();
-  const task = (s.tasks || []).find(t => ['host-time-configure','host-time-sync'].includes(t.kind));
+  const task = (s.tasks || []).find(t => ['host-time-setup','host-time-configure','host-time-sync'].includes(t.kind));
   if (task) {
-    if (task.kind === 'host-time-configure' && task.status === 'succeeded' && hostTimeConfiguredTask !== task.id) { hostTimeConfiguredTask = task.id; hostTimeDirty = false; hostTimeChecked = -Infinity; }
-    setText(el('time-message'), task.status === 'failed' ? '' : task.status === 'succeeded' ? 'Dernière opération : ' + task.step : task.step);
-    if (task.status === 'failed') { setText(el('time-error'), task.error); el('time-error').hidden = false; }
+    const completed = ['succeeded','failed','interrupted'].includes(task.status);
+    if (completed && hostTimeCompletedTask !== task.id) {
+      hostTimeCompletedTask = task.id; hostTimeChecked = -Infinity;
+      if (task.kind === 'host-time-configure' && task.status === 'succeeded') hostTimeDirty = false;
+    }
+    const failed = ['failed','interrupted'].includes(task.status);
+    setText(el('time-message'), failed ? '' : task.status === 'succeeded' ? 'Dernière opération : ' + task.step : task.step);
+    if (failed) { setText(el('time-error'), task.error || 'Opération interrompue. Relancez la configuration de Chrony.'); el('time-error').hidden = false; }
   } else setText(el('time-message'), '');
+  if (activeTab === 'hote' && !hostTimeLoading && performance.now() - hostTimeChecked > 5000) refreshHostTime();
   if (s.power) setText(el('power-message'), s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…');
 }
 async function refreshHostTime() {
   hostTimeLoading = true; hostTimeChecked = performance.now();
+  el('time-setup').disabled = true;
   try {
     const r = await request('/api/v1/host/time' + (el('time-zone').options.length <= 1 ? '?zones=1' : ''));
     hostTimeReport = r;
     clockSample = {time:Date.parse(r.current_time),received:performance.now(),zone:r.timezone || 'UTC'};
     tickHostClock();
-    pill('time-state', r.synchronized ? 'Synchronisée' : r.enabled ? 'En attente NTP' : 'NTP arrêté', r.synchronized ? '' : 'warn');
+    pill('time-state', !r.chrony_installed ? 'Chrony absent' : r.needs_setup ? 'À configurer' : r.synchronized ? 'Synchronisée' : 'En attente NTP', !r.needs_setup && r.synchronized ? '' : 'warn');
     setText(el('time-detail'), [r.timezone || 'Fuseau non identifié · affichage UTC', r.server ? 'Serveur actif : ' + r.server : ''].filter(Boolean).join(' · '));
     setText(el('time-error'), r.error || ''); el('time-error').hidden = !r.error;
     if (!hostTimeDirty) {
@@ -1434,7 +1448,7 @@ async function refreshHostTime() {
       setChildren(el('time-zone'), options);
       el('time-zone').value = r.timezone || '';
       el('time-servers').value = (r.servers || []).join(', ');
-      el('time-servers').placeholder = r.service === 'systemd-timesyncd.service' ? 'Vide : serveurs par défaut du système' : '0.fr.pool.ntp.org, 192.168.1.1';
+      el('time-servers').placeholder = '0.fr.pool.ntp.org, 192.168.1.1';
     }
   } catch (error) {
     hostTimeReport = null; clockSample = null; setText(el('host-clock'), 'Heure indisponible');
@@ -1459,6 +1473,7 @@ el('time-form').addEventListener('submit', async event => {
   hostTimeChecked = -Infinity;
 });
 el('time-sync').addEventListener('click', () => { hostTimeChecked = -Infinity; return runAction('/api/v1/host/time/sync', {}, 'time-error'); });
+el('time-setup').addEventListener('click', () => runAction('/api/v1/host/time/setup', {}, 'time-error'));
 for (const action of ['reboot','poweroff']) el('host-'+action).addEventListener('click', async () => {
   const message = action === 'reboot' ? 'Redémarrer la machine et interrompre tous ses services ?' : 'Arrêter la machine et tous ses services ? Il faudra la rallumer pour retrouver Jeego.';
   if (!window.confirm(message)) return;

@@ -51,6 +51,12 @@ func (m Maintainer) packagePlatform() (string, error) {
 }
 
 func (m Maintainer) ensurePackages(ctx context.Context, label string, names []string, step func(string) error) error {
+	return m.ensurePackagesReplacing(ctx, label, names, nil, step)
+}
+
+// Only explicit migrations may replace a fixed list of conflicting packages.
+// All ordinary dependency installations retain the no-removal policy.
+func (m Maintainer) ensurePackagesReplacing(ctx context.Context, label string, names, replacements []string, step func(string) error) error {
 	codename, err := m.packagePlatform()
 	if err != nil {
 		return err
@@ -89,14 +95,33 @@ func (m Maintainer) ensurePackages(ctx context.Context, label string, names []st
 		if err = ValidateAPTPolicy(string(policy), codename); err != nil {
 			return err
 		}
-		args := append([]string{"--no-remove", "--no-install-recommends", "--no-upgrade", "install"}, missing...)
+		args := []string{"--no-install-recommends", "--no-upgrade", "install"}
+		if len(replacements) == 0 {
+			args = append([]string{"--no-remove"}, args...)
+		} else {
+			args = append([]string{"-o", "APT::Get::Purge=false", "-o", "APT::Get::AutomaticRemove=false"}, args...)
+		}
+		args = append(args, missing...)
 		plan, err := m.command(ctx, 2*time.Minute, "apt-get", append([]string{"--simulate"}, args...)...)
 		if err != nil {
 			return err
 		}
 		for _, line := range strings.Split(string(plan), "\n") {
+			if strings.HasPrefix(line, "Purg ") {
+				return errors.New("APT propose une purge ; installation refusée")
+			}
 			if strings.HasPrefix(line, "Remv ") {
-				return errors.New("APT propose des suppressions ; installation refusée")
+				fields := strings.Fields(line)
+				allowed := false
+				if len(fields) >= 2 {
+					name := strings.Split(fields[1], ":")[0]
+					for _, replacement := range replacements {
+						allowed = allowed || name == replacement
+					}
+				}
+				if !allowed {
+					return errors.New("APT propose une suppression non autorisée ; installation refusée")
+				}
 			}
 		}
 		args = append([]string{"-o", "DPkg::Lock::Timeout=60", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "--yes"}, args...)

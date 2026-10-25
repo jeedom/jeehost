@@ -14,30 +14,23 @@ func timeFixture(t *testing.T, unit string) (*Controller, *[]string) {
 	t.Helper()
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0755)
+	os.MkdirAll(filepath.Join(root, "etc/chrony"), 0755)
+	os.WriteFile(filepath.Join(root, chronyConfig), []byte("pool 0.fr.pool.ntp.org iburst\n"), 0644)
 	calls := []string{}
 	c := &Controller{Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		line := name + " " + strings.Join(args, " ")
-		calls = append(calls, line)
+		calls = append(calls, name+" "+strings.Join(args, " "))
 		switch {
 		case name == "systemctl" && args[0] == "show":
-			return []byte("Id=" + unit + "\nLoadState=loaded\nActiveState=active\n"), nil
+			if unit == "" {
+				return []byte("Id=chrony.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\n"), nil
+			}
+			return []byte("Id=" + unit + "\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n"), nil
 		case name == "timedatectl" && args[0] == "list-timezones":
 			return []byte("Europe/Paris\nEtc/UTC\n"), nil
 		case name == "timedatectl" && args[0] == "show":
-			// Unlike systemctl, timedatectl treats each --property value as one
-			// name. A comma-separated filter succeeds but prints no properties.
-			values := map[string]string{"Timezone": "Europe/Paris", "NTP": "yes", "NTPSynchronized": "yes"}
-			var out []string
-			for _, arg := range args[1:] {
-				if name, ok := strings.CutPrefix(arg, "--property="); ok {
-					if value, exists := values[name]; exists {
-						out = append(out, name+"="+value)
-					}
-				}
-			}
-			return []byte(strings.Join(out, "\n")), nil
-		case name == "timedatectl" && args[0] == "show-timesync":
-			return []byte("SystemNTPServers=0.fr.pool.ntp.org 192.168.1.1\nServerName=0.fr.pool.ntp.org\n"), nil
+			return []byte("Timezone=Europe/Paris\n"), nil
+		case name == "chronyc" && args[0] == "-c":
+			return []byte("CB00710F,203.0.113.15,2,1234,0,0,0,0,0,0,0,0,1,Normal"), nil
 		}
 		return nil, nil
 	}}
@@ -60,55 +53,228 @@ func TestTimeRequestValidation(t *testing.T) {
 		}
 	}
 }
-func TestTimeStatusAndTimesyncConfiguration(t *testing.T) {
-	c, calls := timeFixture(t, "systemd-timesyncd.service")
+func TestChronyStatusAndConfiguration(t *testing.T) {
+	c, calls := timeFixture(t, chronyUnit)
 	r := c.TimeStatus(context.Background())
-	if r.Error != "" || r.Timezone != "Europe/Paris" || !r.Enabled || !r.Synchronized || r.Server != "0.fr.pool.ntp.org" || len(r.Servers) != 2 || time.Since(r.CurrentTime) > time.Second {
+	if r.Error != "" || !r.ChronyInstalled || r.NeedsSetup || !r.Enabled || !r.Synchronized || r.Server != "203.0.113.15" || r.Timezone != "Europe/Paris" || len(r.Servers) != 1 || time.Since(r.CurrentTime) > time.Second {
 		t.Fatal(r)
 	}
 	if err := c.ConfigureTime(context.Background(), TimeRequest{Timezone: "Europe/Paris", Servers: []string{"192.168.1.1", "2001:db8::1"}}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(c.Root, timeServices[0].path))
-	if err != nil || !strings.Contains(string(b), "NTP=\nNTP=192.168.1.1 2001:db8::1\n") {
+	b, err := os.ReadFile(filepath.Join(c.Root, chronyConfig))
+	if err != nil || !strings.Contains(string(b), "server 192.168.1.1 iburst\nserver 2001:db8::1 iburst\n") {
 		t.Fatal(string(b), err)
 	}
 	if !strings.Contains(strings.Join(*calls, "\n"), "timedatectl set-timezone Europe/Paris") {
 		t.Fatal(*calls)
 	}
 	before := len(*calls)
-	if c.ConfigureTime(context.Background(), TimeRequest{Timezone: "Bogus/Timezone"}) == nil {
-		t.Fatal("unknown timezone accepted")
+	for _, r := range []TimeRequest{{Timezone: "Bogus/Timezone", Servers: []string{"pool.ntp.org"}}, {Timezone: "UTC"}} {
+		if c.ConfigureTime(context.Background(), r) == nil {
+			t.Fatal("invalid configuration accepted", r)
+		}
 	}
 	for _, call := range (*calls)[before:] {
 		if strings.Contains(call, "restart") || strings.Contains(call, "set-timezone") {
-			t.Fatal("mutated invalid timezone", call)
+			t.Fatal("mutated invalid request", call)
 		}
 	}
 }
 
-func TestTimeStatusSynchronizationForEachDaemon(t *testing.T) {
-	for _, service := range timeServices {
-		for _, synchronized := range []string{"yes", "no"} {
-			t.Run(service.unit+"/"+synchronized, func(t *testing.T) {
-				c, _ := timeFixture(t, service.unit)
-				run := c.Run
-				c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-					out, err := run(ctx, name, args...)
-					if name == "timedatectl" && args[0] == "show" {
-						out = []byte(strings.ReplaceAll(string(out), "NTPSynchronized=yes", "NTPSynchronized="+synchronized))
+func TestChronyStatusRequiresSetupWithoutMutatingTheHost(t *testing.T) {
+	for _, tc := range []struct {
+		name, output              string
+		installed, needs, enabled bool
+	}{
+		{"absent", "Id=systemd-timesyncd.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled", false, true, false},
+		{"ready", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled", true, false, true},
+		{"inactive", "Id=chrony.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=disabled", true, true, false},
+		{"not-enabled", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=disabled", true, true, true},
+		{"activating", "Id=chrony.service\nLoadState=loaded\nActiveState=activating\nUnitFileState=enabled", true, true, false},
+		{"masked", "Id=chrony.service\nLoadState=masked\nActiveState=inactive\nUnitFileState=masked", true, true, false},
+		{"conflict", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\nId=ntpsec.service\nLoadState=loaded\nActiveState=activating\nUnitFileState=disabled", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, calls := timeFixture(t, chronyUnit)
+			run := c.Run
+			c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+				out, err := run(ctx, n, a...)
+				if n == "systemctl" && a[0] == "show" {
+					return []byte(tc.output), nil
+				}
+				return out, err
+			}
+			r := c.TimeStatus(context.Background())
+			if r.Error != "" || r.ChronyInstalled != tc.installed || r.NeedsSetup != tc.needs || r.Enabled != tc.enabled || tc.needs && r.Synchronized {
+				t.Fatal(r)
+			}
+			for _, call := range *calls {
+				if strings.Contains(call, " enable ") || strings.Contains(call, "disable") || strings.Contains(call, "restart") || strings.Contains(call, "apt-get") || strings.Contains(call, "makestep") {
+					t.Fatal("read mutated host", call)
+				}
+			}
+			if tc.needs {
+				before := len(*calls)
+				if c.ConfigureTime(context.Background(), TimeRequest{Timezone: "UTC", Servers: []string{"pool.ntp.org"}}) == nil || c.SyncTime(context.Background()) == nil {
+					t.Fatal("unconfigured Chrony accepted")
+				}
+				for _, call := range (*calls)[before:] {
+					if strings.Contains(call, "restart") || strings.Contains(call, "makestep") {
+						t.Fatal(call)
 					}
-					return out, err
 				}
-				r := c.TimeStatus(context.Background())
-				if r.Error != "" || r.Service != service.unit || !r.Enabled || r.Timezone != "Europe/Paris" || r.Synchronized != (synchronized == "yes") {
-					t.Fatal(r)
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
+func TestChronyStatusDoesNotTrustAnotherDaemonsSynchronization(t *testing.T) {
+	c, _ := timeFixture(t, chronyUnit)
+	run := c.Run
+	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+		if n == "timedatectl" && a[0] == "show" {
+			return []byte("Timezone=Europe/Paris\nNTPSynchronized=yes\n"), nil
+		}
+		if n == "chronyc" && a[0] == "waitsync" {
+			return nil, errors.New("not synchronized")
+		}
+		return run(ctx, n, a...)
+	}
+	r := c.TimeStatus(context.Background())
+	if r.Error != "" || r.Synchronized || r.Server != "" {
+		t.Fatal(r)
+	}
+}
+
+func TestChronyConfigurationPreservesSettingsAndRollsBack(t *testing.T) {
+	c, _ := timeFixture(t, chronyUnit)
+	path := filepath.Join(c.Root, chronyConfig)
+	old := "# keep me\ndriftfile /var/lib/clock\nserver old.example iburst\npool other.example\n"
+	os.WriteFile(path, []byte(old), 0600)
+	os.Chmod(path, 0600)
+	if err := c.ConfigureTime(context.Background(), TimeRequest{Timezone: "UTC", Servers: []string{"new.example"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	info, _ := os.Stat(path)
+	if strings.Contains(string(b), "old.example") || strings.Contains(string(b), "other.example") || !strings.Contains(string(b), "driftfile /var/lib/clock") || !strings.Contains(string(b), "server new.example iburst") || info.Mode().Perm() != 0600 {
+		t.Fatal(string(b), info.Mode())
+	}
+	os.WriteFile(path, []byte(old), 0600)
+	run := c.Run
+	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+		if n == "systemctl" && a[0] == "restart" {
+			return nil, errors.New("restart failed")
+		}
+		return run(ctx, n, a...)
+	}
+	if c.ConfigureTime(context.Background(), TimeRequest{Timezone: "UTC", Servers: []string{"new.example"}}) == nil {
+		t.Fatal("restart failure hidden")
+	}
+	b, _ = os.ReadFile(path)
+	if string(b) != old {
+		t.Fatal("original not restored", string(b))
+	}
+}
+
+func TestChronySetupDisablesOnlyKnownCompetingUnits(t *testing.T) {
+	c, calls := timeFixture(t, chronyUnit)
+	active, enabled := map[string]bool{"ntpsec.service": true}, map[string]bool{"ntpsec.service": true, "systemd-timesyncd.service": true}
+	run := c.Run
+	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+		out, err := run(ctx, n, a...)
+		if n == "systemctl" && a[0] == "show" {
+			var blocks []string
+			for _, unit := range []string{chronyUnit, "ntpsec.service", "ntpsec.service", "systemd-timesyncd.service"} {
+				state, autostart := "inactive", "disabled"
+				if active[unit] {
+					state = "active"
+				}
+				if enabled[unit] {
+					autostart = "enabled"
+				}
+				blocks = append(blocks, "Id="+unit+"\nLoadState=loaded\nActiveState="+state+"\nUnitFileState="+autostart)
+			}
+			return []byte(strings.Join(blocks, "\n\n")), nil
+		}
+		if n == "systemctl" && a[0] == "disable" {
+			active[a[len(a)-1]] = false
+			enabled[a[len(a)-1]] = false
+		}
+		if n == "systemctl" && a[0] == "enable" {
+			active[chronyUnit] = true
+			enabled[chronyUnit] = true
+		}
+		return out, err
+	}
+	path := filepath.Join(c.Root, chronyConfig)
+	before, _ := os.ReadFile(path)
+	if err := c.SetupChrony(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(path)
+	if string(before) != string(after) || active["ntpsec.service"] || enabled["systemd-timesyncd.service"] || !active[chronyUnit] || !enabled[chronyUnit] {
+		t.Fatal(active, enabled, string(after))
+	}
+	all := strings.Join(*calls, "\n")
+	if strings.Count(all, "disable --now -- ntpsec.service") != 1 || strings.Contains(all, "timedatectl set-") || strings.Contains(all, "stop chrony") {
+		t.Fatal(all)
+	}
+	callsBefore := len(*calls)
+	if err := c.SetupChrony(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join((*calls)[callsBefore:], "\n"), "disable") {
+		t.Fatal("stable setup disables services again", *calls)
+	}
+}
+
+func TestChronySetupRefusesUnknownInventoryAndInvalidConfiguration(t *testing.T) {
+	for _, bad := range []string{"inventory", "configuration", "start"} {
+		t.Run(bad, func(t *testing.T) {
+			c, calls := timeFixture(t, chronyUnit)
+			run := c.Run
+			c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+				if bad == "inventory" && n == "systemctl" && a[0] == "show" {
+					return []byte("Id=unexpected.service\nLoadState=loaded\nActiveState=active"), nil
+				}
+				if bad == "configuration" && n == "chronyd" {
+					return nil, errors.New("bad config")
+				}
+				if bad == "start" && n == "systemctl" && a[0] == "enable" {
+					return nil, errors.New("start failed")
+				}
+				return run(ctx, n, a...)
+			}
+			if c.SetupChrony(context.Background()) == nil {
+				t.Fatal("setup failure hidden")
+			}
+			if bad != "start" && strings.Contains(strings.Join(*calls, "\n"), "systemctl enable") {
+				t.Fatal(*calls)
+			}
+		})
+	}
+}
+
+func TestChronySyncRejectsStaleZeroAndMalformedReferences(t *testing.T) {
+	for _, tracking := range []string{"CB00710F,203.0.113.15,2,1234,0,0", "00000000,0.0.0.0,0,0.000000,0,0", "bad", "a,b,c,NaN", "a,b,c,+Inf"} {
+		c, calls := timeFixture(t, chronyUnit)
+		run := c.Run
+		c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+			if n == "chronyc" && a[0] == "-c" {
+				return []byte(tracking), nil
+			}
+			return run(ctx, n, a...)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+		err := c.SyncTime(ctx)
+		cancel()
+		if err == nil || strings.Contains(strings.Join(*calls, "\n"), "waitsync 30") {
+			t.Fatal("invalid reference accepted", tracking, err, *calls)
+		}
+	}
+}
 func TestTimeStatusMissingTimezone(t *testing.T) {
 	for _, tc := range []struct {
 		name, link, file, local, utc, want string
@@ -122,7 +288,7 @@ func TestTimeStatusMissingTimezone(t *testing.T) {
 		{name: "no timezone information"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := timeFixture(t, "ntp.service")
+			c, _ := timeFixture(t, "chrony.service")
 			run := c.Run
 			c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				if name == "timedatectl" && args[0] == "show" {
@@ -154,104 +320,6 @@ func TestTimeStatusMissingTimezone(t *testing.T) {
 				t.Fatal(r)
 			}
 		})
-	}
-}
-func TestTimeConfigurationPreservesSettingsAndRollsBack(t *testing.T) {
-	for _, service := range timeServices[1:] {
-		t.Run(service.unit, func(t *testing.T) {
-			c, _ := timeFixture(t, service.unit)
-			path := filepath.Join(c.Root, service.path)
-			os.MkdirAll(filepath.Dir(path), 0755)
-			old := "# keep me\ndriftfile /var/lib/clock\nserver old.example iburst\npool other.example\n"
-			os.WriteFile(path, []byte(old), 0600)
-			if err := c.ConfigureTime(context.Background(), TimeRequest{Timezone: "UTC", Servers: []string{"new.example"}}); err != nil {
-				t.Fatal(err)
-			}
-			b, _ := os.ReadFile(path)
-			info, _ := os.Stat(path)
-			if strings.Contains(string(b), "old.example") || strings.Contains(string(b), "other.example") || !strings.Contains(string(b), "driftfile /var/lib/clock") || !strings.Contains(string(b), "server new.example iburst") || info.Mode().Perm() != 0600 {
-				t.Fatal(string(b), info.Mode())
-			}
-			os.WriteFile(path, []byte(old), 0600)
-			run := c.Run
-			c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
-				if n == "systemctl" && a[0] == "restart" {
-					return nil, errors.New("restart failed")
-				}
-				return run(ctx, n, a...)
-			}
-			if c.ConfigureTime(context.Background(), TimeRequest{Timezone: "UTC", Servers: []string{"new.example"}}) == nil {
-				t.Fatal("restart failure hidden")
-			}
-			b, _ = os.ReadFile(path)
-			if string(b) != old {
-				t.Fatal("original not restored", string(b))
-			}
-		})
-	}
-}
-func TestTimeServiceAliasAndConflict(t *testing.T) {
-	c, _ := timeFixture(t, "ntpsec.service")
-	c.Run = func(context.Context, string, ...string) ([]byte, error) {
-		return []byte("Id=ntpsec.service\nLoadState=loaded\nActiveState=active\n\nId=ntpsec.service\nLoadState=loaded\nActiveState=active"), nil
-	}
-	if _, err := c.timeService(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	c.Run = func(context.Context, string, ...string) ([]byte, error) {
-		return []byte("Id=chrony.service\nLoadState=loaded\nActiveState=active\n\nId=systemd-timesyncd.service\nLoadState=loaded\nActiveState=active"), nil
-	}
-	if _, err := c.timeService(context.Background()); err == nil {
-		t.Fatal("multiple daemons accepted")
-	}
-}
-func TestSyncRequiresNewMeasurementAndRestartsNTPAfterFailure(t *testing.T) {
-	c, _ := timeFixture(t, "systemd-timesyncd.service")
-	marker := filepath.Join(c.Root, "run/systemd/timesync/synchronized")
-	os.MkdirAll(filepath.Dir(marker), 0755)
-	os.WriteFile(marker, nil, 0644)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-	if c.SyncTime(ctx) == nil {
-		t.Fatal("stale marker accepted")
-	}
-	run := c.Run
-	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
-		if n == "systemctl" && a[0] == "restart" {
-			os.Chtimes(marker, time.Now(), time.Now().Add(time.Second))
-		}
-		return run(ctx, n, a...)
-	}
-	if err := c.SyncTime(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	c, calls := timeFixture(t, "ntpsec.service")
-	run = c.Run
-	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
-		if n == "ntpd" {
-			*calls = append(*calls, "ntpd")
-			return nil, context.DeadlineExceeded
-		}
-		return run(ctx, n, a...)
-	}
-	if c.SyncTime(context.Background()) == nil {
-		t.Fatal("ntpd failure hidden")
-	}
-	if !strings.Contains(strings.Join(*calls, "\n"), "systemctl start ntpsec.service") {
-		t.Fatal("daemon not restarted", *calls)
-	}
-	c, _ = timeFixture(t, "chrony.service")
-	run = c.Run
-	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
-		if n == "chronyc" && a[0] == "-c" {
-			return []byte("CB00710F,203.0.113.15,2,1234,0,0"), nil
-		}
-		return run(ctx, n, a...)
-	}
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel2()
-	if c.SyncTime(ctx2) == nil {
-		t.Fatal("stale chrony measurement accepted")
 	}
 }
 func TestPowerUsesDelayedSystemdAndRejectsArbitraryAction(t *testing.T) {
@@ -287,24 +355,5 @@ func TestChronySyncWaitsForNewReference(t *testing.T) {
 	}
 	if err := c.SyncTime(context.Background()); err != nil || !waited || reads < 2 {
 		t.Fatal(err, waited, reads)
-	}
-}
-func TestTimesyncDefaultAndReadableDirectory(t *testing.T) {
-	c, _ := timeFixture(t, "systemd-timesyncd.service")
-	r := TimeRequest{Timezone: "UTC", Servers: []string{"pool.ntp.org"}}
-	if err := c.ConfigureTime(context.Background(), r); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(c.Root, timeServices[0].path)
-	info, _ := os.Stat(filepath.Dir(path))
-	if info.Mode().Perm() != 0755 {
-		t.Fatal("daemon cannot read config directory", info.Mode())
-	}
-	r.Servers = nil
-	if err := c.ConfigureTime(context.Background(), r); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("defaults not restored", err)
 	}
 }

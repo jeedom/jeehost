@@ -22,6 +22,10 @@ Les [mises à jour automatiques](automatic-updates.md) sont réglables au même 
 
 ## Système et stockage
 
+Dans **Hôte → Date et heure**, installez ou activez **Chrony** si le bouton
+est proposé. Cette action remplace ou désactive les autres services de synchronisation.
+Vous pouvez ensuite régler les serveurs de temps et le fuseau horaire.
+
 **Hôte → Paquets de l’hôte** met à jour le système.
 L’opération peut interrompre Jeedom. Redémarrez ensuite la machine si cela est demandé.
 

@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,15 +18,18 @@ import (
 )
 
 type TimeStatus struct {
-	CurrentTime  time.Time `json:"current_time"`
-	Timezone     string    `json:"timezone"`
-	Timezones    []string  `json:"timezones,omitempty"`
-	Service      string    `json:"service,omitempty"`
-	Enabled      bool      `json:"enabled"`
-	Synchronized bool      `json:"synchronized"`
-	Servers      []string  `json:"servers"`
-	Server       string    `json:"server,omitempty"`
-	Error        string    `json:"error,omitempty"`
+	ChronyInstalled bool      `json:"chrony_installed"`
+	NeedsSetup      bool      `json:"needs_setup"`
+	OtherServices   []string  `json:"other_services,omitempty"`
+	CurrentTime     time.Time `json:"current_time"`
+	Timezone        string    `json:"timezone"`
+	Timezones       []string  `json:"timezones,omitempty"`
+	Service         string    `json:"service,omitempty"`
+	Enabled         bool      `json:"enabled"`
+	Synchronized    bool      `json:"synchronized"`
+	Servers         []string  `json:"servers"`
+	Server          string    `json:"server,omitempty"`
+	Error           string    `json:"error,omitempty"`
 }
 type TimeRequest struct {
 	Timezone string   `json:"timezone"`
@@ -59,18 +64,6 @@ func validDNSName(s string) bool {
 	return true
 }
 
-type timeService struct {
-	unit, path string
-	active     bool
-}
-
-var timeServices = []timeService{
-	{unit: "systemd-timesyncd.service", path: "/etc/systemd/timesyncd.conf.d/90-jeego.conf"},
-	{unit: "chrony.service", path: "/etc/chrony/chrony.conf"},
-	{unit: "ntpsec.service", path: "/etc/ntpsec/ntp.conf"},
-	{unit: "ntp.service", path: "/etc/ntp.conf"},
-}
-
 func properties(out []byte) map[string]string {
 	v := map[string]string{}
 	for _, line := range strings.Split(string(out), "\n") {
@@ -81,77 +74,167 @@ func properties(out []byte) map[string]string {
 	}
 	return v
 }
-func (c *Controller) timeService(ctx context.Context) (timeService, error) {
-	out, err := c.command(ctx, "systemctl", "show", "--property=Id,LoadState,ActiveState", "--", timeServices[0].unit, timeServices[1].unit, timeServices[2].unit, timeServices[3].unit)
+
+const chronyUnit = "chrony.service"
+const chronyConfig = "/etc/chrony/chrony.conf"
+
+var timeUnits = []string{chronyUnit, "systemd-timesyncd.service", "ntpsec.service", "ntp.service", "openntpd.service", "ntpd-rs.service"}
+
+type timeService struct {
+	unit                             string
+	active, running, enabled, masked bool
+}
+
+func (c *Controller) timeServices(ctx context.Context) ([]timeService, error) {
+	args := append([]string{"show", "--property=Id,LoadState,ActiveState,UnitFileState", "--"}, timeUnits...)
+	out, err := c.command(ctx, "systemctl", args...)
 	if err != nil {
-		return timeService{}, err
+		return nil, err
 	}
-	var loaded, active []timeService
+	if strings.TrimSpace(string(out)) == "" {
+		return nil, errors.New("inventaire des services de temps indisponible")
+	}
+	services := []timeService{}
 	seen := map[string]bool{}
 	for _, block := range strings.Split(strings.TrimSpace(string(out)), "\n\n") {
 		p := properties([]byte(block))
-		if p["LoadState"] != "loaded" || seen[p["Id"]] {
+		id := p["Id"]
+		known := false
+		for _, unit := range timeUnits {
+			known = known || id == unit
+		}
+		if !known || p["LoadState"] == "" {
+			return nil, errors.New("inventaire des services de temps incomplet")
+		}
+		if p["LoadState"] == "not-found" || seen[id] {
 			continue
 		}
-		seen[p["Id"]] = true
-		for _, s := range timeServices {
-			if s.unit == p["Id"] {
-				s.active = p["ActiveState"] == "active" || p["ActiveState"] == "activating"
-				loaded = append(loaded, s)
-				if s.active {
-					active = append(active, s)
-				}
-			}
+		if p["LoadState"] != "loaded" && p["LoadState"] != "masked" {
+			return nil, fmt.Errorf("service de temps %s illisible", id)
+		}
+		if p["ActiveState"] == "" {
+			return nil, errors.New("état d’un service de temps inconnu")
+		}
+		seen[id] = true
+		services = append(services, timeService{unit: id,
+			active:  p["ActiveState"] == "active",
+			running: p["ActiveState"] != "inactive" && p["ActiveState"] != "failed",
+			enabled: strings.HasPrefix(p["UnitFileState"], "enabled"), masked: p["LoadState"] == "masked"})
+	}
+	return services, nil
+}
+
+func chronyState(services []timeService) (chrony timeService, installed bool, others []string) {
+	for _, s := range services {
+		if s.unit == chronyUnit {
+			chrony, installed = s, true
+		} else if s.running || s.enabled {
+			others = append(others, s.unit)
 		}
 	}
-	if len(active) > 1 {
-		return timeService{}, errors.New("plusieurs services NTP actifs ; conservez un seul service avant de configurer l’heure")
-	}
-	if len(active) == 1 {
-		return active[0], nil
-	}
-	if len(loaded) > 0 {
-		return loaded[0], nil
-	}
-	return timeService{}, errors.New("aucun service NTP installé : installez systemd-timesyncd, chrony ou ntpsec sur l’hôte")
+	return
 }
+
+func (c *Controller) requireChrony(ctx context.Context) error {
+	services, err := c.timeServices(ctx)
+	if err != nil {
+		return err
+	}
+	s, installed, others := chronyState(services)
+	if !installed {
+		return errors.New("installez Chrony depuis Date et heure")
+	}
+	if !s.active || !s.enabled || len(others) != 0 {
+		return errors.New("activez Chrony depuis Date et heure pour désactiver les autres services de temps")
+	}
+	return nil
+}
+
+// SetupChrony is called only after an explicit UI action, never during a read.
+func (c *Controller) SetupChrony(ctx context.Context) error {
+	if err := c.check(); err != nil {
+		return err
+	}
+	services, err := c.timeServices(ctx)
+	if err != nil {
+		return err
+	}
+	s, installed, _ := chronyState(services)
+	if !installed {
+		return errors.New("Chrony n’est pas installé")
+	}
+	path := filepath.Join(c.Root, chronyConfig)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return errors.New("configuration Chrony absente ou non régulière")
+	}
+	// Validate before stopping any existing time source.
+	if _, err := c.command(ctx, "chronyd", "-p", "-f", path); err != nil {
+		return err
+	}
+	if s.masked {
+		if _, err := c.command(ctx, "systemctl", "unmask", chronyUnit); err != nil {
+			return err
+		}
+	}
+	for _, other := range services {
+		if other.unit == chronyUnit || !other.running && !other.enabled {
+			continue
+		}
+		if _, err := c.command(ctx, "systemctl", "disable", "--now", "--", other.unit); err != nil {
+			return err
+		}
+		// Runtime enablement is independent of persistent enablement.
+		if _, err := c.command(ctx, "systemctl", "disable", "--runtime", "--", other.unit); err != nil {
+			return err
+		}
+	}
+	if _, err := c.command(ctx, "systemctl", "enable", "--now", chronyUnit); err != nil {
+		return err
+	}
+	return c.requireChrony(ctx)
+}
+
 func (c *Controller) TimeStatus(ctx context.Context) TimeStatus {
-	r := TimeStatus{CurrentTime: time.Now().UTC(), Servers: []string{}}
+	r := TimeStatus{CurrentTime: time.Now().UTC(), Servers: []string{}, NeedsSetup: true}
 	if err := c.check(); err != nil {
 		r.Error = err.Error()
 		return r
 	}
-	// timedatectl requires one property per option, including on Debian 11.
-	// A comma-separated value silently matches no properties.
-	out, err := c.command(ctx, "timedatectl", "show", "--property=Timezone", "--property=NTP", "--property=NTPSynchronized")
+	out, err := c.command(ctx, "timedatectl", "show", "--property=Timezone")
 	if err != nil {
 		r.Error = err.Error()
 		return r
 	}
-	p := properties(out)
-	r.Timezone = strings.TrimSpace(p["Timezone"])
+	r.Timezone = strings.TrimSpace(properties(out)["Timezone"])
 	if r.Timezone == "" {
 		r.Timezone = c.systemTimezone()
 	}
-	r.Synchronized = p["NTPSynchronized"] == "yes"
-	s, err := c.timeService(ctx)
+	services, err := c.timeServices(ctx)
 	if err != nil {
 		r.Error = err.Error()
 		return r
 	}
-	r.Service = s.unit
-	r.Enabled = s.active
-	if b, err := os.ReadFile(filepath.Join(c.Root, s.path)); err == nil {
-		r.Servers = sourceServers(string(b), s.unit == "systemd-timesyncd.service")
+	s, installed, others := chronyState(services)
+	r.ChronyInstalled, r.OtherServices = installed, others
+	r.NeedsSetup = !installed || !s.active || !s.enabled || len(others) != 0
+	if !installed {
+		return r
 	}
-	if s.unit == "systemd-timesyncd.service" && s.active {
-		if b, err := c.command(ctx, "timedatectl", "show-timesync", "--all"); err == nil {
-			v := properties(b)
-			r.Server = v["ServerName"]
-			if r.Server == "" {
-				r.Server = v["ServerAddress"]
-			}
-			r.Servers = strings.Fields(v["SystemNTPServers"])
+	r.Service, r.Enabled = chronyUnit, s.active && len(others) == 0
+	if b, err := os.ReadFile(filepath.Join(c.Root, chronyConfig)); err == nil {
+		r.Servers = sourceServers(string(b))
+	}
+	if !r.NeedsSetup {
+		tracking, err := c.chronyTracking(ctx)
+		if err != nil {
+			r.Error = err.Error()
+			return r
+		}
+		// waitsync with one try is a read-only check, without waiting or DNS.
+		_, err = c.command(ctx, "chronyc", "waitsync", "1")
+		r.Synchronized = err == nil && tracking.reference > 0
+		if r.Synchronized {
+			r.Server = tracking.server
 		}
 	}
 	r.CurrentTime = time.Now().UTC()
@@ -184,26 +267,9 @@ func (c *Controller) systemTimezone() string {
 	return ""
 }
 
-func sourceServers(b string, timesyncd bool) []string {
+func sourceServers(b string) []string {
 	result := []string{}
-	inTime := false
 	for _, line := range strings.Split(b, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			inTime = line == "[Time]"
-			continue
-		}
-		if timesyncd {
-			if inTime && strings.HasPrefix(line, "NTP=") {
-				v := strings.TrimSpace(strings.TrimPrefix(line, "NTP="))
-				if v == "" {
-					result = []string{}
-				} else {
-					result = append(result, strings.Fields(v)...)
-				}
-			}
-			continue
-		}
 		f := strings.Fields(line)
 		if len(f) > 1 && (f[0] == "server" || f[0] == "pool" || f[0] == "peer") {
 			result = append(result, f[1])
@@ -222,6 +288,9 @@ func (c *Controller) ConfigureTime(ctx context.Context, r TimeRequest) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
+	if len(r.Servers) == 0 {
+		return errors.New("indiquez au moins un serveur NTP")
+	}
 	if err := c.check(); err != nil {
 		return err
 	}
@@ -231,174 +300,108 @@ func (c *Controller) ConfigureTime(ctx context.Context, r TimeRequest) error {
 	}
 	found := r.Timezone == "UTC"
 	for _, z := range zones {
-		if z == r.Timezone {
-			found = true
-			break
-		}
+		found = found || z == r.Timezone
 	}
 	if !found {
 		return errors.New("fuseau horaire absent de la base système")
 	}
-	s, err := c.timeService(ctx)
+	if err := c.requireChrony(ctx); err != nil {
+		return err
+	}
+	path := filepath.Join(c.Root, chronyConfig)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(c.Root, s.path)
-	mode := os.FileMode(0644)
-	if info, e := os.Lstat(path); e == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("configuration NTP non régulière ; modification refusée")
-		}
-		mode = info.Mode().Perm()
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return e
+	if !info.Mode().IsRegular() {
+		return errors.New("configuration Chrony non régulière ; modification refusée")
 	}
-	old, readErr := os.ReadFile(path)
-	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-		return readErr
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return err
 	}
-	if s.unit != "systemd-timesyncd.service" && readErr != nil {
-		return readErr
+	var keep []string
+	for _, line := range strings.Split(strings.TrimSuffix(string(old), "\n"), "\n") {
+		f := strings.Fields(line)
+		if len(f) > 0 && (f[0] == "server" || f[0] == "pool" || f[0] == "peer") {
+			continue
+		}
+		keep = append(keep, line)
 	}
-	// Empty list restores system defaults for timesyncd. Other daemons need an
-	// explicit source, because their existing server/pool lines are replaced.
-	if len(r.Servers) == 0 && s.unit != "systemd-timesyncd.service" {
-		return errors.New("indiquez au moins un serveur NTP")
+	for _, server := range r.Servers {
+		keep = append(keep, "server "+server+" iburst")
 	}
-	content := "# Serveurs NTP configurés par Jeego\n[Time]\nNTP=\nNTP=" + strings.Join(r.Servers, " ") + "\n"
-	if s.unit != "systemd-timesyncd.service" {
-		var keep []string
-		for _, line := range strings.Split(strings.TrimSuffix(string(old), "\n"), "\n") {
-			f := strings.Fields(line)
-			if len(f) > 0 && (f[0] == "server" || f[0] == "pool" || f[0] == "peer") {
-				continue
-			}
-			keep = append(keep, line)
-		}
-		for _, server := range r.Servers {
-			keep = append(keep, "server "+server+" iburst")
-		}
-		content = strings.Join(keep, "\n") + "\n"
+	if err = atomicfile.Write(path, []byte(strings.Join(keep, "\n")+"\n"), info.Mode().Perm()); err != nil {
+		return err
 	}
-	if len(r.Servers) == 0 && s.unit == "systemd-timesyncd.service" {
-		if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	} else {
-		if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return err
-		}
-		if err = atomicfile.Write(path, []byte(content), mode); err != nil {
-			return err
-		}
-	}
-	// Restart before changing the timezone; restore the file on daemon failure.
-	if _, err = c.command(ctx, "systemctl", "enable", "--now", s.unit); err == nil {
-		_, err = c.command(ctx, "systemctl", "restart", s.unit)
+	if _, err = c.command(ctx, "chronyd", "-p", "-f", path); err == nil {
+		_, err = c.command(ctx, "systemctl", "restart", chronyUnit)
 	}
 	if err != nil {
-		restoreErr := func() error {
-			if errors.Is(readErr, os.ErrNotExist) {
-				if e := os.Remove(path); e != nil && !errors.Is(e, os.ErrNotExist) {
-					return e
-				}
-				return nil
-			}
-			return atomicfile.Write(path, old, mode)
-		}()
+		restoreErr := atomicfile.Write(path, old, info.Mode().Perm())
 		recoverCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, restartErr := c.command(recoverCtx, "systemctl", "restart", s.unit)
+		_, restartErr := c.command(recoverCtx, "systemctl", "restart", chronyUnit)
 		return errors.Join(err, restoreErr, restartErr)
 	}
 	if _, err = c.command(ctx, "timedatectl", "set-timezone", r.Timezone); err != nil {
-		return fmt.Errorf("NTP configuré, mais changement de fuseau en échec : %w", err)
+		return fmt.Errorf("Chrony configuré, mais changement de fuseau en échec : %w", err)
 	}
 	return nil
 }
 
-func (c *Controller) SyncTime(ctx context.Context) (err error) {
+func (c *Controller) SyncTime(ctx context.Context) error {
 	if err := c.check(); err != nil {
 		return err
 	}
-	s, err := c.timeService(ctx)
+	if err := c.requireChrony(ctx); err != nil {
+		return err
+	}
+	previous, err := c.chronyTracking(ctx)
 	if err != nil {
 		return err
 	}
-	if !s.active {
-		return errors.New("service NTP arrêté ; enregistrez la configuration pour l’activer")
-	}
-	switch s.unit {
-	case "systemd-timesyncd.service":
-		marker := filepath.Join(c.Root, "run/systemd/timesync/synchronized")
-		before, _ := os.Stat(marker)
-		if _, err = c.command(ctx, "systemctl", "restart", s.unit); err != nil {
-			return err
-		}
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			if after, e := os.Stat(marker); e == nil && (before == nil || !after.ModTime().Equal(before.ModTime())) {
-				return nil
-			}
-			select {
-			case <-ctx.Done():
-				return errors.New("aucune nouvelle synchronisation NTP confirmée dans le délai ; vérifiez le serveur et l’accès UDP 123")
-			case <-ticker.C:
-			}
-		}
-	case "chrony.service":
-		previous, e := c.chronyReference(ctx)
-		if e != nil {
-			return e
-		}
-		if _, err = c.command(ctx, "chronyc", "makestep", "0.1", "1"); err != nil {
-			return err
-		}
-		if _, err = c.command(ctx, "chronyc", "burst", "4/4"); err != nil {
-			return err
-		}
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			current, e := c.chronyReference(ctx)
-			if e == nil && current != "0" && current != previous {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return errors.New("aucune nouvelle mesure NTP reçue de chrony ; vérifiez le serveur et l’accès UDP 123")
-			case <-ticker.C:
-			}
-		}
-		// waitsync has its own bounded wait. Keep the parent deadline, rather than
-		// the short timeout used for ordinary status commands.
-		_, err = c.Run(ctx, "chronyc", "waitsync", "30", "0.1", "0", "1")
-		return err
-	default:
-		if _, err = c.command(ctx, "systemctl", "stop", s.unit); err != nil {
-			return err
-		}
-		// Always restart the daemon, including after cancellation or an offline peer.
-		defer func() {
-			recoverCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_, restartErr := c.command(recoverCtx, "systemctl", "start", s.unit)
-			err = errors.Join(err, restartErr)
-		}()
-		_, err = c.Run(ctx, "ntpd", "-gq", "-c", s.path)
+	if _, err = c.command(ctx, "chronyc", "makestep", "0.1", "1"); err != nil {
 		return err
 	}
+	if _, err = c.command(ctx, "chronyc", "burst", "4/4"); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		current, err := c.chronyTracking(ctx)
+		if err == nil && current.reference > 0 && current.reference != previous.reference {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("aucune nouvelle mesure NTP reçue de Chrony ; vérifiez le serveur et l’accès UDP 123")
+		case <-ticker.C:
+		}
+	}
+	// Keep the task deadline rather than the short command timeout.
+	_, err = c.Run(ctx, "chronyc", "waitsync", "30", "0.1", "0", "1")
+	return err
 }
 
-func (c *Controller) chronyReference(ctx context.Context) (string, error) {
+type chronyTracking struct {
+	reference float64
+	server    string
+}
+
+func (c *Controller) chronyTracking(ctx context.Context) (chronyTracking, error) {
 	out, err := c.command(ctx, "chronyc", "-c", "tracking")
 	if err != nil {
-		return "", err
+		return chronyTracking{}, err
 	}
 	fields := strings.Split(strings.TrimSpace(string(out)), ",")
 	if len(fields) < 4 {
-		return "", errors.New("réponse chrony non reconnue")
+		return chronyTracking{}, errors.New("réponse Chrony non reconnue")
 	}
-	return fields[3], nil
+	reference, err := strconv.ParseFloat(fields[3], 64)
+	if err != nil || reference < 0 || math.IsNaN(reference) || math.IsInf(reference, 0) {
+		return chronyTracking{}, errors.New("date de mesure Chrony invalide")
+	}
+	return chronyTracking{reference: reference, server: fields[1]}, nil
 }

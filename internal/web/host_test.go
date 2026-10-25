@@ -61,6 +61,8 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 		{"power", `{"action":"poweroff","confirm":true,"command":"x"}`, token, 400},
 		{"time", `{"timezone":"UTC","servers":["x\nNTP=bad"]}`, token, 400},
 		{"time/sync", `{"command":"x"}`, token, 400},
+		{"time/setup", `{}`, "", 403},
+		{"time/setup", `{"package":"arbitrary"}`, token, 400},
 		{"hostname", `{"hostname":"jeedom"}`, "", 403},
 		{"hostname", `{"hostname":"bad name"}`, token, 400},
 		{"hostname", `{"hostname":"jeedom","command":"x"}`, token, 400},
@@ -76,6 +78,9 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 	if w = call("power", `{"action":"reboot","confirm":true}`, token); w.Code != 409 {
 		t.Fatal(w.Code, w.Body)
 	}
+	if w = call("time/setup", `{}`, token); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
 	observation = false
 	if w = call("power", `{"action":"reboot","confirm":true}`, token); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
@@ -86,6 +91,9 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 	}
 	if w = call("time/sync", `{}`, token); w.Code != 409 {
 		t.Fatal("concurrent sync accepted", w.Code)
+	}
+	if w = call("time/setup", `{}`, token); w.Code != 409 {
+		t.Fatal("concurrent setup accepted", w.Code)
 	}
 	close(finish)
 	m.Wait()
