@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 let calls=[],failInstall=true,needReboot=true;
 let setup={installed:false,active:false,ready:false,can_install:true,reboot_required:true,phase:"required",reason:"Installez NetworkManager pour gérer le réseau."};
-let mobile={installed:false,available:true,modems:[],phase:'uninstalled',reason:'La prise en charge 4G n’est pas installée.'};
+let mobile={installed:false,available:true,luna_power:true,modems:[],phase:'uninstalled',reason:'La prise en charge 4G n’est pas installée.'};
 const network={get setup(){return setup;},interfaces:[{name:'eth0',connected:true,up:true,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],dns:[],dns_configured:[]}]};
 const server=createServer(async(req,res)=>{
  const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
@@ -40,6 +40,7 @@ try {
  assert.equal(calls.length,0,'observation never installs packages');
  assert.equal(await page.isDisabled('#network-apply'),true);
  assert.equal(await page.isDisabled('#cellular-install'),true,'4G waits for the network stack');
+ assert.equal(await page.isVisible('#cellular-power'),true,'an undetected Luna modem can be powered explicitly');
  assert.equal(await page.textContent('#network-manager-install'),'Installer NetworkManager');
  assert.match(await page.textContent('#network-manager-reboot'),/redémarrage sera nécessaire/);
  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});
@@ -65,6 +66,15 @@ try {
  assert.equal(await page.isVisible('#cellular-form'),false);
  mobile={...mobile,modems:[{path:'/org/freedesktop/ModemManager1/Modem/0',model:'LTE <test>',manufacturer:'Test',signal:70}],reason:''};
  await page.click('#cellular-refresh');await page.waitForSelector('#cellular-form',{state:'visible'});
+ assert.equal(await page.isVisible('#cellular-power'),false,'a detected modem is already powered even before configuration');
+ const detectedModems=mobile.modems;
+ mobile={...mobile,modems:[],reason:'Aucun modem reconnu par ModemManager.'};
+ await page.click('#cellular-refresh');await page.waitForSelector('#cellular-power',{state:'visible'});
+ assert.equal(await page.isVisible('#cellular-form'),false);
+ mobile={...mobile,luna_power:false};await page.click('#cellular-refresh');await page.waitForSelector('#cellular-power',{state:'hidden'});
+ mobile={...mobile,luna_power:true,modems:detectedModems,reason:''};
+ await page.click('#cellular-refresh');await page.waitForSelector('#cellular-form',{state:'visible'});
+ assert.equal(await page.isVisible('#cellular-power'),false);
  await page.fill('#cellular-apn','orange');await page.fill('#cellular-pin','9876');await page.locator('#cellular-form summary').click();await page.fill('#cellular-username','carrier');await page.fill('#cellular-password','private-password');
  await page.evaluate(()=>refresh());
  assert.equal(await page.inputValue('#cellular-pin'),'9876','polling preserves an unsaved secret');
@@ -79,6 +89,7 @@ try {
  await page.fill('#cellular-pin','1234');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('tab-hote').getAttribute('aria-selected')==='true');assert.equal(await page.inputValue('#cellular-pin'),'');
  await page.click('#tab-reseau');await page.click('#cellular-disable');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('désactivé'));
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(await page.isVisible('#cellular-power'),false,'the power action also stays hidden on mobile');
  mobile={...mobile,available:false,reason:'NetworkManager actif est requis.'};await page.click('#cellular-refresh');await page.waitForFunction(()=>document.getElementById('cellular-save').disabled);
  assert.match(await page.textContent('#cellular-reason'),/NetworkManager/);
  await page.evaluate(()=>{document.getElementById('cellular-pin').value='1234';window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false}));});assert.equal(await page.inputValue('#cellular-pin'),'');

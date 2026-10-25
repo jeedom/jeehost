@@ -27,7 +27,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.22.2`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.22.3`, publiée sur le canal stable après validation de la CI.**
+La [0.22.3](docs/releases/v0.22.3.md) corrige le bouton d’allumage du modem déjà
+reconnu, préserve les profils Ethernet pendant la migration NetworkManager et
+allège l’inventaire des gestionnaires réseau.
+
 La [0.22.2](docs/releases/v0.22.2.md) corrige le blocage « état des gestionnaires
 réseau indisponible » sur les systèmes possédant des modèles de services systemd.
 
@@ -308,4 +312,3 @@ authentifiée via PAM root ; l’API destinée à Jeedom possède sa clé distin
 Le support de Debian 11 demande une validation particulière de la version Docker
 et ne prolonge pas le support de sécurité de cette distribution. Voir le
 [cahier des charges](docs/cahier-des-charges.md#3-plateformes-et-prerequis).
-

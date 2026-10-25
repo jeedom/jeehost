@@ -2036,7 +2036,7 @@ function renderCellular(s) {
   el('cellular-pin').placeholder=settings?.has_pin?'Enregistré · laisser vide pour conserver':'Si la SIM est protégée';
   el('cellular-password').placeholder=settings?.has_password?'Enregistré · laisser vide pour conserver':'';
   el('cellular-install').hidden=r.installed&&r.phase!=='error';
-  el('cellular-power').hidden=!r.luna_power;
+  el('cellular-power').hidden=!r.luna_power||modems.length>0;
   el('cellular-form').hidden=!r.installed||!modems.length;
   const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
   for (const input of el('cellular-panel').querySelectorAll('input,select,button')) input.disabled=busy;

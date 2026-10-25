@@ -308,6 +308,12 @@ func (m *Manager) PowerWork() tasks.Work {
 		if m.legacy(ctx) {
 			return errors.New("le gestionnaire LTE historique est encore actif")
 		}
+		// Revalidate a stale browser/CLI request before touching power/reset
+		// controls. A detected modem is already powered, even without an APN or SIM.
+		if modems, err := m.modems(ctx); err == nil && len(modems) > 0 {
+			m.Refresh(ctx)
+			return p.Step("Modem déjà détecté par ModemManager")
+		}
 		if err := p.Step("Allumage du modem Luna ; initialisation matérielle en cours"); err != nil {
 			return err
 		}

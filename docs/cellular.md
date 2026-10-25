@@ -94,8 +94,12 @@ signalé. Désactiver coupe la connexion mobile et arrête sa surveillance, tout
 conservant configuration et paquets. Une désactivation interrompue est retentée.
 
 Sur une Luna positivement identifiée, **Allumer le modem Luna** active les
-contrôles matériels documentés puis attend son initialisation. Aucun contrôle
-GPIO supposé n’est appliqué aux autres matériels. Le gestionnaire historique
+contrôles matériels documentés puis attend son initialisation. Le bouton est
+masqué dès qu’un modem est détecté, même sans configuration APN/SIM ou avec le
+secours désactivé. Une ancienne requête d’allumage est revérifiée avant toute
+commande matérielle et se termine sans toucher l’alimentation si le modem est
+déjà reconnu. Aucun contrôle GPIO supposé n’est appliqué aux autres matériels.
+Le gestionnaire historique
 `jeedomLTE.service` doit être désactivé avant cette prise en charge. Réserver le
 modem à la data : la coexistence avec le plugin SMS n’est pas qualifiée et la
 documentation Luna la déclare incompatible.

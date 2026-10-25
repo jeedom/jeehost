@@ -362,8 +362,13 @@ Les modifications IP/Wi-Fi, la 4G et les mises à jour automatiques attendent la
 fin de la migration.
 Ne pas masquer le supplicant global ni systemd-resolved. La 4G exige ensuite
 NetworkManager actif, sans installation implicite pour détecter le matériel. Distinguer prise en
-charge absente, service indisponible et aucun modem reconnu. Les dépendances
-ne sont installées que par une action explicite, sous verrou commun. Seul le
+charge absente, service indisponible et aucun modem reconnu.
+Le bouton d’alimentation Luna est masqué dès qu’un modem est détecté, indépendamment
+de la configuration du secours ou de l’état radio. `PowerWork` revérifie la
+détection avant de toucher les contrôles matériels, y compris pour une requête
+ancienne ou une invocation CLI.
+Les dépendances ne sont installées que par une action explicite, sous verrou
+commun. Seul le
 profil GSM Jeego peut être modifié ; ses empreintes avant/après permettent la
 reprise, un fichier modifié par un tiers est conservé. Le PIN reste hors argv,
 logs et états publics, avec intention persistée avant une tentative : aucun
