@@ -123,6 +123,16 @@ func TestInternetRecoveryLimitSurvivesRestartAndFailedActivation(t *testing.T) {
 			if err != nil || r.Attempts != internetRecoveryLimit || !strings.Contains(m.Status().Reason, "trois reconnexions") {
 				t.Fatal(r, err, m.Status())
 			}
+			// Staying suspended must not alternate diagnostics on every tick.
+			diagnostics := 0
+			m.Diagnostic = func(string, string) { diagnostics++ }
+			for i := 0; i < 3; i++ {
+				f.advance(20 * time.Second)
+				tick(m)
+			}
+			if diagnostics != 0 {
+				t.Fatal("suspended recovery repeated diagnostics", diagnostics)
+			}
 			info, err := os.Stat(m.internetRecoveryPath())
 			if err != nil || info.Mode().Perm() != 0600 {
 				t.Fatal("recovery file must remain private", err)

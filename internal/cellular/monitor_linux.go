@@ -111,9 +111,10 @@ func (m *Manager) Tick(ctx context.Context) {
 		internetErr := m.checkInternet(ctx, device)
 		failures, stable := m.observeInternet(s.UUID, internetErr == nil)
 		if internetErr != nil {
-			m.note("error", internetErr.Error())
 			if failures >= 3 && ctx.Err() == nil {
 				m.recoverInternet(serviceCtx, s)
+			} else {
+				m.note("error", internetErr.Error())
 			}
 			return
 		}
