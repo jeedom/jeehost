@@ -50,6 +50,7 @@ func (m *Manager) InstallNetworkManagerWork() tasks.Work {
 		defer func() {
 			if resultErr != nil && s.Phase == "preparing" {
 				s.LastError = resultErr.Error()
+				s.RetryAfter = m.setupClock().Add(time.Minute)
 				_ = m.saveSetup(s)
 			}
 		}()

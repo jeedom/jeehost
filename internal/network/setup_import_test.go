@@ -106,3 +106,27 @@ func TestFirstEthernetProfileUsesNormalRollback(t *testing.T) {
 		t.Fatal("candidate retained", e)
 	}
 }
+
+func TestNetworkSetupSourceSetCannotDriftDuringAPT(t *testing.T) {
+	m, f := setupFixture(t, false)
+	writeFixture(t, m, "/etc/network/interfaces", "source /etc/network/interfaces.d/*\nauto eth0\niface eth0 inet dhcp\n")
+	f.aptFail = true
+	if _, e := m.Tasks.Run(context.Background(), "install", m.InstallNetworkManagerWork()); e == nil {
+		t.Fatal("failure ignored")
+	}
+	writeFixture(t, m, "/etc/network/interfaces.d/new", "iface eth1 inet static\n address 10.0.0.2/24\n")
+	f.aptFail = false
+	if _, e := m.Tasks.Run(context.Background(), "install", m.InstallNetworkManagerWork()); e == nil || !strings.Contains(e.Error(), "sources ifupdown modifiée") {
+		t.Fatal(e)
+	}
+	if im, _ := m.fileImage("/etc/systemd/system/networking.service"); im.Kind != "absent" {
+		t.Fatal("masked after source set changed", im)
+	}
+	setupRun(t, m, false)
+	// Parent traversals are rejected before an invalid recovery state is written.
+	writeFixture(t, m, "/etc/network/interfaces", "source /etc/network/../outside\n")
+	writeFixture(t, m, "/etc/outside", "iface eth0 inet dhcp\n")
+	if _, e := m.ifupFiles(); e == nil {
+		t.Fatal("external source accepted")
+	}
+}

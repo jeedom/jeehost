@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
@@ -124,7 +125,32 @@ func (m *Manager) target(s *setupState, path string, after fileImage) error {
 	return m.writeImage(path, after)
 }
 func (m *Manager) verifySetupSources(s *setupState) error {
+	ifupSources := map[string]bool{}
 	for _, r := range s.Sources {
+		if strings.HasPrefix(r.Path, "/etc/network/") {
+			ifupSources[r.Path] = true
+		}
+	}
+	if len(ifupSources) > 0 {
+		files, err := m.ifupFiles()
+		if err != nil || len(files) != len(ifupSources) {
+			return errors.New("liste des sources ifupdown modifiée ; préparation suspendue")
+		}
+		for _, path := range files {
+			if !ifupSources[path] {
+				return errors.New("nouvelle source ifupdown ; préparation suspendue")
+			}
+		}
+	}
+	for _, r := range s.Sources {
+		if strings.HasSuffix(r.Path, ".network") {
+			for _, base := range []string{"/etc/systemd/network", "/run/systemd/network", "/usr/lib/systemd/network"} {
+				matches, err := filepath.Glob(m.path(filepath.Join(base, filepath.Base(r.Path)+".d", "*.conf")))
+				if err != nil || len(matches) > 0 {
+					return errors.New("drop-in networkd ajouté ; préparation suspendue")
+				}
+			}
+		}
 		text, err := m.sourceFile(r.Path)
 		if err != nil || digest([]byte(text)) != r.Hash {
 			return errors.New("configuration source modifiée ; installation réseau suspendue avant désactivation")

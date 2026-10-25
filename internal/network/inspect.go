@@ -241,6 +241,9 @@ func (m *Manager) ifupFiles() ([]string, error) {
 	seen := map[string]bool{}
 	var visit func(string) error
 	visit = func(path string) error {
+		if filepath.Clean(path) != path || !strings.HasPrefix(path, "/etc/network/") {
+			return errors.New("source ifupdown externe non prise en charge")
+		}
 		if seen[path] {
 			return nil
 		}
@@ -265,6 +268,7 @@ func (m *Manager) ifupFiles() ([]string, error) {
 			if f[0] == "source-directory" {
 				pattern = filepath.Join(pattern, "*")
 			}
+			pattern = filepath.Clean(pattern)
 			if !strings.HasPrefix(pattern, "/etc/network/") {
 				return errors.New("source ifupdown externe non prise en charge")
 			}
