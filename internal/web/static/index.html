@@ -84,7 +84,8 @@
       <div id="install-error" class="notice error" role="alert" hidden></div>
       <div class="instance-footer">
         <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>État attendu</dt><dd id="desired-state">…</dd></div><div><dt>État technique</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
-        <button id="install-full" data-icon="download" disabled>Installer Docker et Jeedom</button>
+        <a id="install-docker-link" data-icon="open" class="button-link" href="#services" hidden>Ouvrir Services</a>
+        <button id="install-full" data-icon="download" disabled>Installer Jeedom</button>
       </div>
     </section>
     <section class="activity image-panel" aria-labelledby="image-title">
@@ -186,8 +187,9 @@
     <div id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
       <section class="activity docker-engine" aria-labelledby="docker-engine-title">
         <div class="section-head"><h2 id="docker-engine-title">Moteur Docker</h2><span class="pill" id="docker-state">…</span></div>
-        <div class="engine-info"><p id="docker-version">…</p><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><button id="docker-start" data-icon="start" class="secondary" disabled>Démarrer Docker</button></div>
+        <div class="engine-info"><p id="docker-version">…</p><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><div class="update-actions"><button id="docker-install" data-icon="download" disabled>Installer Docker</button><button id="docker-start" data-icon="start" class="secondary" disabled>Démarrer Docker</button></div></div>
         <p id="docker-detail" class="muted">Vérification du moteur local…</p>
+        <p id="docker-error" class="notice error" role="alert" hidden></p>
       </section>
       <div id="catalog-services" class="docker-services"></div>
  <p id="service-catalog-error" class="notice error" role="alert" hidden></p>

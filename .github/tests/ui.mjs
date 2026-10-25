@@ -16,7 +16,8 @@ let resetPending = null, instanceID = 'a'.repeat(32);
 
 let installationRunning = false, installationDone = false, fullInstalls = 0;
 let installationStep = 'Image : 2 couches détectées · 1 téléchargées · 0 extraites — Couche aaaaaaaaaaaa : Téléchargement : 50 % (10.0 Mio / 20.0 Mio)';
-let mode = 'auto', previousMode = '', desired = 'running', dockerAvailable = false;
+let mode = 'auto', previousMode = '', desired = 'running', dockerAvailable = false, dockerInstalled = false;
+let dockerTask, dockerInstalls = 0, failDockerInstall = true;
 const actions = [];
 let instanceBusy = false, metricsUnavailable = false, cpuPercent = 12.5;
 let recovery = {};
@@ -26,7 +27,7 @@ const historyRecords = [
   {id:'past-install',kind:'install-full',status:'succeeded',started_at:'2026-10-21T09:00:00Z',step:'Installation terminée',logs:['Installation terminée']},
   {id:'past-diagnostic',kind:'diagnostic',status:'failed',started_at:'2026-10-20T09:00:00Z',step:'Diagnostic ancien',logs:['Diagnostic ancien'],error:'Ancien résultat conservé'}
 ];
-const liveTasks = () => maintenanceTask ? [maintenanceTask] : instanceBusy ? [{id:'instance-task',kind:'jeedom-mode',status:'running',started_at:new Date().toISOString(),step:'Pilotage de Jeedom',logs:[]}] : installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:installationStep,logs:[installationStep]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [];
+const liveTasks = () => [...(dockerTask ? [dockerTask] : []), ...(maintenanceTask ? [maintenanceTask] : instanceBusy ? [{id:'instance-task',kind:'jeedom-mode',status:'running',started_at:new Date().toISOString(),step:'Pilotage de Jeedom',logs:[]}] : installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:installationStep,logs:[installationStep]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [])];
 
 const server = createServer(async (req, res) => {
   if (offline) { req.socket.destroy(); return; }
@@ -73,8 +74,21 @@ const server = createServer(async (req, res) => {
       json({id:'instance-task',status:'running'},202); return;
     }
     if (req.url === '/api/v1/install/full') {
+      assert.equal(dockerAvailable,true,'Jeedom requires Docker to be ready');
       fullInstalls++; installationRunning = true;
       json({id:'install-task',status:'running'},202); return;
+    }
+    if (req.url === '/api/v1/docker/install') {
+      dockerInstalls++;
+      dockerTask = {id:'docker-task',kind:'docker-install',status:'running',started_at:new Date().toISOString(),step:'Installation des paquets Docker',logs:[]};
+      setTimeout(() => {
+        dockerInstalled = true;
+        dockerAvailable = !failDockerInstall;
+        dockerTask.status = failDockerInstall ? 'failed' : 'succeeded';
+        dockerTask.error = failDockerInstall ? 'Installation Docker interrompue : réseau indisponible.' : '';
+        dockerTask.finished_at = new Date().toISOString();
+      },600);
+      json({id:'docker-task',status:'running'},202); return;
     }
     if (req.url === '/api/v1/update/check') {
       checks++;
@@ -105,7 +119,7 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/v1/status') {
     const allTasks = [...liveTasks(), ...historyRecords];
     json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
-      host:{name:'jeego-local',docker:{state:dockerAvailable?'available':'absent',version:dockerAvailable?'29.8.2':'',api_version:dockerAvailable?'1.47':'',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,total_bytes:64*1024**3,used_bytes:54*1024**3,storage_path:'/var/lib/jeego',resources:hostMetricsUnavailable?null:{cpu_percent:27.5,cpu_count:4,memory_bytes:3*1024**3,memory_total_bytes:8*1024**3,memory_percent:37.5,sampled_at:new Date().toISOString()},checked_at:new Date().toISOString()},
+      host:{name:'jeego-local',docker:{state:dockerAvailable?'available':dockerInstalled?'unavailable':'absent',version:dockerAvailable?'29.8.2':'',api_version:dockerAvailable?'1.47':'',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,total_bytes:64*1024**3,used_bytes:54*1024**3,storage_path:'/var/lib/jeego',resources:hostMetricsUnavailable?null:{cpu_percent:27.5,cpu_count:4,memory_bytes:3*1024**3,memory_total_bytes:8*1024**3,memory_percent:37.5,sampled_at:new Date().toISOString()},checked_at:new Date().toISOString()},
       image_update:imageUpdate,host_update:hostUpdate,
       tasks: historyMetadata ? allTasks.slice(0,100) : liveTasks(),
       tasks_truncated: historyMetadata ? allTasks.length > 100 : undefined,
@@ -129,6 +143,13 @@ try {
   assert.equal(await page.locator('[role="tab"]').count(),8);
   assert.equal(await page.isVisible('#panel-accueil'),true);
   assert.equal(await page.isVisible('#panel-hote'),false);
+  assert.equal(await page.isHidden('#install-full'),true,'Jeedom cannot be installed before Docker');
+  assert.match(await page.textContent('#install-message'),/Docker.*Services/);
+  await page.click('#install-docker-link');
+  await waitFor(() => !document.getElementById('panel-services').hidden);
+  assert.equal(await page.isVisible('#docker-install'),true);
+  assert.equal(await page.isHidden('#docker-start'),true,'an absent engine must be installed first');
+  assert.equal(fullInstalls,0);
   assert.equal(await page.locator('.jeedom-logo').count(), 0);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#94ca02');
   await page.click('#tab-hote');
@@ -244,6 +265,28 @@ try {
   assert.match(await page.textContent('#update-error'),/Accès GitHub refusé/);
   assert.equal(await page.isEnabled('#update-check'),true);
   await page.click('#tab-accueil');
+  await page.click('#install-docker-link');
+  await waitFor(() => !document.getElementById('panel-services').hidden);
+  await page.setViewportSize({width:375,height:900});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'Docker installation fits mobile');
+  await page.screenshot({path:'/tmp/jeego-ui/docker-install-mobile.png',fullPage:true});
+  await page.click('#docker-install');
+  await waitFor(() => !document.getElementById('docker-error').hidden);
+  assert.match(await page.textContent('#docker-error'),/réseau indisponible/);
+  assert.match(await page.textContent('#docker-install'),/Vérifier/,'a partial installation can be resumed');
+  assert.equal(fullInstalls,0,'Docker failure never starts Jeedom');
+  failDockerInstall = false;
+  await page.click('#docker-install');
+  await waitFor(() => document.getElementById('docker-state').textContent === 'Accessible');
+  assert.equal(await page.isHidden('#docker-install'),true);
+  assert.equal(await page.isHidden('#docker-error'),true);
+  assert.equal(dockerInstalls,2);
+  assert.equal(fullInstalls,0,'Docker installation never starts Jeedom');
+  await page.setViewportSize({width:1280,height:1100});
+  await page.click('#tab-accueil');
+  await waitFor(() => !document.getElementById('install-full').disabled);
+  assert.equal(await page.textContent('#install-full'),'Installer Jeedom');
+  assert.equal(await page.isHidden('#install-docker-link'),true);
   await page.click('#install-full');
   await waitFor(() => document.getElementById('install-message').textContent.includes('Téléchargement : 50 %'));
   assert.match(await page.textContent('#operation-step'),/10.0 Mio \/ 20.0 Mio/);

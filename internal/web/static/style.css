@@ -216,7 +216,7 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 8px; }
 .image-reference { font-family: ui-monospace,monospace; font-size: 10px; }
 .install-message { margin-top: 16px!important; }
 .install-detail { margin-top: 8px!important; }
-#docker-start { margin-top: 12px; }
+.docker-engine .update-actions { justify-content: flex-start; margin-top: 12px; }
 @media(max-width:820px) {
   main { padding: 24px; }
   .cards { grid-template-columns: 1fr; }

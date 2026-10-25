@@ -50,7 +50,8 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | Fichier | Rôle |
 | --- | --- |
 | `internal/deploy/state.go` | Réglages Jeedom, noms des ressources, structures et validation des états, identités et labels de propriété. |
-| `internal/deploy/manager.go` | Installation complète, prérequis, création des volumes et du conteneur, spécification Docker et vérification de l’installation. Définit l’interface `Engine` injectable dans les tests. |
+| `internal/deploy/manager.go` | Installation Jeedom sur un moteur Docker déjà accessible, création des volumes et du conteneur, spécification Docker et vérification de l’installation. Définit l’interface `Engine` injectable dans les tests. |
+| `internal/deploy/docker.go` | Installation/réparation explicite du seul moteur Docker via le provisionneur existant ; aucun état, volume ou conteneur Jeedom créé. |
 | `internal/deploy/observe.go` | Rapport d’installation, état du conteneur, ressources, version du Core et lecture des identifiants de registre. |
 | `internal/deploy/control.go` | Démarrer, arrêter, redémarrer, réessayer et changer le mode ; intention persistée, politique Docker, contrôle du stockage et attente de santé. |
 | `internal/deploy/supervise.go` | Décision de récupération automatique et tentatives bornées, confirmation des pannes, délais et suspension. La grâce protège uniquement un conteneur encore en cours d’exécution, jamais une sortie déjà constatée. |
@@ -333,6 +334,13 @@ ou le frontend.
 
 ## Comportements à préserver
 
+- Docker s’installe dans Services via `POST /api/v1/docker/install` et la tâche
+  `docker-install`, avec les mêmes protections et verrous que les autres mutations.
+  Accueil renvoie vers Services tant que Docker n’est pas accessible ; l’installation
+  Jeedom reste une seconde action explicite. `install full` et sa route historique
+  `/api/v1/install/full` installent uniquement Jeedom : ne pas y réintroduire APT
+  ni le démarrage implicite du moteur. Une installation Docker partielle peut être
+  reprise depuis Services, avec progression et erreur locales.
 - Faire passer les mutations par les tâches et le verrou commun ; conserver le
   contexte du service pour une opération acceptée par HTTP. Une déconnexion du
   navigateur ne doit pas l’annuler.

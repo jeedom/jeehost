@@ -156,12 +156,9 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if e = p.Step("Contrôle de l'hôte et du moteur Docker local"); e != nil {
 			return e
 		}
-		if e = m.EnsureDocker(ctx, p.Step); e != nil {
-			return e
-		}
 		engine, version, e := m.connectEngine(ctx)
 		if e != nil {
-			return e
+			return fmt.Errorf("Docker indisponible : installez-le ou démarrez-le depuis Services : %w", e)
 		}
 		defer engine.Close()
 		if e = p.Step("Docker " + version.Version + " ; API négociée"); e != nil {

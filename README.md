@@ -19,7 +19,8 @@ Suivez le [guide d’installation](https://github.com/jeedom/jeego/blob/main/doc
 Connectez-vous avec **root** et son mot de passe, distinct de celui de votre utilisateur habituel.
 Les identifiants Jeedom servent à accéder à Jeedom.
 
-Depuis **Accueil**, installez Jeedom ou ouvrez son interface.
+Installez d’abord Docker dans **Services** s’il est absent.
+Depuis **Accueil**, installez ensuite Jeedom ou ouvrez son interface.
 
 ## Aide
 

@@ -17,7 +17,8 @@ et que root est verrouillé ou sans mot de passe, définissez-en un avec
 
 3. Ouvrez `https://IP-DE-LA-MACHINE:81` dans votre navigateur.
 4. Connectez-vous avec **root** et son mot de passe, distinct de celui de votre utilisateur habituel.
-5. Dans **Accueil**, lancez l’installation de Jeedom et attendez son résultat.
+5. Dans **Services**, installez Docker s’il est absent.
+6. Revenez dans **Accueil**, lancez l’installation de Jeedom et attendez son résultat.
 
 Jeego démarre ensuite automatiquement avec la machine.
 La préparation de Jeedom peut prendre plusieurs minutes.

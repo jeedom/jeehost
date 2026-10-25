@@ -144,6 +144,7 @@ func New(options Options) (http.Handler, error) {
 		reply(w, 200, items)
 	})
 	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
+	mux.HandleFunc("POST /api/v1/docker/install", a.installDocker)
 	mux.HandleFunc("POST /api/v1/reset", a.reset)
 	mux.HandleFunc("GET /api/v1/network/status", a.networkStatus)
 	mux.HandleFunc("POST /api/v1/network/apply", a.networkApply)
@@ -424,6 +425,17 @@ func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/api/v1/status")
 	reply(w, 202, request)
+}
+
+func (a *API) installDocker(w http.ResponseWriter, r *http.Request) {
+	if !a.installationAllowed(w) {
+		return
+	}
+	var body struct{}
+	if !readBody(w, r, &body) {
+		return
+	}
+	a.startTask(w, "docker-install", a.options.Installation.InstallDockerWork())
 }
 
 func (a *API) installFull(w http.ResponseWriter, r *http.Request) {

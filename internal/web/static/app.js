@@ -75,7 +75,7 @@ function pendingUpdate() { try { const p = JSON.parse(sessionStorage.getItem('je
 function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
-const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego', 'self-update-check': 'Contrôle automatique de Jeego' };
+const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation de Jeedom', 'docker-install':'Installation de Docker', 'self-update': 'Mise à jour de Jeego', 'self-update-check': 'Contrôle automatique de Jeego' };
 kinds['api-boot-rotate']='Renouvellement de l’accès Jeedom';
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
@@ -100,7 +100,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -165,16 +165,20 @@ function renderInstallation(s) {
   const running = (s.tasks || []).find(t => t.kind === 'install-full' && t.status === 'running');
   const busy = operationBusy(s);
   renderBackups(s, busy);
-  el('install-full').disabled = !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
+  const dockerReady = s.host.docker.state === 'available';
+  el('install-docker-link').hidden = dockerReady;
+  el('install-full').hidden = !dockerReady;
+  el('install-full').disabled = !dockerReady || !i.enabled || s.observation || busy || !!i.state?.image_change || !!i.state?.host_change || !!i.state?.reset;
   const ready = i.state?.phase === 'ready';
-  setText(el('install-full'), running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Docker et Jeedom');
+  setText(el('install-full'), running || postingInstall ? 'Installation en cours…' : ready ? 'Vérifier l’installation' : i.state ? 'Reprendre l’installation' : 'Installer Jeedom');
   el('install-full').className = ready ? 'secondary' : '';
   const states = {'not-installed':'Non installé', running:'Conteneur actif', exited:'Arrêté', created:'Créé', missing:'Conteneur absent', unavailable:'Docker inaccessible', conflict:'À vérifier'};
   const healthy = i.container_status === 'running' && i.health === 'healthy';
   const instanceLabels = {absent:'Non installé',stopped:'Arrêté',starting:'Démarrage en cours',healthy:'Jeedom disponible',degraded:'Santé dégradée',error:'À vérifier'};
   pill('install-state', instanceLabels[i.instance_status] || (healthy ? 'Jeedom disponible' : states[i.container_status] || 'À vérifier'), healthy ? '' : 'warn');
-  setText(el('install-message'), running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : healthy ? 'Jeedom est disponible.' : i.state ? 'Jeedom est installé. Vous pouvez vérifier ou reprendre l’installation.' : 'Prêt à installer Jeedom sur cette machine.'));
-  el('install-message').hidden = ready && i.enabled && !running && !postingInstall;
+  const dockerMessage = s.host.docker.state === 'absent' ? 'Installez d’abord Docker depuis Services.' : 'Docker est indisponible. Ouvrez Services pour le démarrer ou vérifier son installation.';
+  setText(el('install-message'), running?.step || (postingInstall ? 'Préparation de l’installation…' : !i.enabled ? i.reason || i.error : !dockerReady ? dockerMessage : healthy ? 'Jeedom est disponible.' : i.state ? 'Jeedom est installé. Vous pouvez vérifier ou reprendre l’installation.' : 'Prêt à installer Jeedom sur cette machine.'));
+  el('install-message').hidden = dockerReady && ready && i.enabled && !running && !postingInstall;
   setText(el('install-image'), i.state?.pinned_image || i.settings?.image || '');
   const error = i.error || '';
   setText(el('install-error'), error); el('install-error').hidden = !error;
@@ -245,8 +249,29 @@ function renderSupervision(s, i, busy) {
   const next = new Date(recovery.next_attempt || 0);
   setText(el('recovery-next'), next.getTime() > Date.now() ? date(next) : 'Après vérification de la panne');
   setText(el('recovery-result'), recovery.last_result || 'Aucune tentative');
-  el('docker-start').hidden = s.host.docker.state === 'available';
-  el('docker-start').disabled = !i.enabled || s.observation || busy || s.host.docker.state === 'available';
+}
+
+function renderDocker(s) {
+  const docker = s.host.docker;
+  const ready = docker.state === 'available';
+  const task = (s.tasks || []).find(t => ['docker-install','jeedom-docker-start'].includes(t.kind));
+  const running = task?.status === 'running';
+  const awaiting = !ready && task?.status === 'succeeded' && new Date(task.finished_at) > new Date(s.host.checked_at);
+  const disabled = !s.installation?.enabled || s.observation || operationBusy(s) || awaiting;
+  pill('docker-state', {available:'Accessible',absent:'Non détecté',unavailable:'Indisponible',error:'À vérifier'}[docker.state] || 'À vérifier', ready ? '' : 'warn');
+  setText(el('docker-version'), docker.version ? 'Version ' + docker.version : 'Moteur local');
+  setText(el('docker-detail'), running ? task.step : awaiting ? 'Docker est prêt. Actualisation de son état…' : docker.detail);
+  el('docker-detail').hidden = ready && !running;
+  el('docker-install').hidden = ready;
+  el('docker-install').disabled = disabled || ready;
+  setText(el('docker-install'), running && task.kind === 'docker-install' ? 'Installation en cours…' : docker.state === 'absent' ? 'Installer Docker' : 'Vérifier l’installation Docker');
+  el('docker-start').hidden = ready || docker.state === 'absent';
+  el('docker-start').disabled = disabled || ready || docker.state === 'absent';
+  if (ready || running) el('docker-error').hidden = true;
+  else if (['failed','interrupted'].includes(task?.status)) {
+    setText(el('docker-error'), task.error || 'Installation Docker interrompue. Relancez sa vérification.');
+    el('docker-error').hidden = false;
+  }
 }
 function renderTasks(tasks) {
   const container = el('tasks');
@@ -278,11 +303,7 @@ async function refresh() {
     setText(el('machine-type'), s.host.machine_type || 'DIY');
     setText(el('hostname'), s.host.name || 'Machine locale');
     pill('manager-state', s.observation ? 'Observation seule' : 'En ligne', s.observation ? 'warn' : '');
-    const docker = s.host.docker;
-    pill('docker-state', {available:'Accessible',absent:'Non détecté',unavailable:'Indisponible',error:'À vérifier'}[docker.state] || 'À vérifier', docker.state === 'available' ? '' : 'warn');
-    setText(el('docker-version'), docker.version ? 'Version ' + docker.version : 'Moteur local');
-    setText(el('docker-detail'), docker.detail);
-    el('docker-detail').hidden = docker.state === 'available';
+    renderDocker(s);
     setText(el('distribution'), s.host.distribution || 'Distribution inconnue');
     setText(el('architecture'), (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté'));
     setText(el('reboot'), s.host.reboot_required ? 'Oui' : 'Non détecté');
@@ -319,7 +340,7 @@ async function refresh() {
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle)')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
@@ -332,6 +353,7 @@ async function refresh() {
 }
 el('install-full').addEventListener('click', async () => {
   if (postingInstall || postingUpdate || updateBusy) return;
+  if (hostStatus?.host?.docker?.state !== 'available') { selectTab('services'); window.location.hash = 'services'; return; }
   postingInstall = true; el('install-full').disabled = true; el('update-check').disabled = true;
   el('install-error').hidden = true;
   try { await post('/api/v1/install/full', resetState ? {} : {version:el('image-version').value.trim()}); }
@@ -344,7 +366,8 @@ function instanceAction(action, mode) {
 for (const action of ['start','stop','restart','retry']) el('instance-'+action).addEventListener('click', () => instanceAction(action));
 el('instance-mode').addEventListener('change', () => instanceAction('mode',el('instance-mode').value));
 el('mode-resume').addEventListener('click', () => instanceAction('mode','resume'));
-el('docker-start').addEventListener('click', () => instanceAction('docker-start'));
+el('docker-install').addEventListener('click', () => runAction('/api/v1/docker/install', {}, 'docker-error'));
+el('docker-start').addEventListener('click', () => runAction('/api/v1/instance/docker-start', {}, 'docker-error'));
 async function checkUpdates() {
   if (postingCheck || postingUpdate || updateBusy) return;
   const channel = el('update-channel').value;
@@ -410,7 +433,7 @@ function renderMaintenance(s) {
   const reference = state?.settings?.image || s.installation?.settings?.image || '';
   setText(el('image-reference'), reference || 'Image par défaut');
   setText(el('image-repository'), reference.split('@')[0].replace(/:[^/:]+$/, '') || 'ghcr.io/jeedom/core');
-  el('image-version').disabled = disabled || !!pendingImage || !!pendingHost || (!!state && !ready);
+  el('image-version').disabled = disabled || s.host.docker.state !== 'available' || !!pendingImage || !!pendingHost || (!!state && !ready);
   el('image-select').disabled = disabled || !ready || !!pendingImage || !!pendingHost || !el('image-version').value.trim();
   el('image-select').hidden = !ready;
   el('image-check').disabled = disabled || !ready || !!pendingImage || !!pendingHost;

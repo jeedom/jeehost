@@ -2,6 +2,9 @@
 
 L’onglet **Services** affiche les services installés, leur état et leur consommation.
 
+Si Docker est absent, installez-le depuis le bloc **Moteur Docker**.
+Vous pourrez ensuite installer Jeedom depuis **Accueil** ou ajouter des services ici.
+
 Pour en ajouter un, cliquez sur **Ajouter un service**, choisissez-le,
 renseignez les informations demandées et lancez l’installation.
 
