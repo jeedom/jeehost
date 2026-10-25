@@ -27,7 +27,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.24.5`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.24.6`, publiée sur le canal stable après validation de la CI.**
+La [0.24.6](docs/releases/v0.24.6.md) permet de modifier les réglages du hotspot
+directement dans leur résumé, sans fond vert ni compteur de clients répété.
+La confirmation d’accès est placée en haut de l’interface, sur tous les onglets.
+
 La [0.24.5](docs/releases/v0.24.5.md) réserve le WPA3 du hotspot aux versions
 de wpa_supplicant corrigées (2.10 ou ultérieures), explique le choix WPA2 sur
 les systèmes anciens et facilite la consultation/conservation de la clé Wi-Fi.

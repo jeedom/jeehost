@@ -258,14 +258,12 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .network-secret-field { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
 .network-secret-field input { flex: 1; width: 0; min-width: 0; }
 .network-secret-field button { flex-shrink: 0; margin-top: 0; }
-.hotspot-overview { margin: 18px 0 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
-.hotspot-summary-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 24px; margin: 0 0 20px; }
-.hotspot-summary-grid>div { display: block; padding: 0; min-width: 0; }
-.hotspot-summary-grid dt,.hotspot-credential>label { display: block; color: var(--muted); font-size: 12px; margin: 0 0 6px; }
-.hotspot-summary-grid dd { text-align: left; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.hotspot-overview { margin-top: 18px; }
+.hotspot-settings-grid { gap: 20px 24px; margin-bottom: 20px; }
+.hotspot-overview label,.hotspot-overview .network-field-label { display: block; color: var(--muted); font-size: 12px; margin: 0 0 6px; font-weight: 500; }
+.hotspot-value { min-height: 42px; display: flex; align-items: center; margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .hotspot-credential { max-width: 520px; margin-bottom: 16px; }
 .hotspot-credential input { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--ink); background: var(--paper); font: 13px ui-monospace,monospace; }
-@media(max-width:420px) { .hotspot-summary-grid { grid-template-columns: 1fr; } .hotspot-overview { padding: 14px; } }
 @media(max-width:640px) { .network-fields,.network-choice-grid { grid-template-columns: 1fr; gap: 0; } }
 @media(max-width:420px) { .tabs button { font-size: 11px; padding: 10px 6px; gap: 5px; } .tabs svg { display: none; } }
 

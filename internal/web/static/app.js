@@ -913,7 +913,7 @@ function updatePolling() {
   statusTimer = setInterval(refresh, 2500);
   viewTimer = setInterval(() => {
     if (activeTab === 'hote') tickHostClock();
-    if (activeTab === 'reseau') renderNetworkPending();
+    if (networkPending) renderNetworkPending();
   }, 1000);
 }
 document.addEventListener('visibilitychange', updatePolling);
@@ -1071,9 +1071,10 @@ function renderNetworkPending() {
   const countdown = p.phase === 'applying' ? 'Activation de l’interface ' + p.interface + '… Le délai de confirmation commencera après activation.' : p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
   setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? ' Vous pouvez confirmer depuis Ethernet ou la CLI locale.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
-  const ip = ['disconnect','wifi-disable','hotspot-stop'].includes(p.action) ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
+  const ip = ['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action) ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
   el('network-link').hidden = !ip || p.phase === 'applying';
   if (ip) { el('network-link').href = networkURL(ip); setText(el('network-link'), 'Ouvrir ' + networkURL(ip) + ' ↗'); }
+  else {el('network-link').removeAttribute('href');setText(el('network-link'),'');}
   el('network-confirm').disabled = p.phase !== 'waiting' || remaining === 0 || networkBusy || !networkOnline;
   el('network-cancel').disabled = p.phase !== 'waiting' || networkBusy;
 }
@@ -2139,34 +2140,50 @@ function renderHotspot(s) {
   hotspotSecurity();
   const applying=networkPending?.action==='hotspot'&&networkPending.phase==='applying';
   const busy=networkBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
+  const canConfigure=supported.length>0&&h.installed&&!h.client_configured&&!h.reason;
+  const editing=canConfigure&&(!h.enabled||hotspotEditing);
   const reason=h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
   setText(el('hotspot-reason'),reason);
   setText(el('hotspot-state'),applying?'Activation en cours…':h.active?'Actif':h.enabled?'Configuré':!supported.length?'Non pris en charge':h.client_configured?'Wi-Fi client à désactiver':!h.installed?'À installer':'Désactivé');
-  el('hotspot-overview').hidden=!h.enabled;
+  el('hotspot-form').hidden=!h.enabled&&!canConfigure;
+  el('hotspot-ssid').hidden=!editing;
+  el('hotspot-current-ssid').hidden=editing;
+  security.hidden=!editing;
+  el('hotspot-current-security').hidden=editing;
+  el('hotspot-security-hint').hidden=!editing;
+  el('hotspot-interface').hidden=h.enabled||!editing;
+  el('hotspot-current-interface').hidden=!h.enabled;
+  el('hotspot-address-field').hidden=!h.enabled;
+  el('hotspot-saved-password-field').hidden=editing;
+  el('hotspot-password-field').hidden=!editing;
+  el('hotspot-password-hint').hidden=!editing;
+  el('hotspot-sharing-hint').hidden=!editing;
+  el('hotspot-password-label').htmlFor=editing?'hotspot-password':'hotspot-saved-password';
   setText(el('hotspot-current-ssid'),h.ssid || '—');
   setText(el('hotspot-current-security'),h.security==='sae'?'WPA3 personnel':'WPA2 personnel');
   setText(el('hotspot-current-interface'),h.interface || '—');
   setText(el('hotspot-current-address'),h.address || '—');
-  el('hotspot-clients').hidden=!h.active||applying;
-  setText(el('hotspot-clients'),hotspotClientCount(h));
   el('hotspot-install').hidden=h.installed||!supported.length;
   el('hotspot-client-disable').hidden=!h.client_configured;
-  el('hotspot-stop').hidden=!h.enabled;
-  el('hotspot-edit').hidden=!h.enabled;
-  el('hotspot-form').hidden=(h.enabled&&!hotspotEditing)||!supported.length||!h.installed||h.client_configured||!!h.reason;
-  setText(el('hotspot-form-title'),h.enabled?'Modifier le hotspot':'Créer le hotspot');
-  setText(el('hotspot-password-label'),h.enabled?'Nouveau mot de passe':'Mot de passe Wi-Fi');
+  el('hotspot-stop').hidden=!h.enabled||editing;
+  el('hotspot-edit').hidden=!h.enabled||editing;
+  el('hotspot-start').hidden=!editing;
+  setText(el('hotspot-password-label'),editing?(h.enabled?'Nouveau mot de passe':'Mot de passe Wi-Fi'):'Mot de passe enregistré');
   setText(el('hotspot-password-hint'),h.enabled?'Laissez vide pour conserver le mot de passe enregistré.':'De 8 à 63 caractères ; le mot de passe sera enregistré.');
-  el('hotspot-password').required=!h.enabled;
+  el('hotspot-ssid').required=editing;
+  el('hotspot-password').required=editing&&!h.enabled;
   el('hotspot-password').placeholder=h.enabled?'Conserver le mot de passe actuel':'';
-  el('hotspot-cancel-edit').hidden=!h.enabled||!hotspotEditing;
+  el('hotspot-cancel-edit').hidden=!h.enabled||!editing;
   setText(el('hotspot-start'),h.enabled?'Appliquer les modifications':'Activer le hotspot');
   for (const input of el('hotspot-panel').querySelectorAll('input,select,button')) input.disabled=busy;
-  el('hotspot-clients').disabled=false;
+  el('hotspot-edit').disabled=busy||!canConfigure;
+  el('hotspot-ssid').disabled=busy||!editing;
+  el('hotspot-password').disabled=busy||!editing;
+  el('hotspot-password-toggle').disabled=busy||!editing;
   el('hotspot-interface').disabled=busy||h.enabled;
-  security.disabled=busy||h.wpa3_available!==true;
+  security.disabled=busy||!editing||h.wpa3_available!==true;
   el('hotspot-saved-password-toggle').disabled=!!hotspotPasswordRequest||(el('hotspot-saved-password').type==='password'&&(busy||!h.profile));
-  el('hotspot-start').disabled=busy||!h.installed||h.client_configured||!supported.length||!!h.reason;
+  el('hotspot-start').disabled=busy||!editing;
 }
 function clearHotspotPasswords(clearEdit=true) {
   hotspotPasswordGeneration++;hotspotPasswordRequest?.abort();hotspotPasswordRequest=null;hotspotPasswordProfile='';
@@ -2227,7 +2244,6 @@ function openHotspotClients() {
   if (!el('hotspot-clients-dialog').open) el('hotspot-clients-dialog').showModal();
   renderHotspotClients();
 }
-el('hotspot-clients').addEventListener('click',openHotspotClients);
 el('connections-list').addEventListener('click',event=>{if(event.target.closest('[data-hotspot-clients]'))openHotspotClients();});
 el('hotspot-clients-close').addEventListener('click',()=>el('hotspot-clients-dialog').close());
 el('hotspot-clients-dialog').addEventListener('close',()=>el('hotspot-clients-rows').replaceChildren());
