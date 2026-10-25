@@ -176,13 +176,13 @@ func (m *Manager) SetupPending() bool {
 
 func (m *Manager) networkUnits(ctx context.Context) (map[string]unitState, error) {
 	names := append([]string{nmUnit}, legacyUnits...)
-	listing, err := m.Run(ctx, "systemctl", "list-unit-files", "--no-pager", "--no-legend", "--type=service,socket")
+	listing, err := m.Run(ctx, "systemctl", "list-unit-files", "--full", "--no-pager", "--no-legend", "--type=service,socket")
 	if err != nil {
 		return nil, errors.New("inventaire des gestionnaires réseau indisponible")
 	}
 	result := map[string]unitState{}
 	known := map[string]bool{}
-	activeListing, err := m.Run(ctx, "systemctl", "list-units", "--all", "--plain", "--no-pager", "--no-legend", "--type=service,socket")
+	activeListing, err := m.Run(ctx, "systemctl", "list-units", "--all", "--full", "--plain", "--no-pager", "--no-legend", "--type=service,socket")
 	if err != nil {
 		return nil, errors.New("inventaire des gestionnaires réseau actifs indisponible")
 	}
@@ -201,50 +201,78 @@ func (m *Manager) networkUnits(ctx context.Context) (map[string]unitState, error
 		result[n] = unitState{Name: n, Load: "not-found", Active: "inactive"}
 		known[n] = true
 	}
-	for _, line := range strings.Split(listing+"\n"+activeListing, "\n") {
+	// Unit files include templates (ifup@.service, wpa_supplicant@.service).
+	// They cannot be queried with `show`: systemd requires an instance name.
+	// Only list-units describes runtime state; installed, uninstantiated files
+	// are inactive. Keep file enablement separate from the runtime LOAD column.
+	for _, line := range strings.Split(listing, "\n") {
 		f := strings.Fields(line)
-		if len(f) >= 2 && known[f[0]] {
-			result[f[0]] = unitState{Name: f[0], Load: "loaded", Active: "unknown", Enabled: f[1]}
-		}
-	}
-	present := []string{}
-	for _, n := range names {
-		if result[n].Load != "not-found" {
-			present = append(present, n)
-		}
-	}
-	if len(present) == 0 {
-		return result, nil
-	}
-	out, err := m.Run(ctx, "systemctl", append([]string{"show", "--no-pager", "--property=Id,LoadState,ActiveState,UnitFileState"}, present...)...)
-	if err != nil {
-		return nil, errors.New("état des gestionnaires réseau indisponible")
-	}
-	var u unitState
-	flush := func() {
-		if u.Name != "" {
-			result[u.Name] = u
-		}
-		u = unitState{}
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.TrimSpace(line) == "" {
-			flush()
+		if len(f) < 2 || !known[f[0]] {
 			continue
 		}
-		k, v, _ := strings.Cut(line, "=")
-		switch k {
-		case "Id":
-			u.Name = v
-		case "LoadState":
-			u.Load = v
-		case "ActiveState":
-			u.Active = v
-		case "UnitFileState":
-			u.Enabled = v
+		u := result[f[0]]
+		u.Load, u.Enabled = "loaded", f[1]
+		if strings.HasPrefix(u.Enabled, "masked") {
+			u.Load = "masked"
+		}
+		result[f[0]] = u
+	}
+	for _, line := range strings.Split(activeListing, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || !known[f[0]] || strings.Contains(f[0], "@.") {
+			continue
+		}
+		u := result[f[0]]
+		u.Load, u.Active = f[1], f[2]
+		result[f[0]] = u
+	}
+	// A running instance may only have its template in list-unit-files.
+	// Read enablement for these concrete units so rollback can restore it.
+	missing := []string{}
+	for _, name := range names {
+		u := result[name]
+		if u.Load != "not-found" && u.Enabled == "" && !strings.Contains(name, "@.") {
+			missing = append(missing, name)
 		}
 	}
-	flush()
+	if len(missing) > 0 {
+		out, err := m.Run(ctx, "systemctl", append([]string{"show", "--no-pager", "--property=Id,Names,UnitFileState"}, missing...)...)
+		if err != nil {
+			return nil, errors.New("activation des instances réseau indisponible")
+		}
+		id, aliases, enabled := "", "", ""
+		flush := func() {
+			for _, name := range append([]string{id}, strings.Fields(aliases)...) {
+				u, ok := result[name]
+				if ok && u.Enabled == "" {
+					u.Enabled = enabled
+					result[name] = u
+				}
+			}
+			id, aliases, enabled = "", "", ""
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.TrimSpace(line) == "" {
+				flush()
+				continue
+			}
+			k, v, _ := strings.Cut(line, "=")
+			switch k {
+			case "Id":
+				id = v
+			case "Names":
+				aliases = v
+			case "UnitFileState":
+				enabled = v
+			}
+		}
+		flush()
+		for _, name := range missing {
+			if result[name].Enabled == "" {
+				return nil, errors.New("activation d’une instance réseau indéterminée : " + name)
+			}
+		}
+	}
 	return result, nil
 }
 func validImage(im fileImage) bool {

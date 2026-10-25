@@ -331,6 +331,13 @@ ou le frontend.
 
 ## Tests et validation
 
+L’inventaire réseau distingue les fichiers systemd (`list-unit-files`) de leur
+état d’exécution (`list-units`). Ne jamais passer un modèle non instancié comme
+`ifup@.service` ou `wpa_supplicant@.service` à `systemctl show` : cela fait échouer
+le relevé. `show` est réservé aux unités concrètes dont le mode d’activation
+n’apparaît pas dans la liste des fichiers. Les fixtures doivent refuser ces
+modèles et conserver les instances actives pour la détection et la restauration.
+
 Les modifications réseau utilisent NetworkManager uniquement. L’installation
 explicite depuis Réseau emploie une liste fixe de paquets, prépare les profils
 et désactive/masque les autres gestionnaires. Ne jamais les arrêter à chaud

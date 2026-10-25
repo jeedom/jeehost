@@ -130,7 +130,7 @@ func (f *setupHost) run(_ context.Context, name string, args ...string) (string,
 		case "list-units":
 			out := ""
 			for n, u := range f.units {
-				if u.Load != "not-found" {
+				if u.Load != "not-found" && !strings.Contains(n, "@.") {
 					out += n + " loaded " + u.Active + " running fake\n"
 				}
 			}
@@ -138,6 +138,9 @@ func (f *setupHost) run(_ context.Context, name string, args ...string) (string,
 		case "show":
 			out := ""
 			for _, n := range args[3:] {
+				if strings.Contains(n, "@.") {
+					return "", fmt.Errorf("Unit name %s is missing the instance name", n)
+				}
 				u := f.effective(n)
 				out += "Id=" + n + "\nLoadState=" + u.Load + "\nActiveState=" + u.Active + "\nUnitFileState=" + u.Enabled + "\n\n"
 			}
