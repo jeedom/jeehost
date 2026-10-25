@@ -37,6 +37,8 @@ ouverte, Jeego teste Internet sur l’interface principale. DNS et HTTPS sont li
 Deux destinations HTTPS sont utilisées : Cloudflare puis Google, avec réponse
 204 attendue et sans redirection. Les DNS IPv4 de la connexion sont utilisés ;
 en leur absence, les sondes utilisent 1.1.1.1/9.9.9.9, uniquement pour ces tests.
+Le port de commande du modem est distingué de son interface IP effective
+(par exemple ttyUSB2/ppp0 ou cdc-wdm0/wwan0).
 
 Après **trois échecs consécutifs**, Jeego vérifie l’accès Internet du secours
 avant de donner la priorité à la 4G. Le retour exige **deux minutes de succès

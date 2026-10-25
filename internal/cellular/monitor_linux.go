@@ -140,8 +140,12 @@ func (m *Manager) Tick(ctx context.Context) {
 			}
 		}
 		if want && !current.Fallback {
+			ipDevice, err := m.ipDevice(ctx, active)
+			if err != nil {
+				return err
+			}
 			raw, err := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", active)
-			if err != nil || !m.Probe(ctx, active, strings.Fields(raw)) {
+			if err != nil || !m.Probe(ctx, ipDevice, strings.Fields(raw)) {
 				m.note("error", "La connexion de secours n’a pas accès à Internet.")
 				return errors.New("accès Internet 4G non confirmé ; priorités inchangées")
 			}

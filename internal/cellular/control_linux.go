@@ -190,6 +190,16 @@ func (m *Manager) device(ctx context.Context, s *state) (string, error) {
 	}
 	return "", nil
 }
+
+// A modem's NM device may be cdc-wdm0/ttyUSB2, while its IP interface is
+// wwan0/ppp0. Reapply targets the former; bound connectivity probes the latter.
+func (m *Manager) ipDevice(ctx context.Context, device string) (string, error) {
+	name, err := m.nm(ctx, "--get-values", "GENERAL.IP-IFACE", "device", "show", device)
+	if err != nil || !nicPattern.MatchString(name) {
+		return "", errors.New("interface IP du modem indisponible")
+	}
+	return name, nil
+}
 func (m *Manager) activate(ctx context.Context, s *state, d Modem, explicitPIN bool) error {
 	if s.PINPending {
 		return errors.New("tentative PIN suspendue ; vérifiez le PIN et enregistrez la configuration")

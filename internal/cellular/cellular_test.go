@@ -22,6 +22,8 @@ type fixture struct {
 	unlock                                                           string
 	simValue                                                         string
 	modemPath                                                        string
+	controlDevice                                                    string
+	ipDevice                                                         string
 	now                                                              time.Time
 }
 
@@ -98,7 +100,17 @@ func (f *fixture) run(ctx context.Context, name string, args ...string) (string,
 		if !f.active {
 			return "", nil
 		}
-		return "UUID-REPLACE:wwan0", nil
+		device := f.controlDevice
+		if device == "" {
+			device = "wwan0"
+		}
+		return "UUID-REPLACE:" + device, nil
+	case strings.Contains(line, "GENERAL.IP-IFACE"):
+		device := f.ipDevice
+		if device == "" {
+			device = "wwan0"
+		}
+		return device, nil
 	case strings.Contains(line, "connection up"):
 		if f.failUp {
 			return "", errors.New("failed")
@@ -289,6 +301,35 @@ func TestFailoverAndStableReturn(t *testing.T) {
 		if strings.Contains(call, "connection modify") || strings.Contains(call, "device disconnect") {
 			t.Fatal("primary connection mutated", call)
 		}
+	}
+}
+
+func TestPPPAndQMIProbeTheIPInterfaceInsteadOfControlPort(t *testing.T) {
+	for _, tc := range []struct{ control, ip string }{{"ttyUSB2", "ppp0"}, {"cdc-wdm0", "wwan0"}} {
+		t.Run(tc.control, func(t *testing.T) {
+			m, f := setup(t)
+			f.controlDevice = tc.control
+			f.ipDevice = tc.ip
+			configure(t, m, f)
+			m.Probe = func(ctx context.Context, device string, dns []string) bool { return device == tc.ip }
+			for n := 0; n < 3; n++ {
+				f.advance(20 * time.Second)
+				tick(m)
+			}
+			s, err := m.load()
+			if err != nil || !s.Fallback {
+				t.Fatal("backup IP was not tested", s, err)
+			}
+			reapplied := false
+			for _, call := range f.calls {
+				if strings.Contains(call, "device reapply "+tc.control) {
+					reapplied = true
+				}
+			}
+			if !reapplied {
+				t.Fatal("reapply did not target the NM control device")
+			}
+		})
 	}
 }
 func TestBackupMustHaveInternetAndGlobalLockIsRespected(t *testing.T) {
