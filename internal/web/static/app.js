@@ -2061,7 +2061,7 @@ function renderCellular(s) {
   setText(el('cellular-state'),states[r.phase] || 'État indisponible');
   const modems=r.modems || [];
   const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
-  const detail=selected?[selected.operator,Number.isFinite(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
+  const detail=selected?[selected.operator,settings?.enabled&&selected.state==='connected'&&Number.isFinite(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
   setText(el('cellular-reason'),r.reason || detail);
   cellularOptions('cellular-modem',modems.map(d=>[d.path,[d.manufacturer,d.model].filter(Boolean).join(' ') || d.path]),settings?.modem);
   if (settings&&!cellularInitialized) {
