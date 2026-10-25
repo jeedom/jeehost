@@ -2,8 +2,6 @@ package deploy
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"slices"
 	"strings"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/passwordgen"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -148,11 +147,10 @@ func (m *Manager) ResetPassword(ctx context.Context, request PasswordRequest) (s
 		if !slices.Contains(users, request.Login) {
 			return errors.New("ce compte n’existe plus ; rechargez la liste des comptes")
 		}
-		secret := make([]byte, 24)
-		if _, err = rand.Read(secret); err != nil {
+		generated, err := passwordgen.Generate()
+		if err != nil {
 			return errors.New("génération du mot de passe impossible")
 		}
-		generated := base64.RawURLEncoding.EncodeToString(secret)
 		if err = p.Step("Réinitialisation du mot de passe Jeedom"); err != nil {
 			return err
 		}

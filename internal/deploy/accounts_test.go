@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ func TestAccountsAndPasswordUseCoreCLIAndNeverPersistPassword(t *testing.T) {
 	}
 	req := PasswordRequest{InstanceID: report.InstanceID, Login: login, Confirm: true}
 	password, err := m.ResetPassword(context.Background(), req)
-	if err != nil || len(password) != 32 || password != e.password || len(e.commands) != 3 || e.commands[2][7] != login {
+	if err != nil || !regexp.MustCompile(`^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$`).MatchString(password) || password != e.password || len(e.commands) != 3 || e.commands[2][7] != login {
 		t.Fatal("reset failed", err)
 	}
 	first := password

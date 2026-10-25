@@ -157,6 +157,14 @@ relancer leur lecture. Le script externe précoce reste dans la liste des ressou
 publiques, sans assouplir la CSP. `theme-checks.mjs` est un contrôle Node léger ;
 les vérifications visuelles dans `host-ui.mjs` et `metrics-ui.mjs` restent manuelles.
 
+Les icônes des actions utilisent `data-icon` et des masques SVG décoratifs dans
+`style.css`, sans DOM ajouté : `setText` ne peut pas les effacer. Les onglets et
+les trois boutons Jeedom gardent leur SVG existant. Les actions des services
+passent toutes par `appendServiceAction` ; les autres boutons dynamiques doivent
+renseigner leur icône explicitement. Garder les libellés et noms accessibles, les
+dimensions communes et les couleurs existantes ; ne pas ajouter de bibliothèque
+ni de surveillance du DOM pour cela.
+
 Les rendus périodiques utilisent `setText` et `setChildren` pour conserver les
 nœuds inchangés et différer les seuls contenus sélectionnés. Les mises à jour
 différées sont remplacées par la dernière valeur, puis appliquées à la
@@ -206,6 +214,13 @@ navigateur. Fermer le dialogue efface l’affichage ; une réponse perdue exige 
 nouvelle action explicite. Le CLI gère le hash selon la version du Core ; ne pas
 écrire directement dans SQL. Son code de sortie peut être nul en cas d’erreur :
 une réinitialisation réussie n’émet rien sur stdout/stderr.
+
+`internal/passwordgen/password.go` est le générateur commun des mots de passe
+Jeedom et root (récupération physique/remplacement du mot de passe usine).
+Format : trois blocs de cinq caractères alphanumériques, séparés par des tirets,
+avec au moins une minuscule, une majuscule et un chiffre. Utiliser `crypto/rand`
+sans biais ; ne pas appliquer ce format aux jetons, clés API ni secrets internes
+des services et ne pas modifier les mots de passe existants.
 
 Les boutons « Lire les journaux » des cartes Services ouvrent l’onglet Logs avec
 la source correspondante. Les conteneurs externes sont proposés dans le sélecteur

@@ -62,7 +62,7 @@ func TestStartupRetiresFactoryPasswordOnlyWithRecovery(t *testing.T) {
 				}
 				return
 			}
-			if len(b.password) != 32 || IsFactoryPassword(b.password) {
+			if len(b.password) != 17 || IsFactoryPassword(b.password) {
 				t.Fatal("invalid generated password")
 			}
 			data, err := os.ReadFile(path)

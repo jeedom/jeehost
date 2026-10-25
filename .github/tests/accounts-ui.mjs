@@ -8,7 +8,7 @@ const browserName=process.env.BROWSER || 'chromium';
 const errors=[];
 let lists=0, resets=0, statuses=0, failList=false, failReset=false, empty=false, stopped=false, delay=0;
 let users=['admin','Loïc <admin>;$(test)'];
-const instance='a'.repeat(32), secret='Random_0123456789-Password_0123456';
+const instance='a'.repeat(32), secret='aB3de-F6ghi-Jk7Lm';
 const server=createServer(async(req,res)=>{
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}

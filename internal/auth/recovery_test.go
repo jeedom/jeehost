@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -155,7 +156,7 @@ func TestRecoveryRequiresFreshShortPhysicalPressAndIsOneUse(t *testing.T) {
 			password = p
 		}
 	}
-	if len(password) != 32 || b.resets != 1 {
+	if !regexp.MustCompile(`^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$`).MatchString(password) || b.resets != 1 {
 		t.Fatal("missing or repeated password reset")
 	}
 	if _, err = r.Status(token); !errors.Is(err, ErrRecovery) {

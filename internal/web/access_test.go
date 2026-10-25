@@ -96,7 +96,7 @@ func TestRecoveryHTTPRequiresOwningBrowserAndRootOnlyButton(t *testing.T) {
 		Password string `json:"password"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &result)
-	if w.Code != 200 || len(result.Password) != 32 || b.password != result.Password {
+	if w.Code != 200 || len(result.Password) != 17 || b.password != result.Password {
 		t.Fatal("reset result invalid", w.Code)
 	}
 	if w = call("/api/v1/auth/recovery/finish", "{}", status.CSRF, cookie, false); w.Code != 403 || strings.Contains(w.Body.String(), result.Password) {

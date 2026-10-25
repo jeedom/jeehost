@@ -383,7 +383,7 @@ function renderImageHistory(id, history, disabled) {
     const digest = document.createElement('span'); digest.className = 'image-reference hint'; digest.textContent = image.pinned_image;
     identity.append(reference, digest);
     const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary';
-    button.textContent = 'Revenir à cette image'; button.dataset.image = image.pinned_image; button.disabled = disabled;
+    button.textContent = 'Revenir à cette image'; button.dataset.icon = 'undo'; button.dataset.image = image.pinned_image; button.disabled = disabled;
     button.setAttribute('aria-label', 'Revenir à ' + image.reference + ' · ' + image.pinned_image);
     row.append(identity, button); return row;
   });
@@ -774,7 +774,7 @@ async function refreshBackups() {
       const meta = document.createElement('p'); meta.className = 'hint'; meta.textContent = date(item.modified_at) + ' · ' + memorySize(item.size);
       const link = document.createElement('a'); link.className = 'button-link secondary';
       link.href = '/api/v1/backups/' + encodeURIComponent(item.name) + '?revision=' + encodeURIComponent(item.revision);
-      link.download = item.name; link.textContent = 'Télécharger'; link.setAttribute('aria-label', 'Télécharger ' + item.name);
+      link.download = item.name; link.dataset.icon = 'download'; link.textContent = 'Télécharger'; link.setAttribute('aria-label', 'Télécharger ' + item.name);
       details.append(name, meta); row.append(details, link); rows.push(row);
     }
     setChildren(el('backups-list'), rows);
@@ -1075,7 +1075,7 @@ function renderNetwork(s) {
   for (const input of el('wifi-panel').querySelectorAll('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager' || !!networkReport.hotspot?.enabled;
   const wifiButtons = [];
   for (const ap of networkReport.scans?.[i?.name] || []) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.dataset.icon = 'wifi'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
     b.disabled = disabled || !!networkReport.hotspot?.enabled || /802\.1X|EAP/.test(ap.security);
     b.addEventListener('click', () => { el('wifi-ssid').value = ap.ssid; el('wifi-security').value = !ap.security || ap.security === '--' ? 'open' : /WPA3/.test(ap.security) && !/WPA2/.test(ap.security) ? 'sae' : 'wpa-psk'; wifiSecurity(); el('wifi-password').focus(); });
     wifiButtons.push(b);
@@ -1204,7 +1204,7 @@ function renderConnections(report) {
     if (i.wireless && !i.hotspot && rx) row('Lien Wi-Fi ↓',rx);
     if (i.hotspot && report.hotspot?.interface === i.name) {
       row('Clients connectés','');
-      const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.hotspotClients='';button.setAttribute('aria-haspopup','dialog');button.textContent=hotspotClientCount(report.hotspot);
+      const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.icon='users';button.dataset.hotspotClients='';button.setAttribute('aria-haspopup','dialog');button.textContent=hotspotClientCount(report.hotspot);
       details.lastElementChild.querySelector('dd').append(button);
     }
     card.append(head,name,details); cards.push(card);
@@ -1253,10 +1253,11 @@ const externalCards = new Map();
 const externalGroups = new Map();
 const externalLabels = {start:'Démarrer',stop:'Arrêter',restart:'Redémarrer',recreate:'Recréer',update:'Mettre à jour l’image',remove:'Supprimer'};
 for (const [action,label] of Object.entries(externalLabels)) kinds['docker-'+action] = label + ' — Docker';
-function dockerElement(tag, className, text) {
+function dockerElement(tag, className, text, icon) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
+  if (icon) node.dataset.icon = icon;
   return node;
 }
 function dockerControls(target, project = false, frame = null) {
@@ -1562,7 +1563,7 @@ function portFields(parent, d, prefix) {
       input.addEventListener('input',() => {dirty = true;});input.addEventListener('change',() => {dirty = true;});
       fields[key] = input;cell.append(caption,input);row.append(cell);
     }
-    const remove = dockerElement('button','secondary service-port-remove','Supprimer');remove.type = 'button';remove.disabled = disabled;remove.setAttribute('aria-label','Supprimer cette correspondance');
+    const remove = dockerElement('button','secondary service-port-remove','Supprimer','remove');remove.type = 'button';remove.disabled = disabled;remove.setAttribute('aria-label','Supprimer cette correspondance');
     remove.addEventListener('click',() => {group.rows.delete(row);row.remove();dirty = true;group.add.disabled = disabled || group.rows.size >= 64;});row.append(remove);
     group.rows.set(row,fields);group.list.append(row);group.add.disabled = disabled || group.rows.size >= 64;
   }
@@ -1570,7 +1571,7 @@ function portFields(parent, d, prefix) {
     if (c.network === 'host') continue;
     const section = dockerElement('fieldset','service-port-editor');section.dataset.container = c.id;
     section.append(dockerElement('legend','',d.containers.length > 1 ? c.id + ' · Ports' : 'Ports'));
-    const list = dockerElement('div','service-port-list'),add = dockerElement('button','secondary service-port-add','Ajouter un port');add.type = 'button';
+    const list = dockerElement('div','service-port-list'),add = dockerElement('button','secondary service-port-add','Ajouter un port','plus');add.type = 'button';
     const group = {container:c,list,add,rows:new Map()};groups.set(c.id,group);
     add.addEventListener('click',() => {dirty = true;addRow(group);});section.append(list,add);
     if (c.local_ports?.length) section.append(dockerElement('p','hint','Accès locaux conservés : ' + c.local_ports.map(p => p.host + ' → ' + p.container).join(', ') + '.'));
@@ -1676,10 +1677,12 @@ function serviceCardFrame(key, heading = 'h2') {
 }
 // Keep DOM, visual and keyboard order identical, regardless of creation order or member count.
 const serviceActionOrder = ['web','start','stop','restart','logs','members','recreate','update','remove'];
+const serviceActionIcons = {start:'start',stop:'stop',restart:'restart',logs:'logs',members:'members',recreate:'recreate',update:'download',remove:'remove'};
 function appendServiceAction(card, action, node) {
   const target = action === 'web' ? card.links : ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
   const rank = serviceActionOrder.indexOf(action);
   node.dataset.serviceAction = action;
+  if (serviceActionIcons[action]) node.dataset.icon = serviceActionIcons[action];
   const next = [...target.children].find(child => serviceActionOrder.indexOf(child.dataset.serviceAction) > rank);
   target.insertBefore(node,next || null);
 }
@@ -1754,7 +1757,7 @@ function catalogCard(definition) {
   }
   const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);
   const ports = portFields(form,d,'config-ports-' + d.id);
-  const save = dockerElement('button','secondary','Appliquer la configuration');save.type = 'submit';form.append(save);form.hidden = (!fields.size && !ports.groups.size) || !(definition.actions || []).includes('configure');card.details.insertBefore(form,card.advanced);
+  const save = dockerElement('button','secondary','Appliquer la configuration','save');save.type = 'submit';form.append(save);form.hidden = (!fields.size && !ports.groups.size) || !(definition.actions || []).includes('configure');card.details.insertBefore(form,card.advanced);
   const buttons = new Map();
   for (const action of ['start','stop','restart','recreate','update','remove']) {
     if (!(definition.actions || []).includes(action)) continue;
@@ -1818,7 +1821,7 @@ function renderCatalogServices(s) {
       const images = member?.image_history || (!multiple ? status?.image_history : []) || [];
       const signature = JSON.stringify(images);
       if (row.history.dataset.signature !== signature) {
-        const historyNodes = images.map(image => {const li = dockerElement('li'),identity = dockerElement('div'),reference = dockerElement('strong','',image.reference),digest = dockerElement('span','image-reference',image.pinned_image),button = dockerElement('button','secondary','Revenir à cette image');identity.append(reference,digest);button.addEventListener('click',() => catalogServiceAction(d.id,'revert',{container:c.id,image:image.pinned_image}));li.append(identity,button);return li;});
+        const historyNodes = images.map(image => {const li = dockerElement('li'),identity = dockerElement('div'),reference = dockerElement('strong','',image.reference),digest = dockerElement('span','image-reference',image.pinned_image),button = dockerElement('button','secondary','Revenir à cette image','undo');identity.append(reference,digest);button.addEventListener('click',() => catalogServiceAction(d.id,'revert',{container:c.id,image:image.pinned_image}));li.append(identity,button);return li;});
         if (!historyNodes.length) historyNodes.push(dockerElement('li','hint','Aucune image précédente.'));
         setChildren(row.history,historyNodes);row.history.dataset.signature = signature;
       }
@@ -2214,6 +2217,7 @@ function renderHotspot(s) {
   el('hotspot-password').placeholder=h.enabled?'Conserver le mot de passe actuel':'';
   el('hotspot-cancel-edit').hidden=!h.enabled||!editing;
   setText(el('hotspot-start'),h.enabled?'Appliquer les modifications':'Activer le hotspot');
+  el('hotspot-start').dataset.icon=h.enabled?'check':'wifi';
   for (const input of el('hotspot-panel').querySelectorAll('input,select,button')) input.disabled=busy;
   el('hotspot-edit').disabled=busy||!canConfigure;
   el('hotspot-ssid').disabled=busy||!editing;

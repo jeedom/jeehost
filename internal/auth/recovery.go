@@ -2,12 +2,12 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/jeedom/jeego/internal/passwordgen"
 )
 
 var ErrRecovery = errors.New("Récupération absente, expirée ou non autorisée")
@@ -175,10 +175,9 @@ func (r *Recovery) Finish(ctx context.Context, token, csrf string) (string, erro
 }
 
 func randomPassword() (string, error) {
-	data := make([]byte, 24)
-	defer clear(data)
-	if _, err := rand.Read(data); err != nil {
+	password, err := passwordgen.Generate()
+	if err != nil {
 		return "", ErrUnavailable
 	}
-	return base64.RawURLEncoding.EncodeToString(data), nil
+	return password, nil
 }
