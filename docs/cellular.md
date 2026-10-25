@@ -14,6 +14,9 @@ La bascule se fait après plusieurs contrôles en échec.
 Jeego revient à la connexion prioritaire après **deux minutes d’accès stable**.
 Certaines applications peuvent devoir se reconnecter.
 
+Si le modem reste connecté sans Internet, Jeego tente jusqu’à trois reconnexions
+espacées. Si l’erreur persiste, vérifiez le modem puis enregistrez de nouveau le secours.
+
 Après une erreur de PIN, vérifiez le code avant de réessayer.
 Le trafic 4G consomme le forfait de la carte SIM.
 

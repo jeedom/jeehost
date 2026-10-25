@@ -109,22 +109,26 @@ type Runner func(context.Context, string, ...string) (string, error)
 type Manager struct {
 	PrimaryInternet func(context.Context) (bool, error)
 
-	Tasks          *tasks.Manager
-	Root           string
-	Run            Runner
-	Provision      provision.Maintainer
-	Probe          func(context.Context, string, []string) bool
-	Blocked        func() bool
-	IsLuna         func() bool
-	Now            func() time.Time
-	Diagnostic     func(phase, reason string)
-	mu             sync.Mutex
-	report         Report
-	failures       int
-	healthySince   time.Time
-	lastAttempt    time.Time
-	lastNotePhase  string
-	lastNoteReason string
+	Tasks                *tasks.Manager
+	Root                 string
+	Run                  Runner
+	Provision            provision.Maintainer
+	Probe                func(context.Context, string, []string) bool
+	Blocked              func() bool
+	IsLuna               func() bool
+	Now                  func() time.Time
+	Diagnostic           func(phase, reason string)
+	mu                   sync.Mutex
+	report               Report
+	failures             int
+	healthySince         time.Time
+	lastAttempt          time.Time
+	internetUUID         string
+	internetFailures     int
+	internetHealthySince time.Time
+	internetCheckedAt    time.Time
+	lastNotePhase        string
+	lastNoteReason       string
 }
 
 func New(t *tasks.Manager) *Manager {

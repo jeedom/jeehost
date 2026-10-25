@@ -111,10 +111,15 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 			m.Refresh(ctx)
 			return errors.Join(err, stopErr)
 		}
+		if err := m.resetInternetRecovery(s.UUID); err != nil {
+			return err
+		}
 		m.mu.Lock()
 		m.failures = 0
 		m.healthySince = time.Time{}
 		m.lastAttempt = time.Time{}
+		m.internetUUID, m.internetFailures, m.internetHealthySince = s.UUID, 0, time.Time{}
+		m.internetCheckedAt = time.Time{}
 		m.mu.Unlock()
 		m.note("standby", "")
 		m.Refresh(ctx)

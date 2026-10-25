@@ -1,7 +1,11 @@
 # Accéder à Jeego
 
 Ouvrez `https://IP-DE-LA-MACHINE:81`, puis utilisez le compte **root** et le
-mot de passe de la machine. Ce mot de passe est distinct de celui de Jeedom.
+mot de passe root de la machine. Ce mot de passe est distinct de celui de Jeedom
+et de celui de votre utilisateur habituel.
+
+Sur Debian, si root est verrouillé ou sans mot de passe, utilisez votre accès
+administrateur pour en définir un avec `sudo passwd root`, puis reconnectez-vous.
 
 Une alerte de certificat peut apparaître : vérifiez que l’adresse correspond
 à votre machine avant de continuer. **Hôte → Accès HTTPS** permet de télécharger

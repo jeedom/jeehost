@@ -94,12 +94,35 @@ func (m *Manager) Tick(ctx context.Context) {
 		m.note("error", err.Error())
 		return
 	}
+	if device == "" {
+		recovery, err := m.loadInternetRecovery(s.UUID)
+		if err != nil {
+			m.note("error", err.Error())
+			return
+		}
+		if recovery.Pending {
+			// A failed/interrupted reconnect must not escape its persisted budget
+			// through the ordinary disconnected-device reconciliation below.
+			m.recoverInternet(serviceCtx, s)
+			return
+		}
+	}
+	if want && device != "" {
+		internetErr := m.checkInternet(ctx, device)
+		failures, stable := m.observeInternet(s.UUID, internetErr == nil)
+		if internetErr != nil {
+			m.note("error", internetErr.Error())
+			if failures >= 3 && ctx.Err() == nil {
+				m.recoverInternet(serviceCtx, s)
+			}
+			return
+		}
+		if stable {
+			m.rearmInternetRecovery(serviceCtx, s)
+		}
+	}
 	if want == s.Fallback && device != "" && !s.NeedsApply {
 		if want {
-			if err := m.checkInternet(ctx, device); err != nil {
-				m.note("error", err.Error())
-				return
-			}
 			m.note("fallback", "")
 		} else {
 			m.note("standby", "")

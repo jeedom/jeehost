@@ -16,7 +16,7 @@ Vous pouvez :
 Suivez le [guide d’installation](https://github.com/jeedom/jeego/blob/main/docs/installation.md), puis ouvrez
 `https://IP-DE-LA-MACHINE:81`.
 
-Connectez-vous avec **root** et le mot de passe de la machine.
+Connectez-vous avec **root** et son mot de passe, distinct de celui de votre utilisateur habituel.
 Les identifiants Jeedom servent à accéder à Jeedom.
 
 Depuis **Accueil**, installez Jeedom ou ouvrez son interface.

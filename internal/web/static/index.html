@@ -25,7 +25,7 @@
     </header>
     <section id="login-panel" class="activity login-panel" aria-labelledby="login-title">
       <h1 id="login-title">Connexion à Jeego</h1>
-      <p class="muted">Utilisez le compte root de cette box.</p>
+      <p class="muted">Utilisez root et son mot de passe, distinct de celui de votre utilisateur habituel.</p>
       <form id="login-form" class="network-form">
         <div><label for="login-username">Utilisateur</label><input id="login-username" name="username" value="root" autocomplete="username" readonly></div>
         <div><label for="login-password">Mot de passe</label><input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required></div>
@@ -34,6 +34,7 @@
         <button id="login-submit" type="submit">Se connecter</button>
       </form>
       <button id="login-forgot" type="button" class="secondary" hidden>Mot de passe oublié</button>
+      <p class="hint">Sur Debian, si root est verrouillé ou sans mot de passe, demandez à votre administrateur de le définir avec <code>sudo passwd root</code>.</p>
     </section>
     <section id="factory-panel" class="activity login-panel" hidden>
       <h1>Choisissez votre mot de passe</h1>

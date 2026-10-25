@@ -340,6 +340,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 				return errors.New("les ports de Jeego et Jeedom doivent être distincts")
 			}
 		}
+		if warning := auth.RootAccessWarning("/etc/shadow"); warning != "" {
+			fmt.Fprintln(stderr, warning)
+		}
 		if _, err := service.DefaultInstaller().Install(ctx, c); err != nil {
 			return err
 		}
@@ -363,7 +366,10 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 				fmt.Fprintln(out, "Installation vérifiée ; mode et état souhaité conservés.")
 			}
 		}
-		fmt.Fprintf(out, "Service Jeego installé, activé au démarrage et actif.\nInterface : http://%s (remplacez l'adresse générique par l'IP de la machine).\nLa configuration existante est conservée.\n", active.Address())
+		fmt.Fprintf(out, "Service Jeego installé, activé au démarrage et actif.\nInterface : https://%s (remplacez l'adresse générique par l'IP de la machine).\nConnexion : root et son mot de passe, distinct de celui de votre utilisateur sudo.\nLa configuration existante est conservée.\n", active.Address())
+		if warning := auth.RootAccessWarning("/etc/shadow"); warning != "" {
+			fmt.Fprintln(stderr, warning)
+		}
 		return nil
 	default:
 		return fmt.Errorf("commande inconnue %q ; consultez jeego --help", args[0])
