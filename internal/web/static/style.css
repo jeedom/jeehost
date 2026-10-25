@@ -76,7 +76,8 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled),.session-actions button.secondary:hover:not(:disabled),.machine-cards button.secondary:hover:not(:disabled) { background: var(--soft); border-color: #d4e5af; }
 .activity button span { margin-left: 14px; }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,canvas:focus-visible,[role="tabpanel"]:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,canvas:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+[role="tabpanel"]:focus { outline: none; }
 .update-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .automatic-update { margin: 14px 0; }
 .automatic-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
