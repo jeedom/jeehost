@@ -386,3 +386,30 @@ func TestNetworkSetupActiveMaskedNMCanBeEnabled(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestNetworkSetupDoesNotDeleteForeignKeyfileThroughNM(t *testing.T) {
+	m, f := setupFixture(t, true)
+	f.own = false
+	writeFixture(t, m, "/etc/network/interfaces", "auto eth0\niface eth0 inet dhcp\n")
+	setupRun(t, m, true)
+	s := setupStateAt(t, m, "awaiting-reboot")
+	path := m.profilePath(s, s.Profiles[0])
+	writeFixture(t, m, path, "foreign administrator edit")
+	run := m.Run
+	m.Run = func(ctx context.Context, n string, a ...string) (string, error) {
+		line := strings.Join(a, " ")
+		if strings.Contains(line, "--get-values UUID connection show") {
+			return s.Profiles[0].UUID, nil
+		}
+		if strings.Contains(line, "connection delete") {
+			t.Fatal("nmcli would delete the foreign file")
+		}
+		return run(ctx, n, a...)
+	}
+	if _, e := m.Tasks.Run(context.Background(), "cancel", m.CancelNetworkManagerWork()); e == nil {
+		t.Fatal("foreign edit not reported")
+	}
+	if got := m.read(path); got != "foreign administrator edit" {
+		t.Fatal(got)
+	}
+}

@@ -268,7 +268,7 @@ func (m *Manager) SetupStatus(ctx context.Context) SetupReport {
 			r.PendingReboot = s.BootID == m.read("/proc/sys/kernel/random/boot_id")
 			r.Reason = "NetworkManager est préparé ; redémarrez la machine pour appliquer la migration."
 		case "verifying":
-			r.Reason = "Vérification du réseau après redémarrage ; retour automatique en cas d’échec."
+			r.Reason = "Vérification du réseau ; retour automatique en cas d’échec."
 		case "rollback":
 			r.Reason = "Rétablissement de la configuration réseau précédente."
 		}

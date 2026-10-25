@@ -50,7 +50,7 @@ try {
  assert.equal(await page.isDisabled('#network-apply'),true);
  assert.match(await page.textContent('#network-manager-reboot'),/Redémarrage nécessaire/);
  await page.click('#network-manager-cancel');
- await page.waitForFunction(()=>document.getElementById('network-manager-install').textContent==='Activer NetworkManager');
+ await page.waitForFunction(()=>!networkBusy&&!document.getElementById('network-manager-install').hidden&&networkReport.setup.phase==='required');
  needReboot=false;
  assert.match(await page.textContent('#network-manager-reboot'),/Aucun redémarrage nécessaire/);
  await page.click('#network-manager-install');

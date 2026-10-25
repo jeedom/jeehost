@@ -260,6 +260,26 @@ func (m *Manager) rollbackSetup(ctx context.Context, s *setupState, p *tasks.Pro
 			return err
 		}
 		for _, profile := range s.Profiles {
+			// nmcli delete also removes the keyfile. Check ownership before
+			// asking NM to delete, rather than only when restoring disk files.
+			path := m.profilePath(s, profile)
+			current, err := m.fileImage(path)
+			if err != nil {
+				return err
+			}
+			known := false
+			for _, f := range s.Files {
+				if f.Path != path {
+					continue
+				}
+				known = sameImage(current, f.Before) || sameImage(current, f.After)
+				for _, old := range f.Previous {
+					known = known || sameImage(current, old)
+				}
+			}
+			if !known {
+				continue
+			} // The restore loop reports the preserved edit.
 			for _, id := range strings.Fields(uuids) {
 				if id == profile.UUID {
 					if _, err = m.nm(ctx, "connection", "delete", "uuid", id); err != nil {

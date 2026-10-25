@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -289,50 +288,6 @@ func (m *Manager) ifupFiles() ([]string, error) {
 		return nil, err
 	}
 	return result, nil
-}
-func (m *Manager) ifupFile(name string) (string, string, error) {
-	files, err := m.ifupFiles()
-	if err != nil {
-		return "", "", err
-	}
-	file, stanza := "", ""
-	for _, p := range files {
-		data := m.read(p)
-		start, end, count := ifupRange(data, name)
-		if count > 1 || count == 1 && file != "" {
-			return "", "", fmt.Errorf("plusieurs strophes IPv4 pour %s", name)
-		}
-		if count == 1 {
-			file, stanza = p, strings.Join(strings.Split(data, "\n")[start:end], "\n")
-		}
-	}
-	if file == "" {
-		return "", "", errors.New("interface ifupdown absente")
-	}
-	return file, stanza, nil
-}
-func ifupRange(data, name string) (start, end, count int) {
-	lines := strings.Split(data, "\n")
-	end = len(lines)
-	active := false
-	for n, line := range lines {
-		f := strings.Fields(line)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		top := f[0] == "iface" || f[0] == "auto" || strings.HasPrefix(f[0], "allow-") || f[0] == "source" || f[0] == "source-directory" || f[0] == "mapping"
-		if active && top {
-			end = n
-			active = false
-		}
-		if len(f) >= 3 && f[0] == "iface" && f[1] == name && f[2] == "inet" {
-			start = n
-			end = len(lines)
-			count++
-			active = true
-		}
-	}
-	return
 }
 
 // CheckTarget provides immediate read-only feedback before starting a task.
