@@ -93,6 +93,7 @@ func (m *Manager) modem(ctx context.Context, path string) (Modem, error) {
 		return s
 	}
 	d := Modem{Path: path, Identifier: get("modem.generic.device-identifier"), Manufacturer: get("modem.generic.manufacturer"), Model: get("modem.generic.model"), State: get("modem.generic.state"), Unlock: get("modem.generic.unlock-required"), Operator: get("modem.3gpp.operator-name")}
+	d.Unlock = strings.TrimSpace(v["modem.generic.unlock-required"])
 	if n, err := strconv.Atoi(v["modem.generic.signal-quality.value"]); err == nil && n >= 0 && n <= 100 {
 		d.Signal = &n
 	}
@@ -106,6 +107,9 @@ func (m *Manager) modem(ctx context.Context, path string) (Modem, error) {
 				}
 			}
 		}
+	}
+	if d.SIM == "--" || d.SIM == "unknown" || len(d.SIM) > 64 || strings.ContainsAny(d.SIM, "\x00\n\r") {
+		d.SIM = ""
 	}
 	return d, nil
 }
@@ -237,6 +241,15 @@ func findModem(modems []Modem, path, identifier string) (Modem, error) {
 		if (identifier != "" && d.Identifier == identifier) || (identifier == "" && d.Path == path) {
 			if d.Identifier == "" || len(d.Identifier) > 256 || strings.ContainsAny(d.Identifier, "\x00\n\r") {
 				return Modem{}, errors.New("identité persistante du modem indisponible ou invalide")
+			}
+			count := 0
+			for _, candidate := range modems {
+				if candidate.Identifier == d.Identifier {
+					count++
+				}
+			}
+			if count != 1 {
+				return Modem{}, errors.New("plusieurs modems ont la même identité ; sélection automatique refusée")
 			}
 			return d, nil
 		}

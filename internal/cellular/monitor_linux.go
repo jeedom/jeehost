@@ -130,7 +130,7 @@ func (m *Manager) Tick(ctx context.Context) {
 			if err := p.Step("Reconnexion du modem de secours"); err != nil {
 				return err
 			}
-			if err := m.activate(ctx, current, d); err != nil {
+			if err := m.activate(ctx, current, d, false); err != nil {
 				m.note("error", err.Error())
 				return err
 			}

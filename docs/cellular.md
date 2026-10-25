@@ -76,7 +76,10 @@ d’échec ou d’interruption, aucune boucle ne renvoie le PIN : il faut vérif
 puis enregistrer de nouveau la configuration. Une SIM différente réclame une
 validation explicite. Le PUK n’est jamais essayé. Le modem est retrouvé par son
 identifiant stable après reboot, sans dépendre du numéro ModemManager courant.
-Le déverrouillage automatique nécessite une identité SIM ICCID lisible.
+Le déverrouillage automatique nécessite une identité SIM ICCID lisible. Un PIN
+explicitement saisi permet une tentative manuelle même si cette identité n’est
+pas encore accessible ; elle est relue après déverrouillage. Une identité de
+modem ambiguë ou un état de verrouillage inconnu bloque l’activation.
 
 Les changements du profil NM portent les révisions avant/après pour permettre
 la reprise après interruption. Un fichier modifié par un tiers est conservé et

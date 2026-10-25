@@ -41,7 +41,7 @@ try {
  assert.equal(await page.isVisible('#cellular-form'),false);
  mobile={...mobile,modems:[{path:'/org/freedesktop/ModemManager1/Modem/0',model:'LTE <test>',manufacturer:'Test',signal:70}],reason:''};
  await page.click('#cellular-refresh');await page.waitForSelector('#cellular-form',{state:'visible'});
- await page.fill('#cellular-apn','orange');await page.fill('#cellular-pin','9876');await page.fill('#cellular-username','carrier');await page.locator('#cellular-form summary').click();await page.fill('#cellular-password','private-password');
+ await page.fill('#cellular-apn','orange');await page.fill('#cellular-pin','9876');await page.locator('#cellular-form summary').click();await page.fill('#cellular-username','carrier');await page.fill('#cellular-password','private-password');
  await page.evaluate(()=>refresh());
  assert.equal(await page.inputValue('#cellular-pin'),'9876','polling preserves an unsaved secret');
  assert.equal(await page.inputValue('#cellular-apn'),'orange');

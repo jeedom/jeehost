@@ -28,6 +28,7 @@ func (m *Manager) legacy(ctx context.Context) bool {
 }
 func (m *Manager) ConfigureWork(r Request) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
+		explicitPIN := r.PIN != ""
 		if err := r.Validate(); err != nil {
 			return err
 		}
@@ -45,7 +46,10 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		if err != nil {
 			return err
 		}
-		if d.Unlock != "" && d.Unlock != "none" && d.Unlock != "sim-pin" {
+		if d.Unlock == "" || d.Unlock == "unknown" {
+			return errors.New("état de la SIM indisponible ; attendez l’initialisation puis actualisez")
+		}
+		if d.Unlock != "none" && d.Unlock != "sim-pin" {
 			return errors.New("SIM verrouillée : une intervention avec le code PUK ou auprès de l’opérateur est nécessaire")
 		}
 		s, err := m.load()
@@ -62,11 +66,16 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		if s.Enabled && s.Device != "" && s.Device != d.Identifier {
 			return errors.New("désactivez le secours avant de changer de modem")
 		}
+		if s.PINPending && !explicitPIN {
+			return errors.New("saisissez explicitement le PIN pour autoriser une nouvelle tentative")
+		}
 		if r.PIN == "" {
-			if s.SIM != "" && d.SIM != s.SIM && d.Unlock == "sim-pin" {
+			if (s.SIM == "" || d.SIM != s.SIM || s.Device != d.Identifier) && d.Unlock == "sim-pin" {
 				return errors.New("SIM différente ; renseignez explicitement son PIN")
 			}
-			r.PIN = s.Request.PIN
+			if s.SIM != "" && d.SIM == s.SIM && s.Device == d.Identifier {
+				r.PIN = s.Request.PIN
+			}
 		}
 		if r.Password == "" {
 			r.Password = s.Request.Password
@@ -87,7 +96,7 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		if err := m.save(s); err != nil {
 			return err
 		}
-		if err := m.activate(ctx, s, d); err != nil {
+		if err := m.activate(ctx, s, d, explicitPIN); err != nil {
 			stopErr := m.stop(ctx, s)
 			m.Refresh(ctx)
 			return errors.Join(err, stopErr)
@@ -181,15 +190,15 @@ func (m *Manager) device(ctx context.Context, s *state) (string, error) {
 	}
 	return "", nil
 }
-func (m *Manager) activate(ctx context.Context, s *state, d Modem) error {
+func (m *Manager) activate(ctx context.Context, s *state, d Modem, explicitPIN bool) error {
 	if s.PINPending {
 		return errors.New("tentative PIN suspendue ; vérifiez le PIN et enregistrez la configuration")
 	}
-	if d.Unlock != "" && d.Unlock != "none" {
+	if d.Unlock != "none" {
 		if d.Unlock != "sim-pin" {
 			return errors.New("SIM verrouillée ; intervention opérateur nécessaire")
 		}
-		if d.SIM == "" || d.SIM != s.SIM || s.Request.PIN == "" {
+		if (!explicitPIN && (d.SIM == "" || d.SIM != s.SIM)) || s.Request.PIN == "" {
 			return errors.New("SIM non identifiée ou différente ; vérifiez le PIN puis enregistrez la configuration")
 		}
 		// Survives both command failure and process crash: never retry a PIN in a loop.
@@ -206,6 +215,9 @@ func (m *Manager) activate(ctx context.Context, s *state, d Modem) error {
 		return errors.New("connexion 4G en échec ; vérifiez SIM/PIN, APN, réception et forfait avant de réessayer")
 	}
 	s.PINPending = false
+	if verified, err := m.modem(ctx, d.Path); err == nil && verified.SIM != "" {
+		s.SIM = verified.SIM
+	}
 	s.NeedsApply = false
 	return m.save(s)
 }

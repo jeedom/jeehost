@@ -20,6 +20,7 @@ type fixture struct {
 	calls                                                            []string
 	active, primaryOnline, backupOnline, failUp, missingMM, noModems bool
 	unlock                                                           string
+	simValue                                                         string
 	modemPath                                                        string
 	now                                                              time.Time
 }
@@ -85,7 +86,12 @@ func (f *fixture) run(ctx context.Context, name string, args ...string) (string,
 		b, _ := json.Marshal(v)
 		return string(b), nil
 	case strings.Contains(line, "--sim"):
-		return `{"sim":{"properties":{"iccid":"SIM-PRIVATE-123"}}}`, nil
+		sim := f.simValue
+		if sim == "" {
+			sim = "SIM-PRIVATE-123"
+		}
+		b, _ := json.Marshal(map[string]any{"sim": map[string]any{"properties": map[string]string{"iccid": sim}}})
+		return string(b), nil
 	case strings.Contains(line, "GENERAL.STATE,GENERAL.TYPE"):
 		return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:ethernet\nGENERAL.CON-UUID:11111111-1111-4111-8111-111111111111\nIP4.DNS[1]:192.168.1.1", nil
 	case strings.Contains(line, "UUID,DEVICE"):
@@ -140,6 +146,52 @@ func TestNoOptInDoesNotProbeOrInstall(t *testing.T) {
 	tick(m)
 	if len(f.calls) != 0 {
 		t.Fatal(f.calls)
+	}
+}
+
+func TestUnknownSIMAndAmbiguousModemNeverSendPIN(t *testing.T) {
+	for _, tc := range []struct{ unlock, sim string }{{"sim-pin", "--"}, {"unknown", "SIM-PRIVATE-123"}} {
+		m, f := setup(t)
+		f.unlock = tc.unlock
+		f.simValue = tc.sim
+		r := Request{Modem: f.modemPath, Primary: "eth0", APN: "test", PIN: "9876"}
+		d, err := m.modem(context.Background(), f.modemPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &state{UUID: "11111111-1111-4111-8111-111111111111", Device: d.Identifier, Request: r, Enabled: true}
+		if err := m.activate(context.Background(), s, d, false); err == nil {
+			t.Fatal("unidentified SIM accepted")
+		}
+		for _, c := range f.calls {
+			if strings.Contains(c, "connection up") {
+				t.Fatal("PIN could have been sent", c)
+			}
+		}
+	}
+	ds := []Modem{{Path: "/org/freedesktop/ModemManager1/Modem/0", Identifier: "same"}, {Path: "/org/freedesktop/ModemManager1/Modem/1", Identifier: "same"}}
+	if _, err := findModem(ds, ds[0].Path, ""); err == nil {
+		t.Fatal("ambiguous modem accepted")
+	}
+}
+
+func TestExplicitPINCanUnlockSIMBeforeICCIDIsReadable(t *testing.T) {
+	m, f := setup(t)
+	f.unlock = "sim-pin"
+	f.simValue = "--"
+	configure(t, m, f)
+	s, err := m.load()
+	if err != nil || s.PINPending || !s.Enabled {
+		t.Fatal(s, err)
+	}
+	count := 0
+	for _, call := range f.calls {
+		if strings.Contains(call, "connection up") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatal("expected one explicit activation", count)
 	}
 }
 func TestMissingSupportIsDistinctFromNoModem(t *testing.T) {
@@ -291,6 +343,19 @@ func TestPINFailureAndRestartNeverRetry(t *testing.T) {
 	s, _ := m.load()
 	if !s.PINPending {
 		t.Fatal("PIN attempt not recorded")
+	}
+	r.PIN = ""
+	if _, err := m.Tasks.Run(context.Background(), "cellular-configure", m.ConfigureWork(r)); err == nil || !strings.Contains(err.Error(), "explicitement") {
+		t.Fatal("PIN re-entry was not required", err)
+	}
+	ups := 0
+	for _, call := range f.calls {
+		if strings.Contains(call, "connection up") {
+			ups++
+		}
+	}
+	if ups != 1 {
+		t.Fatal("stored failed PIN was retried", ups)
 	}
 	restarted := New(m.Tasks)
 	restarted.Root = m.Root
