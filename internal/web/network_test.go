@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -93,5 +94,59 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 	}
 	if w = call("/api/v1/network/confirm", body, session.Token, &net.UnixAddr{Name: "control.sock", Net: "unix"}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestNetworkSetupHTTPGuardsAndPrivateState(t *testing.T) {
+	root := t.TempDir()
+	tm := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	nm := network.New(tm)
+	nm.Root = filepath.Join(root, "host")
+	nm.Run = func(context.Context, string, ...string) (string, error) {
+		return "", fmt.Errorf("simulated unavailable")
+	}
+	observation := false
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: tm, Network: nm, Snapshot: func() Status { return Status{Config: config.Default(), Observation: observation} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	call := func(path, body, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Jeego-CSRF", token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{"/api/v1/network/setup", "/api/v1/network/setup/cancel"} {
+		if w = call(path, "{}", ""); w.Code != 403 {
+			t.Fatal(path, w.Code)
+		}
+		if w = call(path, `{"packages":["arbitrary"]}`, session.Token); w.Code != 400 {
+			t.Fatal(path, w.Code)
+		}
+	}
+	observation = true
+	if w = call("/api/v1/network/setup", "{}", session.Token); w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	observation = false
+	if w = call("/api/v1/network/setup", "{}", session.Token); w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	tm.Wait()
+	// The public report has only a bounded summary, never file images or secrets.
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/network/status", nil))
+	if strings.Contains(w.Body.String(), `"before"`) || strings.Contains(w.Body.String(), `"files"`) {
+		t.Fatal(w.Body.String())
 	}
 }

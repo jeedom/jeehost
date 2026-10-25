@@ -31,7 +31,7 @@ func (a *API) downloadLogs(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(f.Name())
 	defer f.Close()
 	archive := logs.NewArchive(f)
-	for _, source := range []string{"jeego", "system", "kernel", "docker"} {
+	for _, source := range []string{"jeego", "network", "system", "kernel", "docker"} {
 		name := "hote/" + source + ".log"
 		if a.options.Host == nil {
 			archive.Missing(name)

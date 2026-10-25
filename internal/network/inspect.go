@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -50,7 +49,7 @@ func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, erro
 // reads. Multiline keys preserve empty fields and indexed DNS entries; splitting
 // only the first colon also preserves IPv6 addresses.
 func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string, error) {
-	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,IP4.DNS,IP6.DNS,IP4.GATEWAY", "device", "show", name)
+	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE,IP4.ADDRESS,IP6.ADDRESS", "device", "show", name)
 	if err != nil {
 		return nil, err
 	}
@@ -62,9 +61,9 @@ func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string,
 		}
 		key, _, _ = strings.Cut(key, "[")
 		switch key {
-		case "IP4.DNS", "IP6.DNS":
+		case "IP4.DNS", "IP6.DNS", "IP4.ADDRESS", "IP6.ADDRESS":
 			values[key] += strings.TrimSpace(value) + "\n"
-		case "GENERAL.STATE", "GENERAL.CON-UUID", "IP4.GATEWAY":
+		case "GENERAL.STATE", "GENERAL.CON-UUID", "IP4.GATEWAY", "GENERAL.TYPE":
 			values[key] = strings.TrimSpace(value)
 		}
 	}
@@ -87,6 +86,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		}
 	}
 	nmValues, nmErr := m.nmDevice(ctx, name)
+	i.Mobile = nmValues["GENERAL.TYPE"] == "gsm" || nmValues["GENERAL.TYPE"] == "cdma"
 	state := nmValues["GENERAL.STATE"]
 	if nmErr == nil {
 		fields := strings.Fields(state)
@@ -97,24 +97,11 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		}
 	}
 	nmManaged := nmErr == nil && state != "" && !strings.HasPrefix(state, "10 ") && state != "10"
-	linkState := parseEnvironment(m.read("/run/systemd/netif/links/" + m.read("/sys/class/net/"+name+"/ifindex")))
-	networkFile := linkState["NETWORK_FILE"]
-	ndManaged := networkFile != "" && linkState["SETUP_STATE"] != "unmanaged"
-	file, stanza, ifErr := m.ifupFile(name)
-	ifManaged := ifErr == nil && file != ""
-	count := 0
-	for _, v := range []bool{nmManaged, ndManaged, ifManaged} {
-		if v {
-			count++
-		}
-	}
-	if count > 1 {
-		i.Reason = "Plusieurs gestionnaires déclarent cette interface ; configuration conservée."
-		return m.linkMetrics(ctx, i)
-	}
-	switch {
-	case nmManaged:
+	if nmManaged {
 		i.Manager = "NetworkManager"
+		if i.Mobile {
+			i.Reason = "Configurez ce modem dans Secours 4G."
+		}
 		i.Profile = nmValues["GENERAL.CON-UUID"]
 		if i.Profile == "--" {
 			i.Profile = ""
@@ -145,67 +132,8 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		if i.Gateway == "--" {
 			i.Gateway = ""
 		}
-	case ndManaged:
-		i.Manager = "systemd-networkd"
-		i.File = networkFile
-		conf := m.read(networkFile)
-		i.Mode = "static" // networkd defaults to DHCP=no when the key is absent.
-		section := ""
-		for _, line := range strings.Split(conf, "\n") {
-			s := strings.TrimSpace(line)
-			if strings.HasPrefix(s, "[") {
-				section = s
-			}
-			if section != "[Network]" {
-				continue
-			}
-			k, v, _ := strings.Cut(s, "=")
-			if k == "DHCP" {
-				if v == "yes" || v == "ipv4" {
-					i.Mode = "dhcp"
-				} else {
-					i.Mode = "static"
-				}
-			}
-			if k == "Gateway" && !strings.Contains(v, ":") {
-				i.Gateway = v
-			}
-			if k == "DNS" {
-				i.DNSConfigured = append(i.DNSConfigured, dnsAddresses(v, true)...)
-			}
-		}
-		// resolved exposes the live per-link DNS, including DHCP and IPv6 servers.
-		if output, e := m.Run(ctx, "resolvectl", "dns", name); e == nil {
-			_, values, _ := strings.Cut(output, ":")
-			i.DNS = dnsAddresses(values, false)
-		}
-	case ifManaged:
-		i.Manager = "ifupdown"
-		i.File = file
-		fields := strings.Fields(strings.Split(stanza, "\n")[0])
-		if len(fields) == 4 {
-			i.Mode = fields[3]
-		}
-		for _, line := range strings.Split(stanza, "\n") {
-			f := strings.Fields(line)
-			if len(f) > 1 {
-				if f[0] == "gateway" {
-					i.Gateway = f[1]
-				}
-				if f[0] == "dns-nameservers" {
-					i.DNSConfigured = append(i.DNSConfigured, dnsAddresses(strings.Join(f[1:], " "), true)...)
-				}
-			}
-		}
-		// resolvconf keeps separate live contributions for each interface/client.
-		files, _ := filepath.Glob(m.path("/run/resolvconf/interface/" + name + ".*"))
-		for _, file := range files {
-			data, _ := os.ReadFile(file)
-			i.DNS = append(i.DNS, resolvconfServers(string(data))...)
-		}
-		i.DNS = dnsAddresses(strings.Join(i.DNS, " "), false)
-	default:
-		i.Reason = "Gestionnaire réseau non identifié ; aucune modification possible."
+	} else {
+		i.Reason = "Activez NetworkManager depuis Réseau pour gérer cette interface."
 	}
 	if len(i.Gateway) == 0 {
 		routes, _ := m.Run(ctx, "ip", "-j", "-4", "route", "show", "default", "dev", name)
@@ -230,6 +158,8 @@ func parseEnvironment(data string) map[string]string {
 }
 func (m *Manager) Inspect(ctx context.Context) Report {
 	report := Report{Interfaces: []Interface{}, Scans: m.Scans()}
+	setup := m.SetupStatus(ctx)
+	report.Setup = &setup
 	entries, err := os.ReadDir(m.path("/sys/class/net"))
 	if err != nil {
 		report.Error = "Interfaces de l'hôte indisponibles"
@@ -251,6 +181,11 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	return m.SampleTraffic(report)
 }
 func (m *Manager) Scan(ctx context.Context, name string) ([]AccessPoint, error) {
+	if m.BeforeChange != nil {
+		if err := m.BeforeChange(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if !m.supportedInterface(name) {
 		return nil, errors.New("interface réseau prise en charge introuvable")
 	}
@@ -306,6 +241,9 @@ func (m *Manager) ifupFiles() ([]string, error) {
 	seen := map[string]bool{}
 	var visit func(string) error
 	visit = func(path string) error {
+		if filepath.Clean(path) != path || !strings.HasPrefix(path, "/etc/network/") {
+			return errors.New("source ifupdown externe non prise en charge")
+		}
 		if seen[path] {
 			return nil
 		}
@@ -330,6 +268,7 @@ func (m *Manager) ifupFiles() ([]string, error) {
 			if f[0] == "source-directory" {
 				pattern = filepath.Join(pattern, "*")
 			}
+			pattern = filepath.Clean(pattern)
 			if !strings.HasPrefix(pattern, "/etc/network/") {
 				return errors.New("source ifupdown externe non prise en charge")
 			}
@@ -353,50 +292,6 @@ func (m *Manager) ifupFiles() ([]string, error) {
 		return nil, err
 	}
 	return result, nil
-}
-func (m *Manager) ifupFile(name string) (string, string, error) {
-	files, err := m.ifupFiles()
-	if err != nil {
-		return "", "", err
-	}
-	file, stanza := "", ""
-	for _, p := range files {
-		data := m.read(p)
-		start, end, count := ifupRange(data, name)
-		if count > 1 || count == 1 && file != "" {
-			return "", "", fmt.Errorf("plusieurs strophes IPv4 pour %s", name)
-		}
-		if count == 1 {
-			file, stanza = p, strings.Join(strings.Split(data, "\n")[start:end], "\n")
-		}
-	}
-	if file == "" {
-		return "", "", errors.New("interface ifupdown absente")
-	}
-	return file, stanza, nil
-}
-func ifupRange(data, name string) (start, end, count int) {
-	lines := strings.Split(data, "\n")
-	end = len(lines)
-	active := false
-	for n, line := range lines {
-		f := strings.Fields(line)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		top := f[0] == "iface" || f[0] == "auto" || strings.HasPrefix(f[0], "allow-") || f[0] == "source" || f[0] == "source-directory" || f[0] == "mapping"
-		if active && top {
-			end = n
-			active = false
-		}
-		if len(f) >= 3 && f[0] == "iface" && f[1] == name && f[2] == "inet" {
-			start = n
-			end = len(lines)
-			count++
-			active = true
-		}
-	}
-	return
 }
 
 // CheckTarget provides immediate read-only feedback before starting a task.

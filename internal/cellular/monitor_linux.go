@@ -1,0 +1,180 @@
+package cellular
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+// Run is independent of web activity. All changes still pass through Tasks,
+// including after a reboot; no shell/network work is performed without opt-in.
+func (m *Manager) RunMonitor(ctx context.Context) {
+	timer := time.NewTicker(20 * time.Second)
+	defer timer.Stop()
+	for {
+		m.Tick(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+	}
+}
+func (m *Manager) Tick(ctx context.Context) {
+	if ctx.Err() != nil || (m.Blocked != nil && m.Blocked()) {
+		return
+	}
+	s, err := m.load()
+	if err != nil {
+		m.note("error", err.Error())
+		return
+	}
+	if s == nil {
+		return
+	}
+	if !s.Enabled {
+		if s.NeedsApply {
+			_, err := m.Tasks.StartWhen(ctx, "cellular-disable", func() (bool, error) {
+				current, err := m.load()
+				return err == nil && current != nil && current.UUID == s.UUID && !current.Enabled && current.NeedsApply, err
+			}, m.DisableWork())
+			if err != nil && !errors.Is(err, lock.ErrBusy) {
+				m.note("error", err.Error())
+			}
+		}
+		return
+	}
+	if s.PINPending {
+		m.note("locked", "Vérifiez le PIN puis enregistrez de nouveau la configuration ; aucune nouvelle tentative automatique.")
+		return
+	}
+	serviceCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	dns, err := m.primary(ctx, s.Request.Primary)
+	if err != nil {
+		m.note("error", err.Error())
+		return
+	}
+	ok := m.Probe(ctx, s.Request.Primary, dns)
+	now := m.Now()
+	m.mu.Lock()
+	if ok {
+		m.failures = 0
+		if m.healthySince.IsZero() {
+			m.healthySince = now
+		}
+	} else {
+		m.failures++
+		m.healthySince = time.Time{}
+	}
+	want := s.Fallback
+	if m.failures >= 3 {
+		want = true
+	}
+	if !m.healthySince.IsZero() && now.Sub(m.healthySince) >= 2*time.Minute {
+		want = false
+	}
+	retry := m.lastAttempt.IsZero() || now.Sub(m.lastAttempt) >= time.Minute
+	m.mu.Unlock()
+	device, err := m.device(ctx, s)
+	if err != nil {
+		m.note("error", err.Error())
+		return
+	}
+	if want == s.Fallback && device != "" && !s.NeedsApply {
+		if want {
+			m.note("fallback", "")
+		} else {
+			m.note("standby", "")
+		}
+		return
+	}
+	if !retry {
+		return
+	}
+	// Recheck opt-in and configuration under the shared lock before any command.
+	task, err := m.Tasks.StartWhen(serviceCtx, "cellular-reconcile", func() (bool, error) {
+		current, err := m.load()
+		return err == nil && current != nil && current.Enabled && !current.PINPending && current.UUID == s.UUID && current.Request == s.Request && (m.Blocked == nil || !m.Blocked()), err
+	}, func(ctx context.Context, p *tasks.Progress) (resultErr error) {
+		defer func() {
+			if resultErr != nil {
+				m.note("error", resultErr.Error())
+			}
+		}()
+		if m.legacy(ctx) {
+			return errors.New("gestionnaire LTE historique actif ; secours Jeego suspendu")
+		}
+		current, err := m.load()
+		if err != nil || current == nil {
+			return err
+		}
+		ds, err := m.modems(ctx)
+		if err != nil {
+			return err
+		}
+		d, err := findModem(ds, "", current.Device)
+		if err != nil {
+			return err
+		}
+		active, err := m.device(ctx, current)
+		if err != nil {
+			return err
+		}
+		if active == "" {
+			if err := p.Step("Reconnexion du modem de secours"); err != nil {
+				return err
+			}
+			if err := m.activate(ctx, current, d, false); err != nil {
+				m.note("error", err.Error())
+				return err
+			}
+			active, err = m.device(ctx, current)
+			if err != nil || active == "" {
+				return errors.New("interface 4G indisponible après connexion")
+			}
+		}
+		if want && !current.Fallback {
+			ipDevice, err := m.ipDevice(ctx, active)
+			if err != nil {
+				return err
+			}
+			raw, err := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", active)
+			if err != nil || !m.Probe(ctx, ipDevice, strings.Fields(raw)) {
+				m.note("error", "La connexion de secours n’a pas accès à Internet.")
+				return errors.New("accès Internet 4G non confirmé ; priorités inchangées")
+			}
+		}
+		if current.Fallback != want || current.NeedsApply {
+			current.Fallback = want
+			current.NeedsApply = true
+			if err := m.save(current); err != nil {
+				return err
+			}
+			if err := m.priority(ctx, current); err != nil {
+				m.note("error", err.Error())
+				return err
+			}
+		}
+		m.Refresh(ctx)
+		if want {
+			m.note("fallback", "")
+			return p.Step("Internet utilise le secours 4G ; réseau local conservé")
+		}
+		m.note("standby", "")
+		return p.Step("Connexion principale rétablie ; 4G en attente")
+	})
+	if err != nil && !errors.Is(err, lock.ErrBusy) {
+		m.note("error", err.Error())
+	}
+	if err == nil && task.ID != "" {
+		m.mu.Lock()
+		m.lastAttempt = now
+		m.mu.Unlock()
+	}
+}

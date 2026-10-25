@@ -203,6 +203,11 @@
       <section class="activity network-panel" aria-labelledby="network-title">
         <div class="section-head"><div><h2 id="network-title">Réglages réseau</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
 
+        <div id="network-manager-panel" class="notice" role="status" hidden>
+          <strong>Gestion du réseau par NetworkManager</strong>
+          <p id="network-manager-reason"></p><p id="network-manager-reboot"></p>
+          <div class="update-actions"><button id="network-manager-install" type="button">Installer NetworkManager</button><button id="network-manager-cancel" class="secondary" type="button" hidden>Annuler la préparation</button><a id="network-manager-host" class="button-link" href="#hote" hidden>Redémarrer depuis Hôte</a></div>
+        </div>
         <div id="network-error" class="notice error" role="alert" hidden></div>
         <div id="network-pending" class="notice" role="status" hidden><strong>Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
         <label class="network-label" for="network-interface">Interface</label><select id="network-interface"></select>
@@ -228,12 +233,32 @@
           <button id="wifi-connect" type="submit">Connecter</button>
         </form>
       </section>
+      <section id="cellular-panel" class="activity" aria-labelledby="cellular-title" hidden>
+        <div class="section-head"><h2 id="cellular-title">Secours 4G</h2><button id="cellular-refresh" class="secondary" type="button">Actualiser</button></div>
+        <p id="cellular-state" role="status"></p><p id="cellular-reason" class="hint"></p>
+        <p id="cellular-error" class="notice error" role="alert" hidden></p>
+        <div class="update-actions"><button id="cellular-install" type="button">Installer la prise en charge 4G</button><button id="cellular-power" type="button" class="secondary" hidden>Allumer le modem Luna</button></div>
+        <form id="cellular-form" class="network-form" hidden>
+          <div class="network-fields">
+            <div><label for="cellular-modem">Modem</label><select id="cellular-modem" required></select></div>
+            <div><label for="cellular-primary">Connexion principale</label><select id="cellular-primary" required></select></div>
+            <div><label for="cellular-apn">APN de l’opérateur</label><input id="cellular-apn" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="orange, free…"></div>
+            <div><label for="cellular-pin">Code PIN de la SIM</label><input id="cellular-pin" type="password" data-secret inputmode="numeric" minlength="4" maxlength="8" pattern="[0-9]{4,8}" autocomplete="new-password"></div>
+          </div>
+          <details><summary>Identifiants opérateur, si nécessaires</summary><div class="network-fields">
+            <div><label for="cellular-username">Identifiant</label><input id="cellular-username" maxlength="128" autocomplete="off"></div>
+            <div><label for="cellular-password">Mot de passe</label><input id="cellular-password" type="password" data-secret maxlength="128" autocomplete="new-password"></div>
+          </div></details>
+          <p class="hint">Le secours concerne cette machine et ses conteneurs. Réservez le modem à la connexion 4G : le plugin SMS peut entrer en conflit.</p>
+          <div class="update-actions"><button id="cellular-save" type="submit">Activer le secours automatique</button><button id="cellular-disable" type="button" class="secondary">Désactiver le secours</button></div>
+        </form>
+      </section>
     </div>
     <div id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
       <section class="activity logs-panel" aria-labelledby="logs-title">
         <div class="section-head"><div><h2 id="logs-title">Système et conteneurs</h2></div><div class="update-actions"><button id="logs-download" type="button" title="ZIP incluant les logs internes de Jeedom · 5 Mo maximum par fichier · données sensibles masquées au mieux">Télécharger tous les logs</button><button id="logs-refresh" class="secondary" type="button">Actualiser</button></div></div>
         <div class="logs-toolbar">
-          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><optgroup id="logs-services" label="Services Jeego" hidden></optgroup><optgroup id="logs-containers" label="Autres conteneurs" hidden></optgroup></select></div>
+          <div><label for="logs-source">Source</label><select id="logs-source"><option value="system">Système · toutes les unités</option><option value="kernel">Système · noyau</option><option value="network">Réseau et secours 4G</option><option value="jeego">Service Jeego</option><option value="docker">Moteur Docker</option><option value="jeedom">Conteneur Jeedom</option><optgroup id="logs-services" label="Services Jeego" hidden></optgroup><optgroup id="logs-containers" label="Autres conteneurs" hidden></optgroup></select></div>
           <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
           <button id="logs-resume" type="button" hidden>Revenir au direct</button>
         </div>

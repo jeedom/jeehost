@@ -13,23 +13,29 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
 type Manager struct {
-	ApplyDelay time.Duration
-	Tasks      *tasks.Manager
-	Root       string
-	Run        Runner
-	Timeout    time.Duration
-	scans      map[string][]AccessPoint
-	mu         sync.Mutex
-	trafficMu  sync.Mutex
-	traffic    map[string]trafficSample
+	ApplyDelay     time.Duration
+	Tasks          *tasks.Manager
+	Root           string
+	Run            Runner
+	Timeout        time.Duration
+	Provision      provision.Maintainer
+	Addresses      func(string) ([]string, error)
+	Now            func() time.Time
+	BeforeChange   func(context.Context) error
+	CanResumeSetup func() bool
+	scans          map[string][]AccessPoint
+	mu             sync.Mutex
+	trafficMu      sync.Mutex
+	traffic        map[string]trafficSample
 }
 
 func New(t *tasks.Manager) *Manager {
-	return &Manager{Tasks: t, Root: "/", Run: command, Timeout: ConfirmTimeout, ApplyDelay: 3 * time.Second}
+	return &Manager{Tasks: t, Root: "/", Run: command, Timeout: ConfirmTimeout, ApplyDelay: 3 * time.Second, Provision: provision.DefaultMaintainer(), Addresses: osInterfaceAddresses, Now: time.Now}
 }
 func (m *Manager) pendingPath() string {
 	return filepath.Join(filepath.Dir(m.Tasks.Dir), "network-pending.json")
@@ -89,6 +95,11 @@ func (m *Manager) Work(request Request) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
 		if err := request.Validate(); err != nil {
 			return err
+		}
+		if m.BeforeChange != nil {
+			if err := m.BeforeChange(ctx); err != nil {
+				return err
+			}
 		}
 		m.mu.Lock()
 		current, err := m.load()
@@ -271,8 +282,11 @@ func (m *Manager) Recover(ctx context.Context) error {
 	m.mu.Lock()
 	p, err := m.load()
 	m.mu.Unlock()
-	if err != nil || p == nil {
+	if err != nil {
 		return err
+	}
+	if p == nil {
+		return m.ReconcileSetup(ctx)
 	}
 	_, err = m.Tasks.Start(ctx, "network-recovery", func(_ context.Context, progress *tasks.Progress) error { return m.rollback(progress) })
 	return err

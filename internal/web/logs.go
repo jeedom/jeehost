@@ -19,7 +19,7 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 	var result logs.Snapshot
 	var err error
 	switch source := r.URL.Query().Get("source"); source {
-	case "system", "kernel", "jeego", "docker":
+	case "system", "kernel", "jeego", "docker", "network":
 		if !a.hostAllowed(w, false) {
 			return
 		}

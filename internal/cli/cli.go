@@ -43,12 +43,15 @@ Usage :
   jeego image update [--force] --yes
   jeego reset --confirm RESET | --resume
   jeego network status
+  jeego network install-manager|cancel-setup
   jeego network set --interface eth0 --mode dhcp
   jeego network set --interface eth0 --mode static --address 192.168.1.10/24 --gateway 192.168.1.1 --dns 192.168.1.1
   jeego network confirm|cancel --id IDENTIFIANT
   jeego wifi status|scan --interface wlan0
   jeego wifi connect --interface wlan0 --ssid NOM --password-file CHEMIN
   jeego wifi disconnect --interface wlan0
+  jeego cellular status|install|disable|power
+  jeego cellular configure --modem CHEMIN --primary eth0 --apn APN --pin-file CHEMIN
   jeego host check
   jeego host update --yes
   jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
@@ -112,7 +115,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return nil
 	case "api":
 		return apiCommand(ctx, args, out, stderr)
-	case "network", "wifi":
+	case "network", "wifi", "cellular":
 		return networkCommand(ctx, args, out, stderr)
 	case "reset":
 		return reset(ctx, args[1:], out, stderr)

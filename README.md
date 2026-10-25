@@ -27,13 +27,12 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.21.0`, publiée sur le canal stable après validation de la CI.**
-La [0.21.0](docs/releases/v0.21.0.md) ajoute les mises à jour automatiques de
-Jeego, activées par défaut et désactivables depuis Hôte : contrôle après cinq
-minutes au démarrage de la box, puis tous les sept jours, uniquement en stable
-et après 48 h de publication. Les opérations en cours sont prioritaires ; une
-version interrompue ou en échec après remplacement est bloquée automatiquement.
-Voir [le fonctionnement et les limites](docs/automatic-updates.md).
+**Version : `0.22.0`, publiée sur le canal stable après validation de la CI.**
+La [0.22.0](docs/releases/v0.22.0.md) ajoute le secours Internet 4G, la gestion
+réseau par NetworkManager uniquement avec installation à la demande et annonce
+du besoin de redémarrage, ainsi que la source de logs **Réseau et secours 4G**.
+Les mises à jour automatiques restent disponibles dans Hôte ; voir
+[leur fonctionnement et leurs limites](docs/automatic-updates.md).
 
 La [0.20.0](docs/releases/v0.20.0.md) ajoute ZeroTier, Cloudflared et VS Code
 au catalogue Docker, les liens des interfaces web dans un nouvel onglet et
@@ -81,8 +80,16 @@ Voir le [guide de réinitialisation](docs/reset-0.5.md).
 La 0.6 ajoute l’onglet **Réseau** : IPv4 DHCP/fixe avec passerelle et DNS,
 ainsi que le Wi-Fi sur tout hôte équipé et géré par NetworkManager (depuis 0.6.1). Les changements sont confirmés sous
 120 secondes ou rétablis automatiquement, y compris après interruption.
-NetworkManager, systemd-networkd et ifupdown sont intégrés avec des restrictions
-explicites ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
+Jeego utilise NetworkManager uniquement, avec installation
+explicite, migration des configurations simples et blocage des gestionnaires
+concurrents. Le besoin de redémarrage est affiché ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
+
+La version 0.22 ajoute **Réseau → Secours 4G**, générique pour les
+modems reconnus par ModemManager, avec NetworkManager opérationnel. Les dépendances
+s’installent au clic, puis le formulaire configure APN/PIN et la bascule Internet
+automatique. Aucun gestionnaire réseau n’est installé ni migré implicitement.
+Voir le [guide 4G et ses prérequis](docs/cellular.md) ; la qualification matérielle
+Luna/autres modems reste à réaliser.
 La 0.6.2 affiche les connexions actives, leurs adresses IP, le SSID/signal Wi-Fi
 et les vitesses de liaison disponibles, avec des champs Wi-Fi élargis.
 La 0.7 permet de télécharger les sauvegardes Jeedom locales existantes depuis

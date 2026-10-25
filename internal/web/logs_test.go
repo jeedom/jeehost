@@ -28,7 +28,7 @@ func TestLogRoutesValidateSourceAndPreserveWebGuards(t *testing.T) {
 		source, host, site string
 		code               int
 	}{
-		{"system", "localhost", "", 200}, {"jeego", "localhost", "", 200}, {"docker", "localhost", "", 200}, {"kernel", "localhost", "", 200},
+		{"system", "localhost", "", 200}, {"network", "localhost", "", 200}, {"jeego", "localhost", "", 200}, {"docker", "localhost", "", 200}, {"kernel", "localhost", "", 200},
 		{"../../etc/shadow", "localhost", "", 400}, {"", "localhost", "", 400},
 		{"jeedom", "localhost", "", 409}, {"mosquitto", "localhost", "", 409},
 		{"system", "attacker.invalid", "", 403}, {"system", "localhost", "cross-site", 403},
@@ -51,7 +51,7 @@ func TestLogRoutesValidateSourceAndPreserveWebGuards(t *testing.T) {
 			}
 		}
 	}
-	if calls != 4 {
+	if calls != 5 {
 		t.Fatal("rejected request invoked reader", calls)
 	}
 }

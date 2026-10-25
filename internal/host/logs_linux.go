@@ -24,6 +24,8 @@ func (c *Controller) ExportLogs(ctx context.Context, source string) (logs.Snapsh
 		args = append(args, "--dmesg")
 	case "jeego", "docker":
 		args = append(args, "--unit="+source+".service")
+	case "network":
+		args = append(args, networkJournalUnits...)
 	default:
 		return logs.Snapshot{}, errors.New("source de journaux système inconnue")
 	}
@@ -86,6 +88,8 @@ func (c *Controller) Logs(ctx context.Context, source string) (logs.Snapshot, er
 		args = append(args, "--dmesg")
 	case "jeego", "docker":
 		args = append(args, "--unit="+source+".service")
+	case "network":
+		args = append(args, networkJournalUnits...)
 	default:
 		return logs.Snapshot{}, errors.New("source de journaux système inconnue")
 	}
@@ -100,6 +104,9 @@ func (c *Controller) Logs(ctx context.Context, source string) (logs.Snapshot, er
 	}
 	return run(ctx, args...)
 }
+
+// Jeego supplies the failover decisions; the daemons supply link/modem details.
+var networkJournalUnits = []string{"--unit=jeego.service", "--unit=NetworkManager.service", "--unit=ModemManager.service", "--unit=systemd-resolved.service"}
 
 func journalCommand(ctx context.Context, args ...string) (logs.Snapshot, error) {
 	cmd := exec.CommandContext(ctx, "journalctl", args...)

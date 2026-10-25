@@ -30,7 +30,7 @@ func TestJournalSourcesHaveFixedBoundedArguments(t *testing.T) {
 		}
 		return logs.Snapshot{Logs: strings.Join(args, " ")}, nil
 	}}
-	for source, filter := range map[string]string{"system": "", "jeego": "--unit=jeego.service", "docker": "--unit=docker.service", "kernel": "--dmesg"} {
+	for source, filter := range map[string]string{"system": "", "jeego": "--unit=jeego.service", "docker": "--unit=docker.service", "kernel": "--dmesg", "network": "--unit=NetworkManager.service"} {
 		s, err := c.Logs(context.Background(), source)
 		if err != nil || !strings.Contains(s.Logs, filter) {
 			t.Fatal(s, err)
@@ -41,7 +41,7 @@ func TestJournalSourcesHaveFixedBoundedArguments(t *testing.T) {
 			t.Fatal("arbitrary source accepted")
 		}
 	}
-	if calls != 4 {
+	if calls != 5 {
 		t.Fatal("invalid source executed command")
 	}
 	c.LogRun = func(context.Context, ...string) (logs.Snapshot, error) {
@@ -93,5 +93,25 @@ func TestJournalExportReadsRecentEntriesFirstAndStopsAtByteCap(t *testing.T) {
 	}
 	if _, err = c.ExportLogs(context.Background(), "jeego;id"); err == nil {
 		t.Fatal("untrusted source accepted")
+	}
+}
+
+func TestNetworkLogsAndExportSelectTheSameFixedUnits(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0700)
+	check := func(_ context.Context, args ...string) (logs.Snapshot, error) {
+		for _, unit := range []string{"jeego.service", "NetworkManager.service", "ModemManager.service", "systemd-resolved.service"} {
+			if !slices.Contains(args, "--unit="+unit) {
+				t.Fatal(args)
+			}
+		}
+		return logs.Snapshot{Logs: "4G et retour"}, nil
+	}
+	c := &Controller{Root: root, LogRun: check, LogExportRun: check}
+	if _, err := c.Logs(context.Background(), "network"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ExportLogs(context.Background(), "network"); err != nil {
+		t.Fatal(err)
 	}
 }

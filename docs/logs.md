@@ -1,12 +1,34 @@
+# Consulter les journaux
+
+Dans **Logs → Source → Réseau et secours 4G**, Jeego réunit les journaux de
+NetworkManager, ModemManager, systemd-resolved et du service Jeego. Les décisions
+Jeego portent le champ `subsystem=network`, le type et l’identifiant de la tâche :
+
+- « Internet utilise le secours 4G ; réseau local conservé » après une bascule
+  effectivement appliquée ;
+- « Connexion principale rétablie ; 4G en attente » après le retour effectif ;
+- préparation/migration NetworkManager, réglages IP/Wi-Fi, reconnexion du modem,
+  opérations terminées, erreurs et interruptions.
+
+Les diagnostics du moniteur (modem inaccessible, PIN verrouillé…) sont aussi
+journalisés lorsqu’ils changent. Un état stable ou le même diagnostic répété
+n’ajoute pas une ligne à chaque contrôle. Les décisions restent également dans
+**Événements**. PIN, mots de passe et identifiants SIM privés ne sont pas ajoutés
+aux messages Jeego. Le journal **Service Jeego** contient aussi ces décisions.
+L’historique disponible dépend de la rétention journald de l’hôte ; la lecture
+reste limitée aux 300 dernières lignes et à 256 Kio, sans flux serveur permanent.
+
 # Télécharger les journaux
 
 Dans **Logs**, le bouton **Télécharger tous les logs** produit un ZIP contenant :
 
-- les journaux système, noyau, service Jeego et moteur Docker ;
+- les journaux système, noyau, service Jeego, réseau/4G et moteur Docker ;
 - la sortie standard/erreur du conteneur Jeedom et des services Jeego reconnus ;
 - la sortie des autres conteneurs proposés par l’interface (dont Compose) ;
 - les fichiers du répertoire `log/` du volume HTML Jeedom, y compris les rotations
   gzip, décompressées avant leur inclusion.
+
+Le journal réseau/4G est inclus dans `hote/network.log`.
 
 Chaque fichier du ZIP contient au maximum **5 000 000 octets**, après conversion
 UTF-8 et masquage. Les fichiers et les sorties Docker gardent leur fin ; les

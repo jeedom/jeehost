@@ -1,4 +1,4 @@
-# Réseau de l’hôte — Jeego 0.6
+# Réseau de l’hôte
 
 La 0.6.0 ajoute l’onglet **Réseau** et les commandes `network` / `wifi`.
 Ces fonctions agissent sur l’hôte, indépendamment de Docker et de Jeedom.
@@ -47,13 +47,11 @@ sudo jeego network set --interface eth0 --mode dhcp --dns 1.1.1.1,9.9.9.9
 ```
 
 Le sélecteur **Configuration DNS IPv4** est accessible en DHCP et en IP fixe.
-NetworkManager et systemd-networkd permettent des DNS personnalisés avec une
+NetworkManager permet des DNS personnalisés avec une
 adresse DHCP ; les DNS automatiques IPv4 sont alors désactivés sur cette interface.
 En IP fixe, 1 à 4 DNS IPv4 sont obligatoires. Les DNS et paramètres IPv6 restent
 conservés. Les changements DNS suivent la même confirmation sous 120 secondes.
-Avec ifupdown, les DNS personnalisés exigent une IP fixe : `dns-nameservers`
-seul ne remplace pas les DNS du client DHCP, donc cette combinaison est refusée
-explicitement plutôt que d'annoncer une configuration non appliquée.
+
 
 La CLI répond **demande acceptée**, pas « changement terminé ». Consulter
 `jeego network status` et l’historique pour le résultat. L’identifiant à confirmer
@@ -85,21 +83,74 @@ Si le gestionnaire réseau est indisponible, l’intention reste sur disque et l
 reprise est retentée. Les autres opérations Jeego restent bloquées tant que le
 retour réseau n’est pas terminé. Un fichier modifié par un tiers n’est pas écrasé.
 
-## Gestionnaires et limites
+## NetworkManager uniquement
 
-| Gestionnaire détecté par interface | Implémentation 0.6 |
-| --- | --- |
-| NetworkManager | Clone du profil IPv4 actif, IPv6 inchangé, profil d’origine conservé. Le nouveau profil est préféré en reconnexion automatique. Routes/règles IPv4 personnalisées et profils actifs partagés refusés. |
-| systemd-networkd | Fichier régulier `/etc/systemd/network/*.network`, ciblant exactement `Name=INTERFACE`, sans drop-in ni sections/routes complexes ; `systemd-resolved` doit gérer `resolv.conf`. Rechargement puis reconfiguration de cette seule interface. |
-| ifupdown | Strophe IPv4 DHCP/static unique dans `/etc/network/interfaces` ou un fichier inclus de `interfaces.d`. `resolvconf` et son hook `if-up.d/000resolvconf` requis. Pas de hooks personnalisés, mapping ni renommage. Arrêt/activation de la seule interface, avec ses strophes IPv6 inchangées. |
+Jeego utilise désormais **NetworkManager uniquement** pour modifier IPv4 et
+le Wi-Fi. Les anciens formats sont lus pour une migration ponctuelle ; ils ne
+constituent plus des moteurs de configuration. Une transaction ifupdown/networkd
+créée avant cette évolution conserve son retour arrière de compatibilité.
 
-Jeego n’installe aucun gestionnaire réseau ni résolveur et ne migre pas la
-configuration. Les fichiers générés, les gestionnaires concurrents, les options
-complexes et les sources externes sont refusés avec un diagnostic. Les DNS IPv6
-existants et les réglages IPv6 sont conservés ; un changement réseau peut
-interrompre temporairement la connexion IPv6 pendant la reconfiguration.
-Avec NetworkManager, les anciens profils restent disponibles ; les profils de
-candidats annulés sont supprimés. Aucun nettoyage global de profils n’est fait.
+Le panneau **Gestion du réseau par NetworkManager** indique son état et propose
+**Installer NetworkManager**, **Activer NetworkManager** ou **Désactiver les
+gestionnaires concurrents**. L’absence du paquet n’est pas interprétée comme
+l’absence d’interface. Rien n’est installé automatiquement à la découverte du
+matériel ou au démarrage. L’installation explicite utilise uniquement la liste
+`network-manager`, `wpasupplicant`, `iproute2` et leurs dépendances Debian, sous
+le verrou commun, avec simulation APT, origines contrôlées, sans suppression ni
+mise à niveau générale. Internet est nécessaire pour télécharger les paquets.
+
+Le besoin de redémarrage est affiché **avant** l’action et dans son résultat :
+
+- Si un ancien gestionnaire tourne ou qu’une interface doit être
+  migrée dans un NetworkManager déjà démarré, les profils sont préparés sans arrêter le réseau actuel. La bascule
+  attend le redémarrage explicite depuis **Hôte** ou la console.
+- Si NetworkManager peut gérer la machine directement et qu’aucun concurrent
+  n’est actif, il est démarré si nécessaire : aucun redémarrage n’est requis.
+
+Les services ifupdown (`networking`, `ifup@`), networkd et son socket/attente,
+ConnMan, dhcpcd, dhclient, Wicd, wmsgd (Luna), iwd et les instances de
+wpa_supplicant par interface sont désactivés lorsqu’ils sont activés puis
+**masqués durablement** pour éviter leur relance. Leurs instances sont aussi
+inventoriées. Aucun arrêt à chaud de ces gestionnaires n’est effectué pendant
+la préparation. Le service global `wpa_supplicant`, utilisé par NetworkManager,
+`systemd-resolved` et Docker sont conservés.
+
+Le passage depuis les configurations simples Ethernet ifupdown/networkd
+importe DHCP, IPv4/IPv6 statiques, DNS, domaines, métriques et MTU/MAC reconnus.
+Les profils NM existants sont conservés. Les bridges/bonds, anciens Wi-Fi,
+fichiers générés, hooks, routes supplémentaires et options non reconnues sont
+refusés **avant toute désactivation** avec une explication. Une configuration
+complexe nécessite une migration administrateur. Les anciens fichiers ne sont
+jamais réécrits. DHCP peut attribuer une autre adresse après la migration.
+
+L’état privé `network-setup.json` conserve les fichiers/unités d’origine avant
+mutation, en mode 0600. Les profils importés sont eux aussi privés (0600).
+Les masques NetworkManager persistants et temporaires empêchent APT de le
+lancer avant la préparation complète, y compris après un reboot interrompant
+l’installation. **Annuler la préparation** restaure les réglages précédents.
+Après bascule, Jeego vérifie NetworkManager, les masques des concurrents, les
+profils, les familles IP précédemment actives et les adresses statiques attendues.
+Sans résultat sous deux minutes, la configuration et les services précédents
+sont restaurés. Cette validation locale ne teste pas l’accès Internet. Les
+paquets installés restent disponibles ; un NM nouvellement installé est bloqué
+après retour arrière. Un fichier modifié par un tiers n’est pas écrasé et une
+reprise incomplète reste signalée.
+
+L’installation reprend après interruption sur le même démarrage. Un reboot
+avant la fin de la préparation déclenche la restauration. La surveillance 4G,
+les modifications IP/Wi-Fi et les mises à jour automatiques Jeego attendent la
+fin de la migration. La vérification et le retour ne dépendent pas du navigateur.
+
+```bash
+sudo jeego network status                 # objet public setup
+sudo jeego network install-manager        # action explicite, suivie dans Événements
+sudo jeego network cancel-setup           # annuler avant validation définitive
+```
+
+Pour les changements IPv4 ordinaires, Jeego clone le profil actif, conserve
+IPv6 et l’original et refuse les routes/règles IPv4 personnalisées ou les profils
+partagés. Ethernet sans profil peut recevoir un premier profil. Les candidats
+annulés sont supprimés ; aucun nettoyage global de profils n’est effectué.
 
 ## Wi-Fi
 
@@ -151,7 +202,7 @@ conservation IPv6, Wi-Fi indépendant du modèle, radios partagées, absence de 
 scan/SSID et parcours Chromium ordinateur/mobile. Les commandes système sont
 simulées ; ces tests ne qualifient pas le matériel.
 
-La recette réseau réelle sur Debian 11/12/13, amd64/arm64, pour chacun des trois
-gestionnaires, ainsi que la recette Wi-Fi sur les différents matériels et les coupures électriques
+La recette réseau réelle sur Debian 11/12/13, amd64/arm64, pour NetworkManager et les migrations
+depuis ifupdown/networkd, ainsi que la recette Wi-Fi sur les différents matériels et les coupures électriques
 restent à réaliser. La publication sur le canal normal permet les essais ;
 ce jalon 0.x ne vaut pas qualification de la future 1.0.

@@ -96,7 +96,7 @@ func TestDNSObservationSeparatesConfiguredAndActive(t *testing.T) {
 				writeFixture(t, m, "/run/resolvconf/interface/eth1.dhclient", "nameserver 8.8.8.8\n")
 			}
 			i := m.managed(context.Background(), "eth0")
-			if i.Manager != manager || !reflect.DeepEqual(i.DNSConfigured, []string{"9.9.9.9"}) || !reflect.DeepEqual(i.DNS, []string{"192.168.1.1", "2001:4860:4860::8888"}) {
+			if i.Manager != "" || !strings.Contains(i.Reason, "NetworkManager") {
 				t.Fatal(i)
 			}
 		})
@@ -128,36 +128,5 @@ func TestNetworkManagerObservationBatchesDeviceReads(t *testing.T) {
 	v, err := m.nmDevice(context.Background(), "eth0")
 	if err != nil || v["GENERAL.CON-UUID"] != "--" || v["IP4.GATEWAY"] != "" || v["IP6.DNS"] != "2001:db8::53\nfe80::1\n" {
 		t.Fatal(v, err)
-	}
-}
-
-func TestNetworkdDNSOverrideAndRestore(t *testing.T) {
-	before := "[Match]\nName=eth0\n[Network]\nDHCP=yes\nDNS=192.168.1.1 2001:4860:4860::8888\n[DHCPv4]\nUseDNS=yes\nUseNTP=no\n[DHCPv6]\nUseDNS=no\n"
-	after, err := renderNetworkd(before, Request{Interface: "eth0", Mode: "dhcp", DNS: []string{"9.9.9.9"}})
-	if err != nil || !strings.Contains(after, "DHCP=yes") || !strings.Contains(after, "DNS=9.9.9.9") || strings.Contains(after, "DNS=192.168.1.1") || !strings.Contains(after, "DNS=2001:4860:4860::8888") || !strings.Contains(after, "[DHCPv4]\nUseDNS=no\nUseNTP=no") || !strings.Contains(after, "[DHCPv6]\nUseDNS=no") {
-		t.Fatal(after, err)
-	}
-	auto, err := renderNetworkd(after, Request{Interface: "eth0", Mode: "dhcp"})
-	if err != nil || strings.Contains(auto, "DNS=9.9.9.9") || !strings.Contains(auto, "[DHCPv4]\nUseDNS=yes") || !strings.Contains(auto, "[DHCPv6]\nUseDNS=no") {
-		t.Fatal(auto, err)
-	}
-	// A file without a DHCPv4 section gets one; repeated saves do not accumulate it.
-	before = "[Match]\nName=eth0\n[Network]\nDHCP=ipv4\n"
-	for range 2 {
-		before, err = renderNetworkd(before, Request{Interface: "eth0", Mode: "dhcp", DNS: []string{"1.1.1.1"}})
-		if err != nil || strings.Count(before, "[DHCPv4]") != 1 || strings.Count(before, "UseDNS=no") != 1 {
-			t.Fatal(before, err)
-		}
-	}
-}
-
-func TestIfupdownDNSPreservesIPv6AndRejectsUnsupportedOverride(t *testing.T) {
-	before := "iface eth0 inet static\n    address 192.168.1.10/24\n    gateway 192.168.1.1\n    dns-nameservers 192.168.1.1 2001:4860:4860::8888\n"
-	after, err := renderIfup(before, staticRequest())
-	if err != nil || !strings.Contains(after, "dns-nameservers 192.168.1.1 1.1.1.1 2001:4860:4860::8888") {
-		t.Fatal(after, err)
-	}
-	if _, err := renderIfup(before, Request{Interface: "eth0", Mode: "dhcp", DNS: []string{"1.1.1.1"}}); err == nil {
-		t.Fatal("resolvconf DHCP contribution would silently merge with manual DNS")
 	}
 }

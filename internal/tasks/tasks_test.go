@@ -201,3 +201,30 @@ func TestTransientProgressIsLiveAndPreservesMilestones(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskEventsAreDurableAndSkipTransientProgress(t *testing.T) {
+	m := manager(t)
+	var events []Event
+	m.OnEvent = func(e Event) {
+		items, err := m.List()
+		if err != nil || len(items) != 1 || items[0].ID != e.ID || items[0].Status != e.Status {
+			t.Fatal("notification before persistence", items, e, err)
+		}
+		events = append(events, e)
+	}
+	_, err := m.Run(context.Background(), "network-manager-install", func(ctx context.Context, p *Progress) error {
+		if err := p.Step("Préparation"); err != nil {
+			return err
+		}
+		return p.Update("Téléchargement 10 %")
+	})
+	if err != nil || len(events) != 2 || events[0].Message != "Préparation" || events[1].Status != "succeeded" {
+		t.Fatal(events, err)
+	}
+	m = manager(t)
+	events = nil
+	m.OnEvent = func(e Event) { events = append(events, e) }
+	if _, err = m.Run(context.Background(), "cellular-reconcile", func(context.Context, *Progress) error { return errors.New("Internet 4G non confirmé") }); err == nil || len(events) != 1 || events[0].Status != "failed" {
+		t.Fatal(events, err)
+	}
+}

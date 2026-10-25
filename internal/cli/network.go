@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeedom/jeego/internal/cellular"
 	"github.com/jeedom/jeego/internal/network"
 )
 
@@ -25,6 +26,12 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	scope, action := args[0], args[1]
 	f, p := flags(scope+" "+action, stderr)
 	var r network.Request
+	var mobile cellular.Request
+	f.StringVar(&mobile.Modem, "modem", "", "chemin du modem fourni par cellular status")
+	f.StringVar(&mobile.Primary, "primary", "", "interface principale Ethernet/Wi-Fi")
+	f.StringVar(&mobile.APN, "apn", "", "APN opérateur")
+	f.StringVar(&mobile.Username, "username", "", "identifiant opérateur")
+	pinFile := f.String("pin-file", "", "fichier privé contenant le PIN SIM")
 	f.StringVar(&r.Interface, "interface", "", "interface réseau à modifier")
 	f.StringVar(&r.Mode, "mode", "", "dhcp ou static")
 	f.StringVar(&r.Address, "address", "", "adresse IPv4 en CIDR")
@@ -48,6 +55,38 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	method := http.MethodPost
 	var body any
 	switch {
+	case scope == "network" && (action == "install-manager" || action == "cancel-setup"):
+		if action == "install-manager" {
+			path += "setup"
+		} else {
+			path += "setup/cancel"
+		}
+		body = struct{}{}
+	case scope == "cellular" && action == "status":
+		path = "/api/v1/cellular/status"
+		method = http.MethodGet
+	case scope == "cellular" && (action == "install" || action == "disable" || action == "power"):
+		path = "/api/v1/cellular/" + action
+		body = struct{}{}
+	case scope == "cellular" && action == "configure":
+		var err error
+		if *pinFile != "" {
+			mobile.PIN, err = readCellularSecret(*pinFile)
+			if err != nil {
+				return err
+			}
+		}
+		if *secret != "" {
+			mobile.Password, err = readCellularSecret(*secret)
+			if err != nil {
+				return err
+			}
+		}
+		if err := mobile.Validate(); err != nil {
+			return err
+		}
+		path = "/api/v1/cellular/configure"
+		body = mobile
 	case action == "status":
 		if scope != "network" && scope != "wifi" {
 			return errors.New("commande inconnue")
@@ -163,7 +202,13 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 		return err
 	}
 	if method == http.MethodPost {
+		if scope == "cellular" {
+			fmt.Fprintln(out, "Demande 4G acceptée ; consultez jeego cellular status et les événements.")
+			return nil
+		}
 		switch action {
+		case "install-manager", "cancel-setup":
+			fmt.Fprintln(out, "Préparation réseau demandée ; consultez setup dans jeego network status pour le besoin de redémarrage et le résultat.")
 		case "confirm":
 			fmt.Fprintln(out, "Configuration réseau confirmée.")
 		case "cancel":

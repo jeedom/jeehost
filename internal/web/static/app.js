@@ -46,6 +46,7 @@ let postingInstall = false;
 let postingAction = false;
 let updateBusy = false;
 let activeTab = 'accueil';
+let cellularReport = null, cellularBusy = false, cellularInitialized = false;
 let logsTimer = null;
 let logsRequest = null;
 let logsExportRequest = null;
@@ -286,6 +287,7 @@ async function refresh() {
     renderHostControls(s);
     networkOnline = true;
     renderNetwork(s);
+    renderCellular(s);
     renderServices(s);
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
@@ -678,6 +680,7 @@ function revealActiveTab() {
 window.addEventListener('resize', revealActiveTab);
 function selectTab(name, focus = false) {
   const previousTab=activeTab;
+  if (name !== 'reseau') clearCellularSecrets();
   activeTab = Object.hasOwn(views, name) ? name : 'accueil';
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.dataset.tab === activeTab;
@@ -971,7 +974,7 @@ function networkPreview() {
   const manual = el('network-dns-mode').value === 'manual';
   el('network-dns-fields').hidden = !manual;
   el('network-dns').required = manual;
-  setText(el('network-dns-hint'), selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : '');
+  setText(el('network-dns-hint'), '');
   el('network-dns-hint').hidden = !el('network-dns-hint').textContent;
   const ip = el('network-address').value.trim().split('/')[0];
   setText(el('network-preview'), fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : '');
@@ -991,7 +994,17 @@ function renderNetwork(s) {
   if (networkSelection !== select.value) updateNetworkFields();
   const i = selectedNetwork();
   const busy = networkBusy || postingAction || postingUpdate || postingInstall || updateBusy || (s.tasks || []).some(t => t.status === 'running');
-  const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
+  const setup = networkReport.setup;
+  el('network-manager-panel').hidden = !setup || setup.ready;
+  setText(el('network-manager-reason'), setup?.reason || '');
+  setText(el('network-manager-reboot'), setup?.pending_reboot ? 'Redémarrage nécessaire. La connexion actuelle est conservée jusque-là. Le retour automatique reste armé après redémarrage.' : setup?.reboot_required ? 'Un redémarrage sera nécessaire. Les connexions actuelles seront conservées pendant la préparation.' : setup?.can_install ? 'Aucun redémarrage nécessaire.' : '');
+  el('network-manager-install').hidden = !setup?.can_install;
+  el('network-manager-install').disabled = busy || !!networkPending || s.observation;
+  setText(el('network-manager-install'), setup?.phase === 'preparing' ? 'Reprendre la préparation' : !setup?.installed ? 'Installer NetworkManager' : !setup?.active ? 'Activer NetworkManager' : 'Désactiver les gestionnaires concurrents');
+  el('network-manager-cancel').hidden = !['preparing','awaiting-reboot'].includes(setup?.phase);
+  el('network-manager-cancel').disabled = busy;
+  el('network-manager-host').hidden = !setup?.pending_reboot;
+  const disabled = busy || !!networkPending || s.observation || (setup && !setup.ready) || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending;
   for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
   setText(el('network-summary'), i ? '' : 'Aucune interface réseau prise en charge disponible.');
@@ -1044,10 +1057,14 @@ el('network-form').addEventListener('submit', event => {
   if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim()});
   if (el('network-dns-mode').value === 'manual') body.dns = el('network-dns').value.split(/[,;\s]+/).filter(Boolean);
   if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) { setText(el('network-error'), 'Renseignez de 1 à 4 serveurs DNS IPv4.'); el('network-error').hidden = false; return; }
-  if (mode === 'dhcp' && body.dns && selectedNetwork()?.manager === 'ifupdown') { setText(el('network-error'), 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.'); el('network-error').hidden = false; return; }
   if (!window.confirm('Appliquer cette configuration ? ' + el('network-preview').textContent + ' Confirmez ensuite le nouvel accès sous deux minutes.')) return;
   networkPost('/api/v1/network/apply',body);
 });
+el('network-manager-install').addEventListener('click', () => {
+  const reboot = networkReport?.setup?.reboot_required;
+  if (window.confirm('Confier le réseau à NetworkManager et bloquer les autres gestionnaires ? ' + (reboot ? 'Un redémarrage sera nécessaire ; la connexion actuelle sera conservée jusque-là.' : 'Aucun redémarrage nécessaire.'))) networkPost('/api/v1/network/setup',{});
+});
+el('network-manager-cancel').addEventListener('click', () => networkPost('/api/v1/network/setup/cancel',{}));
 el('network-confirm').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/confirm',{id:networkPending.id}); });
 el('network-cancel').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/cancel',{id:networkPending.id}); });
 el('network-refresh').addEventListener('click', async () => {
@@ -1099,7 +1116,7 @@ function renderConnections(report) {
     const head = document.createElement('div'); head.className = 'connection-head';
     const icon = document.createElementNS('http://www.w3.org/2000/svg','svg'); icon.setAttribute('viewBox','0 0 24 24'); icon.setAttribute('aria-hidden','true');
     const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',i.wireless ? 'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 3h.01' : 'M7 3h10v10H7zM10 3v4m4-4v4M12 13v7m-5 0h10'); icon.append(path);
-    const title = document.createElement('h3'); title.textContent = i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
+    const title = document.createElement('h3'); title.textContent = i.mobile ? 'Réseau mobile' : i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
     const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'Connecté'; head.append(icon,title,badge);
     const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
     const details = document.createElement('dl');
@@ -1985,3 +2002,70 @@ el('panel-historique').addEventListener('keydown',event=>{
   event.preventDefault();selectMetricPoint(positions[event.key]);
 });
 new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));
+
+Object.assign(kinds, {'network-manager-install':'Préparation de NetworkManager','network-manager-cancel':'Annulation de la préparation réseau','network-manager-recovery':'Vérification de NetworkManager','cellular-install':'Installation de la prise en charge 4G','cellular-configure':'Configuration du secours 4G','cellular-disable':'Désactivation du secours 4G','cellular-power':'Alimentation du modem Luna','cellular-reconcile':'Secours Internet 4G'});
+let cellularPageStatus = {};
+function clearCellularSecrets() {for (const id of ['cellular-pin','cellular-password']) el(id).value='';}
+function cellularOptions(id, options, preferred='') {
+  const select=el(id), selected=select.value || preferred;
+  setChildren(select,options.map(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;return option;}));
+  if (options.some(([value])=>value===selected)) select.value=selected;
+}
+function renderCellular(s) {
+  if (s.cellular === undefined) {el('cellular-panel').hidden=true;return;}
+  cellularPageStatus=s;cellularReport=s.cellular;
+  const r=cellularReport,settings=r.settings;
+  el('cellular-panel').hidden=false;
+  const states={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',standby:'4G en attente · priorité à la connexion principale',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
+  setText(el('cellular-state'),states[r.phase] || 'État indisponible');
+  const modems=r.modems || [];
+  const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
+  const detail=selected?[selected.operator,Number.isFinite(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
+  setText(el('cellular-reason'),r.reason || detail);
+  cellularOptions('cellular-modem',modems.map(d=>[d.path,[d.manufacturer,d.model].filter(Boolean).join(' ') || d.path]),settings?.modem);
+  cellularOptions('cellular-primary',(networkReport?.interfaces || []).filter(i=>i.manager==='NetworkManager'&&!i.reason).map(i=>[i.name,i.name]),settings?.primary);
+  if (settings&&!cellularInitialized) {
+    el('cellular-apn').value=settings.apn || '';el('cellular-username').value=settings.username || '';
+    if (settings.primary) el('cellular-primary').value=settings.primary;
+    if (settings.modem) el('cellular-modem').value=settings.modem;
+    cellularInitialized=true;
+  }
+  el('cellular-pin').placeholder=settings?.has_pin?'Enregistré · laisser vide pour conserver':'Si la SIM est protégée';
+  el('cellular-password').placeholder=settings?.has_password?'Enregistré · laisser vide pour conserver':'';
+  el('cellular-install').hidden=r.installed&&r.phase!=='error';
+  el('cellular-power').hidden=!r.luna_power;
+  el('cellular-form').hidden=!r.installed||!modems.length;
+  const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
+  for (const input of el('cellular-panel').querySelectorAll('input,select,button')) input.disabled=busy;
+  el('cellular-refresh').disabled=cellularBusy;
+  el('cellular-install').disabled=busy||!r.available;
+  el('cellular-save').disabled=busy||!r.available||!el('cellular-primary').value;
+  el('cellular-disable').disabled=busy||!settings;
+  const latest=(s.tasks || []).find(t=>t.kind.startsWith('cellular-'));
+  if (latest?.status==='failed') {setText(el('cellular-error'),latest.error || 'Opération 4G en échec.');el('cellular-error').hidden=false;}
+}
+async function cellularPost(action,body={}) {
+  if (cellularBusy) return;
+  cellularBusy=true;el('cellular-error').hidden=true;renderCellular(cellularPageStatus);
+  try {await post('/api/v1/cellular/'+action,body);}
+  catch(error) {setText(el('cellular-error'),error.message);el('cellular-error').hidden=false;}
+  finally {cellularBusy=false;clearCellularSecrets();await refresh();}
+}
+el('cellular-refresh').addEventListener('click',async()=>{
+  if (cellularBusy) return;
+  cellularBusy=true;el('cellular-refresh').disabled=true;
+  const generation=window.JeegoAuth.generation;
+  try {const r=await request('/api/v1/cellular/status');if (generation===window.JeegoAuth.generation&&window.JeegoAuth.authenticated) renderCellular({...cellularPageStatus,cellular:r});}
+  catch(error) {setText(el('cellular-error'),error.message);el('cellular-error').hidden=false;}
+  finally {cellularBusy=false;if (cellularReport) renderCellular({...cellularPageStatus,cellular:cellularReport});}
+});
+el('cellular-install').addEventListener('click',()=>cellularPost('install'));
+el('cellular-power').addEventListener('click',()=>cellularPost('power'));
+el('cellular-disable').addEventListener('click',()=>cellularPost('disable'));
+el('cellular-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  const body={modem:el('cellular-modem').value,primary:el('cellular-primary').value,apn:el('cellular-apn').value.trim(),username:el('cellular-username').value};
+  if (el('cellular-pin').value) body.pin=el('cellular-pin').value;
+  if (el('cellular-password').value) body.password=el('cellular-password').value;
+  cellularPost('configure',body);
+});
