@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -194,8 +193,8 @@ func TestBootWaitsForDockerAndDoesNotRestartAnAlreadyRunningContainer(t *testing
 	}
 }
 
-func TestBootRequestCannotStartForeignMissingOrSharedStorage(t *testing.T) {
-	for _, scenario := range []string{"foreign", "missing", "shared", "port"} {
+func TestBootRequestCannotStartForeignOrMissingStorage(t *testing.T) {
+	for _, scenario := range []string{"foreign", "missing", "port"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, f, _ := legacySupervised(t)
 			stoppedAfterBoot(f)
@@ -205,8 +204,6 @@ func TestBootRequestCannotStartForeignMissingOrSharedStorage(t *testing.T) {
 				f.container.Config.Labels = nil
 			case "missing":
 				delete(f.volumes, SQLVolume)
-			case "shared":
-				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Name: SQLVolume}}}}
 			case "port":
 				m.CheckPort = func() error { return errors.New("port occupied") }
 			}

@@ -226,21 +226,6 @@ func validateMosquitto(c docker.Container, s MosquittoState) error {
 	return nil
 }
 
-// An explicitly recognized, read-only MQTT2 consumer may share HTML storage for
-// normal Jeedom operations. The destructive reset keeps its stricter policy.
-func (m *Manager) knownMQTTConsumer(ctx context.Context, e Engine, candidate docker.Container, s State) bool {
-	service, err := m.loadMosquitto()
-	if err != nil || service.JeedomID != s.ID {
-		return false
-	}
-	c, err := e.Container(ctx, MosquittoName)
-	if err != nil || c.ID != candidate.ID || validateMosquitto(c, service) != nil {
-		return false
-	}
-	v, err := e.Volume(ctx, HTMLVolume)
-	return err == nil && validateResetVolume(v, s.ID, HTMLVolume) == nil && filepath.Clean(v.Mountpoint) == service.ConfigRoot
-}
-
 func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
 	r = ServiceStatus{Name: "Mosquitto", Status: "not-installed", Image: MosquittoImage}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
@@ -659,20 +644,6 @@ func (m *Manager) prepareMosquittoVolume(ctx context.Context, e Engine, s Mosqui
 	}
 	if v.Name != MosquittoVolume || !owned(v.Labels, s.ID, "mosquitto-data") || v.Driver != "local" || len(v.Options) != 0 || !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) == "/" {
 		return conflict("volume", MosquittoVolume)
-	}
-	all, err := e.Containers(ctx)
-	if err != nil {
-		return err
-	}
-	for _, c := range all {
-		if c.ID == s.ContainerID && s.ContainerID != "" {
-			continue
-		}
-		for _, mount := range c.Mounts {
-			if storageShared(mount, v) {
-				return errors.New("données Mosquitto déjà utilisées par un autre conteneur")
-			}
-		}
 	}
 	if m.PrepareServiceData != nil {
 		return m.PrepareServiceData(v.Mountpoint)

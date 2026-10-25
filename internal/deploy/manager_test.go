@@ -381,7 +381,7 @@ func TestForeignResourcesAndMissingPlatformDoNotCreateVolumes(t *testing.T) {
 	}
 }
 func TestMissingStorageAndContainerAreNeverRecreatedAfterDeployment(t *testing.T) {
-	for _, scenario := range []string{"volume", "container", "changed-volume", "shared-volume", "changed-image", "bad-bind"} {
+	for _, scenario := range []string{"volume", "container", "changed-volume", "changed-image", "bad-bind"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, f := fixture(t)
 			run(t, m)
@@ -395,8 +395,6 @@ func TestMissingStorageAndContainerAreNeverRecreatedAfterDeployment(t *testing.T
 				v := f.volumes[SQLVolume]
 				v.Options = map[string]string{"device": "/foreign"}
 				f.volumes[SQLVolume] = v
-			case "shared-volume":
-				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Type: "volume", Name: SQLVolume}}}}
 			case "changed-image":
 				f.container.Image = "sha256:" + strings.Repeat("d", 64)
 			case "bad-bind":

@@ -259,8 +259,8 @@ func TestCatalogDownloadFailureAndForeignResourcesPreserveMembers(t *testing.T) 
 		t.Fatal("foreign member mutated", err)
 	}
 }
-func TestCatalogMissingOrSharedVolumesAreNeverRecreated(t *testing.T) {
-	for _, failure := range []string{"missing", "shared", "ownership"} {
+func TestCatalogMissingOrForeignVolumesAreNeverRecreated(t *testing.T) {
+	for _, failure := range []string{"missing", "ownership"} {
 		t.Run(failure, func(t *testing.T) {
 			m, e, d := catalogFixture(t)
 			if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
@@ -269,8 +269,6 @@ func TestCatalogMissingOrSharedVolumesAreNeverRecreated(t *testing.T) {
 			switch failure {
 			case "missing":
 				delete(e.volumes, "jeego-stack-data")
-			case "shared":
-				e.others = []docker.Container{{Mounts: []docker.Mount{{Type: "volume", Name: "jeego-stack-data"}}}}
 			case "ownership":
 				v := e.volumes["jeego-stack-data"]
 				v.Labels = nil

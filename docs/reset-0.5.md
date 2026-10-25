@@ -35,8 +35,8 @@ Une commande CLI interrompue laisse son plan durable et peut être reprise.
    locale, son architecture et son contrôle de santé. Aucun accès au registre,
    téléchargement, mise à jour d'image ou installation APT n'est lancé.
 2. Vérifier le conteneur et les deux volumes : identités, labels, pilote local et
-   absence d'options de montage externes. Un autre conteneur, même arrêté,
-   référençant ces volumes ou exposant leur stockage par bind mount bloque le reset.
+   absence d'options de montage externes. Le partage des données avec un autre
+   conteneur est autorisé et ne fait l'objet d'aucune vérification Jeego.
 3. Enregistrer la confirmation, le mode et une nouvelle identité d'instance, puis
    passer en maintenance et désactiver les relances du conteneur.
 4. Arrêter proprement Jeedom/MariaDB, vérifier l'arrêt et supprimer le conteneur
@@ -44,6 +44,10 @@ Une commande CLI interrompue laisse son plan durable et peut être reprise.
    volume occupé. Chaque étape est précédée de son enregistrement durable.
 5. Recréer les volumes avec la nouvelle identité et le conteneur avec la même image.
    Attendre l'initialisation et la santé, puis rétablir le mode précédent.
+
+Docker peut lui-même refuser la suppression d'un volume nommé encore référencé
+par un autre conteneur, même arrêté. Jeego laisse remonter cette erreur native
+et conserve le plan de reprise ; il ne supprime pas les conteneurs tiers.
 
 Une instance auparavant arrêtée est démarrée le temps de l'initialisation, puis
 arrêtée à nouveau. Le mode maintenance conserve son éventuel mode précédent.
@@ -77,8 +81,8 @@ actions Docker effectuées directement par un autre administrateur.
 
 Les tests automatisés couvrent les modes et états arrêtés, les identifiants
 d'images classiques et containerd, l'absence d'accès au registre, les ressources
-étrangères/partagées, les verrous, les confirmations, la fermeture du navigateur
-et les interruptions après les mutations Docker (suppression, volumes, création,
+étrangères, l'autorisation des stockages partagés, les verrous, les confirmations,
+la fermeture du navigateur et les interruptions après les mutations Docker (suppression, volumes, création,
 démarrage et arrêt final), ainsi que les échecs de santé.
 
 La qualification du reset et de la reprise après coupure électrique sur Luna et

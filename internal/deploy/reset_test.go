@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 )
 
@@ -75,8 +74,8 @@ func TestResetOfflineKeepsDigestConfigurationAndModes(t *testing.T) {
 	}
 }
 
-func TestResetRejectsUnconfirmedForeignSharedAndInvalidResources(t *testing.T) {
-	for _, scenario := range []string{"no-confirm", "wrong-confirm", "missing-image", "changed-image", "bad-health", "foreign-container", "foreign-volume", "volume-options", "shared", "bind", "bind-parent", "bind-child", "missing-volume", "paused", "stop-failure", "corrupt-state", "stale-instance"} {
+func TestResetRejectsUnconfirmedForeignAndInvalidResources(t *testing.T) {
+	for _, scenario := range []string{"no-confirm", "wrong-confirm", "missing-image", "changed-image", "bad-health", "foreign-container", "foreign-volume", "volume-options", "missing-volume", "paused", "stop-failure", "corrupt-state", "stale-instance"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, f := fixture(t)
 			run(t, m)
@@ -104,20 +103,6 @@ func TestResetRejectsUnconfirmedForeignSharedAndInvalidResources(t *testing.T) {
 				v := f.volumes[SQLVolume]
 				v.Options = map[string]string{"device": "/foreign"}
 				f.volumes[SQLVolume] = v
-			case "shared":
-				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Name: SQLVolume}}}}
-			case "bind", "bind-parent", "bind-child":
-				v := f.volumes[SQLVolume]
-				v.Mountpoint = "/var/lib/docker/volumes/sql/_data"
-				f.volumes[SQLVolume] = v
-				source := v.Mountpoint
-				if scenario == "bind-parent" {
-					source = "/var/lib/docker"
-				}
-				if scenario == "bind-child" {
-					source += "/mysql"
-				}
-				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Type: "bind", Source: source}}}}
 			case "missing-volume":
 				delete(f.volumes, SQLVolume)
 			case "paused":

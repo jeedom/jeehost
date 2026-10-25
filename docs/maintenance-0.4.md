@@ -57,8 +57,8 @@ Les registres HTTP et configurations TLS non fiables ne sont pas pris en charge.
 
 ### Remplacement et reprise
 
-1. Contrôler les propriétaires du conteneur et des deux volumes, le partage
-   éventuel des stockages et l'espace disque disponible (seuil initial : 5 Gio).
+1. Contrôler les propriétaires du conteneur et des deux volumes et l'espace
+   disque disponible (seuil initial : 5 Gio). Le partage des données est autorisé.
 2. Télécharger le digest de plateforme choisi pendant que l'instance fonctionne.
    Vérifier l'architecture, l'identité et la présence du HEALTHCHECK.
 3. Enregistrer le plan et le mode précédent dans `deployment.json`, passer en
@@ -140,8 +140,8 @@ en maintenance jusqu'à une reprise explicite. Aucun retour arrière APT n'est g
 
 Les tests automatisés couvrent les identités des manifestes, les erreurs de
 registre, les redirections sans fuite d'identifiants, l'absence de downgrade,
-les interruptions de remplacement, les volumes étrangers/partagés/manquants,
-les trois modes et les arrêts volontaires, les plans APT, les confirmations,
+les interruptions de remplacement, les volumes étrangers/manquants et les
+partages autorisés, les trois modes et les arrêts volontaires, les plans APT, les confirmations,
 la concurrence CLI/web et les parcours Chromium sur ordinateur et mobile.
 
 Ils ne remplacent pas la qualification sur les six hôtes Debian/architecture,

@@ -33,6 +33,11 @@ l’onglet Logs sur le conteneur choisi. CPU/RAM sont affichés par conteneur ; 
 disque additionne les volumes persistants appartenant au service, sans compter
 les montages hôte ou les couches d’image.
 
+Le partage des données Jeedom et des services avec d’autres conteneurs est
+autorisé, en lecture comme en écriture, directement par volume ou via un montage hôte tel que le
+`/host` de VS Code. Jeego ne recherche pas ces consommateurs et ne bloque pas
+le démarrage, la reprise automatique, les maintenances ou le reset pour ce motif.
+
 L’image et son digest sont accessibles en infobulle au survol du nom du
 conteneur. Les services à plusieurs conteneurs et les projets Compose sont
 repliés par défaut : **Conteneurs (N)** affiche ou masque leurs membres. L’état,
@@ -156,9 +161,9 @@ service ; les volumes de même clé et de même propriétaire sont réutilisés.
 suppression d’un fichier de description ne rend pas son service installé orphelin.
 
 Les ressources étrangères ou modifiées sont refusées. Un volume enregistré mais
-disparu ne devient jamais un nouveau volume vide automatiquement. Un volume
-partagé avec un conteneur inconnu bloque la recréation. Les images actives,
-précédentes et en attente restent protégées du nettoyage.
+disparu ne devient jamais un nouveau volume vide automatiquement. Le partage
+d’un volume avec un autre conteneur ne bloque pas la recréation. Les images
+actives, précédentes et en attente restent protégées du nettoyage.
 
 ## Mosquitto et MQTT Manager
 

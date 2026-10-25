@@ -232,6 +232,7 @@ cette prudence et observe le résultat réel avant de réessayer.
 Toutes les mutations partagent le verrou des installations et mises à jour.
 La confirmation d'une récupération est recontrôlée sous ce verrou et les
 volumes/propriétaires sont vérifiés avant chaque démarrage ou redémarrage.
+Le partage des données avec d'autres conteneurs est autorisé et n'est pas contrôlé.
 Les lectures HTTP et le watchdog restent actifs pendant les tâches longues.
 Une opération refusée conserve les données et l'interface.
 

@@ -157,7 +157,7 @@ func runBroker(m *Manager, action string) error {
 	return err
 }
 
-func TestMosquittoLifecyclePreservesDataAndAllowsOnlyRecognizedHTMLSharing(t *testing.T) {
+func TestMosquittoLifecyclePreservesDataAndAllowsSharedStorage(t *testing.T) {
 	m, e, jeedom := setupBroker(t)
 	if err := runBroker(m, "install"); err != nil {
 		t.Fatal(err)
@@ -168,18 +168,22 @@ func TestMosquittoLifecyclePreservesDataAndAllowsOnlyRecognizedHTMLSharing(t *te
 	if err := m.checkStorage(context.Background(), e, jeedom); err != nil {
 		t.Fatal("legitimate read-only sharing rejected", err)
 	}
-	if err := m.resetStorage(context.Background(), e, jeedom.ID, "", false); err == nil {
-		t.Fatal("destructive reset accepted shared config")
+	if err := m.resetStorage(context.Background(), e, jeedom.ID, false); err != nil {
+		t.Fatal("shared config blocked reset", err)
 	}
 	e.broker.Mounts[0].RW = true
-	if err := m.checkStorage(context.Background(), e, jeedom); err == nil {
-		t.Fatal("writable config accepted")
+	if err := m.checkStorage(context.Background(), e, jeedom); err != nil {
+		t.Fatal("writable config blocked Jeedom", err)
 	}
 	if err := runBroker(m, "stop"); err == nil {
 		t.Fatal("modified container accepted")
 	}
 	e.broker.Mounts[0].RW = false
 	volume := e.volumes[MosquittoVolume]
+	e.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{
+		{Type: "volume", Name: MosquittoVolume, RW: true},
+		{Type: "bind", Source: "/", Destination: "/host", RW: true},
+	}}}
 	if err := os.WriteFile(filepath.Join(e.dataPath, "mosquitto.db"), []byte("retained-data"), 0600); err != nil {
 		t.Fatal(err)
 	}

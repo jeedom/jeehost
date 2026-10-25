@@ -41,9 +41,9 @@ func (m *Manager) syncPolicy(ctx context.Context, engine Engine, c docker.Contai
 	return engine.SetRestartPolicy(ctx, c.ID, p)
 }
 
-// Check storage again before every start/restart, including explicit actions.
+// Check volume identity before every start/restart, including explicit actions.
+// Other containers may share these volumes or expose them through host binds.
 func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) error {
-	volumes := []docker.Volume{}
 	for _, name := range []string{HTMLVolume, SQLVolume} {
 		v, err := engine.Volume(ctx, name)
 		if err != nil {
@@ -51,26 +51,6 @@ func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) erro
 		}
 		if !owned(v.Labels, s.ID, volumeRole(name)) || v.Name != name || v.Driver != "local" || len(v.Options) != 0 {
 			return conflict("volume", name)
-		}
-		volumes = append(volumes, v)
-	}
-	all, err := engine.Containers(ctx)
-	if err != nil {
-		return err
-	}
-	for _, c := range all {
-		if c.ID == s.ContainerID {
-			continue
-		}
-		if m.knownMQTTConsumer(ctx, engine, c, s) {
-			continue
-		}
-		for _, v := range c.Mounts {
-			for _, volume := range volumes {
-				if storageShared(v, volume) {
-					return errors.New("stockage Jeedom partagé avec un autre conteneur ; démarrage refusé")
-				}
-			}
 		}
 	}
 	return nil

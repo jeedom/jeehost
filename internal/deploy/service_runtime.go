@@ -236,38 +236,6 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 		}
 		s.PreparedVolumes[key] = true
 	}
-	// Any additional consumer prevents mutation, including consumers of a
-	// read-only mount: changing a service must never change another deployment.
-	all, err := e.Containers(ctx)
-	if err != nil {
-		return err
-	}
-	for _, candidate := range all {
-		uses := false
-		for _, mount := range candidate.Mounts {
-			if mount.Type == "volume" && volumes[strings.TrimPrefix(mount.Name, "jeego-"+d.ID+"-")] && strings.HasPrefix(mount.Name, "jeego-"+d.ID+"-") {
-				uses = true
-			}
-		}
-		if !uses {
-			continue
-		}
-		recognized := false
-		plans := []ServicePlan{s.Current}
-		if s.Pending != nil {
-			plans = append(plans, *s.Pending)
-		}
-		for _, p := range plans {
-			for i := range p.Members {
-				if validateServiceContainer(candidate, *s, p, i) == nil {
-					recognized = true
-				}
-			}
-		}
-		if !recognized {
-			return errors.New("volume du service utilisé par un conteneur non reconnu")
-		}
-	}
 	if needNetwork {
 		n, ok := e.(serviceNetworkEngine)
 		if !ok {

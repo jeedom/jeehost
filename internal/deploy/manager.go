@@ -288,11 +288,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				return conflict("volume", name)
 			}
 		}
-		storageState := state
-		if containerErr == nil {
-			storageState.ContainerID = container.ID
-		}
-		if e = m.checkStorage(ctx, engine, storageState); e != nil {
+		if e = m.checkStorage(ctx, engine, state); e != nil {
 			return e
 		}
 		if state.Phase == "planned" {

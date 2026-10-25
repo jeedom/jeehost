@@ -224,8 +224,8 @@ func TestGraceAndBackoffAreBothRespected(t *testing.T) {
 	}
 }
 
-func TestSupervisionAndExplicitControlRefuseForeignOrSharedStorage(t *testing.T) {
-	for _, scenario := range []string{"missing", "foreign", "shared", "changed-container"} {
+func TestSupervisionAndExplicitControlRefuseForeignOrMissingStorage(t *testing.T) {
+	for _, scenario := range []string{"missing", "foreign", "changed-container"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, f, now := supervised(t)
 			f.container.State.Health.Status = "unhealthy"
@@ -236,8 +236,6 @@ func TestSupervisionAndExplicitControlRefuseForeignOrSharedStorage(t *testing.T)
 				v := f.volumes[SQLVolume]
 				v.Labels = nil
 				f.volumes[SQLVolume] = v
-			case "shared":
-				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Name: SQLVolume}}}}
 			case "changed-container":
 				f.container.Config.Labels = nil
 			}

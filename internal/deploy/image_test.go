@@ -243,8 +243,8 @@ func TestImageResumeAfterRemoveAndCreate(t *testing.T) {
 		})
 	}
 }
-func TestImageReplacementRejectsForeignSharedOrMissingResources(t *testing.T) {
-	for _, scenario := range []string{"foreign", "shared", "volume", "lock", "invalid-image", "stop"} {
+func TestImageReplacementRejectsForeignOrMissingResources(t *testing.T) {
+	for _, scenario := range []string{"foreign", "volume", "lock", "invalid-image", "stop"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, f := fixture(t)
 			run(t, m)
@@ -252,8 +252,6 @@ func TestImageReplacementRejectsForeignSharedOrMissingResources(t *testing.T) {
 			switch scenario {
 			case "foreign":
 				f.container.Config.Labels = map[string]string{}
-			case "shared":
-				f.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Name: SQLVolume}}}}
 			case "volume":
 				delete(f.volumes, HTMLVolume)
 			case "lock":

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/jeedom/jeego/internal/docker"
@@ -58,18 +56,6 @@ func resetState(s State) State {
 	return s
 }
 
-// Also detect a bind mount exposing a volume's data or one of its parents.
-func storageShared(mount docker.Mount, volume docker.Volume) bool {
-	if mount.Name == volume.Name {
-		return true
-	}
-	if volume.Mountpoint == "" || mount.Source == "" || !filepath.IsAbs(mount.Source) {
-		return false
-	}
-	a, b := filepath.Clean(mount.Source), filepath.Clean(volume.Mountpoint)
-	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, strings.TrimSuffix(a, "/")+"/")
-}
-
 func validateResetVolume(v docker.Volume, id, name string) error {
 	if v.Name != name || !owned(v.Labels, id, volumeRole(name)) || v.Driver != "local" || len(v.Options) != 0 {
 		return conflict("volume", name)
@@ -78,29 +64,15 @@ func validateResetVolume(v docker.Volume, id, name string) error {
 }
 
 // Missing volumes are accepted only for a recorded deletion/recreation phase.
-func (m *Manager) resetStorage(ctx context.Context, e Engine, id, allowedContainer string, allowMissing bool) error {
-	all, err := e.Containers(ctx)
-	if err != nil {
-		return err
-	}
+func (m *Manager) resetStorage(ctx context.Context, e Engine, id string, allowMissing bool) error {
 	for _, name := range []string{HTMLVolume, SQLVolume} {
 		v, err := e.Volume(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) && allowMissing {
-			v = docker.Volume{Name: name}
+			continue
 		} else if err != nil {
 			return err
 		} else if err = validateResetVolume(v, id, name); err != nil {
 			return err
-		}
-		for _, c := range all {
-			if c.ID == allowedContainer && allowedContainer != "" {
-				continue
-			}
-			for _, mount := range c.Mounts {
-				if storageShared(mount, v) {
-					return errors.New("stockage Jeedom partagé avec un autre conteneur ; reset refusé")
-				}
-			}
 		}
 	}
 	return nil
@@ -182,7 +154,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			if c.State.Paused || c.State.Restarting {
 				return errors.New("conteneur en pause ou en relance ; reset refusé")
 			}
-			if err = m.resetStorage(ctx, e, s.ID, c.ID, false); err != nil {
+			if err = m.resetStorage(ctx, e, s.ID, false); err != nil {
 				return err
 			}
 			id, err := newID()
@@ -214,7 +186,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 				if err = m.validateContainer(c, s); err != nil {
 					return err
 				}
-				if err = m.resetStorage(ctx, e, s.ID, c.ID, false); err != nil {
+				if err = m.resetStorage(ctx, e, s.ID, false); err != nil {
 					return err
 				}
 				if c.State.Paused {
@@ -259,7 +231,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			if _, err = e.Container(ctx, ContainerName); !errors.Is(err, docker.ErrNotFound) {
 				return errors.New("conteneur présent ou contrôle impossible ; effacement des volumes refusé")
 			}
-			if err = m.resetStorage(ctx, e, s.ID, "", true); err != nil {
+			if err = m.resetStorage(ctx, e, s.ID, true); err != nil {
 				return err
 			}
 			if err = p.Step("Effacement du volume reconnu : " + step.volume); err != nil {
@@ -282,15 +254,8 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 		}
 		candidate := resetState(s)
 		if r.Phase == "creating" {
-			if err = m.resetStorage(ctx, e, candidate.ID, "", true); err != nil {
-				// A previously created candidate may already reference its volumes.
-				c, lookup := e.Container(ctx, ContainerName)
-				if lookup != nil || m.validateContainer(c, candidate) != nil {
-					return err
-				}
-				if err = m.resetStorage(ctx, e, candidate.ID, c.ID, false); err != nil {
-					return err
-				}
+			if err = m.resetStorage(ctx, e, candidate.ID, true); err != nil {
+				return err
 			}
 			for _, name := range []string{HTMLVolume, SQLVolume} {
 				v, err := e.Volume(ctx, name)
@@ -332,7 +297,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			}
 			candidate = resetState(s)
 		}
-		if err = m.resetStorage(ctx, e, candidate.ID, candidate.ContainerID, false); err != nil {
+		if err = m.resetStorage(ctx, e, candidate.ID, false); err != nil {
 			return err
 		}
 		c, err := e.Container(ctx, ContainerName)

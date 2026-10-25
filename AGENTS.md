@@ -60,7 +60,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/image_history.go` | Deux images précédentes par conteneur, validation, retour par digest exact et protection contre le nettoyage ; historique conservé dans les états Jeedom et services. |
 | `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
-| `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation des volumes et consommateurs, étapes persistées et reprise. |
+| `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation de l’identité des volumes, étapes persistées et reprise, sans contrôle des autres consommateurs. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, labels de propriété et exclusion des images et configurations partagées. |
@@ -303,9 +303,14 @@ ou le frontend.
 - Faire passer les mutations par les tâches et le verrou commun ; conserver le
   contexte du service pour une opération acceptée par HTTP. Une déconnexion du
   navigateur ne doit pas l’annuler.
-- Préserver les validations d’identité, labels, volumes, montages et
-  consommateurs avant de modifier une ressource Docker. Un nom correspondant
+- Préserver les validations d’identité, labels, volumes et montages
+  avant de modifier une ressource Docker. Un nom correspondant
   seul ne suffit pas à prouver qu’une ressource appartient à Jeego.
+- Le partage des données Jeedom et des services avec d’autres conteneurs est
+  autorisé, y compris via un montage de la racine hôte. Ne pas rechercher ni bloquer
+  ces consommateurs lors du démarrage, de la reprise, des maintenances ou du
+  reset. Les contraintes natives de Docker sur les volumes occupés restent
+  applicables ; ne pas supprimer les conteneurs tiers pour les contourner.
 - Persister les plans nécessaires avant les mutations interrompables ; une
   reprise doit conserver la cible choisie et les données déjà recréées.
 - Distinguer mode `auto`, arrêt volontaire, `manual` et `maintenance` ; ne pas
