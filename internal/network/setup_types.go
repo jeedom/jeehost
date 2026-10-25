@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,15 +177,22 @@ func (m *Manager) SetupPending() bool {
 
 func (m *Manager) networkUnits(ctx context.Context) (map[string]unitState, error) {
 	names := append([]string{nmUnit}, legacyUnits...)
-	listing, err := m.Run(ctx, "systemctl", "list-unit-files", "--full", "--no-pager", "--no-legend", "--type=service,socket")
+	// Limit systemd's inventory to network managers. Enumerating every installed
+	// unit is expensive on small boxes and consumes the shared inspection budget.
+	// A template glob includes both its uninstantiated file and concrete instances.
+	patterns := make([]string, len(names))
+	for i, name := range names {
+		patterns[i] = strings.Replace(name, "@.", "@*.", 1)
+	}
+	listing, err := m.Run(ctx, "systemctl", append([]string{"list-unit-files", "--full", "--no-pager", "--no-legend", "--type=service,socket"}, patterns...)...)
 	if err != nil {
-		return nil, errors.New("inventaire des gestionnaires réseau indisponible")
+		return nil, fmt.Errorf("inventaire des gestionnaires réseau indisponible : %w", err)
 	}
 	result := map[string]unitState{}
 	known := map[string]bool{}
-	activeListing, err := m.Run(ctx, "systemctl", "list-units", "--all", "--full", "--plain", "--no-pager", "--no-legend", "--type=service,socket")
+	activeListing, err := m.Run(ctx, "systemctl", append([]string{"list-units", "--all", "--full", "--plain", "--no-pager", "--no-legend", "--type=service,socket"}, patterns...)...)
 	if err != nil {
-		return nil, errors.New("inventaire des gestionnaires réseau actifs indisponible")
+		return nil, fmt.Errorf("inventaire des gestionnaires réseau actifs indisponible : %w", err)
 	}
 	instances := map[string]bool{}
 	for _, line := range strings.Split(listing+"\n"+activeListing, "\n") {
@@ -238,7 +246,7 @@ func (m *Manager) networkUnits(ctx context.Context) (map[string]unitState, error
 	if len(missing) > 0 {
 		out, err := m.Run(ctx, "systemctl", append([]string{"show", "--no-pager", "--property=Id,Names,UnitFileState"}, missing...)...)
 		if err != nil {
-			return nil, errors.New("activation des instances réseau indisponible")
+			return nil, fmt.Errorf("activation des instances réseau indisponible : %w", err)
 		}
 		id, aliases, enabled := "", "", ""
 		flush := func() {

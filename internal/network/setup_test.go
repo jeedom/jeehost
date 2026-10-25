@@ -33,6 +33,7 @@ func setupFixture(t *testing.T, existingNM bool) (*Manager, *setupHost) {
 	}
 	if existingNM {
 		f.units[nmUnit] = unitState{Name: nmUnit, Load: "loaded", Active: "active", Enabled: "enabled"}
+		writeFixture(t, m, "/etc/NetworkManager/system-connections/existing.nmconnection", "[connection]\nuuid="+oldUUID+"\ntype=ethernet\n")
 	}
 	m.Run = f.run
 	m.Now = func() time.Time { return f.now }
@@ -79,6 +80,18 @@ func (f *setupHost) run(_ context.Context, name string, args ...string) (string,
 		}
 		if s == "--version" {
 			return "nmcli test", nil
+		}
+		if strings.Contains(s, "--get-values UUID,TYPE,FILENAME connection show") {
+			if im, _ := f.m.fileImage("/etc/NetworkManager/system-connections/existing.nmconnection"); im.Kind == "file" {
+				return oldUUID + ":ethernet:/etc/NetworkManager/system-connections/existing.nmconnection", nil
+			}
+			return "", nil
+		}
+		if strings.Contains(s, "--get-values CONNECTIONS.AVAILABLE-CONNECTIONS device show eth0") {
+			if im, _ := f.m.fileImage("/etc/NetworkManager/system-connections/existing.nmconnection"); im.Kind == "file" {
+				return oldUUID + " | existing", nil
+			}
+			return "", nil
 		}
 		if strings.Contains(s, "device show eth0") {
 			if !f.own || !f.healthy {
