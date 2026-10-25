@@ -106,7 +106,7 @@ func (c *Controller) Logs(ctx context.Context, source string) (logs.Snapshot, er
 }
 
 // Jeego supplies the failover decisions; the daemons supply link/modem details.
-var networkJournalUnits = []string{"--unit=jeego.service", "--unit=NetworkManager.service", "--unit=ModemManager.service", "--unit=systemd-resolved.service"}
+var networkJournalUnits = []string{"--unit=jeego.service", "--unit=NetworkManager.service", "--unit=ModemManager.service", "--unit=systemd-resolved.service", "--unit=wpa_supplicant.service", "--unit=wpa_supplicant@*.service", "--unit=wpa_supplicant-nl80211@*.service"}
 
 func journalCommand(ctx context.Context, args ...string) (logs.Snapshot, error) {
 	cmd := exec.CommandContext(ctx, "journalctl", args...)

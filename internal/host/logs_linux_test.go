@@ -100,7 +100,7 @@ func TestNetworkLogsAndExportSelectTheSameFixedUnits(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0700)
 	check := func(_ context.Context, args ...string) (logs.Snapshot, error) {
-		for _, unit := range []string{"jeego.service", "NetworkManager.service", "ModemManager.service", "systemd-resolved.service"} {
+		for _, unit := range []string{"jeego.service", "NetworkManager.service", "ModemManager.service", "systemd-resolved.service", "wpa_supplicant.service", "wpa_supplicant@*.service", "wpa_supplicant-nl80211@*.service"} {
 			if !slices.Contains(args, "--unit="+unit) {
 				t.Fatal(args)
 			}

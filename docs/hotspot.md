@@ -6,6 +6,16 @@ Si nécessaire, **Installer la prise en charge du hotspot** installe seulement `
 
 Si un Wi-Fi client est actif ou configuré pour se reconnecter, le hotspot est bloqué. **Désactiver les connexions Wi-Fi** coupe les clients et désactive leur reconnexion automatique, en conservant leurs paramètres. Cela concerne toutes les radios : le fonctionnement client + hotspot n’est pas pris en charge. Confirmez depuis Ethernet ou la CLI locale sous deux minutes ; sinon les réglages précédents sont rétablis.
 
+Plusieurs interfaces (`wlan0`, `wlan1`…) peuvent partager une seule radio physique.
+Même sans connexion client, une interface inutilisée peut continuer ses recherches
+Wi-Fi et perturber le hotspot. Jeego détecte les interfaces partageant exactement
+la radio du hotspot via `phy80211` et les retire de la gestion NetworkManager
+pendant son utilisation. Une politique ciblée conserve cet état après reboot,
+sans redémarrer NetworkManager. L’arrêt du hotspot ou un retour arrière restaure
+les états de gestion précédents ; une interface déjà non gérée le reste. Les
+autres cartes Wi-Fi et les connexions Ethernet/4G ne sont pas modifiées. Un
+hotspot existant bénéficie de cette protection lors du prochain contrôle réseau.
+
 Renseignez ensuite le SSID, le niveau WPA2 ou WPA3 personnel et sa clé, puis activez le hotspot. **La première activation ne demande aucune confirmation** : Jeego vérifie que NetworkManager a activé le profil sur la bonne interface avec l’adresse attendue, puis conserve la configuration. Une activation échouée ou interrompue avant cet enregistrement est annulée automatiquement. Le profil est conservé après reboot. La clé reste dans un fichier privé 0600 et n’est pas renvoyée au navigateur.
 
 **Modifier le hotspot** permet de changer son nom et sa clé ; renseignez la clé à utiliser avec le nouveau nom. Cette modification exige une confirmation sous **deux minutes après activation**, depuis Ethernet, le nouvel accès Wi-Fi ou la CLI locale. Sans confirmation, l’ancien profil, sa clé, son adresse et son partage sont rétablis. Les anciens profils restent enregistrés avec leur reconnexion automatique désactivée.
@@ -25,3 +35,20 @@ Avec Docker/iptables, Jeego ajoute deux sauts limités à l’interface et au so
 Pour revenir au Wi-Fi client, désactivez et confirmez l’arrêt du hotspot avant de connecter le réseau souhaité depuis **Connexion Wi-Fi**. Le bouton d’arrêt conserve le profil hotspot désactivé.
 
 Les tests logiciels utilisent des commandes simulées et un parcours navigateur manuel. La réception, la charge, les bascules Ethernet/4G, le redémarrage et le trafic d’un client réel doivent être qualifiés sur chaque matériel/pilote. Les sessions Internet en cours peuvent se reconnecter lors d’un changement d’accès ; le trafic partagé en 4G consomme le forfait SIM.
+
+## Diagnostic des journaux sur un noyau embarqué
+
+- `AP-STA-CONNECTED`, suivi de `DHCPACK`, confirme une association Wi-Fi et une
+  adresse attribuée à ce client. Une simple offre `DHCPOFFER` ne confirme pas
+  l’acceptation du bail. `AP-STA-DISCONNECTED` seul ne donne pas la cause du départ.
+- `ap_scan=2` est un avertissement de wpa_supplicant ; vérifier la suite du
+  journal (`AP-ENABLED`, client connecté) avant de conclure à un échec.
+- `chown of PID file ... Operation not permitted` peut provenir de la restriction
+  `CAP_CHOWN` de l’unité NetworkManager Debian. Ce message n’arrête pas dnsmasq.
+- Des échecs `modprobe` peuvent coexister avec des fonctions intégrées au noyau.
+  Contrôler les tables/règles réelles plutôt que déduire leur absence de ce seul
+  message. Les helpers FTP/IRC/SIP ne sont pas nécessaires à un accès web ordinaire.
+- Une commande iptables `REJECT` en échec reste une limite réelle du pare-feu
+  fourni par le noyau. Jeego ne masque pas cette erreur et ne change pas les
+  politiques globales pour la contourner. Vérifier séparément le trafic Internet
+  depuis le client et les règles de partage NetworkManager/Docker.

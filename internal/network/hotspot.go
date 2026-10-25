@@ -252,6 +252,10 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 			return nil, nil, errors.New("profil hotspot cible déjà présent ou inaccessible")
 		}
 		contents := hotspotKeyfile(r, p, address)
+		p.HotspotRadio, err = m.prepareHotspotRadio(ctx, i.Name, p.ID)
+		if err != nil {
+			return nil, nil, err
+		}
 		return p, func(ctx context.Context) error {
 			if err := atomicfile.Write(m.path(p.NewFile), []byte(contents), 0600); err != nil {
 				return errors.New("écriture du profil hotspot impossible")
@@ -261,6 +265,9 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 			}
 			if err := m.disableWifiProfiles(ctx, p.WifiProfiles); err != nil {
 				return err
+			}
+			if err := m.changeHotspotRadio(ctx, p.HotspotRadio, false); err != nil {
+				return &applicationError{"hotspot : mise au repos des interfaces de la radio partagée impossible"}
 			}
 			if _, err := m.nm(ctx, "connection", "up", "uuid", p.ID, "ifname", i.Name); err != nil {
 				return &applicationError{"hotspot : activation Wi-Fi en échec ; vérifiez le pilote, la sécurité WPA choisie et les journaux NetworkManager"}
@@ -291,7 +298,18 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 	if len(p.WifiProfiles) == 0 {
 		return nil, nil, errors.New("aucune connexion Wi-Fi correspondante à désactiver")
 	}
-	return p, func(ctx context.Context) error { return m.disableWifiProfiles(ctx, p.WifiProfiles) }, nil
+	if r.Action == "hotspot-stop" {
+		p.HotspotRadio, err = m.prepareHotspotRadio(ctx, "", "")
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return p, func(ctx context.Context) error {
+		if err := m.disableWifiProfiles(ctx, p.WifiProfiles); err != nil {
+			return err
+		}
+		return m.changeHotspotRadio(ctx, p.HotspotRadio, false)
+	}, nil
 }
 
 func (m *Manager) disableWifiProfiles(ctx context.Context, profiles []WifiProfileUndo) error {

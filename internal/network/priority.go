@@ -345,6 +345,7 @@ func (m *Manager) RunMonitor(ctx context.Context, cellularTick func(context.Cont
 	defer ticker.Stop()
 	for {
 		m.TickUplinks(ctx)
+		m.ReconcileHotspotRadio(ctx)
 		m.ReconcileHotspot(ctx)
 		cellularTick(ctx)
 		select {

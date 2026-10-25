@@ -212,6 +212,10 @@ func (m *Manager) undo(ctx context.Context, p *Pending) error {
 		}
 	}
 	if p.Action == "wifi-disable" || p.Action == "hotspot-stop" {
+		// Stop rollback must quiet sibling interfaces before restarting the AP.
+		if err := m.changeHotspotRadio(ctx, p.HotspotRadio, true); err != nil {
+			return err
+		}
 		return m.undoWifiProfiles(ctx, p)
 	}
 	if p.Manager == "NetworkManager" {
@@ -259,6 +263,9 @@ func (m *Manager) undo(ctx context.Context, p *Pending) error {
 			if err := os.Remove(m.path(p.NewFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
+		}
+		if err := m.changeHotspotRadio(ctx, p.HotspotRadio, true); err != nil {
+			return err
 		}
 		return nil
 	}

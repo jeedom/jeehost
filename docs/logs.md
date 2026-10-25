@@ -1,7 +1,8 @@
 # Consulter les journaux
 
 Dans **Logs → Source → Réseau et secours 4G**, Jeego réunit les journaux de
-NetworkManager, ModemManager, systemd-resolved et du service Jeego. Les décisions
+NetworkManager, wpa_supplicant (connexions et déconnexions des clients Wi-Fi),
+ModemManager, systemd-resolved et du service Jeego. Les décisions
 Jeego portent le champ `subsystem=network`, le type et l’identifiant de la tâche :
 
 - « Internet utilise le secours 4G ; réseau local conservé » après une bascule

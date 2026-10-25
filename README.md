@@ -27,7 +27,10 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.24.3`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.24.4`, publiée sur le canal stable après validation de la CI.**
+La [0.24.4](docs/releases/v0.24.4.md) protège le hotspot des scans des interfaces
+qui partagent sa radio physique, conserve cette protection après reboot et ajoute
+les événements wpa_supplicant aux journaux réseau.
 La [0.24.3](docs/releases/v0.24.3.md) distingue le hotspot des connexions
 Internet et affiche ses clients connectés avec leur nom, adresse MAC et IP.
 

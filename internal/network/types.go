@@ -200,8 +200,9 @@ type WifiProfileUndo struct {
 	HotspotNetwork   string `json:"hotspot_network,omitempty"`
 }
 type Pending struct {
-	NoConfirmation bool              `json:"no_confirmation,omitempty"`
-	WifiProfiles   []WifiProfileUndo `json:"wifi_profiles,omitempty"`
+	HotspotRadio   *hotspotRadioChange `json:"hotspot_radio,omitempty"`
+	NoConfirmation bool                `json:"no_confirmation,omitempty"`
+	WifiProfiles   []WifiProfileUndo   `json:"wifi_profiles,omitempty"`
 
 	Action     string    `json:"action,omitempty"`
 	After      []byte    `json:"after,omitempty"`

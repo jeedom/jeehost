@@ -71,6 +71,17 @@ func (m *Manager) load() (*Pending, error) {
 	if len(p.WifiProfiles) > 128 {
 		return nil, errors.New("trop de profils Wi-Fi enregistrés")
 	}
+	if p.HotspotRadio != nil {
+		if p.Action != "hotspot" && p.Action != "hotspot-stop" {
+			return nil, errors.New("restauration de radio Wi-Fi inattendue")
+		}
+		if err := p.HotspotRadio.validate(); err != nil {
+			return nil, err
+		}
+		if after := p.HotspotRadio.After; after != nil && (p.Action != "hotspot" || after.ID != p.ID || after.Interface != p.Interface) {
+			return nil, errors.New("radio hotspot incompatible avec l’opération enregistrée")
+		}
+	}
 	if p.NoConfirmation && (p.Action != "hotspot" || len(p.WifiProfiles) != 0 || p.OldProfile != "") {
 		return nil, errors.New("validation automatique réseau invalide ; configuration conservée")
 	}
