@@ -17,6 +17,9 @@ import (
 
 func (m *Manager) InstallWork() tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
+		if m.Blocked != nil && m.Blocked() {
+			return errors.New("opération réseau ou mise à jour en cours")
+		}
 		err := m.Provision.EnsureCellular(ctx, p.Step)
 		m.Refresh(ctx)
 		return err
@@ -28,6 +31,9 @@ func (m *Manager) legacy(ctx context.Context) bool {
 }
 func (m *Manager) ConfigureWork(r Request) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
+		if m.Blocked != nil && m.Blocked() {
+			return errors.New("opération réseau ou mise à jour en cours")
+		}
 		explicitPIN := r.PIN != ""
 		if err := r.Validate(); err != nil {
 			return err

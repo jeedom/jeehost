@@ -71,3 +71,41 @@ func TestCellularDependenciesAreOptInBoundedAndDoNotMigrateNetwork(t *testing.T)
 		})
 	}
 }
+
+func TestNetworkManagerPackagesAreFixedOptInAndNeverStartedHere(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "etc/os-release"), []byte("ID=debian\nVERSION_ID=12\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, remove := range []bool{false, true} {
+		calls := []string{}
+		m := Maintainer{Root: root, Run: func(_ context.Context, n string, a ...string) ([]byte, error) {
+			line := n + " " + strings.Join(a, " ")
+			calls = append(calls, line)
+			if n == "apt-cache" {
+				return []byte("release o=Debian,n=bookworm"), nil
+			}
+			if n == "apt-get" && strings.Contains(line, "--simulate") && remove {
+				return []byte("Remv ifupdown [1.0]"), nil
+			}
+			return nil, nil
+		}}
+		err := m.EnsureNetworkManager(context.Background(), func(string) error { return nil })
+		if (err != nil) != remove {
+			t.Fatal(err)
+		}
+		all := strings.Join(calls, "\n")
+		if strings.Contains(all, "systemctl") || strings.Contains(all, "autoremove") {
+			t.Fatal(all)
+		}
+		if !strings.Contains(all, "--no-remove --no-install-recommends --no-upgrade install network-manager wpasupplicant iproute2") {
+			t.Fatal(all)
+		}
+		if remove && strings.Contains(all, "--yes") {
+			t.Fatal("removal plan reached installation", all)
+		}
+	}
+}

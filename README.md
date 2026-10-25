@@ -81,11 +81,12 @@ Voir le [guide de réinitialisation](docs/reset-0.5.md).
 La 0.6 ajoute l’onglet **Réseau** : IPv4 DHCP/fixe avec passerelle et DNS,
 ainsi que le Wi-Fi sur tout hôte équipé et géré par NetworkManager (depuis 0.6.1). Les changements sont confirmés sous
 120 secondes ou rétablis automatiquement, y compris après interruption.
-NetworkManager, systemd-networkd et ifupdown sont intégrés avec des restrictions
-explicites ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
+La branche de développement utilise NetworkManager uniquement, avec installation
+explicite, migration des configurations simples et blocage des gestionnaires
+concurrents. Le besoin de redémarrage est affiché ; la qualification réelle reste à faire. Voir le [guide réseau](docs/network-0.6.md).
 
 La branche de développement ajoute **Réseau → Secours 4G**, générique pour les
-modems reconnus par ModemManager, avec NetworkManager déjà actif. Les dépendances
+modems reconnus par ModemManager, avec NetworkManager opérationnel. Les dépendances
 s’installent au clic, puis le formulaire configure APN/PIN et la bascule Internet
 automatique. Aucun gestionnaire réseau n’est installé ni migré implicitement.
 Voir le [guide 4G et ses prérequis](docs/cellular.md) ; la qualification matérielle

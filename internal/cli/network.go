@@ -55,6 +55,13 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	method := http.MethodPost
 	var body any
 	switch {
+	case scope == "network" && (action == "install-manager" || action == "cancel-setup"):
+		if action == "install-manager" {
+			path += "setup"
+		} else {
+			path += "setup/cancel"
+		}
+		body = struct{}{}
 	case scope == "cellular" && action == "status":
 		path = "/api/v1/cellular/status"
 		method = http.MethodGet
@@ -200,6 +207,8 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 			return nil
 		}
 		switch action {
+		case "install-manager", "cancel-setup":
+			fmt.Fprintln(out, "Préparation réseau demandée ; consultez setup dans jeego network status pour le besoin de redémarrage et le résultat.")
 		case "confirm":
 			fmt.Fprintln(out, "Configuration réseau confirmée.")
 		case "cancel":

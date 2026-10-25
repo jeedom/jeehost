@@ -974,7 +974,7 @@ function networkPreview() {
   const manual = el('network-dns-mode').value === 'manual';
   el('network-dns-fields').hidden = !manual;
   el('network-dns').required = manual;
-  setText(el('network-dns-hint'), selectedNetwork()?.manager === 'ifupdown' && !fixed ? 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.' : '');
+  setText(el('network-dns-hint'), '');
   el('network-dns-hint').hidden = !el('network-dns-hint').textContent;
   const ip = el('network-address').value.trim().split('/')[0];
   setText(el('network-preview'), fixed && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? 'Nouvel accès prévu : ' + networkURL(ip) : '');
@@ -994,7 +994,17 @@ function renderNetwork(s) {
   if (networkSelection !== select.value) updateNetworkFields();
   const i = selectedNetwork();
   const busy = networkBusy || postingAction || postingUpdate || postingInstall || updateBusy || (s.tasks || []).some(t => t.status === 'running');
-  const disabled = busy || !!networkPending || s.observation || !i || !!i.reason || !!networkReport.error;
+  const setup = networkReport.setup;
+  el('network-manager-panel').hidden = !setup || setup.ready;
+  setText(el('network-manager-reason'), setup?.reason || '');
+  setText(el('network-manager-reboot'), setup?.pending_reboot ? 'Redémarrage nécessaire. La connexion actuelle est conservée jusque-là. Le retour automatique reste armé après redémarrage.' : setup?.reboot_required ? 'Un redémarrage sera nécessaire. Les connexions actuelles seront conservées pendant la préparation.' : setup?.can_install ? 'Aucun redémarrage nécessaire.' : '');
+  el('network-manager-install').hidden = !setup?.can_install;
+  el('network-manager-install').disabled = busy || !!networkPending || s.observation;
+  setText(el('network-manager-install'), setup?.phase === 'preparing' ? 'Reprendre la préparation' : !setup?.installed ? 'Installer NetworkManager' : !setup?.active ? 'Activer NetworkManager' : 'Désactiver les gestionnaires concurrents');
+  el('network-manager-cancel').hidden = !['preparing','awaiting-reboot'].includes(setup?.phase);
+  el('network-manager-cancel').disabled = busy;
+  el('network-manager-host').hidden = !setup?.pending_reboot;
+  const disabled = busy || !!networkPending || s.observation || (setup && !setup.ready) || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending;
   for (const input of el('network-form').querySelectorAll('input, select, button')) input.disabled = disabled;
   setText(el('network-summary'), i ? '' : 'Aucune interface réseau prise en charge disponible.');
@@ -1047,10 +1057,14 @@ el('network-form').addEventListener('submit', event => {
   if (mode === 'static') Object.assign(body,{address:el('network-address').value.trim(),gateway:el('network-gateway').value.trim()});
   if (el('network-dns-mode').value === 'manual') body.dns = el('network-dns').value.split(/[,;\s]+/).filter(Boolean);
   if (body.dns && (body.dns.length === 0 || body.dns.length > 4)) { setText(el('network-error'), 'Renseignez de 1 à 4 serveurs DNS IPv4.'); el('network-error').hidden = false; return; }
-  if (mode === 'dhcp' && body.dns && selectedNetwork()?.manager === 'ifupdown') { setText(el('network-error'), 'Avec ifupdown, les DNS personnalisés nécessitent une IP fixe.'); el('network-error').hidden = false; return; }
   if (!window.confirm('Appliquer cette configuration ? ' + el('network-preview').textContent + ' Confirmez ensuite le nouvel accès sous deux minutes.')) return;
   networkPost('/api/v1/network/apply',body);
 });
+el('network-manager-install').addEventListener('click', () => {
+  const reboot = networkReport?.setup?.reboot_required;
+  if (window.confirm('Confier le réseau à NetworkManager et bloquer les autres gestionnaires ? ' + (reboot ? 'Un redémarrage sera nécessaire ; la connexion actuelle sera conservée jusque-là.' : 'Aucun redémarrage nécessaire.'))) networkPost('/api/v1/network/setup',{});
+});
+el('network-manager-cancel').addEventListener('click', () => networkPost('/api/v1/network/setup/cancel',{}));
 el('network-confirm').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/confirm',{id:networkPending.id}); });
 el('network-cancel').addEventListener('click', () => { if (networkPending) networkPost('/api/v1/network/cancel',{id:networkPending.id}); });
 el('network-refresh').addEventListener('click', async () => {
@@ -1989,7 +2003,7 @@ el('panel-historique').addEventListener('keydown',event=>{
 });
 new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));
 
-Object.assign(kinds, {'cellular-install':'Installation de la prise en charge 4G','cellular-configure':'Configuration du secours 4G','cellular-disable':'Désactivation du secours 4G','cellular-power':'Alimentation du modem Luna','cellular-reconcile':'Secours Internet 4G'});
+Object.assign(kinds, {'network-manager-install':'Préparation de NetworkManager','network-manager-cancel':'Annulation de la préparation réseau','network-manager-recovery':'Vérification de NetworkManager','cellular-install':'Installation de la prise en charge 4G','cellular-configure':'Configuration du secours 4G','cellular-disable':'Désactivation du secours 4G','cellular-power':'Alimentation du modem Luna','cellular-reconcile':'Secours Internet 4G'});
 let cellularPageStatus = {};
 function clearCellularSecrets() {for (const id of ['cellular-pin','cellular-password']) el(id).value='';}
 function cellularOptions(id, options, preferred='') {
@@ -2021,7 +2035,7 @@ function renderCellular(s) {
   el('cellular-install').hidden=r.installed&&r.phase!=='error';
   el('cellular-power').hidden=!r.luna_power;
   el('cellular-form').hidden=!r.installed||!modems.length;
-  const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending;
+  const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
   for (const input of el('cellular-panel').querySelectorAll('input,select,button')) input.disabled=busy;
   el('cellular-refresh').disabled=cellularBusy;
   el('cellular-install').disabled=busy||!r.available;

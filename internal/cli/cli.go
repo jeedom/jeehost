@@ -43,6 +43,7 @@ Usage :
   jeego image update [--force] --yes
   jeego reset --confirm RESET | --resume
   jeego network status
+  jeego network install-manager|cancel-setup
   jeego network set --interface eth0 --mode dhcp
   jeego network set --interface eth0 --mode static --address 192.168.1.10/24 --gateway 192.168.1.1 --dns 192.168.1.1
   jeego network confirm|cancel --id IDENTIFIANT

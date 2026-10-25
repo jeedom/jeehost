@@ -70,6 +70,38 @@ func localAddress(r *http.Request) (string, bool) {
 	host, _, _ := net.SplitHostPort(addr.String())
 	return host, false
 }
+func (a *API) networkSetup(w http.ResponseWriter, r *http.Request) {
+	if !a.networkAvailable(w, true) {
+		return
+	}
+	var empty struct{}
+	if !readBody(w, r, &empty) {
+		return
+	}
+	if a.options.Updates != nil {
+		u := a.options.Updates.Status()
+		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+			fail(w, 409, "Mise à jour Jeego en cours")
+			return
+		}
+	}
+	address := a.options.Snapshot().Config.Web.Address
+	if address != "0.0.0.0" && address != "::" {
+		fail(w, 409, "L’interface Jeego doit écouter sur 0.0.0.0 ou :: avant la migration réseau")
+		return
+	}
+	a.startTask(w, "network-manager-install", a.options.Network.InstallNetworkManagerWork())
+}
+func (a *API) networkSetupCancel(w http.ResponseWriter, r *http.Request) {
+	if !a.networkAvailable(w, false) {
+		return
+	}
+	var empty struct{}
+	if !readBody(w, r, &empty) {
+		return
+	}
+	a.startTask(w, "network-manager-cancel", a.options.Network.CancelNetworkManagerWork())
+}
 func (a *API) networkConfirm(w http.ResponseWriter, r *http.Request) {
 	if !a.networkAvailable(w, false) {
 		return

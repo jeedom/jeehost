@@ -154,9 +154,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
 	networkManager := network.New(m)
+	networkManager.BeforeChange = networkManager.RequireSetup
+	networkManager.CanResumeSetup = func() bool { return !loaded.Observation }
 	cellularManager := cellular.New(m)
 	cellularManager.Blocked = func() bool {
-		if loaded.Observation {
+		if loaded.Observation || networkManager.SetupPending() {
 			return true
 		}
 		pending, err := networkManager.PendingStatus()
@@ -167,6 +169,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running")
 	}
 	updates.Automatic.Ready = func() bool {
+		if networkManager.SetupPending() {
+			return false
+		}
 		s := snapshot()
 		if s.Observation || !s.Installation.Enabled || s.Installation.Error != "" {
 			return false

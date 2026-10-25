@@ -220,6 +220,7 @@ func (p Pending) Public() *Change {
 }
 
 type Report struct {
+	Setup      *SetupReport             `json:"setup,omitempty"`
 	Interfaces []Interface              `json:"interfaces"`
 	Scans      map[string][]AccessPoint `json:"scans,omitempty"`
 	Pending    *Change                  `json:"pending,omitempty"`

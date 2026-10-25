@@ -203,6 +203,11 @@
       <section class="activity network-panel" aria-labelledby="network-title">
         <div class="section-head"><div><h2 id="network-title">Réglages réseau</h2></div><button id="network-refresh" class="secondary">Actualiser</button></div>
 
+        <div id="network-manager-panel" class="notice" role="status" hidden>
+          <strong>Gestion du réseau par NetworkManager</strong>
+          <p id="network-manager-reason"></p><p id="network-manager-reboot"></p>
+          <div class="update-actions"><button id="network-manager-install" type="button">Installer NetworkManager</button><button id="network-manager-cancel" class="secondary" type="button" hidden>Annuler la préparation</button><a id="network-manager-host" class="button-link" href="#hote" hidden>Redémarrer depuis Hôte</a></div>
+        </div>
         <div id="network-error" class="notice error" role="alert" hidden></div>
         <div id="network-pending" class="notice" role="status" hidden><strong>Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
         <label class="network-label" for="network-interface">Interface</label><select id="network-interface"></select>

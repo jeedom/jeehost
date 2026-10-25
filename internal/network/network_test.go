@@ -296,37 +296,6 @@ func TestRollbackFailureBlocksOtherMutationsAndRetries(t *testing.T) {
 		t.Fatal(p, e)
 	}
 }
-func TestFileAdaptersPreserveOtherInterfaceAndIPv6(t *testing.T) {
-	r := staticRequest()
-	before := "# network\n[Match]\nName=eth0\n[Network]\nDHCP=yes\nAddress=2001:db8::2/64\nDNS=2001:4860:4860::8888\nIPv6AcceptRA=yes\n"
-	after, e := renderNetworkd(before, r)
-	if e != nil {
-		t.Fatal(e)
-	}
-	for _, want := range []string{"DHCP=ipv6", "Address=2001:db8::2/64", "IPv6AcceptRA=yes", "DNS=2001:4860:4860::8888", "Address=192.168.1.20/24"} {
-		if !strings.Contains(after, want) {
-			t.Fatal(want, after)
-		}
-	}
-	dhcp, e := renderNetworkd(after, Request{Interface: "eth0", Mode: "dhcp"})
-	if e != nil || !strings.Contains(dhcp, "DHCP=yes") || strings.Contains(dhcp, "Address=192.") {
-		t.Fatal(dhcp, e)
-	}
-	for _, bad := range []string{strings.Replace(before, "Name=eth0", "Name=eth*", 1), before + "[Route]\nDestination=10.0.0.0/8\n", before + "[Network]\nDHCP=no\n"} {
-		if _, e := renderNetworkd(bad, r); e == nil {
-			t.Fatal("unsafe networkd accepted")
-		}
-	}
-	untouched := "iface eth0 inet6 auto\n    privext 2\n\nauto eth1\niface eth1 inet static\n    address 10.0.0.2/24\n"
-	before = "auto eth0\niface eth0 inet dhcp\n    # preserve comment\n\n" + untouched
-	after, e = renderIfup(before, r)
-	if e != nil || !strings.Contains(after, untouched) || !strings.Contains(after, "# preserve comment") {
-		t.Fatal(after, e)
-	}
-	if _, e = renderIfup(strings.Replace(before, "# preserve comment", "post-up ip route add 10.0.0.0/8 dev eth0", 1), r); e == nil {
-		t.Fatal("custom hook accepted")
-	}
-}
 func TestFileRollbackDoesNotOverwriteExternalChanges(t *testing.T) {
 	m, _ := fixture(t)
 	id, _ := newID()
@@ -366,34 +335,25 @@ func TestWiFiSecrets(t *testing.T) {
 		t.Fatal(fields)
 	}
 }
-func TestPhysicalAndAmbiguousManagerRejected(t *testing.T) {
-	m, f := fixture(t)
+func TestPhysicalAndLegacyObservation(t *testing.T) {
+	m, _ := fixture(t)
 	if m.supportedInterface("docker0") || m.supportedInterface("../eth0") {
 		t.Fatal("virtual/invalid interface accepted")
 	}
 	writeFixture(t, m, "/etc/network/interfaces", "auto eth0\niface eth0 inet dhcp\n")
 	i := m.managed(context.Background(), "eth0")
-	if i.Reason == "" {
-		t.Fatal("ambiguous management accepted", i)
+	if i.Manager != "NetworkManager" {
+		t.Fatal("only NetworkManager should manage new changes", i)
 	}
-	if _, e := m.Tasks.Run(context.Background(), "network-change", m.Work(staticRequest())); e == nil {
-		t.Fatal("ambiguous management mutated")
-	}
-	for _, s := range f.calls {
-		if strings.Contains(s, "connection clone") {
-			t.Fatal("cloned ambiguous interface")
-		}
-	}
+
 }
 
 func TestIfupdownRuntimeAndRollbackIncludeUnchangedIPv6(t *testing.T) {
 	m, _ := fixture(t)
 	before := "auto eth0\niface eth0 inet dhcp\n\niface eth0 inet6 static\n    address 2001:db8::2/64\n"
 	writeFixture(t, m, "/etc/network/interfaces", before)
-	after, e := renderIfup(before, staticRequest())
-	if e != nil {
-		t.Fatal(e)
-	}
+	after := strings.Replace(before, "iface eth0 inet dhcp", "iface eth0 inet static\n    address 192.168.1.20/24\n    gateway 192.168.1.1", 1)
+	var e error
 	p := &Pending{Interface: "eth0", Manager: "ifupdown", File: "/etc/network/interfaces", Before: []byte(before), After: []byte(after), AfterHash: digest([]byte(after)), FileMode: 0600}
 	var configs []string
 	m.Run = func(_ context.Context, name string, args ...string) (string, error) {

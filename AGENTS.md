@@ -222,14 +222,15 @@ bornent aussi les octets (y compris les longues lignes), la durée et la concurr
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
 | `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; lecture NM groupée état/profil/DNS/passerelle, scan Wi-Fi et vérification de la cible. |
-| `internal/network/adapters.go` | Application et restauration spécifiques à NetworkManager, systemd-networkd et ifupdown. |
+| `internal/network/adapters.go` | Application NetworkManager uniquement ; restauration de compatibilité des anciennes transactions ifupdown/networkd. |
+| `internal/network/setup_*.go` | Préparation opt-in de NetworkManager, import ponctuel des anciens formats simples, masques concurrents, état privé, annulation et validation/retour après reboot. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
 | `internal/network/link.go` | Connexions actives, informations de liaison, signal et vitesses de liaison Ethernet/Wi-Fi disponibles. |
 | `internal/network/traffic.go` | Débits réellement reçus/envoyés par interface, par différences des compteurs `/proc/net/dev` ; historique partagé, identité ifindex, échantillonnage léger à chaque observation hôte sans relancer les commandes réseau. |
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
 | `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
 | `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
-| `internal/provision/cellular_linux.go` | Installation opt-in de la liste fixe de dépendances 4G, sans installation/migration de NetworkManager ni suppression de paquet. |
+| `internal/provision/cellular_linux.go` | Installations opt-in des listes fixes 4G et NetworkManager, sans démarrage NM ici ni suppression de paquet. |
 | `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |
 | `internal/web/cellular.go`, `internal/cli/cellular_linux.go` | Routes 4G privées et lecture confinée des fichiers secrets de la CLI ; commandes `jeego cellular` via le socket root. |
 
@@ -263,6 +264,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
 | `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
+| `/var/lib/jeego/network-setup.json` | Sauvegarde privée des fichiers/unités et progression de migration NetworkManager ; ne pas exposer les images de fichiers. |
 | `/var/lib/jeego/cellular.json` | Configuration privée 4G, identité modem/SIM, secrets et intentions interrompues ; `internal/cellular`. Ne jamais exposer cet état en HTTP. |
 | `/var/lib/jeego/automatic-update.json` | Activation, boot Linux, dernier/prochain contrôle et versions bloquées ; `internal/update/automatic.go`. |
 | `/var/lib/jeego/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
@@ -326,8 +328,19 @@ ou le frontend.
 
 ## Tests et validation
 
-La 4G utilise uniquement NetworkManager déjà actif : ne jamais installer un
-gestionnaire réseau pour rendre le matériel détectable. Distinguer prise en
+Les modifications réseau utilisent NetworkManager uniquement. L’installation
+explicite depuis Réseau emploie une liste fixe de paquets, prépare les profils
+et désactive/masque les autres gestionnaires. Ne jamais les arrêter à chaud
+pendant la préparation : une connexion héritée ou un gestionnaire concurrent
+actif impose un reboot annoncé avant/après. Protéger APT par les masques NM
+persistant et temporaire ; importer uniquement les formats simples identifiés,
+conserver les fichiers d’origine et le retour de compatibilité des anciennes
+transactions. L’état privé de migration est persisté avant chaque mutation ;
+annulation et validation locale au premier boot restaurent l’ancien réseau en
+cas d’échec. Les fichiers modifiés par un tiers sont conservés. Les modifications
+IP/Wi-Fi, la 4G et les mises à jour automatiques attendent la fin de la migration.
+Ne pas masquer le supplicant global ni systemd-resolved. La 4G exige ensuite
+NetworkManager actif, sans installation implicite pour détecter le matériel. Distinguer prise en
 charge absente, service indisponible et aucun modem reconnu. Les dépendances
 ne sont installées que par une action explicite, sous verrou commun. Seul le
 profil GSM Jeego peut être modifié ; ses empreintes avant/après permettent la

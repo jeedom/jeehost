@@ -66,5 +66,11 @@ func (a *API) cellularAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if action := r.PathValue("action"); action == "install" || action == "configure" {
+		if err := a.options.Network.RequireSetup(r.Context()); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+	}
 	a.startTask(w, "cellular-"+action, work)
 }

@@ -3,13 +3,16 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-let calls=[],failInstall=true;
+let calls=[],failInstall=true,needReboot=true;
+let setup={installed:false,active:false,ready:false,can_install:true,reboot_required:true,phase:"required",reason:"Installez NetworkManager pour gérer le réseau."};
 let mobile={installed:false,available:true,modems:[],phase:'uninstalled',reason:'La prise en charge 4G n’est pas installée.'};
-const network={interfaces:[{name:'eth0',connected:true,up:true,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],dns:[],dns_configured:[]}]};
+const network={get setup(){return setup;},interfaces:[{name:'eth0',connected:true,up:true,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],dns:[],dns_configured:[]}]};
 const server=createServer(async(req,res)=>{
  const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.method==='POST'){
   assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
+  if(req.url==='/api/v1/network/setup') setup=needReboot?{...setup,installed:true,phase:'awaiting-reboot',can_install:false,pending_reboot:true,reason:'NetworkManager est préparé ; redémarrez la machine.'}:{installed:true,active:true,ready:true,phase:'ready',reason:''};
+  if(req.url==='/api/v1/network/setup/cancel') setup={installed:true,active:false,ready:false,can_install:true,reboot_required:false,phase:'required',reason:'Activez NetworkManager.'};
   if(req.url==='/api/v1/cellular/install'){
    if(failInstall){json({error:'Échec APT, opération à réessayer'},503);return;}
    mobile={...mobile,installed:true,phase:'unconfigured',reason:'Aucun modem reconnu par ModemManager.'};
@@ -19,6 +22,7 @@ const server=createServer(async(req,res)=>{
   json({status:'accepted'},202);return;
  }
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
+ if(req.url==='/api/v1/network/status'){json(network);return;}
  if(req.url==='/api/v1/cellular/status'){json(mobile);return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/status'){json({version:'test',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 12',architecture:'arm64'},network,cellular:mobile,tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
@@ -32,7 +36,27 @@ try {
  const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#reseau');
+ await page.waitForFunction(()=>!document.getElementById('network-manager-install').disabled);
+ assert.equal(calls.length,0,'observation never installs packages');
+ assert.equal(await page.isDisabled('#network-apply'),true);
+ assert.equal(await page.isDisabled('#cellular-install'),true,'4G waits for the network stack');
+ assert.equal(await page.textContent('#network-manager-install'),'Installer NetworkManager');
+ assert.match(await page.textContent('#network-manager-reboot'),/redémarrage sera nécessaire/);
+ const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});
+ await page.click('#network-manager-install');
+ await page.waitForSelector('#network-manager-host',{state:'visible'});
+ assert.deepEqual(calls.at(-1),{path:'/api/v1/network/setup',body:{}});
+ assert.match(dialogs.at(-1),/redémarrage sera nécessaire/);
+ assert.equal(await page.isDisabled('#network-apply'),true);
+ assert.match(await page.textContent('#network-manager-reboot'),/Redémarrage nécessaire/);
+ await page.click('#network-manager-cancel');
+ await page.waitForFunction(()=>document.getElementById('network-manager-install').textContent==='Activer NetworkManager');
+ needReboot=false;
+ assert.match(await page.textContent('#network-manager-reboot'),/Aucun redémarrage nécessaire/);
+ await page.click('#network-manager-install');
  await page.waitForFunction(()=>!document.getElementById('cellular-install').disabled);
+ assert.match(dialogs.at(-1),/Aucun redémarrage nécessaire/);
+ assert.equal(await page.isVisible('#network-manager-panel'),false);
  await page.click('#cellular-install');
  await page.waitForFunction(()=>document.getElementById('cellular-error').textContent.includes('Échec APT'));
  assert.deepEqual(calls.at(-1),{path:'/api/v1/cellular/install',body:{}});
@@ -58,5 +82,5 @@ try {
  mobile={...mobile,available:false,reason:'NetworkManager actif est requis.'};await page.click('#cellular-refresh');await page.waitForFunction(()=>document.getElementById('cellular-save').disabled);
  assert.match(await page.textContent('#cellular-reason'),/NetworkManager/);
  await page.evaluate(()=>{document.getElementById('cellular-pin').value='1234';window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false}));});assert.equal(await page.inputValue('#cellular-pin'),'');
- assert.deepEqual(errors,[]);console.log('Cellular UI: installation, errors, modem discovery, secrets, failover, disable and mobile passed');
+ assert.deepEqual(errors,[]);console.log('NetworkManager/Cellular UI: install, reboot notice, cancellation, no-reboot activation, guards, installation, errors, modem discovery, secrets, failover, disable and mobile passed');
 } finally {await browser.close();await new Promise(r=>server.close(r));}

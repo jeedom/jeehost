@@ -16,8 +16,10 @@ Le bouton installe uniquement les paquets manquants de la liste fixe
 dépendances Debian, puis active ModemManager. NetworkManager et D-Bus doivent
 déjà être opérationnels. Aucun nom de paquet arbitraire n’est accepté par l’API.
 
-La première version exige **NetworkManager déjà actif**. Jeego ne l’installe pas,
-ne le démarre pas et ne migre pas Ethernet/Wi-Fi depuis ifupdown ou networkd.
+La 4G exige **NetworkManager opérationnel et seul gestionnaire réseau**. Le panneau
+Réseau propose son installation/activation et la migration des configurations
+simples depuis ifupdown/networkd, avec indication du redémarrage nécessaire.
+Voir le [guide réseau](network-0.6.md#networkmanager-uniquement).
 L’interface principale doit être une interface Ethernet ou Wi-Fi gérée par NM.
 Les pilotes du noyau restent un prérequis matériel ; aucun pilote tiers n’est
 compilé ou téléchargé par Jeego.
