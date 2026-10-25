@@ -46,6 +46,9 @@ reconnexion éventuelle et l’attente d’une autre opération Jeego.
 Seul le profil GSM appartenant à Jeego est modifié : métrique 60000 en attente,
 1 en secours, et priorité DNS exclusive en secours. Les routes du réseau local,
 les profils Ethernet/Wi-Fi et les autres profils mobiles ne sont pas réécrits.
+Les interfaces mobiles restent visibles dans les connexions actives, mais le
+formulaire IP ordinaire les renvoie vers Secours 4G pour éviter deux gestionnaires
+du même profil.
 La route IPv6 mobile par défaut est désactivée en attente pour ne pas utiliser
 la 4G lorsqu’un accès principal n’a pas d’IPv6. En secours, IPv6 dépend du modem,
 de l’APN et de l’opérateur ; l’accès de contrôle initial est IPv4. Une application

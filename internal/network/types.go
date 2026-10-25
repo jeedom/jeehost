@@ -162,6 +162,7 @@ type Interface struct {
 	Radio     string   `json:"radio,omitempty"`
 	Name      string   `json:"name"`
 	Wireless  bool     `json:"wireless"`
+	Mobile    bool     `json:"mobile,omitempty"`
 	Up        bool     `json:"up"`
 	Connected bool     `json:"connected"`
 	SpeedMbps float64  `json:"speed_mbps,omitempty"`

@@ -100,6 +100,26 @@ func fixture(t *testing.T) (*Manager, *nmFake) {
 	m.Run = f.run
 	return m, f
 }
+
+func TestMobileInterfaceCannotUseOrdinaryIPSettings(t *testing.T) {
+	m, _ := fixture(t)
+	run := m.Run
+	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+		out, err := run(ctx, name, args...)
+		if strings.Contains(strings.Join(args, " "), "GENERAL.STATE") {
+			out += "\nGENERAL.TYPE:gsm"
+		}
+		return out, err
+	}
+	i := m.managed(context.Background(), "eth0")
+	if !i.Mobile || !strings.Contains(i.Reason, "Secours 4G") {
+		t.Fatal(i)
+	}
+	_, apply, err := m.prepare(context.Background(), Request{Interface: "eth0", Mode: "dhcp"})
+	if err == nil || apply != nil {
+		t.Fatal("mobile profile could be cloned by the IP form", err)
+	}
+}
 func waitPending(t *testing.T, m *Manager) *Change {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)

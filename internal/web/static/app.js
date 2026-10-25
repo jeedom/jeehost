@@ -1102,7 +1102,7 @@ function renderConnections(report) {
     const head = document.createElement('div'); head.className = 'connection-head';
     const icon = document.createElementNS('http://www.w3.org/2000/svg','svg'); icon.setAttribute('viewBox','0 0 24 24'); icon.setAttribute('aria-hidden','true');
     const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',i.wireless ? 'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 3h.01' : 'M7 3h10v10H7zM10 3v4m4-4v4M12 13v7m-5 0h10'); icon.append(path);
-    const title = document.createElement('h3'); title.textContent = i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
+    const title = document.createElement('h3'); title.textContent = i.mobile ? 'Réseau mobile' : i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
     const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'Connecté'; head.append(icon,title,badge);
     const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
     const details = document.createElement('dl');

@@ -50,7 +50,7 @@ func (m *Manager) nmField(ctx context.Context, field, uuid string) (string, erro
 // reads. Multiline keys preserve empty fields and indexed DNS entries; splitting
 // only the first colon also preserves IPv6 addresses.
 func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string, error) {
-	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,IP4.DNS,IP6.DNS,IP4.GATEWAY", "device", "show", name)
+	output, err := m.nm(ctx, "--mode", "multiline", "--fields", "GENERAL.STATE,GENERAL.CON-UUID,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE", "device", "show", name)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string,
 		switch key {
 		case "IP4.DNS", "IP6.DNS":
 			values[key] += strings.TrimSpace(value) + "\n"
-		case "GENERAL.STATE", "GENERAL.CON-UUID", "IP4.GATEWAY":
+		case "GENERAL.STATE", "GENERAL.CON-UUID", "IP4.GATEWAY", "GENERAL.TYPE":
 			values[key] = strings.TrimSpace(value)
 		}
 	}
@@ -87,6 +87,7 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 		}
 	}
 	nmValues, nmErr := m.nmDevice(ctx, name)
+	i.Mobile = nmValues["GENERAL.TYPE"] == "gsm" || nmValues["GENERAL.TYPE"] == "cdma"
 	state := nmValues["GENERAL.STATE"]
 	if nmErr == nil {
 		fields := strings.Fields(state)
@@ -115,6 +116,9 @@ func (m *Manager) managed(ctx context.Context, name string) Interface {
 	switch {
 	case nmManaged:
 		i.Manager = "NetworkManager"
+		if i.Mobile {
+			i.Reason = "Configurez ce modem dans Secours 4G."
+		}
 		i.Profile = nmValues["GENERAL.CON-UUID"]
 		if i.Profile == "--" {
 			i.Profile = ""
