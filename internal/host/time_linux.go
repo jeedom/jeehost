@@ -81,8 +81,8 @@ const chronyConfig = "/etc/chrony/chrony.conf"
 var timeUnits = []string{chronyUnit, "systemd-timesyncd.service", "ntpsec.service", "ntp.service", "openntpd.service", "ntpd-rs.service"}
 
 type timeService struct {
-	unit                             string
-	active, running, enabled, masked bool
+	unit                                      string
+	active, running, enabled, runtime, masked bool
 }
 
 func (c *Controller) timeServices(ctx context.Context) ([]timeService, error) {
@@ -119,7 +119,7 @@ func (c *Controller) timeServices(ctx context.Context) ([]timeService, error) {
 		services = append(services, timeService{unit: id,
 			active:  p["ActiveState"] == "active",
 			running: p["ActiveState"] != "inactive" && p["ActiveState"] != "failed",
-			enabled: strings.HasPrefix(p["UnitFileState"], "enabled"), masked: p["LoadState"] == "masked"})
+			enabled: p["UnitFileState"] == "enabled", runtime: p["UnitFileState"] == "enabled-runtime", masked: p["LoadState"] == "masked"})
 	}
 	return services, nil
 }
@@ -128,7 +128,7 @@ func chronyState(services []timeService) (chrony timeService, installed bool, ot
 	for _, s := range services {
 		if s.unit == chronyUnit {
 			chrony, installed = s, true
-		} else if s.running || s.enabled {
+		} else if s.running || s.enabled || s.runtime {
 			others = append(others, s.unit)
 		}
 	}
@@ -175,9 +175,12 @@ func (c *Controller) SetupChrony(ctx context.Context) error {
 		if _, err := c.command(ctx, "systemctl", "unmask", chronyUnit); err != nil {
 			return err
 		}
+		if _, err := c.command(ctx, "systemctl", "unmask", "--runtime", chronyUnit); err != nil {
+			return err
+		}
 	}
 	for _, other := range services {
-		if other.unit == chronyUnit || !other.running && !other.enabled {
+		if other.unit == chronyUnit || !other.running && !other.enabled && !other.runtime {
 			continue
 		}
 		if _, err := c.command(ctx, "systemctl", "disable", "--now", "--", other.unit); err != nil {

@@ -91,6 +91,8 @@ func TestChronyStatusRequiresSetupWithoutMutatingTheHost(t *testing.T) {
 		{"ready", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled", true, false, true},
 		{"inactive", "Id=chrony.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=disabled", true, true, false},
 		{"not-enabled", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=disabled", true, true, true},
+		{"runtime-only", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled-runtime", true, true, true},
+		{"runtime-competitor", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\nId=ntpsec.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=enabled-runtime", true, true, false},
 		{"activating", "Id=chrony.service\nLoadState=loaded\nActiveState=activating\nUnitFileState=enabled", true, true, false},
 		{"masked", "Id=chrony.service\nLoadState=masked\nActiveState=inactive\nUnitFileState=masked", true, true, false},
 		{"conflict", "Id=chrony.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\nId=ntpsec.service\nLoadState=loaded\nActiveState=activating\nUnitFileState=disabled", true, true, false},
@@ -227,6 +229,47 @@ func TestChronySetupDisablesOnlyKnownCompetingUnits(t *testing.T) {
 	}
 	if strings.Contains(strings.Join((*calls)[callsBefore:], "\n"), "disable") {
 		t.Fatal("stable setup disables services again", *calls)
+	}
+}
+
+func TestChronySetupUnmasksAndEnablesAtBoot(t *testing.T) {
+	c, calls := timeFixture(t, chronyUnit)
+	masked, active, enabled := true, false, false
+	run := c.Run
+	c.Run = func(ctx context.Context, n string, a ...string) ([]byte, error) {
+		out, err := run(ctx, n, a...)
+		if n == "systemctl" {
+			switch a[0] {
+			case "show":
+				load, state, boot := "loaded", "inactive", "disabled"
+				if masked {
+					load, boot = "masked", "masked"
+				}
+				if active {
+					state = "active"
+				}
+				if enabled {
+					boot = "enabled"
+				}
+				return []byte("Id=chrony.service\nLoadState=" + load + "\nActiveState=" + state + "\nUnitFileState=" + boot), nil
+			case "unmask":
+				if len(a) > 2 && a[1] == "--runtime" {
+					masked = false
+				}
+			case "enable":
+				if masked {
+					return nil, errors.New("runtime mask still present")
+				}
+				active, enabled = true, true
+			}
+		}
+		return out, err
+	}
+	if err := c.SetupChrony(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !active || !enabled || !strings.Contains(strings.Join(*calls, "\n"), "systemctl enable --now chrony.service") {
+		t.Fatal(active, enabled, *calls)
 	}
 }
 
