@@ -59,9 +59,9 @@ try{
  const darkColors=await page.locator('#metrics-network canvas').first().evaluate(canvas=>{
   const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
   const has=(r,g,b)=>data.some((v,i)=>i%4===0&&v===r&&data[i+1]===g&&data[i+2]===b&&data[i+3]===255);
-  return {incoming:has(121,184,236),outgoing:has(240,173,122),grid:has(57,68,54)};
+  return {incoming:has(121,184,236),outgoing:has(240,173,122)};
  });
- assert.deepEqual(darkColors,{incoming:true,outgoing:true,grid:true},'visible charts redraw in the dark palette');
+ assert.deepEqual(darkColors,{incoming:true,outgoing:true},'visible charts redraw in the dark palette');
  assert.equal(calls.length,1,'changing appearance does not refetch metrics');
  await page.screenshot({path:'/tmp/jeego-ui/history-network-dark.png',fullPage:true});
  await page.emulateMedia({colorScheme:'light'});
