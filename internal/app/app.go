@@ -210,7 +210,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := metricStore.Prune(); err != nil {
 		logger.Warn("Purge des métriques impossible", "error", err)
 	}
-	handler, err := web.New(web.Options{Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Diagnostic: Diagnostic(paths.StateDir), Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: host.NewController()})
+	handler, err := web.New(web.Options{Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}

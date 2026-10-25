@@ -100,7 +100,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic','diagnostic']) el(id).disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -305,7 +305,6 @@ async function refresh() {
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
     if (activeTab === 'historique') refreshMetrics();
-    el('diagnostic').disabled = !csrf || s.observation || operationBusy(s);
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
@@ -322,7 +321,7 @@ async function refresh() {
     clockSample = null; setText(el('host-clock'), 'Connexion interrompue');
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
-    el('diagnostic').disabled = true; el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
+    el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle)')) button.disabled = true;
     if (hostPowerPending) {
@@ -336,7 +335,7 @@ async function refresh() {
 }
 el('install-full').addEventListener('click', async () => {
   if (postingInstall || postingUpdate || updateBusy) return;
-  postingInstall = true; el('install-full').disabled = true; el('diagnostic').disabled = true; el('update-check').disabled = true;
+  postingInstall = true; el('install-full').disabled = true; el('update-check').disabled = true;
   el('install-error').hidden = true;
   try { await post('/api/v1/install/full', resetState ? {} : {version:el('image-version').value.trim()}); }
   catch (error) { setText(el('install-error'), error.message); el('install-error').hidden = false; }
@@ -349,13 +348,6 @@ for (const action of ['start','stop','restart','retry']) el('instance-'+action).
 el('instance-mode').addEventListener('change', () => instanceAction('mode',el('instance-mode').value));
 el('mode-resume').addEventListener('click', () => instanceAction('mode','resume'));
 el('docker-start').addEventListener('click', () => instanceAction('docker-start'));
-el('diagnostic').addEventListener('click', async () => {
-  el('diagnostic').disabled = true;
-  try {
-    await post('/api/v1/tasks/diagnostic');
-    await refresh();
-  } catch (error) { setText(el('error'), error.message); el('error').hidden = false; }
-});
 async function checkUpdates() {
   if (postingCheck || postingUpdate || updateBusy) return;
   const channel = el('update-channel').value;
@@ -376,7 +368,7 @@ el('update-install').addEventListener('click', async () => {
   const version = el('update-install').dataset.version;
   const channel = el('update-install').dataset.channel;
   if (!version || postingUpdate || postingCheck || updateBusy) return;
-  postingUpdate = true; el('update-install').disabled = true; el('update-check').disabled = true; el('diagnostic').disabled = true;
+  postingUpdate = true; el('update-install').disabled = true; el('update-check').disabled = true;
   el('update-progress').hidden = false; setText(el('update-step'), 'Préparation de la mise à jour…');
   try { const result = await post('/api/v1/update', {version, channel}); rememberUpdate(result.id); }
   catch (error) { setText(el('update-error'), error.message + ' Vérifiez l’état et les événements avant de réessayer.'); el('update-error').hidden = false; }

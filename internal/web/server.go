@@ -69,7 +69,6 @@ type Options struct {
 	Snapshot     func() Status
 	ViewActivity func() // Authenticated web status requests only.
 	Tasks        *tasks.Manager
-	Diagnostic   tasks.Work
 	Updates      UpdateActions
 	Installation *deploy.Manager
 	Network      *network.Manager
@@ -144,7 +143,6 @@ func New(options Options) (http.Handler, error) {
 		}
 		reply(w, 200, items)
 	})
-	mux.HandleFunc("POST /api/v1/tasks/diagnostic", a.diagnostic)
 	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
 	mux.HandleFunc("POST /api/v1/reset", a.reset)
 	mux.HandleFunc("GET /api/v1/network/status", a.networkStatus)

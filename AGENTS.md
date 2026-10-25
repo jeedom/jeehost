@@ -109,7 +109,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/cookies.go` | Politique commune des cookies privés de session/récupération et rejet des cookies dupliqués. |
 | `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle, copie commune des secrets par geste utilisateur et terminal xterm.js. |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
-| `internal/web/tasks.go` | Démarrage commun des tâches HTTP et diagnostic ; les tâches utilisent le contexte du service. |
+| `internal/web/tasks.go` | Démarrage commun des tâches HTTP ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
 | `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
 | `internal/host/hardware_linux.go` | Type de machine, inventaire matériel à la demande via procfs/sysfs : CPU/fréquences, RAM/swap, disques et USB avec ports et nœuds Linux ; aucun processus ni sondage actif. |

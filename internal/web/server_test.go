@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -21,7 +22,24 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	defer cancelService()
 	workStarted := make(chan struct{})
 	finish := make(chan struct{})
-	h, err := newTestHandler(t, Options{Context: serviceCtx, Tasks: m, Snapshot: func() Status { return Status{Config: config.Default()} }, Diagnostic: func(ctx context.Context, p *tasks.Progress) error { close(workStarted); <-finish; return ctx.Err() }})
+	if err := os.MkdirAll(filepath.Join(d, "run/systemd/system"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(d, "etc"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "etc/hosts"), []byte("127.0.0.1 localhost\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	control := &host.Controller{Root: d, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if args[len(args)-1] == "status" {
+			return []byte("old\n"), nil
+		}
+		close(workStarted)
+		<-finish
+		return nil, ctx.Err()
+	}}
+	h, err := newTestHandler(t, Options{Context: serviceCtx, Tasks: m, Host: control, Snapshot: func() Status { return Status{Config: config.Default()} }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +64,14 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 		headers                  map[string]string
 		code                     int
 	}{
-		{"csrf", "POST", "/api/v1/tasks/diagnostic", "{}", nil, 403},
-		{"foreign origin", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Origin": "http://evil.example", "X-Jeego-CSRF": session.Token}, 403},
+		{"csrf", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, nil, 403},
+		{"foreign origin", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Origin": "http://evil.example", "X-Jeego-CSRF": session.Token}, 403},
 		{"foreign fetch", "GET", "/api/v1/status", "", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
-		{"get mutation", "GET", "/api/v1/tasks/diagnostic", "", nil, 404},
-		{"unknown input", "POST", "/api/v1/tasks/diagnostic", `{"command":"rm"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
-		{"extra json", "POST", "/api/v1/tasks/diagnostic", "{} {}", map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
-		{"missing content type", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"X-Jeego-CSRF": session.Token}, 415},
+		{"get mutation", "GET", "/api/v1/host/hostname", "", nil, 404},
+		{"unknown input", "POST", "/api/v1/host/hostname", `{"command":"rm"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
+		{"extra json", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"} {}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
+		{"missing content type", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"X-Jeego-CSRF": session.Token}, 415},
+		{"removed diagnostic", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 405},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := call(test.method, test.path, test.body, test.headers)
@@ -67,7 +86,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	if w.Code != 403 {
 		t.Fatal("DNS rebinding host accepted")
 	}
-	r = httptest.NewRequest("POST", "http://127.0.0.1:81/api/v1/tasks/diagnostic", strings.NewReader("{}"))
+	r = httptest.NewRequest("POST", "http://127.0.0.1:81/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Jeego-CSRF", session.Token)
 	r.Header.Set("Origin", "http://127.0.0.1:81")
@@ -80,7 +99,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	}
 	<-workStarted
 	cancelRequest()
-	w = call("POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token})
+	w = call("POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token})
 	if w.Code != 409 {
 		t.Fatal("double submission accepted", w.Code)
 	}
@@ -99,7 +118,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 }
 
 func TestObservationRejectsPersistentActions(t *testing.T) {
-	h, err := newTestHandler(t, Options{Context: context.Background(), Snapshot: func() Status { return Status{Observation: true} }, Tasks: tasks.New(t.TempDir(), t.TempDir())})
+	h, err := newTestHandler(t, Options{Context: context.Background(), Host: &host.Controller{}, Snapshot: func() Status { return Status{Observation: true} }, Tasks: tasks.New(t.TempDir(), t.TempDir())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +129,7 @@ func TestObservationRejectsPersistentActions(t *testing.T) {
 		Token string `json:"csrf_token"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &session)
-	r = httptest.NewRequest("POST", "http://localhost/api/v1/tasks/diagnostic", strings.NewReader("{}"))
+	r = httptest.NewRequest("POST", "http://localhost/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Jeego-CSRF", session.Token)
 	w = httptest.NewRecorder()

@@ -57,7 +57,7 @@ PY
 /usr/local/bin/jeego diagnostic
 curl -kfsS https://127.0.0.1:8181/ | grep -q 'Connexion à Jeego'
 test "$(curl -ksS -o /dev/null -w '%{http_code}' https://127.0.0.1:8181/api/v1/status)" = 401
-test "$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' https://127.0.0.1:8181/api/v1/tasks/diagnostic)" = 403
+test "$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' https://127.0.0.1:8181/api/v1/host/time/sync)" = 403
 
 # A corrupt edit retains web access through the last usable config.
 cp /etc/jeego/config.json /tmp/jeego-config.json
