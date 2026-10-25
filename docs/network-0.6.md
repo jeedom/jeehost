@@ -85,6 +85,17 @@ retour réseau n’est pas terminé. Un fichier modifié par un tiers n’est pa
 
 ## NetworkManager uniquement
 
+L’inventaire systemd est limité aux gestionnaires réseau et à leurs instances.
+Un échec de lecture reste distinct d’un conflit : une expiration affiche
+`context deadline exceeded`, une annulation `context canceled`. Ces erreurs
+ne justifient pas à elles seules une nouvelle migration ou un redémarrage.
+
+La migration vérifie aussi les profils enregistrés sur disque : une interface
+reconnue ou une connexion temporaire ne remplace pas un profil persistant.
+Un Ethernet sans profil reçoit l’import de son ancienne configuration, ou un
+profil DHCP s’il n’existe aucune source. Un profil inactif existant est conservé ;
+une association ambiguë suspend la préparation avant toute désactivation.
+
 Jeego utilise désormais **NetworkManager uniquement** pour modifier IPv4 et
 le Wi-Fi. Les anciens formats sont lus pour une migration ponctuelle ; ils ne
 constituent plus des moteurs de configuration. Une transaction ifupdown/networkd

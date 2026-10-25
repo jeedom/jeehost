@@ -337,6 +337,11 @@ L’inventaire réseau distingue les fichiers systemd (`list-unit-files`) de leu
 le relevé. `show` est réservé aux unités concrètes dont le mode d’activation
 n’apparaît pas dans la liste des fichiers. Les fixtures doivent refuser ces
 modèles et conserver les instances actives pour la détection et la restauration.
+Les deux listes systemd sont filtrées sur les seuls gestionnaires réseau ; les
+motifs de modèles doivent inclure leurs instances. Ne pas refaire un inventaire
+global à chaque relevé : son coût peut épuiser le délai partagé sur Luna.
+Les erreurs d’inventaire conservent la cause assainie du runner, notamment une
+expiration du contexte ; aucun argument ni sortie de commande ne doit y figurer.
 
 Les modifications réseau utilisent NetworkManager uniquement. L’installation
 explicite depuis Réseau emploie une liste fixe de paquets, prépare les profils
@@ -347,8 +352,14 @@ persistant et temporaire ; importer uniquement les formats simples identifiés,
 conserver les fichiers d’origine et le retour de compatibilité des anciennes
 transactions. L’état privé de migration est persisté avant chaque mutation ;
 annulation et validation locale au premier boot restaurent l’ancien réseau en
-cas d’échec. Les fichiers modifiés par un tiers sont conservés. Les modifications
-IP/Wi-Fi, la 4G et les mises à jour automatiques attendent la fin de la migration.
+cas d’échec. Les fichiers modifiés par un tiers sont conservés.
+`internal/network/setup_profiles.go` vérifie les profils keyfile persistants
+avant de considérer une interface comme déjà migrée. Un état NM « managed » ou
+un profil dans `/run` ne suffit pas. Importer les anciennes IP fixes, créer un
+profil DHCP pour un Ethernet sans source ni profil, conserver les profils
+inactifs compatibles et refuser un remplacement ambigu avant toute mutation.
+Les modifications IP/Wi-Fi, la 4G et les mises à jour automatiques attendent la
+fin de la migration.
 Ne pas masquer le supplicant global ni systemd-resolved. La 4G exige ensuite
 NetworkManager actif, sans installation implicite pour détecter le matériel. Distinguer prise en
 charge absente, service indisponible et aucun modem reconnu. Les dépendances

@@ -238,6 +238,9 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 	var out limitedBuffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("commande %s interrompue : %w", filepath.Base(name), ctx.Err())
+		}
 		return "", fmt.Errorf("commande %s en échec ; contrôlez le gestionnaire réseau de l'hôte", filepath.Base(name))
 	}
 	return strings.TrimSpace(out.String()), nil

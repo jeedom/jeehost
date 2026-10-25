@@ -34,6 +34,13 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 	}
 	physical := map[string]bool{}
 	owned := map[string]bool{}
+	persistent := map[string]string{}
+	if unitRunning(s.NM) {
+		persistent, err = m.setupPersistentProfiles(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	active := map[string]bool{}
 	active4, active6 := map[string]bool{}, map[string]bool{}
 	for _, e := range entries {
@@ -67,13 +74,16 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 		}
 		v, e := m.nmDevice(ctx, name)
 		if e == nil && v["GENERAL.STATE"] != "" && !strings.HasPrefix(v["GENERAL.STATE"], "10 ") && v["GENERAL.STATE"] != "10" {
-			owned[name] = true
-			if active[name] {
+			owned[name], err = m.setupHasPersistentProfile(ctx, name, v["GENERAL.CON-UUID"], persistent)
+			if err != nil {
+				return nil, err
+			}
+			if owned[name] && active[name] {
 				id := v["GENERAL.CON-UUID"]
 				if !uuidPattern.MatchString(id) {
 					return nil, fmt.Errorf("profil NetworkManager actif de %s indéterminé", name)
 				}
-				s.Expected = append(s.Expected, expectedLink{Name: name, Required: true, Require4: active4[name], Require6: active6[name]})
+				s.Expected = append(s.Expected, expectedLink{Name: name, UUID: id, Required: true, Require4: active4[name], Require6: active6[name]})
 			}
 		} else if active[name] {
 			s.Reboot = true
