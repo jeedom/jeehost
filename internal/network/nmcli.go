@@ -57,5 +57,5 @@ func (m *Manager) nmProfile(ctx context.Context, uuid, fields string) (map[strin
 }
 
 func (m *Manager) nmDevice(ctx context.Context, name string) (map[string]string, error) {
-	return m.nmProperties(ctx, "GENERAL.STATE,GENERAL.CON-UUID,GENERAL.CON-PATH,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE,IP4.ADDRESS,IP6.ADDRESS", "device", "show", name)
+	return m.nmProperties(ctx, "GENERAL.STATE,GENERAL.CON-UUID,GENERAL.CON-PATH,GENERAL.DBUS-PATH,IP4.DNS,IP6.DNS,IP4.GATEWAY,GENERAL.TYPE,IP4.ADDRESS,IP6.ADDRESS", "device", "show", name)
 }

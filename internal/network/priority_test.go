@@ -21,6 +21,7 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 	}
 	online := map[string]bool{"eth0": true, "wlan0": true}
 	metrics := map[string]int{"eth0": 100, "wlan0": 600}
+	priorities := map[string]uplinkPriorities{"eth0": {100, 100, 100, 100}, "wlan0": {600, 600, 600, 600}}
 	now := time.Now()
 	m.Now = func() time.Time { return now }
 	m.Probe = func(_ context.Context, name string, dns []string) bool {
@@ -33,17 +34,25 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 	m.Run = func(_ context.Context, name string, args ...string) (string, error) {
 		line := strings.Join(args, " ")
 		calls = append(calls, name+" "+line)
+		if name == "busctl" {
+			nic, uuid := "eth0", oldUUID
+			if strings.Contains(line, "/Devices/2 ") {
+				nic, uuid = "wlan0", "22222222-2222-4222-8222-222222222222"
+			}
+			return appliedPriorityReply(uuid, priorities[nic]), nil
+		}
 		nic := args[len(args)-1]
 		if name == "ip" {
 			return fmt.Sprintf(`[{"metric":%d}]`, metrics[nic]), nil
 		}
 		if strings.Contains(line, "GENERAL.STATE") {
-			kind, id := "ethernet", oldUUID
+			kind, id, path := "ethernet", oldUUID, "/org/freedesktop/NetworkManager/Devices/1"
 			if nic == "wlan0" {
 				kind = "wifi"
 				id = "22222222-2222-4222-8222-222222222222"
+				path = "/org/freedesktop/NetworkManager/Devices/2"
 			}
-			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:" + kind + "\nGENERAL.CON-UUID:" + id + "\nIP4.DNS[1]:192.168.1.1", nil
+			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:" + kind + "\nGENERAL.CON-UUID:" + id + "\nGENERAL.DBUS-PATH:" + path + "\nIP4.DNS[1]:192.168.1.1", nil
 		}
 		if strings.Contains(line, "--fields ipv4.method,") {
 			return profileReply(args[8], map[string]string{"ipv4.method": "auto", "802-11-wireless.mode": "infrastructure"}), nil
@@ -54,6 +63,7 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 					var metric int
 					fmt.Sscan(args[i+3], &metric)
 					metrics[args[i+1]] = metric
+					priorities[args[i+1]] = uplinkPriorities{int64(metric), int64(metric), int64(metric), int64(metric)}
 					break
 				}
 			}
@@ -76,6 +86,9 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 	tick()
 	if m.PriorityStatus().Selected != "eth0" {
 		t.Fatal(m.PriorityStatus())
+	}
+	if history, err := m.Tasks.List(); err != nil || len(history) != 0 {
+		t.Fatal("correct priorities created a startup activity", history, err)
 	}
 	before := len(calls)
 	tick()
@@ -150,6 +163,8 @@ func TestPriorityRevalidatesBeforeWritingAndSurfacesFailures(t *testing.T) {
 			m.Run = func(_ context.Context, name string, args ...string) (string, error) {
 				line := strings.Join(args, " ")
 				switch {
+				case name == "busctl":
+					return appliedPriorityReply(oldUUID, uplinkPriorities{100, 100, 0, 0}), nil
 				case name == "ip":
 					if scenario == "metric-zero" {
 						return `[{"metric":0}]`, nil
@@ -160,7 +175,7 @@ func TestPriorityRevalidatesBeforeWritingAndSurfacesFailures(t *testing.T) {
 					if changed && scenario == "reconnected" {
 						generation = "/active/2"
 					}
-					return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:ethernet\nGENERAL.CON-UUID:" + oldUUID + "\nGENERAL.CON-PATH:" + generation, nil
+					return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:ethernet\nGENERAL.CON-UUID:" + oldUUID + "\nGENERAL.CON-PATH:" + generation + "\nGENERAL.DBUS-PATH:/org/freedesktop/NetworkManager/Devices/1", nil
 				case strings.Contains(line, "--fields ipv4.method,"):
 					v := map[string]string{"ipv4.method": "auto"}
 					if changed && scenario == "changed-routing" {

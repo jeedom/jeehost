@@ -34,6 +34,7 @@ type uplink struct {
 	Wifi       bool
 	DNS        []string
 	Metric     int
+	Priorities uplinkPriorities
 	Online     bool
 }
 
@@ -170,7 +171,11 @@ func (m *Manager) uplinkInventory(ctx context.Context) ([]uplink, error) {
 		if err := m.probeAllowed(name); err != nil {
 			return nil, err
 		}
-		result = append(result, uplink{Name: name, UUID: id, Generation: v["GENERAL.CON-PATH"], Wifi: kind == "wifi", DNS: dnsAddresses(v["IP4.DNS"], true), Metric: metric})
+		priorities, err := m.appliedPriorities(ctx, v["GENERAL.DBUS-PATH"], id)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, uplink{Name: name, UUID: id, Generation: v["GENERAL.CON-PATH"], Wifi: kind == "wifi", DNS: dnsAddresses(v["IP4.DNS"], true), Metric: metric, Priorities: priorities})
 		if len(result) > 16 {
 			return nil, errors.New("trop de connexions Internet")
 		}
@@ -210,9 +215,6 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 	}
 	now := m.Now()
 	m.uplinkMu.Lock()
-	if m.applied == nil {
-		m.applied = map[string]string{}
-	}
 	previous := m.uplinks
 	if previous == nil {
 		previous = map[string]uplinkHealth{}
@@ -233,12 +235,10 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 		}
 	}
 	m.uplinks = previous
-	nextApplied := map[string]string{}
 	r := PriorityReport{CheckedAt: now, Error: m.priority.Error}
 	type change struct {
 		link   uplink
 		metric int
-		key    string
 	}
 	changes := []change{}
 	for _, link := range links {
@@ -271,14 +271,10 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 		} else if r.Selected == "" {
 			r.Selected = link.Name
 		}
-		signature := strconv.Itoa(metric)
-		appliedKey := key + "/" + link.Generation
-		nextApplied[appliedKey] = m.applied[appliedKey]
-		if link.Metric != metric || m.applied[appliedKey] != signature {
-			changes = append(changes, change{link, metric, appliedKey})
+		if link.Metric != metric || !link.Priorities.matches(metric) {
+			changes = append(changes, change{link, metric})
 		}
 	}
-	m.applied = nextApplied
 	m.priority = r
 	m.uplinkMu.Unlock()
 	if m.BeforeChange != nil && len(changes) > 0 {
@@ -329,9 +325,6 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 			if _, err = m.nm(taskCtx, "device", "modify", c.link.Name, "ipv4.route-metric", metric, "ipv6.route-metric", metric, "ipv4.dns-priority", metric, "ipv6.dns-priority", metric); err != nil {
 				return err
 			}
-			m.uplinkMu.Lock()
-			m.applied[c.key] = metric
-			m.uplinkMu.Unlock()
 		}
 		return p.Step("Priorités Internet appliquées : Ethernet, puis Wi-Fi, puis secours 4G")
 	})

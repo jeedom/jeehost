@@ -25,7 +25,6 @@ type Manager struct {
 	uplinkMu   sync.Mutex
 	uplinks    map[string]uplinkHealth
 	priority   PriorityReport
-	applied    map[string]string
 
 	ApplyDelay             time.Duration
 	HotspotReadyTimeout    time.Duration

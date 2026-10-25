@@ -46,11 +46,13 @@ func TestUplinkInventoryBatchesAndRevalidatesCustomRoutes(t *testing.T) {
 	m.Run = func(_ context.Context, name string, args ...string) (string, error) {
 		line := strings.Join(args, " ")
 		switch {
+		case name == "busctl":
+			return appliedPriorityReply(oldUUID, uplinkPriorities{100, 100, 100, 100}), nil
 		case name == "ip":
 			return `[{"metric":100}]`, nil
 		case strings.Contains(line, "device show eth0"):
 			deviceReads++
-			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:ethernet\nGENERAL.CON-UUID:" + oldUUID, nil
+			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:ethernet\nGENERAL.CON-UUID:" + oldUUID + "\nGENERAL.DBUS-PATH:/org/freedesktop/NetworkManager/Devices/1", nil
 		case strings.Contains(line, "--fields ipv4.method,"):
 			profileReads++
 			return profileReply(args[8], profile), nil
