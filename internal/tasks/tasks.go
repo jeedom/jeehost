@@ -34,6 +34,7 @@ type Manager struct {
 	Dir       string
 	LockPath  string
 	OnStep    func(string)
+	OnEvent   func(Event)
 	wg        sync.WaitGroup
 	historyMu sync.Mutex
 	history   map[string]historyEntry
@@ -43,9 +44,19 @@ type Progress struct {
 	task      Task
 	path      string
 	onStep    func(string)
+	onEvent   func(Event)
 	transient bool
 }
 type Work func(context.Context, *Progress) error
+
+// Event contains only the public task identity and message, never input or state.
+type Event struct{ ID, Kind, Status, Message string }
+
+func (p *Progress) event(status, message string) {
+	if p.onEvent != nil {
+		p.onEvent(Event{ID: p.task.ID, Kind: p.task.Kind, Status: status, Message: message})
+	}
+}
 
 func New(stateDir, runtimeDir string) *Manager {
 	return &Manager{Dir: filepath.Join(stateDir, "tasks"), LockPath: filepath.Join(runtimeDir, "operation.lock")}
@@ -129,6 +140,9 @@ func (m *Manager) Recover() error {
 		if err := atomicfile.WriteJSON(filepath.Join(m.Dir, t.ID+".json"), t); err != nil {
 			return err
 		}
+		if m.OnEvent != nil {
+			m.OnEvent(Event{ID: t.ID, Kind: t.Kind, Status: t.Status, Message: t.Error})
+		}
 	}
 	m.pruneHistory(time.Now().UTC())
 	return nil
@@ -164,6 +178,9 @@ func (p *Progress) record(message string, transient bool) error {
 	}
 	if p.onStep != nil {
 		p.onStep(message)
+	}
+	if !transient {
+		p.event("running", message)
 	}
 	return nil
 }
@@ -212,7 +229,7 @@ func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progres
 		return nil, nil, err
 	}
 	t := Task{SchemaVersion: 1, ID: hex.EncodeToString(id), Kind: kind, Status: "running", StartedAt: time.Now().UTC(), Step: "Préparation", Logs: []string{}}
-	p := &Progress{task: t, path: filepath.Join(m.Dir, t.ID+".json"), onStep: m.OnStep}
+	p := &Progress{task: t, path: filepath.Join(m.Dir, t.ID+".json"), onStep: m.OnStep, onEvent: m.OnEvent}
 	if err := atomicfile.WriteJSON(p.path, t); err != nil {
 		l.Close()
 		return nil, nil, err
@@ -232,6 +249,11 @@ func (m *Manager) execute(ctx context.Context, p *Progress, work Work) (result T
 			p.task.Status, p.task.Error = "failed", resultErr.Error()
 		}
 		resultErr = errors.Join(resultErr, atomicfile.WriteJSON(p.path, p.task))
+		if resultErr != nil {
+			p.event("failed", resultErr.Error())
+		} else {
+			p.event("succeeded", "Opération terminée")
+		}
 		result = p.task
 		m.pruneHistory(now)
 	}()

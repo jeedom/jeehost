@@ -1,0 +1,22 @@
+package app
+
+import (
+	"log/slog"
+	"strings"
+
+	"github.com/jeedom/jeego/internal/tasks"
+)
+
+func networkTaskEvents(logger *slog.Logger) func(tasks.Event) {
+	return func(event tasks.Event) {
+		if !strings.HasPrefix(event.Kind, "network-") && !strings.HasPrefix(event.Kind, "cellular-") {
+			return
+		}
+		attrs := []any{"subsystem", "network", "task", event.Kind, "task_id", event.ID, "status", event.Status}
+		if event.Status == "failed" || event.Status == "interrupted" {
+			logger.Warn(event.Message, attrs...)
+		} else {
+			logger.Info(event.Message, attrs...)
+		}
+	}
+}

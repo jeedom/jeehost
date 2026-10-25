@@ -259,6 +259,8 @@ func TestConfigurationSecretsAndOwnedProfile(t *testing.T) {
 }
 func TestFailoverAndStableReturn(t *testing.T) {
 	m, f := setup(t)
+	var events []tasks.Event
+	m.Tasks.OnEvent = func(event tasks.Event) { events = append(events, event) }
 	configure(t, m, f)
 	f.mu.Lock()
 	f.primaryOnline = false
@@ -302,6 +304,29 @@ func TestFailoverAndStableReturn(t *testing.T) {
 			t.Fatal("primary connection mutated", call)
 		}
 	}
+	fallback, restored := 0, 0
+	for _, event := range events {
+		if event.Status == "running" && event.Message == "Internet utilise le secours 4G ; réseau local conservé" {
+			fallback++
+		}
+		if event.Status == "running" && event.Message == "Connexion principale rétablie ; 4G en attente" {
+			restored++
+		}
+		for _, secret := range []string{"9876", "secret-password", "SIM-PRIVATE-123"} {
+			if strings.Contains(event.Message, secret) {
+				t.Fatal("secret in journal event", event)
+			}
+		}
+	}
+	if fallback != 1 || restored != 1 {
+		t.Fatal("missing or duplicate failover/return events", events)
+	}
+	before := len(events)
+	tick(m)
+	if len(events) != before {
+		t.Fatal("steady state created journal noise", events[before:])
+	}
+
 }
 
 func TestPPPAndQMIProbeTheIPInterfaceInsteadOfControlPort(t *testing.T) {
@@ -457,5 +482,23 @@ func TestDisableKeepsSettingsAndStopsMonitoring(t *testing.T) {
 	s, _ := m.load()
 	if s.Enabled || s.Request.APN != "test.apn" || len(f.calls) != before {
 		t.Fatal(s)
+	}
+}
+
+func TestDiagnosticChangesAreReportedWithoutPollingSpamOrLock(t *testing.T) {
+	m, f := setup(t)
+	configure(t, m, f)
+	count := 0
+	m.Diagnostic = func(phase, reason string) { count++; _ = m.Status() }
+	m.note("error", "Modem indisponible")
+	m.Refresh(context.Background())
+	m.note("error", "Modem indisponible")
+	if count != 1 {
+		t.Fatal("duplicate diagnostic after refresh", count)
+	}
+	m.note("standby", "")
+	m.note("error", "Modem indisponible")
+	if count != 2 {
+		t.Fatal("new failure not journaled", count)
 	}
 }

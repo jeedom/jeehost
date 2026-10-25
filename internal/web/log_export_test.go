@@ -47,16 +47,23 @@ func TestDownloadLogsReturnsPrivateRedactedZipAndContinuesOnUnavailableSource(t 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(z.File) != 4 {
+		if len(z.File) != 5 {
 			t.Fatal(len(z.File))
 		}
+		foundNetwork := false
 		for _, file := range z.File {
+			if file.Name == "hote/network.log" {
+				foundNetwork = true
+			}
 			f, _ := file.Open()
 			data, _ := io.ReadAll(f)
 			f.Close()
 			if bytes.Contains(data, []byte("keep-private")) || bytes.Contains(data, []byte("contact@example.fr")) {
 				t.Fatal("raw secret in ZIP")
 			}
+		}
+		if !foundNetwork {
+			t.Fatal("network journal missing from archive")
 		}
 	}
 }

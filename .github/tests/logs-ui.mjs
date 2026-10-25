@@ -86,6 +86,10 @@ try{
  const paused=reads.length;await page.waitForTimeout(2300);assert.equal(reads.length,paused);
  await page.click('#logs-refresh');await page.waitForFunction(()=>!document.getElementById('logs-refresh').disabled);
  assert.equal(reads.length,paused+1,'manual refresh works while automatic mode is off');
+ await page.selectOption('#logs-source','network');
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('network '));
+ assert.equal(await page.locator('#logs-source option:checked').textContent(),'Réseau et secours 4G');
+ assert.equal(reads.at(-1),'network');
  await page.selectOption('#logs-source','docker');
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('docker '));
  // Rapid source changes must not apply the stale response.

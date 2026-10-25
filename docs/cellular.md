@@ -122,3 +122,10 @@ Le parcours Chromium couvre les boutons, erreurs, formulaires et le mobile.
 La qualification sur Luna et sur d’autres modems réels reste nécessaire, avec
 coupure fibre câble branché, débranchement, reboot, coupure de courant, DNS,
 IPv4/IPv6, renouvellement opérateur et reconnexion des conteneurs/tunnels.
+
+## Journaux des bascules
+
+**Logs → Source → Réseau et secours 4G** affiche les bascules effectives, le
+retour sur la connexion principale, les reconnexions et les erreurs. Les actions
+restent aussi dans **Événements**. Le ZIP de diagnostic inclut `hote/network.log`.
+Voir les [limites des journaux](logs.md).

@@ -34,6 +34,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
 | `internal/app/services.go` | Conservation du dernier relevé des services pendant le verrou global ; les erreurs Docker réelles remplacent normalement le cache. |
 | `internal/app/observation.go` | Activité web partagée et cadence de collecte : cinq minutes au repos, cadence normale avec un navigateur ; supervision et retour réseau indépendants. |
+| `internal/app/network_logs.go` | Journalisation structurée des seuls événements de tâches réseau/4G, sans leurs entrées privées ; les jalons et résultats sont persistés avant notification. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
 | `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
@@ -201,6 +202,8 @@ Les sauvegardes attendent la fin des opérations et réessaient automatiquement
 après un conflit de verrou HTTP 409. Annuler les lectures devenues obsolètes
 pour qu’une réponse tardive ne remplace pas l’état courant.
 
+La source Logs `network` réunit les unités fixes Jeego/NetworkManager/ModemManager/systemd-resolved ; elle figure aussi dans `hote/network.log` du ZIP. Les événements de tâches réseau/4G sont journalisés après persistance, sans entrées privées ni progression transitoire. Les diagnostics du moniteur sont dédupliqués indépendamment du rafraîchissement web.
+
 L’onglet Logs remplace un extrait borné toutes les deux secondes ; il ne conserve
 aucun historique en mémoire et ne lance pas de flux serveur persistant. Remonter
 fige le contenu et arrête les requêtes ; revenir en bas ou au direct les reprend.
@@ -351,7 +354,7 @@ navigateur, suspend les mutations pendant un retour réseau/mise à jour Jeego,
 et teste DNS/HTTPS via l’interface visée. Trois échecs avant bascule ; deux minutes
 de retour stable. `docs/cellular.md` décrit les limites et la qualification
 matérielle encore nécessaire. `.github/tests/cellular-ui.mjs` fait partie de la
-CI Chromium standard. Les tests Go emploient exclusivement des commandes simulées.
+CI Chromium standard, tout comme `logs-ui.mjs`. Les tests Go emploient exclusivement des commandes simulées.
 
 Les tests Go sont à côté du code dans les fichiers `*_test.go`. Les tests
 `systemd_integration_test.go` complètent les tests unitaires et nécessitent

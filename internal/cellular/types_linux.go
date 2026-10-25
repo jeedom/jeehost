@@ -107,19 +107,22 @@ type state struct {
 }
 type Runner func(context.Context, string, ...string) (string, error)
 type Manager struct {
-	Tasks        *tasks.Manager
-	Root         string
-	Run          Runner
-	Provision    provision.Maintainer
-	Probe        func(context.Context, string, []string) bool
-	Blocked      func() bool
-	IsLuna       func() bool
-	Now          func() time.Time
-	mu           sync.Mutex
-	report       Report
-	failures     int
-	healthySince time.Time
-	lastAttempt  time.Time
+	Tasks          *tasks.Manager
+	Root           string
+	Run            Runner
+	Provision      provision.Maintainer
+	Probe          func(context.Context, string, []string) bool
+	Blocked        func() bool
+	IsLuna         func() bool
+	Now            func() time.Time
+	Diagnostic     func(phase, reason string)
+	mu             sync.Mutex
+	report         Report
+	failures       int
+	healthySince   time.Time
+	lastAttempt    time.Time
+	lastNotePhase  string
+	lastNoteReason string
 }
 
 func New(t *tasks.Manager) *Manager {
@@ -177,7 +180,13 @@ func (m *Manager) Status() Report {
 }
 func (m *Manager) note(phase, reason string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	changed := phase != m.lastNotePhase || reason != m.lastNoteReason
+	m.lastNotePhase, m.lastNoteReason = phase, reason
 	m.report.Phase = phase
 	m.report.Reason = reason
+	diagnostic := m.Diagnostic
+	m.mu.Unlock()
+	if changed && diagnostic != nil && reason != "" && (phase == "error" || phase == "locked") {
+		diagnostic(phase, reason)
+	}
 }

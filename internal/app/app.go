@@ -70,6 +70,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	defer l.Close()
 	loaded := config.Load(paths.Config)
 	m := tasks.New(paths.StateDir, paths.RuntimeDir)
+	m.OnEvent = networkTaskEvents(logger)
 	if err := os.MkdirAll(paths.StateDir, 0700); err != nil {
 		loaded.Observation = true
 		loaded.Warnings = append(loaded.Warnings, "État persistant inaccessible : "+err.Error())
@@ -157,6 +158,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	networkManager.BeforeChange = networkManager.RequireSetup
 	networkManager.CanResumeSetup = func() bool { return !loaded.Observation }
 	cellularManager := cellular.New(m)
+	cellularManager.Diagnostic = func(phase, reason string) {
+		logger.Warn("Secours 4G indisponible", "subsystem", "network", "phase", phase, "reason", reason)
+	}
 	cellularManager.Blocked = func() bool {
 		if loaded.Observation || networkManager.SetupPending() {
 			return true
