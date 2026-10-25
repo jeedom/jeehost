@@ -153,6 +153,14 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}
 	networkManager := network.New(m)
+	updates.Automatic.Ready = func() bool {
+		s := snapshot()
+		if s.Observation || !s.Installation.Enabled || s.Installation.Error != "" {
+			return false
+		}
+		state := s.Installation.State
+		return state == nil || state.Phase == "ready" && state.ImageChange == nil && state.HostChange == nil && state.Reset == nil
+	}
 	var recovery *auth.Recovery
 	var keys *sshkeys.Manager
 	if paths == DefaultPaths() {
@@ -341,6 +349,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
+	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {

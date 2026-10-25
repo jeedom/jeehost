@@ -54,6 +54,8 @@ func (s *fakeService) Restart(ctx context.Context) error       { s.restarts++; r
 var binaryOnce sync.Once
 var testBinary []byte
 var binaryError error
+var archiveOnce sync.Once
+var fixtureArchive []byte
 
 func executable(t *testing.T) []byte {
 	t.Helper()
@@ -97,7 +99,8 @@ func fixture(t *testing.T) (Updater, *fakeSource, *fakeService) {
 	if err := os.WriteFile(target, []byte("old binary"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	archive := pack(t, executable(t))
+	archiveOnce.Do(func() { fixtureArchive = pack(t, executable(t)) })
+	archive := bytes.Clone(fixtureArchive)
 	name := "jeego_linux_" + runtime.GOARCH + ".tar.gz"
 	sum := sha256.Sum256(archive)
 	sums := []byte(fmt.Sprintf("%x  %s\n", sum, name))

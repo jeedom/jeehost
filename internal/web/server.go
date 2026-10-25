@@ -78,6 +78,7 @@ type UpdateActions interface {
 	Status() update.WebStatus
 	Check(context.Context, update.Channel) error
 	Start(context.Context, string, update.Channel) (update.WorkerRequest, error)
+	SetAutomatic(bool) error
 }
 
 type API struct {
@@ -165,6 +166,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/docker-services/{action}", a.externalAction)
 	mux.HandleFunc("GET /api/v1/docker-services/{id}/logs", a.externalLogs)
 	mux.HandleFunc("POST /api/v1/update/check", a.checkUpdate)
+	mux.HandleFunc("POST /api/v1/update/automatic", a.setAutomaticUpdate)
 	mux.HandleFunc("POST /api/v1/update", a.startUpdate)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Route inconnue") })
 	static, _ := fs.Sub(assets, "static")
@@ -361,6 +363,27 @@ func (a *API) checkUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 202, map[string]string{"status": "checking"})
+}
+
+func (a *API) setAutomaticUpdate(w http.ResponseWriter, r *http.Request) {
+	if !a.updateAllowed(w) {
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !readBody(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil {
+		fail(w, 400, "enabled doit être un booléen")
+		return
+	}
+	if err := a.options.Updates.SetAutomatic(*body.Enabled); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	reply(w, 200, map[string]bool{"enabled": *body.Enabled})
 }
 
 func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {

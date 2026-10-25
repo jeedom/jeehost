@@ -27,7 +27,14 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.20.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.21.0`, publiée sur le canal stable après validation de la CI.**
+La [0.21.0](docs/releases/v0.21.0.md) ajoute les mises à jour automatiques de
+Jeego, activées par défaut et désactivables depuis Hôte : contrôle après cinq
+minutes au démarrage de la box, puis tous les sept jours, uniquement en stable
+et après 48 h de publication. Les opérations en cours sont prioritaires ; une
+version interrompue ou en échec après remplacement est bloquée automatiquement.
+Voir [le fonctionnement et les limites](docs/automatic-updates.md).
+
 La [0.20.0](docs/releases/v0.20.0.md) ajoute ZeroTier, Cloudflared et VS Code
 au catalogue Docker, les liens des interfaces web dans un nouvel onglet et
 l’export ZIP des journaux Jeego/Jeedom avec masquage et limite de 5 Mo par fichier.
@@ -165,7 +172,7 @@ sudo jeego status
 sudo jeego update
 ```
 
-Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la 0.18.0 sur le canal stable.
+Depuis 0.1.1 ou une version ultérieure, `sudo jeego update` propose la dernière release publiée sur le canal stable.
 Cette mise à jour remplace uniquement le gestionnaire. Pour installer ensuite
 Docker et Jeedom, lancer `sudo jeego install full` ou utiliser le bouton web.
 Depuis 0.2.1, choisir **Stable** ou **Bêta — préversions incluses** dans la

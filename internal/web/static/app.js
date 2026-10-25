@@ -72,7 +72,7 @@ function pendingUpdate() { try { const p = JSON.parse(sessionStorage.getItem('je
 function rememberUpdate(id) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
 const labels = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
-const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego' };
+const kinds = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation Docker et Jeedom', 'self-update': 'Mise à jour de Jeego', 'self-update-check': 'Contrôle automatique de Jeego' };
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 const dateFormatter = new Intl.DateTimeFormat('fr-FR', {year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});
@@ -96,7 +96,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','diagnostic']) el(id).disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','reset-open','image-check','image-update','image-force','host-check','host-update','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic','diagnostic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -108,9 +108,19 @@ async function runAction(path, body, errorID) {
 }
 function renderUpdate(s) {
   const u = s.self_update || {enabled:false, reason:'Mise à jour web indisponible sur cette version.'};
+  const automatic = u.automatic;
   const worker = u.worker;
   updateBusy = worker && ['starting','running'].includes(worker.status);
   const busy = operationBusy(s);
+  el('update-automatic').checked = !!automatic?.enabled;
+  el('update-automatic').disabled = !automatic || !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
+  let automaticText = automatic ? automatic.reason || (automatic.enabled ? 'Activées.' : 'Désactivées.') : 'Indisponibles.';
+  if (automatic?.enabled && !automatic.reason && automatic.next_check_at) automaticText += ' Prochaine vérification : ' + date(automatic.next_check_at) + '.';
+  if (automatic?.last_check_at) automaticText += ' Dernier contrôle : ' + date(automatic.last_check_at) + '.';
+  if (automatic?.message) automaticText += ' ' + automatic.message;
+  if (automatic?.blocked_versions?.length) automaticText += ' Versions bloquées : ' + automatic.blocked_versions.join(', ') + '. Installation manuelle possible.';
+  setText(el('update-automatic-status'), automaticText);
+  setText(el('update-automatic-error'), automatic?.error || ''); el('update-automatic-error').hidden = !automatic?.error;
   if (!postingCheck) el('update-channel').value = u.channel || 'stable';
   el('update-channel').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
   el('update-check').disabled = !u.enabled || s.observation || busy || postingCheck || u.state === 'checking';
@@ -344,6 +354,9 @@ async function checkUpdates() {
 }
 el('update-check').addEventListener('click', checkUpdates);
 el('update-channel').addEventListener('change', checkUpdates);
+el('update-automatic').addEventListener('change', async () => {
+  await runAction('/api/v1/update/automatic', {enabled: el('update-automatic').checked}, 'update-automatic-error');
+});
 el('update-install').addEventListener('click', async () => {
   const version = el('update-install').dataset.version;
   const channel = el('update-install').dataset.channel;

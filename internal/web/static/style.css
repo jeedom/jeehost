@@ -76,6 +76,10 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,canvas:focus-visible,[role="tabpanel"]:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
 .update-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.automatic-update { margin: 14px 0; }
+.automatic-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.automatic-toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
+.automatic-update p { margin: 4px 0; overflow-wrap: anywhere; }
 .update-actions select,.instance-toolbar select { max-width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--paper); color: var(--ink); font: 600 12px system-ui; cursor: pointer; }
 select:disabled { opacity: .55; cursor: default; }
 .update-progress,.operation-banner { display: flex; align-items: center; gap: 12px; padding: 13px 16px; background: var(--soft); border: 1px solid #dbe9bd; border-radius: 10px; color: var(--green); font-size: 12px; }

@@ -12,10 +12,16 @@ import (
 )
 
 type fakeUpdates struct {
-	checks  int
-	version string
-	ctx     context.Context
-	channel update.Channel
+	checks    int
+	version   string
+	ctx       context.Context
+	channel   update.Channel
+	automatic bool
+}
+
+func (f *fakeUpdates) SetAutomatic(enabled bool) error {
+	f.automatic = enabled
+	return nil
 }
 
 func (f *fakeUpdates) Status() update.WebStatus {
@@ -61,6 +67,23 @@ func TestWebUpdateRoutesValidateInputAndSurviveBrowserCancellation(t *testing.T)
 	}
 	if w := call("POST", "/api/v1/update/check", "{}", false); w.Code != 403 {
 		t.Fatal("missing csrf accepted", w.Code)
+	}
+	if w := call("POST", "/api/v1/update/automatic", `{"enabled":true}`, false); w.Code != 403 || u.automatic {
+		t.Fatal("automatic setting bypassed csrf", w.Code)
+	}
+	for _, body := range []string{`{}`, `{"enabled":null}`, `{"enabled":"true"}`, `{"enabled":true,"unknown":1}`} {
+		if w := call("POST", "/api/v1/update/automatic", body, true); w.Code != 400 {
+			t.Fatal("invalid automatic setting accepted", body, w.Code)
+		}
+	}
+	if w := call("POST", "/api/v1/update/automatic", `{"enabled":true}`, true); w.Code != 200 || !u.automatic {
+		t.Fatal("automatic enable failed", w.Code)
+	}
+	if w := call("POST", "/api/v1/update/automatic", `{"enabled":false}`, true); w.Code != 200 || u.automatic {
+		t.Fatal("automatic disable failed", w.Code)
+	}
+	if w := call("GET", "/api/v1/update/automatic", "", true); w.Code != 404 {
+		t.Fatal("GET automatic mutation accepted", w.Code)
 	}
 	if w := call("POST", "/api/v1/update/check", "{}", true); w.Code != 202 || u.checks != 1 || u.ctx.Err() != nil {
 		t.Fatal("browser context cancelled check", w.Code)

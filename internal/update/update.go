@@ -44,13 +44,16 @@ type Updater struct {
 	Arch            string
 	ReadVersion     func(context.Context, string) (string, error)
 	ExpectedVersion string
+	Automatic       bool
+	Now             func() time.Time
 }
 type Result struct {
-	Current   string `json:"current"`
-	Latest    string `json:"latest"`
-	Available bool   `json:"available"`
-	Updated   bool   `json:"updated"`
-	Restarted bool   `json:"restarted"`
+	Current     string     `json:"current"`
+	Latest      string     `json:"latest"`
+	Available   bool       `json:"available"`
+	Updated     bool       `json:"updated"`
+	Restarted   bool       `json:"restarted"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
 }
 
 func Default(token string, channel Channel) Updater {
@@ -73,7 +76,11 @@ func (u Updater) resolve(ctx context.Context) (Result, Release, error) {
 	if err != nil {
 		return Result{}, r, err
 	}
-	return Result{Current: current, Latest: latest, Available: order < 0}, r, nil
+	result := Result{Current: current, Latest: latest, Available: order < 0}
+	if !r.PublishedAt.IsZero() {
+		result.PublishedAt = &r.PublishedAt
+	}
+	return result, r, nil
 }
 
 func (u Updater) Check(ctx context.Context) (Result, error) {
@@ -109,6 +116,11 @@ func (u Updater) Run(ctx context.Context) (Result, error) {
 		}
 		if order > 0 {
 			return p.Step("Version installée plus récente que la dernière release ; aucun downgrade")
+		}
+		if u.Automatic {
+			if err := u.automaticPolicy(result, false); err != nil {
+				return err
+			}
 		}
 		if order == 0 {
 			active, err := u.Service.Active(ctx)
@@ -206,6 +218,13 @@ func (u Updater) apply(ctx context.Context, p *tasks.Progress, result *Result, r
 	if err := p.Step("Sauvegarde du binaire " + result.Current + " puis remplacement atomique par " + result.Latest); err != nil {
 		return err
 	}
+	if u.Automatic {
+		// Persist the block before replacement: even a killed worker or a power
+		// loss cannot cause an automatic retry of a possibly broken version.
+		if err := u.automaticPolicy(*result, true); err != nil {
+			return err
+		}
+	}
 	if err := backup(u.Target, u.Target+".previous"); err != nil {
 		return err
 	}
@@ -235,6 +254,20 @@ func (u Updater) apply(ctx context.Context, p *tasks.Progress, result *Result, r
 	}
 	if err := p.Step("Mise à jour Jeego terminée ; configuration et données conservées"); err != nil {
 		return err
+	}
+	if u.Automatic {
+		if err := editAutomatic(u.StateDir, u.RuntimeDir, func(s *automaticState) error {
+			for i, version := range s.BlockedVersions {
+				if version == result.Latest {
+					s.BlockedVersions = append(s.BlockedVersions[:i], s.BlockedVersions[i+1:]...)
+					break
+				}
+			}
+			s.Message, s.Error = "Mise à jour automatique vers "+result.Latest+" terminée.", ""
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	replaced = false
 	result.Updated = true

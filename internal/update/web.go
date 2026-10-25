@@ -25,17 +25,19 @@ type WorkerRequest struct {
 	FinishedAt    *time.Time `json:"finished_at,omitempty"`
 	Status        string     `json:"status"`
 	Error         string     `json:"error,omitempty"`
+	Automatic     bool       `json:"automatic,omitempty"`
 }
 
 type WebStatus struct {
-	Channel   Channel        `json:"channel"`
-	Enabled   bool           `json:"enabled"`
-	Reason    string         `json:"reason,omitempty"`
-	State     string         `json:"state"`
-	Result    Result         `json:"result"`
-	CheckedAt *time.Time     `json:"checked_at,omitempty"`
-	Error     string         `json:"error,omitempty"`
-	Worker    *WorkerRequest `json:"worker,omitempty"`
+	Channel   Channel          `json:"channel"`
+	Enabled   bool             `json:"enabled"`
+	Reason    string           `json:"reason,omitempty"`
+	State     string           `json:"state"`
+	Result    Result           `json:"result"`
+	CheckedAt *time.Time       `json:"checked_at,omitempty"`
+	Error     string           `json:"error,omitempty"`
+	Worker    *WorkerRequest   `json:"worker,omitempty"`
+	Automatic *AutomaticStatus `json:"automatic,omitempty"`
 }
 
 type WorkerLauncher interface {
@@ -49,12 +51,13 @@ type WebController struct {
 	CheckVersion func(context.Context, Channel) (Result, error)
 	ReceiptPath  string
 	Reason       string
+	Automatic    *Automatic
 	mu           sync.Mutex
 	state        WebStatus
 }
 
 func NewWebController(m *tasks.Manager, reason string) *WebController {
-	return &WebController{Tasks: m, Launcher: DetachedSystemd{}, ReceiptPath: filepath.Join(filepath.Dir(m.Dir), "self-update-worker.json"), Reason: reason,
+	c := &WebController{Tasks: m, Launcher: DetachedSystemd{}, ReceiptPath: filepath.Join(filepath.Dir(m.Dir), "self-update-worker.json"), Reason: reason,
 		CheckVersion: func(ctx context.Context, channel Channel) (Result, error) {
 			token, err := ReadTokenFile(TokenPath)
 			if err != nil {
@@ -62,6 +65,8 @@ func NewWebController(m *tasks.Manager, reason string) *WebController {
 			}
 			return Default(token, channel).Check(ctx)
 		}, state: WebStatus{State: "idle"}}
+	c.Automatic = newAutomatic(c)
+	return c
 }
 
 func readRequest(path string) (WorkerRequest, error) {
@@ -89,6 +94,10 @@ func (c *WebController) Status() WebStatus {
 	} else if s.Channel != channel {
 		// A CLI change invalidates the UI's cached release immediately.
 		s = WebStatus{Enabled: s.Enabled, Reason: s.Reason, State: "idle", Channel: channel}
+	}
+	if c.Automatic != nil {
+		automatic := c.Automatic.Status()
+		s.Automatic = &automatic
 	}
 	r, err := readRequest(c.ReceiptPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -162,6 +171,10 @@ func (c *WebController) Check(ctx context.Context, channel Channel) error {
 func (c *WebController) Start(ctx context.Context, version string, channel Channel) (WorkerRequest, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.startLocked(ctx, version, channel, false)
+}
+
+func (c *WebController) startLocked(ctx context.Context, version string, channel Channel, automatic bool) (WorkerRequest, error) {
 	if c.Reason != "" {
 		return WorkerRequest{}, errors.New(c.Reason)
 	}
@@ -204,6 +217,17 @@ func (c *WebController) Start(ctx context.Context, version string, channel Chann
 		op.Close()
 		return WorkerRequest{}, errors.New("le canal a changé ; vérifiez à nouveau les mises à jour")
 	}
+	if automatic {
+		stateDir, _ := c.Automatic.paths()
+		s, err := readAutomatic(stateDir)
+		if err == nil {
+			err = automaticEligible(s, c.state.Result, c.Automatic.Now())
+		}
+		if err != nil {
+			op.Close()
+			return WorkerRequest{}, err
+		}
+	}
 	items, err := c.Tasks.List()
 	if err != nil {
 		op.Close()
@@ -224,7 +248,7 @@ func (c *WebController) Start(ctx context.Context, version string, channel Chann
 		op.Close()
 		return WorkerRequest{}, err
 	}
-	r := WorkerRequest{SchemaVersion: 1, ID: hex.EncodeToString(id), Version: version, Channel: channel, StartedAt: time.Now().UTC(), Status: "starting"}
+	r := WorkerRequest{SchemaVersion: 1, ID: hex.EncodeToString(id), Version: version, Channel: channel, StartedAt: time.Now().UTC(), Status: "starting", Automatic: automatic}
 	if err := atomicfile.WriteJSON(c.ReceiptPath, r); err != nil {
 		op.Close()
 		return WorkerRequest{}, err
@@ -249,13 +273,19 @@ func (c *WebController) Start(ctx context.Context, version string, channel Chann
 // RunWorker is executed in a separate systemd unit so restarting jeego.service
 // cannot kill the updater or its rollback. Tokens never enter the unit arguments.
 func RunWorker(ctx context.Context, id, version string) error {
-	return runWorker(ctx, filepath.Join(config.DefaultStateDir, "self-update-worker.json"), id, version, func(ctx context.Context, channel Channel) error {
+	path := filepath.Join(config.DefaultStateDir, "self-update-worker.json")
+	request, err := readRequest(path)
+	if err != nil {
+		return err
+	}
+	return runWorker(ctx, path, id, version, func(ctx context.Context, channel Channel) error {
 		token, err := ReadTokenFile(TokenPath)
 		if err != nil {
 			return err
 		}
 		u := Default(token, channel)
 		u.ExpectedVersion = version
+		u.Automatic = request.Automatic
 		_, err = u.Run(ctx)
 		return err
 	})

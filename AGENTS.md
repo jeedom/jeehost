@@ -260,6 +260,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
 | `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
+| `/var/lib/jeego/automatic-update.json` | Activation, boot Linux, dernier/prochain contrôle et versions bloquées ; `internal/update/automatic.go`. |
 | `/var/lib/jeego/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
 | `/run/jeego/service.lock`, `/run/jeego/operation.lock` | Unicité du service et exclusion des opérations. |
 | `/run/jeego/control.sock` | Accès local réservé à root, utilisé notamment par `jeego status` ; `internal/app` et `internal/cli`. |
@@ -379,6 +380,7 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | `.github/scripts/release.sh` | Vérification des archives/checksums et de la cible du tag ; publication après dépôt des deux archives. Ne remplace pas une release déjà publiée. |
 | `internal/update/github.go` | Lecture des releases GitHub, jeton, téléchargement borné et checksums. |
 | `internal/update/version.go` | Analyse et comparaison des versions. |
+| `internal/update/automatic.go`, `docs/automatic-updates.md` | Planification persistante au démarrage Linux et chaque semaine, option web, contrôle stable après 48 h, journal des contrôles, blocage durable avant remplacement et revalidation par le worker. |
 | `internal/update/channel.go` | Canal stable/bêta mémorisé et partagé entre CLI et web. |
 | `internal/update/update.go` | Installation du nouveau binaire, validation, redémarrage et restauration du précédent si nécessaire. |
 | `internal/update/web.go` | Contrôleur web et suivi persistant du worker détaché. |
@@ -571,3 +573,20 @@ après rechargement du navigateur.
   zéros, regroupement, inspection par survol/appui/clavier, erreurs/reprise et
   mobile ; il fait partie de la CI standard.
 - `docs/history.md` décrit les unités, la conservation et les limites du disque.
+
+## Mises à jour automatiques — 0.21
+
+- La boucle dédiée démarre après READY et ne dépend pas du navigateur. Le boot ID
+  Linux et la prochaine échéance sont persistés ; un redémarrage de Jeego seul
+  ne recrée pas le contrôle de boot. Le délai initial est de cinq minutes, puis
+  les contrôles reviennent chaque sept jours (reprise réseau après une heure).
+- Utiliser le worker systemd existant, le verrou commun et les tâches ; ne pas
+  relancer Jeego depuis sa propre unité. La préférence bêta suspend les mises à
+  jour automatiques sans changer de canal ni installer de préversion.
+- Le worker revalide activation, canal stable, cible, date de publication et
+  blocage avant téléchargement, puis avant remplacement. La version est bloquée
+  durablement AVANT le remplacement ; seule une installation réussie lève le
+  blocage de cette tentative. Un crash ou un rollback laisse la protection active.
+- Le fichier de politique reste séparé des anciens états ; erreur de lecture ou
+  schéma invalide suspend les automatismes. Les réglages automatiques restent
+  privés au web root, protégés par CSRF et le verrou commun.

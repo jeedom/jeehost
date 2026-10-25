@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 let version = '0.1.1', state = 'idle', worker, offline = false, failCheck = false;
 let rootLoads = 0, installs = 0, checks = 0, channel = 'stable';
+let automaticEnabled = true, failAutomaticSetting = false;
 const latest = () => channel === 'beta' ? '0.2.0-beta.2' : '0.1.2';
 const errors = [];
 let imageUpdate, hostUpdate, maintenanceTask;
@@ -82,6 +83,11 @@ const server = createServer(async (req, res) => {
       state = 'checking'; setTimeout(() => {state = version === '0.1.1' || channel === 'beta' && version !== latest() ? 'available' : 'current';},300);
       json({status:'checking'},202); return;
     }
+    if (req.url === '/api/v1/update/automatic') {
+      if (failAutomaticSetting) { json({error:'Réglage temporairement indisponible'},409); return; }
+      const body = JSON.parse(raw); assert.equal(typeof body.enabled,'boolean');
+      automaticEnabled = body.enabled; json({enabled:automaticEnabled}); return;
+    }
     if (req.url === '/api/v1/update') {
       installs++; const target = latest(); assert.equal(JSON.parse(raw).version,target); assert.equal(JSON.parse(raw).channel,channel);
       worker = {id:'1234', status:'running', started_at:new Date().toISOString()};
@@ -104,7 +110,7 @@ const server = createServer(async (req, res) => {
       tasks: historyMetadata ? allTasks.slice(0,100) : liveTasks(),
       tasks_truncated: historyMetadata ? allTasks.length > 100 : undefined,
       installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{id:instanceID,reset:resetPending,phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
-      self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker}}); return;
+      self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker,automatic:{enabled:automaticEnabled,reason:channel==='beta'?'Suspendues sur le canal bêta.':'',next_check_at:'2026-11-01T12:00:00Z',last_check_at:'2026-10-25T12:00:00Z',message:'Jeego est à jour.'}}}); return;
   }
   const files = {'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
   if (!files[req.url]) {res.writeHead(404); res.end(); return;}
@@ -127,6 +133,24 @@ try {
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#94ca02');
   await page.click('#tab-hote');
   await waitFor(() => !document.getElementById('panel-hote').hidden);
+  assert.equal(await page.isChecked('#update-automatic'),true);
+  assert.match(await page.textContent('#update-automatic-status'),/Prochaine vérification.*Dernier contrôle/);
+  await page.uncheck('#update-automatic');
+  await waitFor(() => document.getElementById('update-automatic-status').textContent.startsWith('Désactivées.'));
+  await page.reload();
+  await waitFor(() => !document.getElementById('update-automatic').disabled);
+  assert.equal(await page.isChecked('#update-automatic'),false,'automatic preference survives reload');
+  await page.check('#update-automatic');
+  await waitFor(() => document.getElementById('update-automatic-status').textContent.startsWith('Activées.'));
+  failAutomaticSetting = true;
+  await page.uncheck('#update-automatic');
+  await waitFor(() => !document.getElementById('update-automatic-error').hidden);
+  assert.equal(await page.isChecked('#update-automatic'),true,'a rejected setting restores the server value');
+  failAutomaticSetting = false;
+  await page.setViewportSize({width:375,height:900});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'automatic controls fit mobile');
+  await page.screenshot({path:'/tmp/jeego-ui/automatic-mobile.png',fullPage:true});
+  await page.setViewportSize({width:1280,height:1100});
   await waitFor(() => document.getElementById('host-cpu').textContent === '27,5 %');
   assert.equal(await page.locator('#host-cpu-meter').evaluate(n=>n.value),27.5);
   assert.equal(await page.isVisible('#host-cpu-detail'),false,'no CPU explanation when a measurement is available');
@@ -202,6 +226,8 @@ try {
   await page.selectOption('#update-channel','beta');
   await waitFor(() => document.getElementById('update-message').textContent.includes('0.2.0-beta.2 disponible'));
   assert.equal(channel,'beta','beta preference is saved by server');
+  await waitFor(() => document.getElementById('update-automatic-status').textContent.includes('Suspendues sur le canal bêta'));
+  assert.equal(await page.isChecked('#update-automatic'),true,'beta suspends automatic installs without erasing the preference');
   await page.reload();
   await waitFor(() => document.getElementById('update-channel').value === 'beta' && !document.getElementById('update-install').disabled);
   await page.screenshot({path:'/tmp/jeego-ui/beta.png',fullPage:true});
