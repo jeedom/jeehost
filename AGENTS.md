@@ -294,8 +294,8 @@ ou le frontend.
 | Besoin | Commencer par |
 | --- | --- |
 | Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
-| Ajouter un service associé | Ajouter un JSON dans `internal/deploy/services/` ou `/etc/jeego/services.d/` ; voir `docs/services.md`. Le moteur, les routes et formulaires sont génériques. Ne pas ajouter de branche par identifiant ; `mqtt2` conserve uniquement l’intégration historique spécifique à MQTT Manager. |
-| Étendre l’API machine | `internal/integration/server.go`, ses tests et `docs/api.md`. Conserver les opérations métier partagées avec la CLI/web. |
+| Ajouter un service associé | Ajouter un JSON dans `internal/deploy/services/` ou `/etc/jeego/services.d/` ; format dans `internal/deploy/service_catalog.go`, exemple dans `internal/deploy/testdata/redis-replica.json`. Le moteur, les routes et formulaires sont génériques. Ne pas ajouter de branche par identifiant ; `mqtt2` conserve uniquement l’intégration historique spécifique à MQTT Manager. |
+| Étendre l’API machine | `internal/integration/server.go` et ses tests. Conserver les opérations métier partagées avec la CLI/web. |
 | Modifier hostname, NTP ou alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. Pour le hostname, préserver l’accès web via le nouveau nom dans `internal/web/server.go`. |
 | Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
 | Modifier sauvegardes/version Core | `internal/deploy/local_linux.go`, `internal/web/backups.go` et le rendu Accueil. |
@@ -469,14 +469,13 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | `internal/update/web.go` | Contrôleur web et suivi persistant du worker détaché. |
 | `internal/update/detached_linux.go` | Lancement du worker dans une unité systemd indépendante de Jeego. |
 | `internal/update/systemd_linux.go` | Accès systemd au service Jeego et vérification de version. |
-| `docs/releases/v*.md` | Notes propres à chaque release, utilisées lors de la publication. |
 
 Build local : `bash scripts/build.sh amd64` ou `bash scripts/build.sh arm64`.
 Un simple `go build` conserve les valeurs de développement de `internal/buildinfo`.
 
 La publication sur `main` est automatique **après succès de la CI**, selon
-`VERSION`. Pour une nouvelle release demandée, mettre à jour `VERSION`, les notes
-correspondantes et les libellés de version concernés. Pour une correction de
+`VERSION`. Pour une nouvelle release demandée, mettre à jour `VERSION` ; GitHub
+génère les notes lors de la publication. Pour une correction de
 code ou de documentation sans demande de release, ne pas incrémenter la version
 systématiquement. Ne pas déplacer un tag déjà publié. Suivre la branche et le
 mode de livraison demandés par l’utilisateur.
@@ -490,13 +489,23 @@ mode de livraison demandés par l’utilisateur.
 | `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
 | `README.md` | Présentation, capacités et premiers accès. |
 | `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |
-| `docs/services.md`, `docs/examples/redis-replica.json` | Format JSON des services, paramètres, multi-conteneur, cycle de vie et exemple installable. |
-| `docs/lns.md` | Références éditeur ChirpStack, ports, volumes et connexion externe du plugin LNS sans adaptation du plugin. |
-| `docs/api.md` | Contrat API machine, services et cycle de vie des clés. |
-| `docs/network-0.6.md`, `docs/maintenance-0.4.md`, `docs/reset-0.5.md` | Guides réseau, maintenance et reset. |
-| `docs/backups-0.7.md`, `docs/supervision-0.3.md` | Sauvegardes/Core et supervision. |
-| `docs/planning-versions.md`, `docs/cahier-des-charges.md` | Plan d’évolution et périmètre du projet ; vérifier leur actualité face au code. |
-| `docs/branding.md` | Origine et usage des ressources graphiques. |
+| `docs/services.md`, `docs/lns.md` | Utilisation des services et premiers accès à ChirpStack. |
+| `docs/network.md`, `docs/cellular.md`, `docs/hotspot.md` | Configuration réseau, secours 4G et partage Wi-Fi. |
+| `docs/maintenance.md`, `docs/automatic-updates.md` | Entretien et mises à jour de Jeego. |
+| `docs/backups.md`, `docs/supervision.md`, `docs/reset.md` | Sauvegardes, pilotage et réinitialisation de Jeedom. |
+| `docs/authentication.md`, `docs/history.md`, `docs/logs.md` | Accès, suivi des ressources et aide au diagnostic. |
+| `internal/deploy/testdata/redis-replica.json` | Exemple multi-conteneur validé par `TestServiceExampleManifestIsValid`. |
+
+Le README et `docs/` s’adressent aux utilisateurs débutants : expliquer les
+fonctions et les actions dans l’interface, avec des textes courts. Garder les
+précautions utiles sur les données et l’accès réseau. Ne pas y ajouter de détails
+d’implémentation, de planning, de récapitulatifs de versions ni de notes de release.
+Les repères techniques de maintenance restent dans ce fichier et près du code.
+
+Les logos embarqués proviennent de `jeedom/core/core/img` :
+`logo-jeedom_Light.png` pour `jeedom-logo.png` et
+`logo-jeedom-sans-nom-couleur-512x512.png` pour `jeedom-symbol.png`.
+Le vert principal est `#94CA02` ; conserver le contraste des textes et boutons.
 
 `dist/` et le binaire local `jeego` sont des sorties de compilation ignorées par
 Git. Ne pas les ajouter au dépôt.
@@ -573,11 +582,11 @@ en alerte rouge ni remplacer un service actif par un bouton Démarrer. Les vraie
 erreurs restent visibles. Le cache côté application conserve ce comportement
 après rechargement du navigateur.
 
-## Organisation web et matériel — 0.18
+## Organisation web et matériel
 
 - Accueil contient Jeedom, ses images et données ; Services contient Docker et
   son stockage ; Hôte contient le système, ses réglages et les mises à jour de
-  Jeego. `#historique` affiche les métriques depuis 0.19 ; `#evenements` garde
+  Jeego. `#historique` affiche les métriques ; `#evenements` garde
   les opérations.
 - `GET /api/v1/host/hardware` est une lecture privée à la demande, autorisée en
   observation seule. Aucun inventaire USB ou disque physique dans le polling.
@@ -588,7 +597,7 @@ après rechargement du navigateur.
 - La validation manuelle complète vérifie aussi la fiche matériel et les changements
   de pages avec `host-ui.mjs`, `ui.mjs` et `images-ui.mjs` sur Chromium.
 
-## Authentification et console — 0.16–0.18
+## Authentification et console
 
 - Le web humain exige une session PAM root sur toutes les routes privées, y compris
   sauvegardes et montée WebSocket. Les fichiers de connexion, la santé sans détails
@@ -638,9 +647,9 @@ après rechargement du navigateur.
 - `.github/tests/auth-ui.mjs` utilise le vrai serveur TLS/session/PTY avec une
   fixture PAM factice distincte du binaire distribué. Ce parcours ordinateur/mobile
   fait partie de la validation complète manuelle, comme les autres parcours navigateur.
-  `docs/authentication.md` décrit la migration, les empreintes et les certificats.
+  `docs/authentication.md` décrit le parcours utilisateur de connexion et de récupération.
 
-## Historique des métriques — 0.19
+## Historique des métriques
 
 - `internal/metrics/store.go` persiste les relevés dans `/var/lib/jeego/metrics/`,
   toutes les cinq minutes, au plus 288 fichiers privés de 256 000 octets chacun.
@@ -650,7 +659,7 @@ après rechargement du navigateur.
   services du catalogue et projets Compose regroupés. Ne pas historiser le cache
   UI conservé pendant un verrou. Un membre manquant invalide le total concerné ;
   seul un conteneur observé arrêté vaut zéro. Les volumes sont déjà dédupliqués.
-  Depuis 0.19.1, les débits RX/TX des interfaces du rapport réseau sont ajoutés
+  Les débits RX/TX des interfaces du rapport réseau sont ajoutés
   au même relevé borné, sans sondage supplémentaire. Un débit ancien, futur,
   absent ou une interface déconnectée donne une lacune ; zéro reste une mesure.
 - La purge tourne au démarrage et aux échéances via la boucle existante, même
@@ -670,7 +679,7 @@ après rechargement du navigateur.
   mobile ; il fait partie de la validation complète manuelle.
 - `docs/history.md` décrit les unités, la conservation et les limites du disque.
 
-## Mises à jour automatiques — 0.21
+## Mises à jour automatiques
 
 - La boucle dédiée démarre après READY et ne dépend pas du navigateur. Le boot ID
   Linux et la prochaine échéance sont persistés ; un redémarrage de Jeego seul
@@ -688,7 +697,7 @@ après rechargement du navigateur.
   privés au web root, protégés par CSRF et le verrou commun.
 
 
-## Priorités Internet et hotspot — 0.23
+## Priorités Internet et hotspot
 
 - `internal/netprobe/probe_linux.go` est la sonde DNS/HTTPS IPv4 liée à une interface, commune au réseau et à la 4G. Ne jamais valider un accès à travers un autre.
 - Les lectures de plusieurs propriétés d’un profil passent par `nmProfile`, en une commande sans secrets. Garder les noms des propriétés et rejeter toute réponse incomplète : un champ absent n’est pas une route vide. Ne pas mémoriser les profils entre les contrôles ; les changements externes doivent être revérifiés.
@@ -707,7 +716,7 @@ après rechargement du navigateur.
 - Le hotspot est exclu du compteur des connexions Internet ; sa carte indique Hotspot sans DNS/signal client. Le compteur des clients utilise les seules stations `iw` associées (drapeaux négatifs exclus), jamais les seuls baux/voisins. Les baux DHCP NM non expirés complètent nom/IP, les voisins fournissent une IP de repli sur cette interface uniquement. Une lecture indisponible ne vaut pas zéro et ne désactive pas le hotspot ; `iw` s’installe opt-in avec les dépendances existantes. Aucun scan, DNS inverse, stockage ni nouvelle boucle. Le dialogue suit les observations existantes et efface ses lignes à la fermeture/déconnexion. Le parcours manuel `cellular-ui.mjs` couvre carte, compteur, tableau, données manquantes, erreur et mobile sans ajout à la CI automatique.
 
 
-## Finition réseau et supervision — 0.25
+## Vérification réseau et supervision
 
 - `internal/network/ready.go` vérifie le profil candidat actif et son IPv4 utilisable après l’application IP/Wi-Fi. Le délai de confirmation commence ensuite ; `applied_at` et `expected_ip` sont publics, sans secret. Un échec conserve le retour transactionnel. Les profils IPv4 créés/modifiés explicitement exigent `may-fail=false` ; ne pas changer les profils importés pendant la migration sans décision explicite.
 - Le navigateur actualise le relevé après application et fin de tâche, avec une seule lecture en vol et annulation lors d’une nouvelle action, du masquage ou de la fermeture de session. Ne pas autoriser la confirmation IP/Wi-Fi tant que la carte n’affiche pas l’adresse vérifiée après `applied_at`. Le polling ne doit pas effacer une erreur HTTP ni laisser une tâche de priorité/pare-feu masquer une action utilisateur.
@@ -715,3 +724,4 @@ après rechargement du navigateur.
 - La 4G ne considère que l’état NM `activated` du profil possédé, distinct de `activating`. Tester Internet sur l’interface IP du modem pendant le secours et après reconnexion. Un rafraîchissement ne doit pas transformer une erreur en secours actif ni réintroduire un diagnostic déjà résolu. Aucun essai PIN supplémentaire en cas d’échec.
 - `.github/tests/final-review-ui.mjs` couvre la confirmation avant/après un relevé frais, les erreurs persistantes, les tâches automatiques, les diagnostics de supervision, la lecture 4G, la session et le mobile. Ce parcours appartient à la validation complète manuelle ; conserver la CI automatique courte.
 - `internal/network/hotspot_diagnostics.go` conserve séparément les erreurs de radio et de partage du hotspot. Les exposer dans `hotspot.error` et les dédupliquer dans le journal. Ne jamais les écrire dans `PriorityReport.Error`, qui pilote les décisions du secours 4G. Un diagnostic ne bloque pas l’accès aux commandes permettant de corriger le hotspot.
+

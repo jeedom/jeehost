@@ -509,7 +509,7 @@ func TestServiceStorageProtectsCurrentHistoryAndPendingImages(t *testing.T) {
 	}
 }
 func TestServiceExampleManifestIsValid(t *testing.T) {
-	b, err := os.ReadFile("../../docs/examples/redis-replica.json")
+	b, err := os.ReadFile("testdata/redis-replica.json")
 	if err != nil {
 		t.Fatal(err)
 	}
