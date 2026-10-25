@@ -24,7 +24,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/network/status'){json(network());return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/status'){json({version:'0.6.2',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:network(),tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
- const files={'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ const files={'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
 });

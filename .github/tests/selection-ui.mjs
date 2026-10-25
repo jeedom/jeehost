@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
       network:{interfaces:[{name:'wlan0',manager:'NetworkManager',mode:'dhcp',connected:true,wireless:true,ssid:'Maison',addresses:['192.168.1.22/24'],dns:['192.168.1.1'],signal}]},tasks:[task],self_update:{enabled:false}});
     return;
   }
-  const files = {'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-symbol.png':'jeedom-symbol.png','/jeedom-logo.png':'jeedom-logo.png'};
+  const files = {'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-symbol.png':'jeedom-symbol.png','/jeedom-logo.png':'jeedom-logo.png'};
   if (!files[req.url]) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, {'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});
   res.end(await readFile('internal/web/static/' + files[req.url]));

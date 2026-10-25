@@ -125,7 +125,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
 | `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Journaux, Console, Historique et Événements ; formulaires et dialogues. |
 | `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
-| `internal/web/static/style.css` | Apparence commune, composants et adaptation mobile. |
+| `internal/web/static/style.css` | Apparence commune, palettes clair/sombre, composants et adaptation mobile. |
+| `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 
@@ -142,6 +143,14 @@ changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline non
 reçoit un nonce aléatoire par réponse pour les feuilles dynamiques de xterm.js ;
 ne jamais ajouter `unsafe-inline`. Les dépendances terminal sont embarquées et
 épinglées ; `scripts/vendor-terminal.py` reproduit leur import et le correctif nonce.
+
+L’apparence est indépendante de l’état serveur et des opérations : ne pas désactiver
+son sélecteur pendant une tâche. Le mode automatique est le défaut ; les accès au
+stockage navigateur restent facultatifs. Les composants et canvas utilisent les
+variables de palette de `style.css` ; `jeego-theme` redessine les graphiques sans
+relancer leur lecture. Le script externe précoce reste dans la liste des ressources
+publiques, sans assouplir la CSP. `theme-checks.mjs` est un contrôle Node léger ;
+les vérifications visuelles dans `host-ui.mjs` et `metrics-ui.mjs` restent manuelles.
 
 Les rendus périodiques utilisent `setText` et `setChildren` pour conserver les
 nœuds inchangés et différer les seuls contenus sélectionnés. Les mises à jour

@@ -52,9 +52,10 @@ jobs:
       - name: JavaScript syntax
         if: matrix.arch == 'amd64'
         run: |
-          for script in internal/web/static/{app,auth,access,console}.js .github/tests/*.mjs; do
+          for script in internal/web/static/{app,auth,access,console,theme}.js .github/tests/*.mjs; do
             node --check "$script"
           done
+          node .github/tests/theme-checks.mjs
       - name: Release orchestration tests
         if: matrix.arch == 'amd64'
         run: python3 .github/tests/test_release.py

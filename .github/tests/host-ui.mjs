@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
@@ -36,17 +36,38 @@ const server=createServer(async(req,res)=>{
   if(req.url==='/api/v1/host/power'){assert.equal(body.confirm,true);power={action:body.action,expires_at:new Date(Date.now()+120000).toISOString()};}
   json({id:'host-task'},202);return;
  }
- const files={'/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
+ const files={'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
+ await mkdir('/tmp/jeego-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
+ await page.emulateMedia({colorScheme:'dark'});
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ assert.equal(await page.inputValue('#theme-preference'),'auto');
+ await page.selectOption('#theme-preference','light');
+ assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light','explicit light overrides a dark system');
+ await page.selectOption('#theme-preference','dark');
+ await page.emulateMedia({colorScheme:'light'});
+ await page.reload();
+ await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
+ assert.equal(await page.inputValue('#theme-preference'),'dark','preference survives reload');
+ assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(20, 24, 22)');
+ assert.equal(await page.locator('#hostname-input').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(30, 36, 32)');
+ for(const width of [1280,375,320]) {
+  await page.setViewportSize({width,height:1100});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'theme settings fit '+width);
+  await page.screenshot({path:'/tmp/jeego-ui/theme-dark-'+width+'.png',fullPage:true});
+ }
+ await page.setViewportSize({width:1280,height:1100});
+ await page.selectOption('#theme-preference','auto');
+ assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
  assert.equal(hardwareReads,0,'inventory is not part of background polling');
  assert.equal(await page.textContent('#machine-type'),'Luna');
  assert.equal(await page.locator('#host-state').count(),0,'compatibility badge removed');
@@ -56,6 +77,12 @@ try{
  assert.equal(await page.locator('#storage-clean').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-services');
  assert.equal(await page.locator('#image-check').evaluate(n=>n.closest('[role="tabpanel"]').id),'panel-accueil');
  await page.click('#hardware-open');await page.waitForSelector('#hardware-content .hardware-section');
+ await page.emulateMedia({colorScheme:'dark'});
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ assert.equal(await page.locator('#hardware-dialog').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(30, 36, 32)');
+ await page.screenshot({path:'/tmp/jeego-ui/theme-dark-dialog.png'});
+ await page.emulateMedia({colorScheme:'light'});
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.match(await page.textContent('#hardware-content'),/Rockchip RK3328/);
  assert.match(await page.textContent('#hardware-content'),/1[\s\u202f]?512 MHz/);
  assert.match(await page.textContent('#hardware-content'),/32 Gio/);
@@ -134,6 +161,7 @@ try{
  assert.equal(await page.isVisible('#hostname-error'),false,'retry clears hostname failure');
  tasks=[{id:'busy',kind:'diagnostic',status:'running',step:'Diagnostic',logs:[],started_at:new Date().toISOString()}];
  await page.waitForFunction(()=>document.getElementById('hostname-input').disabled);
+ assert.equal(await page.isEnabled('#theme-preference'),true,'appearance stays available during server operations');
  tasks=[];await page.waitForFunction(()=>!document.getElementById('hostname-input').disabled);
  await page.screenshot({path:'/tmp/jeego-ui/host-time-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});

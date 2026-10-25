@@ -35,7 +35,7 @@ const server=createServer(async(req,res)=>{
   json({version:'0.25.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeego',docker:{state:'available'},architecture:'arm64',distribution:'Debian 11',checked_at:new Date().toISOString()},installation,network:network(false),cellular:mobile,tasks,self_update:{enabled:false}});return;
  }
  const name=req.url==='/'?'index.html':req.url.slice(1);
- if(!/^(index\.html|app\.js|auth\.js|access\.js|console\.js|style\.css|xterm(?:-fit)?\.js|xterm\.css|jeedom-(?:logo|symbol)\.png)$/.test(name)){res.writeHead(404);res.end();return;}
+ if(!/^(index\.html|theme\.js|app\.js|auth\.js|access\.js|console\.js|style\.css|xterm(?:-fit)?\.js|xterm\.css|jeedom-(?:logo|symbol)\.png)$/.test(name)){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':name.endsWith('.png')?'image/png':'text/html'});
  res.end(await readFile('internal/web/static/'+name));
 });

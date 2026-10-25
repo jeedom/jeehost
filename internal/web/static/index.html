@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jeego · Gestionnaire Jeedom</title>
   <link rel="icon" type="image/png" href="/jeedom-symbol.png">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
   <script src="/auth.js" defer></script>
   <script src="/access.js" defer></script>
@@ -130,6 +131,12 @@
         <div class="resource-card"><div class="resource-label"><span>Mémoire RAM</span><span id="host-memory-percent" class="resource-unit"></span></div><p id="host-memory" class="resource-value">—</p><progress id="host-memory-meter" max="100" value="0" aria-label="Utilisation de la mémoire de l’hôte" hidden></progress><p id="host-memory-detail" class="muted">Mesure en cours…</p></div>
       </div></section>
 <div class="panel-grid host-settings">
+<div class="settings-stack">
+<section class="activity" aria-labelledby="appearance-title">
+        <h2 id="appearance-title">Apparence</h2>
+        <div class="network-form"><label for="theme-preference">Thème</label><select id="theme-preference" aria-describedby="theme-hint"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select></div>
+        <p id="theme-hint" class="hint" role="status">Automatique suit le thème de votre appareil. Ce choix est propre à ce navigateur.</p>
+      </section>
 <section class="activity" aria-labelledby="hostname-title">
         <div class="section-head"><div><h2 id="hostname-title">Nom de la machine</h2></div></div>
         <p class="muted">Nom actuel : <strong id="hostname-current">—</strong></p>
@@ -140,6 +147,7 @@
 
         <p id="hostname-message" class="hint" role="status"></p><div id="hostname-error" class="notice error" role="alert" hidden></div>
       </section>
+</div>
 <section class="activity" aria-labelledby="time-title">
         <div class="section-head"><div><h2 id="time-title">Date et heure</h2></div><span id="time-state" class="pill">Lecture…</span></div>
         <p id="host-clock" class="host-clock">—</p><p id="time-detail" class="muted">Heure de la machine, réglée automatiquement.</p>

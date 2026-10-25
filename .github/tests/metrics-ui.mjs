@@ -26,6 +26,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
+ await mkdir('/tmp/jeego-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
  await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
@@ -53,6 +54,18 @@ try{
   return {incoming,outgoing};
  });
  assert.deepEqual(colors,{incoming:true,outgoing:true},'both traffic curves are drawn');
+ await page.emulateMedia({colorScheme:'dark'});
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ const darkColors=await page.locator('#metrics-network canvas').first().evaluate(canvas=>{
+  const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+  const has=(r,g,b)=>data.some((v,i)=>i%4===0&&v===r&&data[i+1]===g&&data[i+2]===b&&data[i+3]===255);
+  return {incoming:has(121,184,236),outgoing:has(240,173,122),grid:has(57,68,54)};
+ });
+ assert.deepEqual(darkColors,{incoming:true,outgoing:true,grid:true},'visible charts redraw in the dark palette');
+ assert.equal(calls.length,1,'changing appearance does not refetch metrics');
+ await page.screenshot({path:'/tmp/jeego-ui/history-network-dark.png',fullPage:true});
+ await page.emulateMedia({colorScheme:'light'});
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.match(await page.textContent('#metrics-memory-value'),/Gio/);assert.equal(calls.length,1);
  await new Promise(r=>setTimeout(r,3000));assert.equal(calls.length,1,'status polling does not refetch a whole history');
  await inspect('#metrics-network canvas',100);
