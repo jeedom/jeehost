@@ -20,7 +20,7 @@ import (
 const ConfirmTimeout = 120 * time.Second
 
 var interfacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
-var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type Request struct {
 	Interface string   `json:"interface"`
@@ -48,8 +48,8 @@ func (r *Request) Validate() error {
 			if len(r.SSID) == 0 || len(r.SSID) > 32 || strings.ContainsAny(r.SSID, "\x00\n\r") {
 				return errors.New("SSID invalide (1 à 32 octets)")
 			}
-			if r.Action == "hotspot" && r.Security != "" && r.Security != "wpa-psk" {
-				return errors.New("le hotspot exige WPA2 personnel")
+			if r.Action == "hotspot" && r.Security != "" && r.Security != "wpa-psk" && r.Security != "sae" {
+				return errors.New("le hotspot exige WPA2 ou WPA3 personnel")
 			}
 			if r.Security == "" {
 				r.Security = "wpa-psk"
@@ -266,7 +266,7 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 		}
 		return "", fmt.Errorf("commande %s en échec ; contrôlez le gestionnaire réseau de l'hôte", filepath.Base(name))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimRight(out.String(), "\r\n"), nil
 }
 
 type limitedBuffer struct{ data []byte }

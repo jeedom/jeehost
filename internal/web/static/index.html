@@ -240,7 +240,8 @@
         <a id="hotspot-link" class="button-link secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>Ouvrir Jeego sur le hotspot ↗</a>
         <div class="update-actions"><button id="hotspot-install" type="button" hidden>Installer la prise en charge du hotspot</button><button id="hotspot-client-disable" type="button" class="secondary" hidden>Désactiver les connexions Wi-Fi</button><button id="hotspot-edit" type="button" class="secondary" hidden>Modifier le hotspot</button><button id="hotspot-stop" type="button" class="secondary" hidden>Désactiver le hotspot</button></div>
         <form id="hotspot-form" class="network-form" hidden>
-          <div class="network-fields"><div><label for="hotspot-interface">Interface Wi-Fi</label><select id="hotspot-interface" required></select></div><div><label for="hotspot-ssid">Nom du hotspot (SSID)</label><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeego"></div><div><label for="hotspot-password">Mot de passe WPA2</label><input id="hotspot-password" type="password" data-secret required minlength="8" maxlength="63" autocomplete="new-password"></div></div>
+          <div class="network-fields"><div><label for="hotspot-interface">Interface Wi-Fi</label><select id="hotspot-interface" required></select></div><div><label for="hotspot-ssid">Nom du hotspot (SSID)</label><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeego"></div></div>
+          <div class="network-fields"><div><label for="hotspot-security">Sécurité Wi-Fi</label><select id="hotspot-security"><option value="wpa-psk">WPA2 personnel</option><option value="sae">WPA3 personnel (SAE)</option></select><p id="hotspot-security-hint" class="hint"></p></div><div><label for="hotspot-password">Mot de passe Wi-Fi</label><input id="hotspot-password" type="password" data-secret required minlength="8" maxlength="64" autocomplete="new-password"></div></div>
           <p class="hint">Partage d’Internet par Ethernet, puis 4G. Le mode Wi-Fi client doit rester désactivé. Aucun redémarrage nécessaire.</p>
           <button id="hotspot-start" type="submit">Activer le hotspot</button>
         </form>
@@ -298,7 +299,7 @@
     <div id="panel-evenements" role="tabpanel" aria-labelledby="tab-evenements" tabindex="0" hidden>
       <section class="activity history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Opérations</h2></div><button id="history-refresh" class="secondary">Actualiser</button></div><p id="history-summary" class="muted">Installations, mises à jour, démarrages et diagnostics.</p><div id="history-error" class="notice error" role="alert" hidden></div><div id="tasks" aria-live="polite"><p class="empty">Chargement des événements…</p></div></section>
     </div>
-    <footer><span>Jeego · Version 0.20.0</span><span id="updated">Actualisation automatique</span></footer>
+    <footer><span>Jeego</span><span id="updated">Actualisation automatique</span></footer>
     </div>
   </main>
   <dialog id="hardware-dialog" aria-labelledby="hardware-title">

@@ -100,6 +100,9 @@ jobs:
       - name: Tests with race detector
         if: github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: go test -race -count=1 -timeout=90s ./...
+      - name: Offline NetworkManager profiles on Debian 11, 12 and 13
+        if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
+        run: bash .github/tests/check-nm-keyfiles.sh
       - name: Additional browser journeys in Chromium
         if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: |

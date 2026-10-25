@@ -16,10 +16,10 @@ func TestProfileMultilinePreservesValuesAndRejectsIncompleteReads(t *testing.T) 
 		if name != "nmcli" || args[8] != fields || strings.Contains(strings.Join(args, " "), "--show-secrets") {
 			t.Fatal(name, args)
 		}
-		return "ipv4.method:auto\nipv4.dns:\n802-11-wireless.ssid:Maison : étage \\ wifi", nil
+		return "ipv4.method:auto\nipv4.dns:\n802-11-wireless.ssid:  Maison : étage \\ wifi  ", nil
 	}
 	v, err := m.nmProfile(context.Background(), oldUUID, fields)
-	if err != nil || calls != 1 || v["ipv4.method"] != "auto" || v["ipv4.dns"] != "" || v["802-11-wireless.ssid"] != "Maison : étage \\ wifi" {
+	if err != nil || calls != 1 || v["ipv4.method"] != "auto" || v["ipv4.dns"] != "" || v["802-11-wireless.ssid"] != "  Maison : étage \\ wifi  " {
 		t.Fatal(v, err, calls)
 	}
 	m.Run = func(context.Context, string, ...string) (string, error) {

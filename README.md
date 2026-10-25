@@ -27,7 +27,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.24.1`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.24.2`, publiée sur le canal stable après validation de la CI.**
+La [0.24.2](docs/releases/v0.24.2.md) renforce la compatibilité NetworkManager
+et le partage Docker sur les noyaux embarqués, ajoute le choix WPA2/WPA3 du
+hotspot et retire la version figée du pied de page.
+
 La [0.24.1](docs/releases/v0.24.1.md) corrige la reprise d’un Jeedom arrêté,
 fiabilise l’activation du hotspot et supprime la confirmation de sa première
 configuration. Les modifications du nom ou de la clé gardent leur retour automatique.

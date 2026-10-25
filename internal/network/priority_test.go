@@ -136,3 +136,71 @@ func TestPriorityInventoryFailureDoesNotDeclareAllUplinksOffline(t *testing.T) {
 		t.Fatal("incomplete inventory would promote 4G")
 	}
 }
+
+func TestPriorityRevalidatesBeforeWritingAndSurfacesFailures(t *testing.T) {
+	for _, scenario := range []string{"changed-routing", "reconnected", "write-failure", "metric-zero"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, _ := fixture(t)
+			for _, name := range []string{"all", "eth0"} {
+				writeFixture(t, m, "/proc/sys/net/ipv4/conf/"+name+"/rp_filter", "2")
+			}
+			changed, writes := false, 0
+			m.Probe = func(context.Context, string, []string) bool { return true }
+			m.BeforeChange = func(context.Context) error { changed = true; return nil }
+			m.Run = func(_ context.Context, name string, args ...string) (string, error) {
+				line := strings.Join(args, " ")
+				switch {
+				case name == "ip":
+					if scenario == "metric-zero" {
+						return `[{"metric":0}]`, nil
+					}
+					return `[{"metric":100}]`, nil
+				case strings.Contains(line, "device show eth0"):
+					generation := "/active/1"
+					if changed && scenario == "reconnected" {
+						generation = "/active/2"
+					}
+					return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:ethernet\nGENERAL.CON-UUID:" + oldUUID + "\nGENERAL.CON-PATH:" + generation, nil
+				case strings.Contains(line, "--fields ipv4.method,"):
+					v := map[string]string{"ipv4.method": "auto"}
+					if changed && scenario == "changed-routing" {
+						v["ipv4.routing-rules"] = "priority 5 from all table 42"
+					}
+					return profileReply(args[8], v), nil
+				case strings.Contains(line, "device modify"):
+					writes++
+					if scenario == "write-failure" {
+						return "", fmt.Errorf("write failed")
+					}
+					return "", nil
+				default:
+					t.Fatal(name, args)
+					return "", nil
+				}
+			}
+			m.TickUplinks(context.Background())
+			m.Tasks.Wait()
+			r := m.PriorityStatus()
+			if scenario == "metric-zero" {
+				if writes != 1 || r.Error != "" {
+					t.Fatal(writes, r)
+				}
+			} else {
+				if r.Error == "" {
+					t.Fatal("failed mutation was hidden", r)
+				}
+				if scenario != "write-failure" && writes != 0 {
+					t.Fatal("stale connection was modified", writes)
+				}
+			}
+		})
+	}
+}
+
+func TestPriorityRejectsFutureSuccessfulProbe(t *testing.T) {
+	m, _ := fixture(t)
+	m.priority = PriorityReport{Online: true, CheckedAt: time.Now().Add(time.Hour)}
+	if _, err := m.PrimaryInternet(context.Background()); err == nil {
+		t.Fatal("future probe accepted after clock rollback")
+	}
+}

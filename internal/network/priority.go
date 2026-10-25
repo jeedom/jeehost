@@ -51,7 +51,8 @@ func (m *Manager) PrimaryInternet(context.Context) (bool, error) {
 	if r.Error != "" {
 		return false, errors.New(r.Error)
 	}
-	if r.CheckedAt.IsZero() || m.Now().Sub(r.CheckedAt) > time.Minute {
+	age := m.Now().Sub(r.CheckedAt)
+	if r.CheckedAt.IsZero() || age < 0 || age > time.Minute {
 		return false, errors.New("surveillance Ethernet/Wi-Fi en attente")
 	}
 	return r.Online, nil
@@ -102,7 +103,7 @@ func (m *Manager) defaultMetric(ctx context.Context, name string) (int, error) {
 	if len(routes) == 0 {
 		return -1, nil
 	}
-	if len(routes) != 1 || routes[0].Metric <= 1 || routes[0].Metric >= 60000 {
+	if len(routes) != 1 || routes[0].Metric < 0 || routes[0].Metric >= 60000 {
 		return 0, errors.New("routage Internet personnalisé incompatible avec la priorité automatique")
 	}
 	return routes[0].Metric, nil
@@ -295,17 +296,35 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 	// Use the service context, not the short-lived probe budget.
 	_, err = m.Tasks.StartWhen(serviceCtx, "network-priority", func() (bool, error) {
 		return (m.Blocked == nil || !m.Blocked()) && m.Now().Sub(now) < time.Minute, nil
-	}, func(taskCtx context.Context, p *tasks.Progress) error {
+	}, func(taskCtx context.Context, p *tasks.Progress) (resultErr error) {
+		defer func() {
+			if resultErr != nil {
+				m.priorityFailure(errors.New("application des priorités Internet en échec ; nouveau contrôle nécessaire"))
+			}
+		}()
 		if m.BeforeChange != nil {
 			if err := m.BeforeChange(taskCtx); err != nil {
 				return err
 			}
 		}
+		// Re-read routing and connection generations under the mutation lock.
+		// A reused UUID alone cannot identify a reconnect or an externally edited
+		// profile since the probes were collected.
+		current, err := m.uplinkInventory(taskCtx)
+		if err != nil {
+			return err
+		}
+		byName := map[string]uplink{}
+		for _, link := range current {
+			byName[link.Name] = link
+		}
 		for _, c := range changes {
-			v, err := m.nmDevice(taskCtx, c.link.Name)
-			if err != nil || v["GENERAL.CON-UUID"] != c.link.UUID || !strings.HasPrefix(v["GENERAL.STATE"], "100") {
+			v, ok := byName[c.link.Name]
+			if !ok || v.UUID != c.link.UUID || v.Generation != c.link.Generation {
 				return errors.New("connexion modifiée pendant le choix de priorité ; nouveau contrôle nécessaire")
 			}
+		}
+		for _, c := range changes {
 			metric := strconv.Itoa(c.metric)
 			if _, err = m.nm(taskCtx, "device", "modify", c.link.Name, "ipv4.route-metric", metric, "ipv6.route-metric", metric, "ipv4.dns-priority", metric, "ipv6.dns-priority", metric); err != nil {
 				return err

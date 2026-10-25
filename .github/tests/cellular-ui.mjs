@@ -23,7 +23,7 @@ const server=createServer(async(req,res)=>{
   if(req.url==='/api/v1/network/apply'&&body.action==='wifi-disable') hotspot={...hotspot,client_configured:false,reason:''};
   if(req.url==='/api/v1/network/apply'&&body.action==='hotspot') {
    if(hotspot.enabled) networkPendingChange={id:'hotspot-update',interface:body.interface,action:'hotspot',phase:'waiting',deadline:new Date(Date.now()+120000).toISOString(),expected_ip:'10.42.0.1'};
-   hotspot={...hotspot,enabled:true,active:true,address:'10.42.0.1',interface:body.interface,ssid:body.ssid};
+   hotspot={...hotspot,enabled:true,active:true,address:'10.42.0.1',interface:body.interface,ssid:body.ssid,security:body.security};
   }
   if(req.url==='/api/v1/network/confirm') networkPendingChange=null;
   if(req.url==='/api/v1/network/apply'&&body.action==='hotspot-stop') hotspot={...hotspot,enabled:false,active:false};
@@ -120,16 +120,20 @@ try {
  assert.equal(dialogs.length,activationDialogs,'initial activation needs no confirmation dialog');
  assert.equal(await page.isVisible('#network-pending'),false,'initial activation never asks to confirm access');
  assert.match(await page.getAttribute('#hotspot-link','href'),/10\.42\.0\.1/);
- assert.deepEqual(calls.at(-1),{path:'/api/v1/network/apply',body:{interface:'wlan0',action:'hotspot',ssid:'Jeego maison',password:'hotspot-private'}});
+ assert.deepEqual(calls.at(-1),{path:'/api/v1/network/apply',body:{interface:'wlan0',action:'hotspot',ssid:'Jeego maison',password:'hotspot-private',security:'wpa-psk'}});
  assert.equal(await page.inputValue('#hotspot-password'),'');
  assert.equal(await page.isVisible('#hotspot-form'),false);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'hotspot mobile layout does not overflow');
  await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/hotspot-mobile.png',fullPage:true});
  await page.setViewportSize({width:1280,height:1000});await page.screenshot({path:'/tmp/jeego-ui/hotspot-desktop.png',fullPage:true});
  await page.click('#hotspot-edit');await page.waitForSelector('#hotspot-form',{state:'visible'});
- await page.fill('#hotspot-ssid','Jeego modifié');await page.fill('#hotspot-password','changed-private');
+ await page.fill('#hotspot-ssid','Jeego modifié');await page.selectOption('#hotspot-security','sae');await page.fill('#hotspot-password','changed-private');
  await page.click('#hotspot-start');await page.waitForFunction(()=>!networkBusy);
  assert.match(dialogs.at(-1),/confirmez sous deux minutes/);
+ assert.equal(calls.at(-1).body.security,'sae');
+ assert.match(await page.textContent('#hotspot-security-hint'),/SAE/);
+ assert.equal(await page.getAttribute('#hotspot-password','maxlength'),'63');
+ assert.equal(await page.locator('footer').textContent().then(t=>t.includes('Version')),false);
  await page.waitForSelector('#network-pending',{state:'visible'});
  await page.click('#network-confirm');await page.waitForSelector('#network-pending',{state:'hidden'});
  assert.equal(await page.inputValue('#hotspot-password'),'');

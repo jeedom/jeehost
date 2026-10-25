@@ -17,6 +17,7 @@ const wifiUUID = "22222222-2222-4222-8222-222222222222"
 func hotspotFixture(t *testing.T) (*Manager, *[]string, *bool, *bool) {
 	t.Helper()
 	m, _ := fixture(t)
+	m.HotspotReadyTimeout = 10 * time.Millisecond
 	for _, part := range []string{"device", "wireless"} {
 		if err := os.MkdirAll(m.path("/sys/class/net/wlan0/"+part), 0700); err != nil {
 			t.Fatal(err)
@@ -193,8 +194,8 @@ func TestDisableSavedWifiPreservesProfilesAndCanRollback(t *testing.T) {
 	}
 }
 
-func TestHotspotRequiresWPA2AndRejectsOpenOrWeakKey(t *testing.T) {
-	for _, security := range []string{"open", "sae"} {
+func TestHotspotRejectsOpenOrWeakKey(t *testing.T) {
+	for _, security := range []string{"open", "invalid"} {
 		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Security: security, Password: "safe-password"}
 		if r.Validate() == nil {
 			t.Fatal("unsupported security allowed", security)
@@ -209,6 +210,7 @@ func TestHotspotRequiresWPA2AndRejectsOpenOrWeakKey(t *testing.T) {
 func TestDockerHotspotRulesAreScopedIdempotentAndRemovable(t *testing.T) {
 	m, _ := fixture(t)
 	rules := map[string]bool{}
+	chains := map[string]bool{"DOCKER-USER": true}
 	calls := []string{}
 	m.Run = func(_ context.Context, n string, a ...string) (string, error) {
 		calls = append(calls, n+" "+strings.Join(a, " "))
@@ -216,17 +218,27 @@ func TestDockerHotspotRulesAreScopedIdempotentAndRemovable(t *testing.T) {
 			t.Fatal(n)
 		}
 		action := a[2]
+		if strings.Contains(strings.Join(a, " "), "-m comment") || strings.Contains(strings.Join(a, " "), "-m conntrack") {
+			t.Fatal("optional kernel module required", a)
+		}
 		if action == "-S" {
+			if !chains[a[3]] {
+				return "", errors.New("absent")
+			}
 			return "", nil
 		}
-		key := strings.Join(a[4:], " ")
+		key := strings.Join(a[3:], " ")
 		switch action {
 		case "-C":
 			if !rules[key] {
 				return "", errors.New("absent")
 			}
-		case "-I":
+		case "-I", "-A":
 			rules[key] = true
+		case "-N":
+			chains[a[3]] = true
+		case "-X":
+			delete(chains, a[3])
 		case "-D":
 			delete(rules, key)
 		default:
@@ -251,7 +263,7 @@ func TestDockerHotspotRulesAreScopedIdempotentAndRemovable(t *testing.T) {
 		t.Fatal(rules, err)
 	}
 	for _, call := range calls {
-		if strings.Contains(call, " -P ") || strings.Contains(call, " -F ") || !strings.Contains(call, "DOCKER-USER") {
+		if strings.Contains(call, " -P ") || strings.Contains(call, " -F ") || (!strings.Contains(call, "DOCKER-USER") && !strings.Contains(call, "JEEGO-HS-")) {
 			t.Fatal("global firewall mutation", call)
 		}
 	}
@@ -432,5 +444,53 @@ func TestHotspotStatusRequiresObservedActiveProfile(t *testing.T) {
 	i.Profile = oldUUID
 	if r = m.HotspotStatus(context.Background(), []Interface{i}); r.Active {
 		t.Fatal("wrong profile reported active", r)
+	}
+}
+
+func TestHotspotWPA2AndWPA3HaveDistinctSecurityAndPMF(t *testing.T) {
+	for _, security := range []string{"wpa-psk", "sae"} {
+		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "safe-password", Security: security}
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		b := hotspotKeyfile(r, &Pending{ID: wifiUUID, Candidate: "jeego-" + wifiUUID}, "10.42.0.1/24")
+		pmf := "1"
+		if security == "sae" {
+			pmf = "3"
+		}
+		if !strings.Contains(b, "key-mgmt="+security+"\n") || !strings.Contains(b, "pmf="+pmf+"\n") || !strings.Contains(b, "autoconnect-priority=999\n") {
+			t.Fatal("incorrect security", security)
+		}
+	}
+}
+
+func TestCancelledFirewallCheckIsNotSuccessfulSharing(t *testing.T) {
+	m, _, _, _ := hotspotFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := m.hotspotForwarding(ctx, "wlan0", "10.42.0.1/24", wifiUUID, true); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if ready, err := m.hotspotFirewallReady(ctx, "wlan0", "10.42.0.1/24", wifiUUID); ready || !errors.Is(err, context.Canceled) {
+		t.Fatal(ready, err)
+	}
+}
+
+func TestHotspotVerificationWaitsForNetworkManagerProperties(t *testing.T) {
+	m, _, _, _ := hotspotFixture(t)
+	m.HotspotReadyTimeout = time.Second
+	reads := 0
+	m.Run = func(context.Context, string, ...string) (string, error) {
+		reads++
+		if reads == 1 {
+			return "GENERAL.STATE:70 (ip-config)", nil
+		}
+		return "GENERAL.STATE:100 (connected)\nGENERAL.CON-UUID:" + wifiUUID + "\nIP4.ADDRESS[1]:10.42.0.1/24", nil
+	}
+	if err := m.verifyHotspot(context.Background(), "wlan0", wifiUUID, "10.42.0.1/24"); err != nil || reads != 2 {
+		t.Fatal(err, reads)
+	}
+	if _, err := hotspotRules("wlan0", "10.42.0.1/24", strings.Repeat("-", 36)); err == nil {
+		t.Fatal("malformed UUID accepted")
 	}
 }

@@ -34,7 +34,8 @@ func (m *Manager) nmProperties(ctx context.Context, fields string, args ...strin
 		if indexed {
 			values[key] += strings.TrimSpace(value) + "\n"
 		} else {
-			values[key] = strings.TrimSpace(value)
+			// Terse multiline output is not padded. Spaces can belong to an SSID.
+			values[key] = strings.TrimSuffix(value, "\r")
 		}
 	}
 	return values, nil

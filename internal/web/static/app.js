@@ -2106,7 +2106,8 @@ function renderHotspot(s) {
   setChildren(select,(h.devices || []).map(d=>{const o=document.createElement('option');o.value=d.name;o.textContent=d.name+(d.supported?'':' · hotspot non pris en charge');o.disabled=!d.supported;return o;}));
   if (supported.some(d=>d.name===previous)) select.value=previous;
   else if (supported.length) select.value=supported[0].name;
-  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';hotspotInitialized=true;}
+  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';el('hotspot-security').value=h.security || 'wpa-psk';hotspotInitialized=true;}
+  hotspotSecurity();
   const applying=networkPending?.action==='hotspot'&&networkPending.phase==='applying';
   const busy=networkBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
   const reason=h.reason || (!supported.length?'Ce système ne propose aucune interface compatible avec un hotspot WPA2.':!h.installed?'Paquets à installer : '+(h.missing || []).join(', ')+'. Aucun redémarrage nécessaire.':h.enabled?'Hotspot « '+h.ssid+' »'+(h.active?' actif':' configuré')+(h.interface?' sur '+h.interface:'')+'.':'Le hotspot partagera la connexion Internet disponible.');
@@ -2125,7 +2126,7 @@ function renderHotspot(s) {
 }
 el('hotspot-edit').addEventListener('click',()=>{
   hotspotEditing=!hotspotEditing;el('hotspot-password').value='';
-  if(hotspotEditing) el('hotspot-ssid').value=networkReport?.hotspot?.ssid || 'Jeego';
+  if(hotspotEditing) {el('hotspot-ssid').value=networkReport?.hotspot?.ssid || 'Jeego';el('hotspot-security').value=networkReport?.hotspot?.security || 'wpa-psk';}
   renderHotspot(networkPageStatus);
 });
 el('hotspot-install').addEventListener('click',()=>{
@@ -2143,8 +2144,15 @@ el('hotspot-form').addEventListener('submit',event=>{
   event.preventDefault();
   if(el('hotspot-start').disabled)return;
   if(networkReport?.hotspot?.enabled&&!window.confirm('Modifier le nom ou la clé du hotspot ? Reconnectez-vous puis confirmez sous deux minutes ; sinon les anciens réglages seront rétablis.'))return;
-  const body={interface:el('hotspot-interface').value,action:'hotspot',ssid:el('hotspot-ssid').value,password:el('hotspot-password').value};
+  const body={interface:el('hotspot-interface').value,action:'hotspot',ssid:el('hotspot-ssid').value,password:el('hotspot-password').value,security:el('hotspot-security').value};
   el('hotspot-password').value='';
   hotspotEditing=false;
   networkPost('/api/v1/network/apply',body);
 });
+
+function hotspotSecurity() {
+ const wpa3=el('hotspot-security').value==='sae';
+ el('hotspot-password').maxLength=wpa3?63:64;
+ setText(el('hotspot-security-hint'),wpa3?'WPA3 nécessite un système, un pilote et des appareils clients compatibles SAE/PMF. Aucun repli automatique vers WPA2.':'WPA2 offre la meilleure compatibilité avec les appareils existants.');
+}
+el('hotspot-security').addEventListener('change',hotspotSecurity);

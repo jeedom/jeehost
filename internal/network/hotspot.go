@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -27,6 +29,7 @@ type HotspotReport struct {
 	Interface        string          `json:"interface,omitempty"`
 	SSID             string          `json:"ssid,omitempty"`
 	Address          string          `json:"address,omitempty"`
+	Security         string          `json:"security,omitempty"`
 	Reason           string          `json:"reason,omitempty"`
 }
 type wifiProfile struct {
@@ -35,6 +38,7 @@ type wifiProfile struct {
 	Auto                     bool
 	Owned                    bool
 	SSID                     string
+	Security                 string
 }
 
 // Include inactive, autoconnecting profiles: disconnecting a client for the
@@ -67,7 +71,7 @@ func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
 			return nil, errors.New("interface Wi-Fi indéterminée")
 		}
 		p := wifiProfile{UUID: f[0], Device: device, File: f[4], Auto: f[2] == "yes"}
-		values, err := m.nmProfile(ctx, p.UUID, "802-11-wireless.mode,connection.id,802-11-wireless.ssid,connection.interface-name,ipv4.addresses")
+		values, err := m.nmProfile(ctx, p.UUID, "802-11-wireless.mode,connection.id,802-11-wireless.ssid,connection.interface-name,ipv4.addresses,802-11-wireless-security.key-mgmt")
 		if err != nil {
 			return nil, err
 		}
@@ -76,6 +80,7 @@ func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
 		if p.Mode == "ap" {
 			p.Owned = values["connection.id"] == "jeego-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeego-"+p.UUID+".nmconnection"
 			p.SSID = values["802-11-wireless.ssid"]
+			p.Security = values["802-11-wireless-security.key-mgmt"]
 		}
 		result = append(result, p)
 		if len(result) > 128 {
@@ -138,6 +143,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 			r.Interface = p.Device
 			r.SSID = p.SSID
 			r.Address = strings.Split(p.Address, "/")[0]
+			r.Security = p.Security
 			if r.Interface == "" {
 				r.Interface = p.Interface
 			}
@@ -240,18 +246,21 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 				return errors.New("écriture du profil hotspot impossible")
 			}
 			if _, err := m.nm(ctx, "connection", "load", m.path(p.NewFile)); err != nil {
-				return err
+				return &applicationError{"hotspot : chargement du profil NetworkManager impossible"}
 			}
 			if err := m.disableWifiProfiles(ctx, p.WifiProfiles); err != nil {
 				return err
 			}
 			if _, err := m.nm(ctx, "connection", "up", "uuid", p.ID, "ifname", i.Name); err != nil {
-				return err
+				return &applicationError{"hotspot : activation Wi-Fi en échec ; vérifiez le pilote, la sécurité WPA choisie et les journaux NetworkManager"}
 			}
 			if err := m.verifyHotspot(ctx, i.Name, p.ID, address); err != nil {
-				return err
+				return &applicationError{"hotspot : " + err.Error()}
 			}
-			return m.hotspotForwarding(ctx, i.Name, p.ExpectedIP+"/24", p.ID, true)
+			if err := m.hotspotForwarding(ctx, i.Name, p.ExpectedIP+"/24", p.ID, true); err != nil {
+				return &applicationError{"hotspot activé par NetworkManager, mais partage Docker impossible ; vérifiez le pare-feu et les modules du noyau"}
+			}
+			return nil
 		}, nil
 	}
 	p.OldProfile = ""
@@ -294,10 +303,40 @@ func (m *Manager) disableWifiProfiles(ctx context.Context, profiles []WifiProfil
 }
 
 func (m *Manager) verifyHotspot(ctx context.Context, device, id, address string) error {
+	timeout := m.HotspotReadyTimeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		err := m.observeHotspot(ctx, device, id, address)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func (m *Manager) observeHotspot(ctx context.Context, device, id, address string) error {
 	v, err := m.nmDevice(ctx, device)
+	if err != nil {
+		return errors.New("lecture de l'interface après activation impossible")
+	}
 	state := strings.Fields(v["GENERAL.STATE"])
-	if err != nil || len(state) == 0 || state[0] != "100" || v["GENERAL.CON-UUID"] != id {
-		return errors.New("le hotspot n'est pas actif sur l'interface attendue")
+	if len(state) == 0 {
+		return errors.New("état NetworkManager absent après activation")
+	}
+	code, err := strconv.Atoi(state[0])
+	if err != nil || code != 100 {
+		return fmt.Errorf("interface hotspot non activée (état NetworkManager %d)", code)
+	}
+	if v["GENERAL.CON-UUID"] != id {
+		return errors.New("un autre profil est actif sur l'interface du hotspot")
 	}
 	found := false
 	for _, value := range strings.Fields(v["IP4.ADDRESS"]) {
@@ -314,7 +353,11 @@ func hotspotKeyfile(r Request, p *Pending, address string) string {
 	data = strings.Replace(data, "mode=infrastructure", "mode=ap\nband=bg\nchannel=6\npowersave=2", 1)
 	data = strings.Replace(data, "[ipv4]\nmethod=auto", "[ipv4]\nmethod=shared\naddress1="+address, 1)
 	data = strings.Replace(data, "[ipv6]\nmethod=auto", "[ipv6]\nmethod=disabled", 1)
-	data = strings.Replace(data, "key-mgmt=wpa-psk", "key-mgmt=wpa-psk\nproto=rsn\npairwise=ccmp\ngroup=ccmp\npmf=1", 1)
+	pmf := "1"
+	if r.Security == "sae" {
+		pmf = "3"
+	}
+	data = strings.Replace(data, "key-mgmt="+r.Security, "key-mgmt="+r.Security+"\nproto=rsn\npairwise=ccmp\ngroup=ccmp\npmf="+pmf, 1)
 	return data
 }
 

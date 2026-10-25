@@ -12,18 +12,22 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
-// Docker's default FORWARD DROP can block an otherwise working NM hotspot.
-// Use its documented user chain; never flush rules or change a global policy.
+// Own a small chain instead of using the optional xt_comment match. Embedded
+// kernels can support Docker/NAT yet lack xt_comment or xt_conntrack; NM's
+// legacy shared mode uses the older xt_state match on those same kernels.
+func hotspotChain(id string) string {
+	return "JEEGO-HS-" + strings.ReplaceAll(id, "-", "")[:16]
+}
 func hotspotRules(device, address, id string) ([][]string, error) {
 	p, err := netip.ParsePrefix(address)
 	if err != nil || !p.Addr().Is4() || p.Bits() != 24 || !interfacePattern.MatchString(device) || !uuidPattern.MatchString(id) {
 		return nil, errors.New("règles de partage hotspot invalides")
 	}
 	network := p.Masked().String()
-	tag := []string{"-m", "comment", "--comment", "jeego-hotspot-" + id, "-j", "ACCEPT"}
+	chain := hotspotChain(id)
 	return [][]string{
-		append([]string{"-i", device, "-s", network}, tag...),
-		append([]string{"-o", device, "-d", network, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED"}, tag...),
+		{"-i", device, "-s", network, "-j", chain},
+		{"-o", device, "-d", network, "-m", "state", "--state", "ESTABLISHED,RELATED", "-j", chain},
 	}, nil
 }
 func (m *Manager) hotspotFirewallReady(ctx context.Context, device, address, id string) (bool, error) {
@@ -32,11 +36,14 @@ func (m *Manager) hotspotFirewallReady(ctx context.Context, device, address, id 
 		return false, err
 	}
 	if _, err := m.Run(ctx, "iptables", "-w", "2", "-S", "DOCKER-USER"); err != nil {
-		return true, nil
+		return ctx.Err() == nil, ctx.Err()
+	}
+	if _, err := m.Run(ctx, "iptables", "-w", "2", "-C", hotspotChain(id), "-j", "ACCEPT"); err != nil {
+		return false, ctx.Err()
 	}
 	for _, rule := range rules {
 		if _, err := m.Run(ctx, "iptables", append([]string{"-w", "2", "-C", "DOCKER-USER"}, rule...)...); err != nil {
-			return false, nil
+			return false, ctx.Err()
 		}
 	}
 	return true, nil
@@ -46,23 +53,72 @@ func (m *Manager) hotspotForwarding(ctx context.Context, device, address, id str
 	if err != nil {
 		return err
 	}
-	if _, err := m.Run(ctx, "iptables", "-w", "2", "-S", "DOCKER-USER"); err != nil {
-		return nil
+	existing, err := m.Run(ctx, "iptables", "-w", "2", "-S", "DOCKER-USER")
+	if err != nil {
+		return ctx.Err()
+	}
+	chain := hotspotChain(id)
+	if enable {
+		if _, err := m.Run(ctx, "iptables", "-w", "2", "-S", chain); err != nil {
+			if _, err := m.Run(ctx, "iptables", "-w", "2", "-N", chain); err != nil {
+				return err
+			}
+		}
+		if _, err := m.Run(ctx, "iptables", "-w", "2", "-C", chain, "-j", "ACCEPT"); err != nil {
+			if _, err := m.Run(ctx, "iptables", "-w", "2", "-A", chain, "-j", "ACCEPT"); err != nil {
+				return err
+			}
+		}
 	}
 	for _, rule := range rules {
 		_, existsErr := m.Run(ctx, "iptables", append([]string{"-w", "2", "-C", "DOCKER-USER"}, rule...)...)
+		action := ""
 		if enable && existsErr != nil {
-			if _, err := m.Run(ctx, "iptables", append([]string{"-w", "2", "-I", "DOCKER-USER"}, rule...)...); err != nil {
-				return err
-			}
+			action = "-I"
 		}
 		if !enable && existsErr == nil {
-			if _, err := m.Run(ctx, "iptables", append([]string{"-w", "2", "-D", "DOCKER-USER"}, rule...)...); err != nil {
+			action = "-D"
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if action != "" {
+			if _, err := m.Run(ctx, "iptables", append([]string{"-w", "2", action, "DOCKER-USER"}, rule...)...); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	// Migrate/remove only rules bearing the exact old ownership tag. No flush,
+	// global policy change or deletion of an administrator's matching rule.
+	if strings.Contains(existing, "jeego-hotspot-"+id) {
+		network, _ := netip.ParsePrefix(address)
+		tag := []string{"-m", "comment", "--comment", "jeego-hotspot-" + id, "-j", "ACCEPT"}
+		legacy := [][]string{
+			append([]string{"-i", device, "-s", network.Masked().String()}, tag...),
+			append([]string{"-o", device, "-d", network.Masked().String(), "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED"}, tag...),
+		}
+		for _, rule := range legacy {
+			if _, err := m.Run(ctx, "iptables", append([]string{"-w", "2", "-C", "DOCKER-USER"}, rule...)...); err == nil {
+				if _, err := m.Run(ctx, "iptables", append([]string{"-w", "2", "-D", "DOCKER-USER"}, rule...)...); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if !enable {
+		if _, err := m.Run(ctx, "iptables", "-w", "2", "-S", chain); err == nil {
+			if _, err := m.Run(ctx, "iptables", "-w", "2", "-C", chain, "-j", "ACCEPT"); err == nil {
+				if _, err := m.Run(ctx, "iptables", "-w", "2", "-D", chain, "-j", "ACCEPT"); err != nil {
+					return err
+				}
+			}
+			// -X refuses a referenced/nonempty chain, preserving third-party changes.
+			if _, err := m.Run(ctx, "iptables", "-w", "2", "-X", chain); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
 }
 
 // Reinstall only missing owned rules after a host/Docker restart. Read-only

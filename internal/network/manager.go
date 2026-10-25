@@ -27,21 +27,28 @@ type Manager struct {
 	priority   PriorityReport
 	applied    map[string]string
 
-	ApplyDelay     time.Duration
-	Tasks          *tasks.Manager
-	Root           string
-	Run            Runner
-	Timeout        time.Duration
-	Provision      provision.Maintainer
-	Addresses      func(string) ([]string, error)
-	Now            func() time.Time
-	BeforeChange   func(context.Context) error
-	CanResumeSetup func() bool
-	scans          map[string][]AccessPoint
-	mu             sync.Mutex
-	trafficMu      sync.Mutex
-	traffic        map[string]trafficSample
+	ApplyDelay          time.Duration
+	HotspotReadyTimeout time.Duration
+	Tasks               *tasks.Manager
+	Root                string
+	Run                 Runner
+	Timeout             time.Duration
+	Provision           provision.Maintainer
+	Addresses           func(string) ([]string, error)
+	Now                 func() time.Time
+	BeforeChange        func(context.Context) error
+	CanResumeSetup      func() bool
+	scans               map[string][]AccessPoint
+	mu                  sync.Mutex
+	trafficMu           sync.Mutex
+	traffic             map[string]trafficSample
 }
+
+// Only messages built by the network controller may reach public task errors.
+// Arbitrary command errors/outputs can include Wi-Fi secrets.
+type applicationError struct{ message string }
+
+func (e *applicationError) Error() string { return e.message }
 
 func New(t *tasks.Manager) *Manager {
 	return &Manager{Probe: netprobe.Probe, Tasks: t, Root: "/", Run: command, Timeout: ConfirmTimeout, ApplyDelay: 3 * time.Second, Provision: provision.DefaultMaintainer(), Addresses: osInterfaceAddresses, Now: time.Now}
@@ -164,7 +171,12 @@ func (m *Manager) Work(request Request) tasks.Work {
 		if err = apply(ctx); err != nil {
 			// Keep a useful, secret-free cause instead of losing an activation
 			// failure behind the generic unconfirmed-change message.
-			return errors.Join(errors.New("application réseau en échec ; vérifiez les journaux NetworkManager"), m.rollback(p))
+			message := "application réseau en échec ; vérifiez les journaux NetworkManager"
+			var public *applicationError
+			if errors.As(err, &public) {
+				message = public.message
+			}
+			return errors.Join(errors.New(message), m.rollback(p))
 		}
 		m.mu.Lock()
 		pending.Phase = "waiting"
