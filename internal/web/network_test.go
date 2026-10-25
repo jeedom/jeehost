@@ -97,6 +97,58 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 	}
 }
 
+func TestHotspotPasswordRequiresExplicitCSRFReadWithoutTaskOrCache(t *testing.T) {
+	root := t.TempDir()
+	tm := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	nm := network.New(tm)
+	profile := "22222222-2222-4222-8222-222222222222"
+	reads := 0
+	nm.Run = func(_ context.Context, _ string, args ...string) (string, error) {
+		line := strings.Join(args, " ")
+		if strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME") {
+			return profile + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeego-" + profile + ".nmconnection", nil
+		}
+		if strings.Contains(line, "--show-secrets") {
+			reads++
+			return "saved-password", nil
+		}
+		values := map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + profile, "connection.interface-name": "wlan0", "802-11-wireless.ssid": "Jeego", "802-11-wireless-security.key-mgmt": "wpa-psk"}
+		var rows []string
+		for _, field := range strings.Split(args[8], ",") {
+			rows = append(rows, field+":"+values[field])
+		}
+		return strings.Join(rows, "\n"), nil
+	}
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: tm, Network: nm, Snapshot: func() Status { return Status{Config: config.Default()} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "https://localhost/api/v1/session", nil))
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &session)
+	for _, csrf := range []string{"", session.Token} {
+		r := httptest.NewRequest("POST", "https://localhost/api/v1/hotspot/password", strings.NewReader(`{"profile":"`+profile+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Jeego-CSRF", csrf)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if csrf == "" {
+			if w.Code != 403 || reads != 0 {
+				t.Fatal("secret read without CSRF", w.Code, reads)
+			}
+		} else if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), "saved-password") || reads != 1 {
+			t.Fatal("private password response failed", w.Code)
+		}
+	}
+	items, err := tm.List()
+	if err != nil || len(items) != 0 {
+		t.Fatal("secret read must not create a persisted task", err)
+	}
+}
+
 func TestNetworkSetupHTTPGuardsAndPrivateState(t *testing.T) {
 	root := t.TempDir()
 	tm := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))

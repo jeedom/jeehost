@@ -155,6 +155,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/network/setup/cancel", a.networkSetupCancel)
 	mux.HandleFunc("POST /api/v1/wifi/scan", a.wifiScan)
 	mux.HandleFunc("POST /api/v1/hotspot/install", a.hotspotInstall)
+	mux.HandleFunc("POST /api/v1/hotspot/password", a.hotspotPassword)
 	mux.HandleFunc("GET /api/v1/cellular/status", a.cellularStatus)
 	mux.HandleFunc("POST /api/v1/cellular/{action}", a.cellularAction)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)

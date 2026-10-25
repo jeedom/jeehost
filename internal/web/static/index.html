@@ -211,9 +211,19 @@
         </div>
         <div id="network-error" class="notice error" role="alert" hidden></div>
         <div id="network-pending" class="notice" role="status" hidden><strong id="network-pending-title">Vérifiez le nouvel accès</strong><p id="network-countdown"></p><a id="network-link" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse ↗</a><div class="update-actions"><button id="network-confirm" type="button">Confirmer cet accès</button><button id="network-cancel" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
-        <label class="network-label" for="network-interface">Interface</label><select id="network-interface"></select>
+        <label class="network-label" for="network-interface">Connexion à configurer</label><select id="network-interface"></select>
+        <p id="network-hotspot-note" class="hint" hidden>Les interfaces réservées au hotspot se règlent dans Hotspot Wi-Fi.</p>
         <p id="network-summary" class="network-summary muted" hidden></p>
         <p id="network-reason" class="hint"></p>
+        <section id="wifi-panel" class="network-subsection" aria-labelledby="wifi-title" hidden>
+          <div class="section-head"><div><h3 id="wifi-title">Connexion Wi-Fi</h3></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter</button></div></div>
+          <p id="wifi-state" class="muted"></p><div id="wifi-networks" class="wifi-networks"></div>
+          <form id="wifi-form" class="network-form">
+            <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
+            <button id="wifi-connect" type="submit">Connecter</button>
+          </form>
+        </section>
+        <div id="network-ip-settings" class="network-subsection"><h3>Adresse IP et DNS</h3>
         <form id="network-form" class="network-form">
           <div class="network-choice-grid"><div><label for="network-mode">Adresse IPv4</label><select id="network-mode"><option value="dhcp">Automatique (DHCP)</option><option value="static">Adresse IP fixe</option></select></div><div><label for="network-dns-mode">DNS IPv4</label><select id="network-dns-mode"><option value="auto">Automatique (DHCP)</option><option value="manual">Serveurs personnalisés</option></select></div></div>
           <div id="network-static" class="network-fields" hidden>
@@ -225,25 +235,23 @@
           <p id="network-dns-hint" class="hint"></p>
           <p id="network-preview" class="hint"></p><button id="network-apply" type="submit" disabled>Appliquer</button>
         </form>
-      </section>
-      <section id="wifi-panel" class="activity" aria-labelledby="wifi-title" hidden>
-        <div class="section-head"><div><h2 id="wifi-title">Connexion Wi-Fi</h2></div><div class="update-actions"><button id="wifi-scan" class="secondary" type="button">Rechercher</button><button id="wifi-disconnect" class="secondary" type="button">Déconnecter</button></div></div>
-        <p id="wifi-state" class="muted"></p><div id="wifi-networks" class="wifi-networks"></div>
-        <form id="wifi-form" class="network-form">
-          <div class="network-fields"><div><label for="wifi-ssid">Nom du réseau (SSID)</label><input id="wifi-ssid" maxlength="32" required autocomplete="off" spellcheck="false"></div><div><label for="wifi-security">Sécurité</label><select id="wifi-security"><option value="wpa-psk">WPA / WPA2 personnel</option><option value="sae">WPA3 personnel</option><option value="open">Réseau ouvert</option></select></div><div><label for="wifi-password">Mot de passe</label><input id="wifi-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></div></div>
-          <button id="wifi-connect" type="submit">Connecter</button>
-        </form>
+        </div>
       </section>
       <section id="hotspot-panel" class="activity" aria-labelledby="hotspot-title" hidden>
         <div class="section-head"><h2 id="hotspot-title">Hotspot Wi-Fi</h2><span id="hotspot-state" class="pill neutral"></span></div>
         <p id="hotspot-reason" class="hint" role="status"></p>
-        <button id="hotspot-clients" class="secondary" type="button" aria-haspopup="dialog" hidden>Clients connectés</button>
-        <div class="update-actions"><button id="hotspot-install" type="button" hidden>Installer la prise en charge du hotspot</button><button id="hotspot-client-disable" type="button" class="secondary" hidden>Désactiver les connexions Wi-Fi</button><button id="hotspot-edit" type="button" class="secondary" hidden>Modifier le hotspot</button><button id="hotspot-stop" type="button" class="secondary" hidden>Désactiver le hotspot</button></div>
-        <form id="hotspot-form" class="network-form" hidden>
-          <div class="network-fields"><div><label for="hotspot-interface">Interface Wi-Fi</label><select id="hotspot-interface" required></select></div><div><label for="hotspot-ssid">Nom du hotspot (SSID)</label><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeego"></div></div>
-          <div class="network-fields"><div><label for="hotspot-security">Sécurité Wi-Fi</label><select id="hotspot-security"><option value="wpa-psk">WPA2 personnel</option><option value="sae">WPA3 personnel (SAE)</option></select><p id="hotspot-security-hint" class="hint"></p></div><div><label for="hotspot-password">Mot de passe Wi-Fi</label><input id="hotspot-password" type="password" data-secret required minlength="8" maxlength="64" autocomplete="new-password"></div></div>
+        <div id="hotspot-overview" class="hotspot-overview" hidden>
+          <dl class="hotspot-summary-grid"><div><dt>Nom du réseau</dt><dd id="hotspot-current-ssid"></dd></div><div><dt>Sécurité</dt><dd id="hotspot-current-security"></dd></div><div><dt>Interface</dt><dd id="hotspot-current-interface"></dd></div><div><dt>Adresse du hotspot</dt><dd id="hotspot-current-address"></dd></div></dl>
+          <div class="hotspot-credential"><label for="hotspot-saved-password">Mot de passe enregistré</label><div class="network-secret-field"><input id="hotspot-saved-password" type="password" data-secret readonly autocomplete="off" placeholder="••••••••"><button id="hotspot-saved-password-toggle" class="secondary" type="button" aria-controls="hotspot-saved-password" aria-pressed="false">Afficher</button></div><p id="hotspot-password-error" class="notice error" role="alert" hidden></p></div>
+          <button id="hotspot-clients" class="secondary" type="button" aria-haspopup="dialog" hidden>Clients connectés</button>
+        </div>
+        <div class="update-actions"><button id="hotspot-install" type="button" hidden>Installer la prise en charge du hotspot</button><button id="hotspot-client-disable" type="button" class="secondary" hidden>Désactiver les connexions Wi-Fi</button><button id="hotspot-edit" type="button" class="secondary" hidden>Modifier le hotspot</button><button id="hotspot-stop" type="button" class="secondary danger" hidden>Désactiver le hotspot</button></div>
+        <form id="hotspot-form" class="network-form network-subsection" hidden>
+          <h3 id="hotspot-form-title">Créer le hotspot</h3>
+          <div class="network-choice-grid"><div><label for="hotspot-interface">Interface Wi-Fi</label><select id="hotspot-interface" required></select></div><div><label for="hotspot-ssid">Nom du hotspot (SSID)</label><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeego"></div></div>
+          <div class="network-choice-grid"><div><label for="hotspot-security">Sécurité Wi-Fi</label><select id="hotspot-security"><option value="wpa-psk">WPA2 personnel</option><option value="sae">WPA3 personnel (SAE)</option></select><p id="hotspot-security-hint" class="hint"></p></div><div><label id="hotspot-password-label" for="hotspot-password">Mot de passe Wi-Fi</label><div class="network-secret-field"><input id="hotspot-password" type="password" data-secret required minlength="8" maxlength="64" autocomplete="new-password"><button id="hotspot-password-toggle" class="secondary" type="button" aria-controls="hotspot-password" aria-pressed="false">Afficher</button></div><p id="hotspot-password-hint" class="hint"></p></div></div>
           <p class="hint">Partage d’Internet par Ethernet, puis 4G. Le mode Wi-Fi client doit rester désactivé. Aucun redémarrage nécessaire.</p>
-          <button id="hotspot-start" type="submit">Activer le hotspot</button>
+          <div class="update-actions"><button id="hotspot-cancel-edit" class="secondary" type="button" hidden>Annuler</button><button id="hotspot-start" type="submit">Activer le hotspot</button></div>
         </form>
       </section>
       <section id="cellular-panel" class="activity" aria-labelledby="cellular-title" hidden>

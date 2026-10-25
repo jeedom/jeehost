@@ -30,6 +30,7 @@ type HotspotReport struct {
 	Enabled          bool            `json:"enabled"`
 	Active           bool            `json:"active"`
 	Interface        string          `json:"interface,omitempty"`
+	Profile          string          `json:"profile,omitempty"`
 	SSID             string          `json:"ssid,omitempty"`
 	Address          string          `json:"address,omitempty"`
 	Security         string          `json:"security,omitempty"`
@@ -138,6 +139,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 				continue
 			}
 			r.Enabled = true
+			r.Profile = p.UUID
 			for _, i := range interfaces {
 				if i.Name == p.Device && i.Profile == p.UUID && i.Connected && i.Hotspot {
 					r.Active = true
@@ -215,6 +217,18 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 				}
 				copy := profile
 				previous = &copy
+			}
+		}
+		if r.Password == "" {
+			if previous == nil {
+				return nil, nil, errors.New("renseignez un mot de passe pour le nouveau hotspot")
+			}
+			r.Password, err = m.hotspotProfilePassword(ctx, *previous)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := r.Validate(); err != nil {
+				return nil, nil, errors.New("la clé enregistrée ne convient pas à cette sécurité ; renseignez une nouvelle clé")
 			}
 		}
 		for _, cmd := range []string{"dnsmasq", "nft"} {

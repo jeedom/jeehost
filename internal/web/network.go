@@ -170,3 +170,23 @@ func (a *API) hotspotInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	a.startTask(w, "network-hotspot-install", a.options.Network.InstallHotspotWork())
 }
+
+func (a *API) hotspotPassword(w http.ResponseWriter, r *http.Request) {
+	if !a.networkAvailable(w, false) {
+		return
+	}
+	var body struct {
+		Profile string `json:"profile"`
+	}
+	if !readBody(w, r, &body) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	password, err := a.options.Network.HotspotPassword(ctx, body.Profile)
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	reply(w, 200, map[string]string{"password": password})
+}

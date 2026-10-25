@@ -60,7 +60,9 @@ func (r *Request) Validate() error {
 			if r.Security == "open" && r.Password != "" {
 				return errors.New("un réseau ouvert ne prend pas de mot de passe")
 			}
-			if r.Security != "open" {
+			// Only an existing owned hotspot may reuse an empty key; prepareWifiMode
+			// resolves and validates it under the operation lock before any mutation.
+			if r.Security != "open" && !(r.Action == "hotspot" && r.Password == "") {
 				_, hexErr := hex.DecodeString(r.Password)
 				if (len(r.Password) < 8 || len(r.Password) > 63) && !(r.Security == "wpa-psk" && len(r.Password) == 64 && hexErr == nil) {
 					return errors.New("clé Wi-Fi invalide (8 à 63 caractères, ou 64 chiffres hexadécimaux pour WPA)")
