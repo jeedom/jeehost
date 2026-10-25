@@ -27,7 +27,10 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.22.0`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.22.1`, publiée sur le canal stable après validation de la CI.**
+La [0.22.1](docs/releases/v0.22.1.md) harmonise l’ordre des boutons des services
+simples, multi-conteneurs et Compose avec un placement commun des actions.
+
 La [0.22.0](docs/releases/v0.22.0.md) ajoute le secours Internet 4G, la gestion
 réseau par NetworkManager uniquement avec installation à la demande et annonce
 du besoin de redémarrage, ainsi que la source de logs **Réseau et secours 4G**.

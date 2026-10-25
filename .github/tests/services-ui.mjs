@@ -159,10 +159,12 @@ try{
  assert.equal(await solo.locator('progress').first().evaluate(n=>n.value),3.2,'external container CPU is already normalized');
  assert.equal(await page.locator('.compose-project > .section-head progress').first().evaluate(n=>n.value),6.4,'Compose adds the normalized CPU of its members');
  const projectToggle=page.locator('.compose-project > .service-bottom .service-members-toggle');
+ assert.deepEqual(await page.locator('.compose-project > .service-bottom > .service-lifecycle > :visible').allTextContents(),['Tout arrêter','Tout redémarrer','Conteneurs (2)'],'Compose uses the shared action order');
  assert.equal(await projectToggle.textContent(),'Conteneurs (2)');assert.equal(await projectToggle.getAttribute('aria-expanded'),'false');
  assert.equal(await page.locator('.compose-containers').isVisible(),false,'Compose members start collapsed');
  assert.equal(await solo.locator('h3').getAttribute('title'),'redis:7');
  await projectToggle.press('Enter');await page.waitForTimeout(2200);
+ assert.deepEqual(await solo.locator(':scope > .service-bottom > .service-lifecycle > :visible').allTextContents(),['Arrêter','Redémarrer','Lire les journaux'],'external containers use the shared action order');
  assert.equal(await projectToggle.getAttribute('aria-expanded'),'true','polling preserves expanded Compose members');
  assert.equal(externalCalls.length,0,'expanding Compose does not invoke a Docker action');
  const single=page.locator('[data-container="'+'b'.repeat(64)+'"]');

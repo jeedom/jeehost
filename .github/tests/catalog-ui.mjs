@@ -122,6 +122,7 @@ try {
  await page.setViewportSize({width:1280,height:1000});assert.ok((await lnsCard.boundingBox()).height<220,'a folded seven-container service remains compact');
  await lnsCard.screenshot({path:'/tmp/jeego-ui/lns-collapsed-desktop.png'});
  await lnsCard.locator(':scope > .service-bottom #lns-stop').click();await page.waitForFunction(()=>document.getElementById('lns-state').textContent==='Arrêté');
+ assert.deepEqual(await lnsCard.locator(':scope > .service-bottom > .service-lifecycle > :visible').allTextContents(),['Démarrer','Conteneurs (7)'],'stopped groups keep lifecycle controls before disclosure');
  assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false','global controls work without expanding');
  await page.click('#lns-start');await page.waitForFunction(()=>document.getElementById('lns-state').textContent==='Actif');
  assert.equal(await lnsToggle.isEnabled(),true,'container disclosure remains available after a Docker action');
@@ -170,8 +171,27 @@ try {
  const binding=states.get('vscode').containers[0].ports;states.get('vscode').containers[0].ports=[];
  await page.waitForFunction(()=>document.querySelector('#vscode-web-code-server').hidden);
  states.get('vscode').containers[0].ports=binding;await page.waitForFunction(()=>!document.querySelector('#vscode-web-code-server').hidden);
- for(const width of [1280,375,320]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'remote service layout at '+width);}
+ const expectedActions = new Map([
+  ['mosquitto',['Arrêter','Redémarrer','Lire les journaux']],
+  ['redis',['Arrêter','Redémarrer','Lire les journaux']],
+  ['lns',['Arrêter','Redémarrer','Ouvrir l’interface ↗','Conteneurs (7)']],
+  ['zerotier',['Arrêter','Redémarrer','Lire les journaux']],
+  ['cloudflared',['Arrêter','Redémarrer','Lire les journaux']],
+  ['vscode',['Arrêter','Redémarrer','Lire les journaux','Ouvrir l’interface ↗']],
+ ]);
+ for(const width of [1280,375,320]){
+  await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'remote service layout at '+width);
+  for(const [id,expected] of expectedActions)assert.deepEqual(await page.locator('#service-'+id+' > .service-bottom > .service-lifecycle > :visible').allTextContents(),expected,id+' action order at '+width);
+ }
+ await page.setViewportSize({width:1280,height:1000});
+ for(const sequence of [['lns-stop','lns-restart','lns-web-chirpstack'],['vscode-stop','vscode-restart','vscode-logs-code-server','vscode-web-code-server']]){
+  await page.locator('#'+sequence[0]).focus();
+  for(const id of sequence.slice(1)){await page.keyboard.press('Tab');assert.equal(await page.locator('#'+id).evaluate(node=>node===document.activeElement),true,'keyboard follows action order: '+id);}
+ }
+ await page.keyboard.press('Tab');await page.waitForTimeout(2200);
+ for(const [id,expected] of expectedActions)assert.deepEqual(await page.locator('#service-'+id+' > .service-bottom > .service-lifecycle > :visible').allTextContents(),expected,'polling preserves '+id+' action order');
+ await page.setViewportSize({width:320,height:1000});
  await page.locator('#service-vscode').screenshot({path:'/tmp/jeego-ui/vscode-mobile.png'});
  await page.setViewportSize({width:1280,height:1000});await page.locator('#service-cloudflared').screenshot({path:'/tmp/jeego-ui/cloudflared-desktop.png'});
- assert.equal(errors.length,0,errors.join('\n'));console.log('Service catalog UI: generated forms, ports, multi-container versions/logs, input preservation, confirmations and mobile passed.');
+ assert.equal(errors.length,0,errors.join('\n'));console.log('Service catalog UI: generated forms, ports, multi-container versions/logs, shared action order, keyboard, input preservation, confirmations and mobile passed.');
 } finally {await browser.close();server.close();}

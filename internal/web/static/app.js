@@ -1187,29 +1187,23 @@ function dockerElement(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
-function dockerActions(target, project = false) {
-  const row = dockerElement('div','instance-actions service-actions service-lifecycle');
+function dockerControls(target, project = false, frame = null) {
+  const card = frame || serviceCardFrame(target);
   for (const action of ['start','stop','restart','recreate','update','remove']) {
     const label = project && ['start','stop','restart'].includes(action) ? {start:'Tout démarrer',stop:'Tout arrêter',restart:'Tout redémarrer'}[action] : externalLabels[action];
     const button = dockerElement('button',action === 'start' ? '' : action === 'remove' ? 'secondary danger' : 'secondary',label);
     button.dataset.target = target; button.dataset.action = action;
     if (project) button.title = 'Tous les conteneurs de ce projet';
-    row.append(button);
+    appendServiceAction(card,action,button);
   }
-  return row;
-}
-function dockerControls(target, project = false, frame = null) {
-  const card = frame || serviceCardFrame(target);
-  const actions = dockerActions(target,project);
-  for (const button of [...actions.children]) (['recreate','update','remove'].includes(button.dataset.action) ? card.advanced : card.lifecycle).append(button);
   return {controls:card.bottom,lifecycle:card.lifecycle};
 }
 function externalCard(id) {
   if (externalCards.has(id)) return externalCards.get(id);
   const card = serviceCardFrame(id,'h3');card.node.classList.add('external-container');card.node.dataset.container = id;
   const origin = dockerElement('p','hint external-origin');card.ports.before(origin);
-  const {controls,lifecycle} = dockerControls(id,false,card);
-  const logsButton = dockerElement('button','secondary','Lire les journaux');logsButton.dataset.logs = id;lifecycle.append(logsButton);
+  const {controls} = dockerControls(id,false,card);
+  const logsButton = dockerElement('button','secondary','Lire les journaux');logsButton.dataset.logs = id;appendServiceAction(card,'logs',logsButton);
   const reason = dockerElement('p','hint external-reason');card.bottom.after(reason);
   Object.assign(card,{origin,controls,reason});externalCards.set(id,card);return card;
 }
@@ -1608,12 +1602,21 @@ function serviceCardFrame(key, heading = 'h2') {
   node.append(head,ports,bottom,error);
   return {node,head,name,state,resource,cpu,memory,disk,ports,bottom,lifecycle,details,advanced,error};
 }
+// Keep DOM, visual and keyboard order identical, regardless of creation order or member count.
+const serviceActionOrder = ['start','stop','restart','logs','web','members','recreate','update','remove'];
+function appendServiceAction(card, action, node) {
+  const target = ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
+  const rank = serviceActionOrder.indexOf(action);
+  node.dataset.serviceAction = action;
+  const next = [...target.children].find(child => serviceActionOrder.indexOf(child.dataset.serviceAction) > rank);
+  target.insertBefore(node,next || null);
+}
 function serviceMembersDisclosure(card, list) {
   const button = dockerElement('button','secondary service-members-toggle');button.type = 'button';
   list.id = card.node.id + '-containers';list.hidden = true;
   button.setAttribute('aria-controls',list.id);button.setAttribute('aria-expanded','false');
   button.addEventListener('click',() => {list.hidden = !list.hidden;button.setAttribute('aria-expanded',String(!list.hidden));});
-  card.lifecycle.append(button);card.node.append(list);return button;
+  appendServiceAction(card,'members',button);card.node.append(list);return button;
 }
 function renderServiceFrame(card, service) {
   const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',paused:'En pause',missing:'Conteneur absent',partial:'Partiellement actif',pending:'Opération à reprendre',busy:'Actualisation en attente',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage',dead:'En erreur',interrupted:'À reprendre'};
@@ -1666,12 +1669,12 @@ function catalogCard(definition) {
     if (multiple) {row.classList.add('catalog-member');member.details.hidden = true;list.append(row);}
     else {card.ports.before(row);row.append(card.ports);}
     const logs = dockerElement('button','secondary','Lire les journaux');logs.id = d.id + '-logs-' + c.id;
-    logs.addEventListener('click',() => openServiceLogs('service:' + d.id + ':' + c.id));member.lifecycle.append(logs);
+    logs.addEventListener('click',() => openServiceLogs('service:' + d.id + ':' + c.id));appendServiceAction(member,'logs',logs);
     const config = dockerElement('div','network-form catalog-image');
     const label = dockerElement('label','',multiple ? c.id + ' · version de l’image' : 'Version de l’image'),input = document.createElement('input');input.maxLength = 512;input.placeholder = c.image;input.id = 'version-' + d.id + '-' + c.id;label.htmlFor = input.id;
     const history = dockerElement('ul','image-history');history.id = 'history-' + d.id + '-' + c.id;
     config.append(label,input,history);card.details.insertBefore(config,card.advanced);versionInputs.set(c.id,input);
-    const web = dockerElement('a','button-link secondary','Ouvrir l’interface ↗');web.id = d.id + '-web-' + c.id;web.target = '_blank';web.rel = 'noopener noreferrer';web.hidden = true;card.lifecycle.append(web);
+    const web = dockerElement('a','button-link secondary','Ouvrir l’interface ↗');web.id = d.id + '-web-' + c.id;web.target = '_blank';web.rel = 'noopener noreferrer';web.hidden = true;appendServiceAction(card,'web',web);
     members.set(c.id,{...member,row,logs,history,web});
   }
   const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);
@@ -1683,7 +1686,7 @@ function catalogCard(definition) {
     const label = action === 'update' && !multiple ? 'Mettre à jour l’image' : serviceLabels[action];
     const button = dockerElement('button',action === 'start' ? '' : action === 'remove' ? 'secondary danger' : 'secondary',label);button.id = d.id + '-' + action;
     button.addEventListener('click',() => catalogServiceAction(d.id,action));buttons.set(action,button);
-    if (['recreate','update','remove'].includes(action)) card.advanced.append(button);else card.lifecycle.insertBefore(button,card.lifecycle.querySelector('button[id*="-logs-"]'));
+    appendServiceAction(card,action,button);
   }
   form.addEventListener('submit',event => {event.preventDefault();catalogServiceAction(d.id,'configure');});
   if (multiple) setText(serviceMembersDisclosure(card,list),'Conteneurs (' + d.containers.length + ')');

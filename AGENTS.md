@@ -496,6 +496,14 @@ fournit le même tableau `containers` et un `setup_hint` lorsque la configuratio
 préalable est nécessaire. Les descriptions de catalogue ne sont pas affichées
 sur les cartes ni dans le dialogue d’installation.
 
+Toutes les actions des cartes passent par `appendServiceAction` : Démarrer,
+Arrêter, Redémarrer, journaux, interfaces web, puis dépliage des conteneurs.
+Les actions avancées restent dans « Images et configuration », dans l’ordre
+Recréer, Mettre à jour, Retirer. Ne pas déduire le placement d’un bouton de la
+présence d’un autre bouton ni d’un identifiant de service. L’ordre DOM reste
+l’ordre visuel et clavier. `catalog-ui.mjs` et `services-ui.mjs` vérifient ce
+rendu sur la CI Chromium standard, y compris les services simples et LNS.
+
 Les images des services sont dans l’attribut `title` du nom du conteneur, avec
 le digest épinglé lorsqu’il est connu ; ne pas réintroduire de ligne d’image.
 `serviceMembersDisclosure` ajoute le même bouton « Conteneurs (N) » aux services

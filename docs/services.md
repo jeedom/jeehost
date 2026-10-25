@@ -40,6 +40,13 @@ les consommations totales et les commandes du groupe restent visibles. Le choix
 d’affichage est conservé pendant les rafraîchissements et les changements
 d’onglet ; recharger la page rétablit la présentation repliée.
 
+Toutes les cartes partagent le même rendu et le même placement des actions :
+**Démarrer / Arrêter / Redémarrer**, **Lire les journaux**, **Ouvrir l’interface**,
+puis **Conteneurs (N)**, selon les actions disponibles. Cet ordre reste identique
+pour les services simples, multi-conteneurs et les conteneurs externes/Compose,
+y compris au clavier et sur mobile. Les actions avancées restent dans
+**Images et configuration**.
+
 Le CPU utilise la même échelle que l’hôte et Jeedom : 100 % correspond à tous
 les cœurs logiques de la machine. La valeur et la jauge utilisent le même
 pourcentage ; le total d’un service ou d’un projet Compose additionne les mesures
