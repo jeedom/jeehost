@@ -53,8 +53,8 @@ import json
 assert json.load(open('/etc/jeego/config.json'))['web']['port']==8181
 PY
 
-# Native CLI and browser boundary, durable history, simultaneous mutation lock.
-/usr/local/bin/jeego diagnostic
+# Native CLI and browser boundary.
+/usr/local/bin/jeego status
 curl -kfsS https://127.0.0.1:8181/ | grep -q 'Connexion à Jeego'
 test "$(curl -ksS -o /dev/null -w '%{http_code}' https://127.0.0.1:8181/api/v1/status)" = 401
 test "$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' https://127.0.0.1:8181/api/v1/host/time/sync)" = 403

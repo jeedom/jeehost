@@ -277,10 +277,7 @@ async function refresh() {
     setText(el('version'), s.version);
     setText(el('machine-type'), s.host.machine_type || 'DIY');
     setText(el('hostname'), s.host.name || 'Machine locale');
-    setText(el('uptime'), 'Démarré le ' + date(s.started_at));
-    setText(el('listen'), 'https://' + s.config.web.address + ':' + s.config.web.port);
     pill('manager-state', s.observation ? 'Observation seule' : 'En ligne', s.observation ? 'warn' : '');
-    pill('jeego-state', s.observation ? 'À vérifier' : 'Actif', s.observation ? 'warn' : '');
     const docker = s.host.docker;
     pill('docker-state', {available:'Accessible',absent:'Non détecté',unavailable:'Indisponible',error:'À vérifier'}[docker.state] || 'À vérifier', docker.state === 'available' ? '' : 'warn');
     setText(el('docker-version'), docker.version ? 'Version ' + docker.version : 'Moteur local');
@@ -1374,7 +1371,6 @@ function renderHostControls(s) {
   if (hostPowerPending && hostPowerStarted && hostPowerStarted !== s.started_at) { hostPowerPending = ''; hostTimeChecked = -Infinity; }
   if (s.power) { hostPowerPending = s.power.action; hostPowerStarted = s.started_at; }
   const disabled = !csrf || s.observation || !s.host.systemd || operationBusy(s);
-  setText(el('hostname-current'), s.host.name || '—');
   if (el('hostname-input').value === s.host.name) hostHostnameDirty = false;
   if (!hostHostnameDirty) el('hostname-input').value = s.host.name || '';
   el('hostname-input').disabled = disabled;

@@ -38,7 +38,7 @@ func TestCommandsAndUnimplementedActions(t *testing.T) {
 			t.Fatal(args, err)
 		}
 	}
-	for _, args := range [][]string{{"reset"}, {"mode"}, {"mode", "invalid"}, {"docker", "restart"}, {"start", "unexpected"}, {"run", "unexpected"}, {"diagnostic", "--bad-option"}} {
+	for _, args := range [][]string{{"reset"}, {"mode"}, {"mode", "invalid"}, {"docker", "restart"}, {"start", "unexpected"}, {"run", "unexpected"}, {"diagnostic"}} {
 		var out, errout bytes.Buffer
 		if err := Run(context.Background(), args, &out, &errout); err == nil {
 			t.Fatal("unimplemented command accepted", args)

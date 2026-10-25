@@ -54,7 +54,6 @@ Usage :
   jeego cellular configure --modem CHEMIN --apn APN --pin-file CHEMIN
   jeego host check
   jeego host update --yes
-  jeego diagnostic [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego update [--check] [--channel stable|beta] [--token-file CHEMIN]
 
 Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
@@ -216,7 +215,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			fmt.Fprintln(out, "Jeego est déjà à jour (aucun downgrade).")
 		}
 		return nil
-	case "run", "status", "diagnostic":
+	case "run", "status":
 		f, p := flags(args[0], stderr)
 		if err := f.Parse(args[1:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
@@ -232,24 +231,6 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			return app.Run(ctx, *p, slog.New(slog.NewTextHandler(stderr, nil)))
 		case "status":
 			return status(ctx, p.RuntimeDir, out)
-		case "diagnostic":
-			loaded := config.Load(p.Config)
-			if loaded.Observation {
-				return errors.New("configuration invalide : observation seule ; corrigez-la avant un diagnostic persistant")
-			}
-			m := tasks.New(p.StateDir, p.RuntimeDir)
-			if err := m.Recover(); err != nil {
-				return err
-			}
-			t, err := m.Run(ctx, "diagnostic", app.Diagnostic(p.StateDir))
-			if t.ID != "" {
-				_ = json.NewEncoder(out).Encode(t)
-			}
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(out, "Diagnostic terminé.")
-			return nil
 		}
 	case "start", "stop", "restart", "retry", "mode", "docker":
 		action, mode, remaining := args[0], "", args[1:]

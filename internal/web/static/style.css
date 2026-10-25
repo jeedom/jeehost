@@ -107,11 +107,6 @@ h2 { font-size: 17px; font-weight: 650; line-height: 1.4; margin: 0 0 8px; }
 .pill { display: inline-block; font-size: 11px; border-radius: 20px; background: var(--soft); color: var(--green); padding: 5px 11px; white-space: nowrap; font-weight: 650; }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
-.manager-strip { display: flex; align-items: center; gap: 24px; padding: 15px 20px; border: 1px solid var(--line); background: var(--paper); border-radius: 12px; }
-.manager-strip-title { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
-.manager-strip dl { display: flex; flex: 1; gap: 28px; justify-content: flex-end; }
-.manager-strip dl>div { display: block; padding: 0; }
-.manager-strip dd { text-align: left; font-size: 11px; }
 .cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; }
 article { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 23px; min-width: 0; }
 .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 10px; }
@@ -226,8 +221,6 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 8px; }
   .panel-grid { grid-template-columns: 1fr; }
   .card-head { margin-bottom: 12px; }
   .section-head { align-items: flex-start; }
-  .manager-strip { align-items: flex-start; gap: 16px; }
-  .manager-strip dl { flex-wrap: wrap; gap: 10px 24px; }
   .instance-control-grid { grid-template-columns: 1fr; gap: 16px; }
   .instance-actions { justify-content: flex-start; }
   .lifecycle-control>p { text-align: left; }
@@ -254,10 +247,6 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 8px; }
   .tabs button { flex: 1; padding: 11px 8px; font-size: 12px; gap: 7px; }
   .tabs svg { width: 16px; height: 16px; }
   .intro { padding: 22px 0 18px; }
-  .manager-strip { display: block; padding: 16px 18px; }
-  .manager-strip dl { display: grid; grid-template-columns: 1fr; margin-top: 12px; gap: 5px; }
-  .manager-strip dl>div { display: flex; gap: 12px; }
-  .manager-strip dd { text-align: right; }
   .activity { padding: 20px; }
   .operation-banner { flex-wrap: wrap; gap: 9px; }
   .operation-banner a { margin-left: 23px; }
@@ -407,10 +396,8 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .service-maintenance { min-width: 0; margin-left: auto; }
 .service-maintenance[open] { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 10px; }
 .service-maintenance summary { padding: 8px 0; }
-.service-maintenance summary,.manager-details summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
+.service-maintenance summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
 .service-maintenance .service-actions { justify-content: flex-start; margin-top: 8px; }
-.manager-details { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-.manager-details .manager-strip { margin-top: 12px; padding: 14px 16px; background: var(--bg); border: 0; }
 .docker-services { display: grid; gap: 12px; }
 .docker-services:empty { display: none; }
 .docker-services:not(:empty) { margin-bottom: 12px; }
@@ -438,7 +425,7 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 
 .host-clock { font-size: clamp(22px, 2.5vw, 28px); font-weight: 650; letter-spacing: -.5px; margin: 20px 0 8px; font-variant-numeric: tabular-nums; }
 .time-fields { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; }
-#hostname-current,#hostname-message { overflow-wrap: anywhere; }
+#hostname-message { overflow-wrap: anywhere; }
 .time-fields>div { min-width: 0; }
 @media (max-width: 650px) { .time-fields { grid-template-columns: 1fr; gap: 0; } }
 

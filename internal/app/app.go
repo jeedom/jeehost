@@ -44,24 +44,6 @@ func DefaultPaths() Paths {
 	return Paths{config.DefaultPath, config.DefaultStateDir, config.DefaultRuntimeDir}
 }
 
-func Diagnostic(stateDir string) tasks.Work {
-	return func(ctx context.Context, p *tasks.Progress) error {
-		if err := p.Step("État persistant accessible ; relevé du système"); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		h := host.Inspect(ctx, stateDir)
-		for _, line := range []string{fmt.Sprintf("Système : %s (%s)", h.Distribution, h.Architecture), fmt.Sprintf("Espace disponible : %.1f Gio", float64(h.FreeBytes)/(1<<30)), "Docker : " + h.Docker.Detail, "Diagnostic terminé ; aucune modification de Docker ou Jeedom"} {
-			if err := p.Step(line); err != nil {
-				return err
-			}
-		}
-		return ctx.Err()
-	}
-}
-
 func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	l, err := lock.Acquire(filepath.Join(paths.RuntimeDir, "service.lock"))
 	if err != nil {
