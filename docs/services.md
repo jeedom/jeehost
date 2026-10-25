@@ -23,7 +23,8 @@ et lire les journaux. L’icône de lien ouvre l’interface du service lorsqu�
 **Conteneurs** affiche les composants d’un service qui en possède plusieurs.
 
 **Images et configuration** donne accès aux réglages et aux mises à jour.
-Retirer un service conserve ses données.
+Retirer un service conserve ses données. Analysez ensuite le stockage Docker
+pour nettoyer ses images devenues inutiles et libérer de la place.
 
 Les autres applications Docker déjà présentes apparaissent aussi ici.
 Les commandes disponibles dépendent de leur installation.

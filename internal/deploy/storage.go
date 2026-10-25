@@ -84,9 +84,11 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 	}
 	if err == nil {
 		repositories[imageRepository(MosquittoImage)] = true
-		protect(broker.ImageID, broker.PinnedImage)
-		for _, image := range broker.ImageHistory {
-			protect(image.ImageID, image.PinnedImage)
+		if !broker.isRemoved() {
+			protect(broker.ImageID, broker.PinnedImage)
+			for _, image := range broker.ImageHistory {
+				protect(image.ImageID, image.PinnedImage)
+			}
 		}
 		if broker.Replacement != nil {
 			protect(broker.Replacement.ImageID, broker.Replacement.PinnedImage)
@@ -111,6 +113,11 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 		for _, plan := range plans {
 			for _, member := range plan.Members {
 				repositories[imageRepository(member.Reference)] = true
+				// Removed services retain their definition and image references for
+				// reinstallation, but no longer reserve current or previous images.
+				if state.Removed {
+					continue
+				}
 				protect(member.ImageID, member.PinnedImage)
 				for _, previous := range member.ImageHistory {
 					protect(previous.ImageID, previous.PinnedImage)

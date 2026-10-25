@@ -147,6 +147,7 @@ func TestStorageProtectsBothImageHistories(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := MosquittoState{SchemaVersion: 1, ID: s.ID, JeedomID: s.ID, Reference: MosquittoImage, PinnedImage: broker + "@" + diskID("9"), ImageID: diskID("9"), ConfigRoot: t.TempDir(), ImageHistory: []PreviousImage{previousImage(broker, "3"), previousImage(broker, "4")}}
+	service.ContainerID = s.ContainerID // Installed broker, even if its container is missing.
 	if err := atomicfile.WriteJSON(m.mosquittoPath(), service); err != nil {
 		t.Fatal(err)
 	}

@@ -339,7 +339,7 @@ ou le frontend.
 - Garder les clés et identifiants hors des images Docker, états publics et journaux.
   La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
   confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
-- La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Les deux images précédentes sont conservées par digest et protégées du nettoyage ; une recréation sans changement d’image ne remplit pas l’historique. Le retour remplace le conteneur et conserve les données actuelles. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un état ou un plan de remplacement. Il ne supprime jamais de volume et ne force pas Docker.
+- La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Les deux images précédentes sont conservées par digest et protégées du nettoyage ; une recréation sans changement d’image ne remplit pas l’historique. Le retour remplace le conteneur et conserve les données actuelles. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un service encore installé ou un plan de remplacement. Un service retiré conserve ses références pour reconnaître ses images, sans les réserver contre le nettoyage. Il ne supprime jamais de volume et ne force pas Docker.
 - Un service ajouté au catalogue possède une image, des montages et des actions
   définis côté Jeego. L’API n’accepte pas de spécification Docker ou commande
   shell arbitraire fournie par le client.
@@ -528,7 +528,11 @@ fichier modifié à des conteneurs actifs lors d’une lecture. Retirer puis
 réinstaller permet d’adopter la nouvelle description tout en conservant les
 volumes. Une reprise réutilise le plan exact et ses images. Les deux images
 précédentes de chaque conteneur et les cibles en attente sont protégées du
-nettoyage. Un volume manquant après préparation exige une intervention explicite.
+nettoyage tant que le service reste installé. Mosquitto persiste explicitement
+son intention `removed` pour distinguer retrait et création interrompue ; un
+champ absent garde l’interprétation historique (aucun ID ni remplacement).
+Une réinstallation peut télécharger les images nettoyées et conserve les volumes.
+Un volume manquant après préparation exige une intervention explicite.
 Les paramètres ordinaires sont publics. Les valeurs de type `secret` restent
 dans les plans privés en 0600 et l’environnement Docker, jamais dans les états
 web/API. Les champs UI secrets sont vides, masqués, omis à la configuration

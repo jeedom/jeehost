@@ -50,6 +50,7 @@ type MosquittoChange struct {
 
 type MosquittoState struct {
 	Network       *MosquittoNetwork `json:"network,omitempty"`
+	Removed       *bool             `json:"removed,omitempty"`
 	ImageHistory  []PreviousImage   `json:"image_history,omitempty"`
 	Reference     string            `json:"reference,omitempty"`
 	DataReady     bool              `json:"data_ready"`
@@ -61,6 +62,15 @@ type MosquittoState struct {
 	ImageID       string            `json:"image_id"`
 	ContainerID   string            `json:"container_id,omitempty"`
 	ConfigRoot    string            `json:"config_root"`
+}
+
+func (s MosquittoState) isRemoved() bool {
+	if s.Removed != nil {
+		return *s.Removed
+	}
+	// Older states did not distinguish removal from an interrupted creation.
+	// Keep their existing UI interpretation; new operations persist the intent.
+	return s.ContainerID == "" && s.Replacement == nil
 }
 
 type ServiceStatus struct {
@@ -281,7 +291,7 @@ func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
 	r.Disk = m.volumeResources(s.ID, map[string]string{MosquittoVolume: "mosquitto-data"})
 	if errors.Is(containerErr, docker.ErrNotFound) {
 		r.Status = "missing"
-		r.Removed = s.ContainerID == "" && s.Replacement == nil
+		r.Removed = s.isRemoved()
 		r.Installed = !r.Removed
 		return r
 	}
@@ -435,6 +445,8 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 				}
 				s.ContainerID = ""
 				s.Replacement = nil
+				removed := true
+				s.Removed = &removed
 				return atomicfile.WriteJSON(m.mosquittoPath(), s)
 			}
 			return nil
@@ -469,6 +481,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 				return err
 			}
 		}
+		reinstall := !fresh && s.isRemoved()
 		if fresh {
 			id, err := newID()
 			if err != nil {
@@ -476,6 +489,8 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			}
 			s = MosquittoState{SchemaVersion: 1, ID: id, Reference: reference, Network: targetNetwork}
 		}
+		removed := false
+		s.Removed = &removed
 		// Pull and persist the target before stopping the existing broker. An
 		// interrupted replacement retains its chosen image and existing data.
 		if revert != "" && s.Replacement == nil {
@@ -486,7 +501,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if err = atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
 				return err
 			}
-		} else if (fresh || action == "update") && s.Replacement == nil {
+		} else if (fresh || action == "update" || reinstall) && s.Replacement == nil {
 			if err = p.Step("Téléchargement de l’image Mosquitto pour linux/" + m.Arch); err != nil {
 				return err
 			}
