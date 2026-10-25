@@ -52,7 +52,7 @@ try {
  mobile={...mobile,phase:'fallback'};await page.click('#cellular-refresh');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('sur la 4G'));
  await page.click('#cellular-save');await page.waitForFunction(()=>!cellularBusy);
  assert.equal(calls.at(-1).body.pin,undefined);assert.equal(calls.at(-1).body.password,undefined);
- await page.fill('#cellular-pin','1234');await page.click('#tab-hote');assert.equal(await page.inputValue('#cellular-pin'),'');
+ await page.fill('#cellular-pin','1234');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('tab-hote').getAttribute('aria-selected')==='true');assert.equal(await page.inputValue('#cellular-pin'),'');
  await page.click('#tab-reseau');await page.click('#cellular-disable');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('désactivé'));
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  mobile={...mobile,available:false,reason:'NetworkManager actif est requis.'};await page.click('#cellular-refresh');await page.waitForFunction(()=>document.getElementById('cellular-save').disabled);
