@@ -71,8 +71,17 @@ func TestInteractivePTYResizeFlowControlAndRevocation(t *testing.T) {
 	if err = sessions.Logout(session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = conn.Read(ctx); err == nil {
-		t.Fatal("console survived logout")
+	// Logout cancels the server asynchronously. Drain any PTY frame already in
+	// flight, but still require the WebSocket to close promptly after revocation.
+	revoked, stopRevoked := context.WithTimeout(ctx, time.Second)
+	defer stopRevoked()
+	for {
+		if _, _, err = conn.Read(revoked); err != nil {
+			break
+		}
+	}
+	if revoked.Err() != nil {
+		t.Fatal("console survived logout", err)
 	}
 	// The slot must be released when the shell exits, without requiring a restart.
 	deadline := time.Now().Add(3 * time.Second)

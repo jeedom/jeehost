@@ -80,6 +80,10 @@ try{
  assert.match(await page.getAttribute('#mosquitto-title','title'),/docker.io\/library\/eclipse-mosquitto:2.0/);
  assert.equal(await page.locator('.service-reference').count(),0,'the image is only in the name tooltip');
  const withMetrics=await page.locator('.service-panel').boundingBox();
+ const stopGeometry=await page.locator('#mosquitto-stop').evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};});
+ for(const id of ['mosquitto-restart','mosquitto-logs-broker'])assert.deepEqual(await page.locator('#'+id).evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};}),stopGeometry,'service action sizes match');
+ const stopColor=await page.locator('#mosquitto-stop').evaluate(n=>getComputedStyle(n).backgroundColor.match(/\d+/g).map(Number));
+ assert.ok(stopColor[0]>stopColor[1]*1.5 && stopColor[0]>stopColor[2]*1.5,'stop has a red background');
  assert.equal(await page.isVisible('#service-dialog'),false,'successful installation closes the picker');
  assert.equal(await page.isDisabled('#services-add-open'),true,'installed services cannot be added twice');
  assert.ok(await page.locator('#mosquitto-cpu').evaluate(n=>parseFloat(getComputedStyle(n.parentElement).fontSize))>=17,'metrics are readable');
@@ -116,6 +120,9 @@ try{
  assert.equal(await page.isVisible('#mosquitto-cpu-meter'),false);
  assert.equal(await page.isVisible('#mosquitto-memory-meter'),false);
  assert.equal(await page.textContent('#mosquitto-disk'),'3 Mio','stopped service keeps persistent disk');
+
+ assert.deepEqual(await page.locator('#mosquitto-start').evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};}),stopGeometry,'green start uses the same dimensions');
+ assert.deepEqual(await page.locator('#mosquitto-start').evaluate(n=>{const size=()=>{const r=n.getBoundingClientRect();return [r.width,r.height];};const primary=size();n.classList.add('secondary');const secondary=size();n.classList.remove('secondary');return [primary,secondary];}).then(([a,b])=>a.map((v,i)=>v-b[i])),[0,0],'color alone never changes button width or height');
  await page.click('#mosquitto-start');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
  metrics={cpu_percent:100,cpu_count:2,memory_bytes:0,memory_percent:0};
  await page.waitForFunction(()=>document.getElementById('mosquitto-cpu').textContent.startsWith('100'));

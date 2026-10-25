@@ -1586,7 +1586,7 @@ async function installCatalogService() {
 function serviceCardFrame(key, heading = 'h2') {
   const node = dockerElement('section','activity service-panel service-card');node.id = 'service-' + key;
   const head = dockerElement('div','section-head'),title = dockerElement('div','instance-title');
-  const name = dockerElement(heading),state = dockerElement('span','pill');name.id = key + '-title';state.id = key + '-state';title.append(name,state);head.append(title);
+  const name = dockerElement(heading),state = dockerElement('span','pill'),links = dockerElement('div','service-web-links');name.id = key + '-title';state.id = key + '-state';const badge = dockerElement('div','service-state');badge.append(state,links);title.append(name,badge);head.append(title);
   const resource = dockerElement('dl','service-resources');resource.id = key + '-resources';resource.setAttribute('aria-label','Ressources du service');
   function metric(label, suffix, withBar) {
     const row = dockerElement('div'),detail = dockerElement('dd'),value = dockerElement('span','','—');value.id = key + '-' + suffix;detail.append(value);
@@ -1600,12 +1600,12 @@ function serviceCardFrame(key, heading = 'h2') {
   const details = dockerElement('details','service-maintenance'),advanced = dockerElement('div','instance-actions service-actions');details.append(dockerElement('summary','','Images et configuration'),advanced);bottom.append(lifecycle,details);
   const error = dockerElement('p','notice error');error.id = 'service-error-' + key;error.setAttribute('role','alert');error.hidden = true;
   node.append(head,ports,bottom,error);
-  return {node,head,name,state,resource,cpu,memory,disk,ports,bottom,lifecycle,details,advanced,error};
+  return {node,head,name,state,links,resource,cpu,memory,disk,ports,bottom,lifecycle,details,advanced,error};
 }
 // Keep DOM, visual and keyboard order identical, regardless of creation order or member count.
-const serviceActionOrder = ['start','stop','restart','logs','web','members','recreate','update','remove'];
+const serviceActionOrder = ['web','start','stop','restart','logs','members','recreate','update','remove'];
 function appendServiceAction(card, action, node) {
-  const target = ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
+  const target = action === 'web' ? card.links : ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
   const rank = serviceActionOrder.indexOf(action);
   node.dataset.serviceAction = action;
   const next = [...target.children].find(child => serviceActionOrder.indexOf(child.dataset.serviceAction) > rank);
@@ -1674,7 +1674,10 @@ function catalogCard(definition) {
     const label = dockerElement('label','',multiple ? c.id + ' · version de l’image' : 'Version de l’image'),input = document.createElement('input');input.maxLength = 512;input.placeholder = c.image;input.id = 'version-' + d.id + '-' + c.id;label.htmlFor = input.id;
     const history = dockerElement('ul','image-history');history.id = 'history-' + d.id + '-' + c.id;
     config.append(label,input,history);card.details.insertBefore(config,card.advanced);versionInputs.set(c.id,input);
-    const web = dockerElement('a','button-link secondary','Ouvrir l’interface ↗');web.id = d.id + '-web-' + c.id;web.target = '_blank';web.rel = 'noopener noreferrer';web.hidden = true;appendServiceAction(card,'web',web);
+    const web = dockerElement('a','service-web-link');web.id = d.id + '-web-' + c.id;web.target = '_blank';web.rel = 'noopener noreferrer';web.hidden = true;
+    web.title = 'Ouvrir l’interface de ' + d.name + (multiple ? ' (' + c.id + ')' : '') + ' dans un nouvel onglet';web.setAttribute('aria-label',web.title);
+    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2');icon.append(path);web.append(icon);appendServiceAction(card,'web',web);
     members.set(c.id,{...member,row,logs,history,web});
   }
   const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);

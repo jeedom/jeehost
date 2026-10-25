@@ -27,7 +27,11 @@ extensions locales dans `/etc/jeego/services.d`, un ou plusieurs conteneurs et
 formulaires de configuration communs à l’interface et à l’API. Voir le
 [format des descriptions de service](docs/services.md).
 
-**Version : `0.22.3`, publiée sur le canal stable après validation de la CI.**
+**Version : `0.22.4`, publiée sur le canal stable après validation de la CI.**
+La [0.22.4](docs/releases/v0.22.4.md) allège la CI automatique, harmonise la taille
+des boutons et simplifie les commandes des services : arrêt rouge et lien
+d'interface sous forme d'icône à côté de l'état.
+
 La [0.22.3](docs/releases/v0.22.3.md) corrige le bouton d’allumage du modem déjà
 reconnu, préserve les profils Ethernet pendant la migration NetworkManager et
 allège l’inventaire des gestionnaires réseau.
@@ -215,9 +219,9 @@ les paramètres, les tests et les limites de cette version de développement.
 Un dépôt privé nécessite un token GitHub **Contents en lecture**. Une fois le
 dépôt public, la mise à jour fonctionne sans token. La CI publie une nouvelle
 release après validation de `main` quand le fichier `VERSION` est incrémenté.
-Pendant le développement, la CI automatique garde les tests du code, le parcours
-web et les builds x64/ARM64. La qualification complète Debian 11/12/13 avec
-systemd, Docker et Jeedom reste disponible manuellement : **Actions → CI and
+La CI automatique reste courte : contrôles légers, tests Go et builds natifs
+x64/ARM64. Les parcours Chromium/WebKit, le race detector et la qualification
+Debian 11/12/13 avec systemd, Docker et Jeedom restent disponibles manuellement : **Actions → CI and
 Linux binaries → Run workflow → Validation complète**. Elle est désactivée par
 défaut pour accélérer les itérations.
 

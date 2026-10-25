@@ -135,6 +135,11 @@ try {
  const lnsLink=page.locator('#lns-web-chirpstack');assert.equal(await lnsLink.isVisible(),true);
  assert.equal(await lnsLink.getAttribute('href'),'http://127.0.0.1:8080/');
  assert.equal(await lnsLink.getAttribute('target'),'_blank');assert.match(await lnsLink.getAttribute('rel'),/noopener/);
+ assert.equal(await lnsLink.textContent(),'','web access uses an icon without visible text');
+ assert.equal(await lnsLink.locator('svg[aria-hidden="true"]').count(),1);
+ assert.match(await lnsLink.getAttribute('aria-label'),/LNS.*nouvel onglet/);
+ assert.equal(await lnsLink.evaluate(n=>n.closest('.service-state').querySelector('.pill').id),'lns-state','link stays beside the group status while members are folded');
+ assert.deepEqual(await lnsLink.evaluate(n=>{const s=getComputedStyle(n);return [s.backgroundColor,s.borderTopWidth,s.borderBottomWidth,s.cursor];}),['rgba(0, 0, 0, 0)','0px','0px','pointer']);
  assert.equal(await page.locator('#jeedom-link').getAttribute('target'),'_blank');
  assert.match(await page.locator('#jeedom-link').getAttribute('rel'),/noopener/);
  await page.setViewportSize({width:1280,height:1000});
@@ -174,17 +179,23 @@ try {
  const expectedActions = new Map([
   ['mosquitto',['Arrêter','Redémarrer','Lire les journaux']],
   ['redis',['Arrêter','Redémarrer','Lire les journaux']],
-  ['lns',['Arrêter','Redémarrer','Ouvrir l’interface ↗','Conteneurs (7)']],
+  ['lns',['Arrêter','Redémarrer','Conteneurs (7)']],
   ['zerotier',['Arrêter','Redémarrer','Lire les journaux']],
   ['cloudflared',['Arrêter','Redémarrer','Lire les journaux']],
-  ['vscode',['Arrêter','Redémarrer','Lire les journaux','Ouvrir l’interface ↗']],
+  ['vscode',['Arrêter','Redémarrer','Lire les journaux']],
  ]);
  for(const width of [1280,375,320]){
   await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'remote service layout at '+width);
   for(const [id,expected] of expectedActions)assert.deepEqual(await page.locator('#service-'+id+' > .service-bottom > .service-lifecycle > :visible').allTextContents(),expected,id+' action order at '+width);
+  for(const id of ['lns','vscode']){
+   const header=page.locator('#service-'+id+' > .section-head .service-state');
+   assert.equal(await header.locator('.service-web-link:visible').count(),1);
+   const pillBox=await header.locator('.pill').boundingBox(),linkBox=await header.locator('.service-web-link:visible').boundingBox();
+   assert.ok(Math.abs(pillBox.y+pillBox.height/2-linkBox.y-linkBox.height/2)<1,'state and link stay on one line at '+width);
+  }
  }
  await page.setViewportSize({width:1280,height:1000});
- for(const sequence of [['lns-stop','lns-restart','lns-web-chirpstack'],['vscode-stop','vscode-restart','vscode-logs-code-server','vscode-web-code-server']]){
+ for(const sequence of [['lns-web-chirpstack','lns-stop','lns-restart'],['vscode-web-code-server','vscode-stop','vscode-restart','vscode-logs-code-server']]){
   await page.locator('#'+sequence[0]).focus();
   for(const id of sequence.slice(1)){await page.keyboard.press('Tab');assert.equal(await page.locator('#'+id).evaluate(node=>node===document.activeElement),true,'keyboard follows action order: '+id);}
  }

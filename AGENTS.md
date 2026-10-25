@@ -331,6 +331,15 @@ ou le frontend.
 
 ## Tests et validation
 
+**La CI automatique doit rester courte pour accélérer les pushes et les releases,
+en particulier sur AMD64.** Y conserver les contrôles légers, les tests Go et
+les builds/smoke tests natifs. Tous les tests longs (parcours Chromium/WebKit,
+race detector et qualification Debian/systemd/Docker) doivent rester dans le
+mode manuel `workflow_dispatch` avec `full_validation: true`. Ne pas réactiver
+ces suites sur chaque push ou publication lors d'un ajout de fonctionnalité.
+Pour une correction, lancer ponctuellement les seuls tests concernés ; ne pas
+alourdir durablement le chemin de publication standard.
+
 L’inventaire réseau distingue les fichiers systemd (`list-unit-files`) de leur
 état d’exécution (`list-units`). Ne jamais passer un modèle non instancié comme
 `ifup@.service` ou `wpa_supplicant@.service` à `systemctl show` : cela fait échouer
@@ -376,8 +385,8 @@ nouvel essai automatique après échec/interruption. Le moniteur reste actif san
 navigateur, suspend les mutations pendant un retour réseau/mise à jour Jeego,
 et teste DNS/HTTPS via l’interface visée. Trois échecs avant bascule ; deux minutes
 de retour stable. `docs/cellular.md` décrit les limites et la qualification
-matérielle encore nécessaire. `.github/tests/cellular-ui.mjs` fait partie de la
-CI Chromium standard, tout comme `logs-ui.mjs`. Les tests Go emploient exclusivement des commandes simulées.
+matérielle encore nécessaire. `.github/tests/cellular-ui.mjs` et `logs-ui.mjs` font partie de la
+validation Chromium manuelle (`full_validation`). Les tests Go emploient exclusivement des commandes simulées.
 
 Les tests Go sont à côté du code dans les fichiers `*_test.go`. Les tests
 `systemd_integration_test.go` complètent les tests unitaires et nécessitent
@@ -433,7 +442,7 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | --- | --- |
 | `VERSION` | Version à publier ; source du script de build et de la CI. |
 | `scripts/build.sh` | Build Linux sans CGO (liaison système via purego pour PAM), injection version/commit/date, archives amd64/arm64 et sommes de contrôle dans `dist/`. |
-| `.github/workflows/ci.yml` | Contrôles communs et tests Go sur amd64, cache Go, builds et vérification des exécutables natifs amd64/arm64, puis publication. Les tests race sur les deux architectures, les parcours Chromium et la matrice Debian complète sont déclenchés manuellement avec `full_validation`. |
+| `.github/workflows/ci.yml` | Contrôles communs et tests Go sur amd64, cache Go, builds et vérification des exécutables natifs amd64/arm64, puis publication. Les tests race sur les deux architectures, les parcours Chromium/WebKit et la matrice Debian complète sont déclenchés manuellement avec `full_validation`. |
 | `.github/scripts/release.sh` | Vérification des archives/checksums et de la cible du tag ; publication après dépôt des deux archives. Ne remplace pas une release déjà publiée. |
 | `internal/update/github.go` | Lecture des releases GitHub, jeton, téléchargement borné et checksums. |
 | `internal/update/version.go` | Analyse et comparaison des versions. |
@@ -519,13 +528,18 @@ fournit le même tableau `containers` et un `setup_hint` lorsque la configuratio
 préalable est nécessaire. Les descriptions de catalogue ne sont pas affichées
 sur les cartes ni dans le dialogue d’installation.
 
-Toutes les actions des cartes passent par `appendServiceAction` : Démarrer,
-Arrêter, Redémarrer, journaux, interfaces web, puis dépliage des conteneurs.
+Toutes les actions des cartes passent par `appendServiceAction`. Les liens des
+interfaces web sont des icônes seules, sans fond ni bordure, placées dans l'en-tête
+à côté de l'état ; conserver leur libellé accessible et leur ouverture dans un
+nouvel onglet. Les commandes restent dans l'ordre Démarrer, Arrêter, Redémarrer,
+journaux, puis dépliage des conteneurs. Arrêter utilise un fond rouge commun à
+tous les services, conteneurs externes et projets Compose. La géométrie des
+boutons d'action est commune ; les variantes de couleur ne changent pas leur taille.
 Les actions avancées restent dans « Images et configuration », dans l’ordre
 Recréer, Mettre à jour, Retirer. Ne pas déduire le placement d’un bouton de la
 présence d’un autre bouton ni d’un identifiant de service. L’ordre DOM reste
 l’ordre visuel et clavier. `catalog-ui.mjs` et `services-ui.mjs` vérifient ce
-rendu sur la CI Chromium standard, y compris les services simples et LNS.
+rendu dans la validation Chromium manuelle, y compris les services simples et LNS.
 
 Les images des services sont dans l’attribut `title` du nom du conteneur, avec
 le digest épinglé lorsqu’il est connu ; ne pas réintroduire de ligne d’image.
@@ -554,8 +568,8 @@ après rechargement du navigateur.
 - Smart et Atlas utilisent les marqueurs firmware de `jeedom/core`, fonction
   `getHardwareName` ; une carte Odroid/Rockchip générique ne prouve pas la box.
   L’affichage Luna réutilise la qualification du bouton de récupération.
-- La CI standard vérifie aussi la fiche matériel et les changements de pages
-  avec `host-ui.mjs`, `ui.mjs` et `images-ui.mjs` sur Chromium.
+- La validation manuelle complète vérifie aussi la fiche matériel et les changements
+  de pages avec `host-ui.mjs`, `ui.mjs` et `images-ui.mjs` sur Chromium.
 
 ## Authentification et console — 0.16–0.18
 
@@ -606,7 +620,7 @@ après rechargement du navigateur.
   rendu xterm et 2 000 lignes de défilement navigateur. Aucun historique Jeego.
 - `.github/tests/auth-ui.mjs` utilise le vrai serveur TLS/session/PTY avec une
   fixture PAM factice distincte du binaire distribué. Ce parcours ordinateur/mobile
-  est automatique ; les autres parcours navigateur restent dans la validation complète.
+  fait partie de la validation complète manuelle, comme les autres parcours navigateur.
   `docs/authentication.md` décrit la migration, les empreintes et les certificats.
 
 ## Historique des métriques — 0.19
@@ -636,7 +650,7 @@ après rechargement du navigateur.
   sortie, au masquage et à la déconnexion. Aucune archive dans le navigateur.
 - `.github/tests/metrics-ui.mjs` valide graphiques, RX/TX, migration, trous, vrais
   zéros, regroupement, inspection par survol/appui/clavier, erreurs/reprise et
-  mobile ; il fait partie de la CI standard.
+  mobile ; il fait partie de la validation complète manuelle.
 - `docs/history.md` décrit les unités, la conservation et les limites du disque.
 
 ## Mises à jour automatiques — 0.21

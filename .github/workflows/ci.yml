@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       full_validation:
-        description: 'Validation complète : race detector, Chromium et Debian 11/12/13 avec systemd/Docker'
+        description: 'Validation complète : race detector, Chromium/WebKit et Debian 11/12/13 avec systemd/Docker'
         type: boolean
         default: false
 
@@ -41,6 +41,7 @@ jobs:
           go-version: stable
           cache: true
           cache-dependency-path: go.sum
+      # Keep automatic CI short. Browser/race/systemd suites require manual full_validation.
       # Run shared checks once; both architectures still build and smoke-test natively.
       - name: Formatting
         if: matrix.arch == 'amd64'
@@ -48,6 +49,12 @@ jobs:
       - name: Vet
         if: matrix.arch == 'amd64'
         run: go vet ./...
+      - name: JavaScript syntax
+        if: matrix.arch == 'amd64'
+        run: |
+          for script in internal/web/static/{app,auth,access,console}.js .github/tests/*.mjs; do
+            node --check "$script"
+          done
       - name: Release orchestration tests
         if: matrix.arch == 'amd64'
         run: python3 .github/tests/test_release.py
@@ -56,12 +63,12 @@ jobs:
         run: python3 .github/tests/test_operational_scripts.py
       - name: Go tests
         if: matrix.arch == 'amd64' && !(github.event_name == 'workflow_dispatch' && inputs.full_validation)
-        run: go test -count=1 -timeout=90s ./...
+        run: go test -vet=off -count=1 -timeout=90s ./...
       - name: Native PAM on ARM64
         if: matrix.arch == 'arm64' && !(github.event_name == 'workflow_dispatch' && inputs.full_validation)
         run: go test -count=1 -timeout=90s ./internal/auth ./internal/console
       - name: Authentication and console in Chromium
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: |
           npm install --prefix /tmp/jeego-ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
@@ -70,7 +77,7 @@ jobs:
           node .github/tests/auth-ui.mjs
           node .github/tests/access-ui.mjs
       - name: Host, services and page organization in Chromium
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: |
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           export CHROME_PATH="$(command -v google-chrome)"
@@ -83,7 +90,7 @@ jobs:
           node .github/tests/services-ui.mjs
           node .github/tests/catalog-ui.mjs
       - name: Clipboard compatibility in WebKit
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: |
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           node /tmp/jeego-ui/node_modules/playwright/cli.js install --with-deps webkit
@@ -93,10 +100,9 @@ jobs:
       - name: Tests with race detector
         if: github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: go test -race -count=1 -timeout=90s ./...
-      - name: Web update in Chromium
+      - name: Additional browser journeys in Chromium
         if: matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         run: |
-          npm install --prefix /tmp/jeego-ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           export CHROME_PATH="$(command -v google-chrome)"
           node .github/tests/network-ui.mjs
@@ -104,7 +110,7 @@ jobs:
           node .github/tests/accounts-ui.mjs
           node .github/tests/selection-ui.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.arch == 'amd64'
+        if: always() && matrix.arch == 'amd64' && github.event_name == 'workflow_dispatch' && inputs.full_validation
         with:
           name: jeego-web-screenshots
           path: /tmp/jeego-ui/*.png
