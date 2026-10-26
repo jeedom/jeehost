@@ -23,13 +23,21 @@ Pour Mosquitto, préparez d’abord le mode **Broker géré par Jeego**
 dans le plugin **MQTT Manager** de Jeedom.
 
 Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
-serveur relais. L’image est publique : aucun compte GitHub n’est nécessaire.
+ou les serveurs relais. Séparez-les par des virgules, dans l’ordre de préférence :
+`jeeprdfrp-01.eu.jeedom.link,jeeprdfrp-02.eu.jeedom.link`.
+L’image est publique : aucun compte GitHub n’est nécessaire.
 Arrêtez l’ancien accès DNS avant de démarrer ce client.
 Le certificat du relais est inclus dans l’image : aucun fichier à copier
 ni chemin de certificat à renseigner.
-Le client réessaie automatiquement après une panne réseau ou du relais.
+Le client réessaie automatiquement après une panne réseau ou du relais,
+en passant au suivant dans la liste. Il conserve le relais actif après un
+redémarrage et reste sur un relais de secours tant qu’il fonctionne.
 Un refus d’autorisation arrête les tentatives, même après un redémarrage.
 Son état décrit le conteneur ; vérifiez aussi votre accès distant.
+
+Pour activer plusieurs relais sur un ancien service FRP, mettez à jour les
+serveurs et l’image client, puis retirez et réinstallez le service dans Jeego
+après sa mise à jour. Cela permet d’adopter le nouveau formulaire.
 
 Les services redémarrent automatiquement après un reboot de la box.
 Un service arrêté volontairement reste arrêté.

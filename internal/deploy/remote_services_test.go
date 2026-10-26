@@ -137,6 +137,10 @@ func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
 		{"username": ""}, {"password": ""}, {"password": strings.Repeat("p", 513)},
 		{"relay": "https://relay.example.test"}, {"relay": "relay.example.test:443"},
 		{"relay": "localhost"}, {"local-port": "0"}, {"local-port": "65536"},
+		{"relay": "relay.example.test,"}, {"relay": ",relay.example.test"},
+		{"relay": "relay.example.test,,backup.example.test"},
+		{"relay": "relay.example.test,https://backup.example.test"},
+		{"relay": strings.Repeat("relay.example.test,", 16) + "backup.example.test"},
 		{"ca-file": "/root/relay.key"}, {"ca-file": "/etc/ssl/certs/../private.key"},
 	} {
 		values := map[string]string{"username": "dns-user", "password": "frp-private-password"}
@@ -145,6 +149,20 @@ func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
 		}
 		if _, err := d.Values(values); err == nil {
 			t.Fatal("invalid FRP connection parameters accepted")
+		}
+	}
+}
+
+func TestFRPAcceptsOrderedRelayLists(t *testing.T) {
+	d := embeddedRemoteService(t, "frp-client")
+	for _, relay := range []string{"relay.example.test", "relay.example.test,backup.example.test", "relay.example.test, backup.example.test"} {
+		values, err := d.Values(map[string]string{"username": "dns-user", "password": "private-password", "relay": relay})
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := serviceSpec(d, d.Containers[0], "test", "image", "", values)
+		if !slices.Contains(spec.Env, "FRP_RELAY="+relay) {
+			t.Fatal("relay list was not passed intact to the client")
 		}
 	}
 }

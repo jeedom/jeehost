@@ -184,8 +184,11 @@ try {
  assert.equal(await page.locator('#install-ca-file').count(),0,'embedded certificate needs no CA path prompt');
  assert.equal(await page.locator('#service-ports .service-port-editor').count(),0,'FRP has no published ports');
  await page.fill('#install-username','dns-user');await page.fill('#install-password','private-dns-password');
+ await page.fill('#install-relay','jeeprdfrp-01.eu.jeedom.link,jeeprdfrp-02.eu.jeedom.link');
+ assert.equal(await page.locator('#install-relay').evaluate(el=>el.checkValidity()),true,'relay list accepted by the form');
  await page.click('#service-install');await page.waitForSelector('#service-frp-client');
  assert.equal(calls.at(-1).body.parameters.password,'private-dns-password');
+ assert.equal(calls.at(-1).body.parameters.relay,'jeeprdfrp-01.eu.jeedom.link,jeeprdfrp-02.eu.jeedom.link');
  assert.equal(await page.inputValue('#install-password'),'','DNS password cleared after install');
  const frp=page.locator('#service-frp-client');await frp.locator('summary').click();
  assert.equal(await page.locator('#config-frp-client-ca-file').count(),0,'CA path stays absent from configuration');

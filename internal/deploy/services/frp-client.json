@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "frp-client",
   "name": "FRP — Accès distant Jeedom",
-  "setup_hint": "Utilisez les identifiants du service DNS Jeedom et arrêtez l’ancien accès DNS avant de démarrer ce client. Le certificat du relais est déjà inclus dans l’image.",
+  "setup_hint": "Utilisez les identifiants du service DNS Jeedom et arrêtez l’ancien accès DNS avant de démarrer ce client. Indiquez les relais par ordre de préférence, séparés par des virgules. Le certificat est déjà inclus dans l’image.",
   "parameters": [
     {
       "id": "username",
@@ -22,11 +22,11 @@
     },
     {
       "id": "relay",
-      "label": "Serveur relais FRP",
+      "label": "Serveurs relais FRP (séparés par des virgules)",
       "type": "string",
       "default": "jeeprdfrp-01.eu.jeedom.link",
       "required": true,
-      "pattern": "(?:[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?"
+      "pattern": "(?:[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?(?: *, *(?:[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?){0,15}"
     },
     {
       "id": "local-ip",

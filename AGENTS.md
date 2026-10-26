@@ -590,6 +590,13 @@ des formulaires l'applique sans branche par service. Pour les services installé
 modifier les paramètres privés, les montages ni les plans enregistrés. Un champ
 obligatoire caché exige une valeur par défaut utilisable.
 Le secret DNS est un paramètre secret transmis uniquement par environnement.
+Le paramètre `relay` accepte de 1 à 16 FQDN séparés par des virgules, avec espaces
+facultatifs autour des virgules, transmis intact dans `FRP_RELAY`. Le client
+assure la bascule et la conservation du relais actif ; les erreurs TLS, les
+refus et les affectations perdues restent bloquants. Mettre à jour les relais
+avant l’image multi-relais. Une ancienne description installée garde sa validation
+mono-relais ; retirer/réinstaller adopte le nouveau catalogue, sans migration
+implicite lors des lectures ou mises à jour d’image.
 `restart_policy` accepte `no`, `on-failure` ou `unless-stopped`. Tous les services
 du catalogue, FRP inclus, utilisent le défaut `unless-stopped` : reprise après
 crash/reboot et respect d'un arrêt volontaire. Le client FRP gère les pannes avec
@@ -802,4 +809,3 @@ après rechargement du navigateur.
 - L’installation CLI avertit localement si root est verrouillé/sans mot de passe et propose `sudo passwd root` sans modifier le compte. Ne jamais exposer cet inventaire via une route publique ; la page de connexion et les guides expliquent seulement la distinction root/utilisateur sudo.
 - `.github/tests/final-review-ui.mjs` couvre la confirmation avant/après un relevé frais, les erreurs persistantes, les tâches automatiques, les diagnostics de supervision, la lecture 4G, la session et le mobile. Ce parcours appartient à la validation complète manuelle ; conserver la CI automatique courte.
 - `internal/network/hotspot_diagnostics.go` conserve séparément les erreurs de radio et de partage du hotspot. Les exposer dans `hotspot.error` et les dédupliquer dans le journal. Ne jamais les écrire dans `PriorityReport.Error`, qui pilote les décisions du secours 4G. Un diagnostic ne bloque pas l’accès aux commandes permettant de corriger le hotspot.
-
