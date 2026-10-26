@@ -68,7 +68,7 @@ type ServiceContainer struct {
 	Command            []string               `json:"command,omitempty"`
 	Environment        map[string]string      `json:"environment,omitempty"`
 	Network            string                 `json:"network,omitempty"`        // bridge (private network) or host
-	RestartPolicy      string                 `json:"restart_policy,omitempty"` // default unless-stopped; on-failure preserves a client's terminal clean exit
+	RestartPolicy      string                 `json:"restart_policy,omitempty"` // default unless-stopped; explicit alternatives remain available to local manifests
 	DependsOn          []string               `json:"depends_on,omitempty"`
 	Ports              []ServicePort          `json:"ports,omitempty"`
 	LocalPorts         []ServicePort          `json:"local_ports,omitempty"`

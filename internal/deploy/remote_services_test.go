@@ -73,8 +73,8 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 					t.Fatal("host filesystem not writable")
 				}
 			case "frp-client":
-				if !strings.HasPrefix(c.Config.Image, "ghcr.io/jeedom/frp-client@sha256:") || c.Config.User != "10001:10001" || c.HostConfig.NetworkMode != "host" || c.HostConfig.RestartPolicy.Name != "on-failure" || c.HostConfig.Privileged || len(c.HostConfig.CapAdd) != 0 || len(c.HostConfig.Devices) != 0 || len(c.HostConfig.PortBindings) != 0 {
-					t.Fatal("FRP must recover crashes while respecting terminal client refusals without extra privileges")
+				if !strings.HasPrefix(c.Config.Image, "ghcr.io/jeedom/frp-client@sha256:") || c.Config.User != "10001:10001" || c.HostConfig.NetworkMode != "host" || c.HostConfig.RestartPolicy.Name != "unless-stopped" || c.HostConfig.Privileged || len(c.HostConfig.CapAdd) != 0 || len(c.HostConfig.Devices) != 0 || len(c.HostConfig.PortBindings) != 0 {
+					t.Fatal("FRP must restart after crashes and host reboot, preserving voluntary stops without extra privileges")
 				}
 				for _, expected := range []string{"FRP_USERNAME=dns-user", "FRP_PASSWORD=frp-private-password", "FRP_RELAY=jeeprdfrp-01.eu.jeedom.link", "FRP_LOCAL_IP=127.0.0.1", "FRP_LOCAL_PORT=80"} {
 					if !slices.Contains(c.Config.Env, expected) {
@@ -145,6 +145,20 @@ func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
 		}
 		if _, err := d.Values(values); err == nil {
 			t.Fatal("invalid FRP connection parameters accepted")
+		}
+	}
+}
+
+func TestAllBuiltinServicesUseAutomaticRestartPolicy(t *testing.T) {
+	definitions, err := loadServiceManifests("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, definition := range definitions {
+		for _, container := range definition.Containers {
+			if container.RestartPolicy != "" && container.RestartPolicy != "unless-stopped" {
+				t.Fatalf("%s/%s does not restart after host reboot: %q", definition.ID, container.ID, container.RestartPolicy)
+			}
 		}
 	}
 }

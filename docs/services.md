@@ -28,9 +28,11 @@ Arrêtez l’ancien accès DNS avant de démarrer ce client.
 Le certificat du relais est inclus dans l’image : aucun fichier à copier
 ni chemin de certificat à renseigner.
 Le client réessaie automatiquement après une panne réseau ou du relais.
-Un refus d’autorisation arrête les tentatives. Après un redémarrage de la box,
-redémarrez le service FRP.
+Un refus d’autorisation arrête les tentatives, même après un redémarrage.
 Son état décrit le conteneur ; vérifiez aussi votre accès distant.
+
+Les services redémarrent automatiquement après un reboot de la box.
+Un service arrêté volontairement reste arrêté.
 
 Chaque carte propose les actions disponibles : démarrer, arrêter, redémarrer
 et lire les journaux. L’icône de lien ouvre l’interface du service lorsqu’elle existe.
