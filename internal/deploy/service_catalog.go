@@ -66,7 +66,8 @@ type ServiceContainer struct {
 	User               string                 `json:"user,omitempty"`
 	Command            []string               `json:"command,omitempty"`
 	Environment        map[string]string      `json:"environment,omitempty"`
-	Network            string                 `json:"network,omitempty"` // bridge (private network) or host
+	Network            string                 `json:"network,omitempty"`        // bridge (private network) or host
+	RestartPolicy      string                 `json:"restart_policy,omitempty"` // default unless-stopped; no for clients requiring an explicit new session
 	DependsOn          []string               `json:"depends_on,omitempty"`
 	Ports              []ServicePort          `json:"ports,omitempty"`
 	LocalPorts         []ServicePort          `json:"local_ports,omitempty"`
@@ -213,6 +214,9 @@ func (d ServiceManifest) Validate() error {
 		}
 
 		if len(c.Entrypoint) > 128 || len(c.Capabilities) > 2 || len(c.Devices) > 1 {
+			return bad()
+		}
+		if !slices.Contains([]string{"", "no", "unless-stopped"}, c.RestartPolicy) {
 			return bad()
 		}
 		for _, capability := range c.Capabilities {
@@ -444,6 +448,9 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 		spec.NetworkingConfig = &docker.NetworkingConfig{EndpointsConfig: map[string]docker.EndpointSettings{serviceNetwork(d): {Aliases: []string{c.ID}}}}
 	}
 	spec.HostConfig.RestartPolicy = docker.RestartPolicy{Name: "unless-stopped"}
+	if c.RestartPolicy != "" {
+		spec.HostConfig.RestartPolicy.Name = c.RestartPolicy
+	}
 	spec.HostConfig.LogConfig.Type = "json-file"
 	spec.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
 	for _, p := range resolvedServicePorts(c, values) {

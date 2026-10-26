@@ -8,7 +8,7 @@ const mqtt = JSON.parse(await readFile('internal/deploy/services/mosquitto.json'
 const lns = JSON.parse(await readFile('internal/deploy/services/lns.json','utf8'));
 const stack = {schema_version:1,id:'stack',name:'Application & Redis',description:'Service à deux conteneurs <script>unsafe</script>',parameters:[{id:'port',label:'Port HTTP',type:'port',default:'8080'},{id:'mode',label:'Mode',type:'string',default:'normal',choices:['normal','debug']}],containers:[{id:'db',image:'docker.io/library/redis:7-alpine'},{id:'app',image:'docker.io/library/nginx:alpine',ports:[{container:80,host:'{{port}}'}],depends_on:['db']}]};
 const actions = ['install','start','stop','restart','recreate','update','remove','configure','revert'];
-const remote = await Promise.all(['zerotier','cloudflared','vscode'].map(async id=>JSON.parse(await readFile('internal/deploy/services/'+id+'.json','utf8'))));
+const remote = await Promise.all(['zerotier','cloudflared','vscode','frp-client'].map(async id=>JSON.parse(await readFile('internal/deploy/services/'+id+'.json','utf8'))));
 const catalog = [mqtt,redis,stack,lns,...remote].map(definition=>({id:definition.id,name:definition.name,definition,actions}));
 let observingBusy=false;
 const states = new Map();const calls = [], logCalls = [], errors = [];
@@ -56,7 +56,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
  const page = await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
- await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===7);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(expected=>document.querySelectorAll('#service-type option').length===expected,catalog.length);
  await page.click('#services-add-open');await page.selectOption('#service-type','redis');
  const portInput=(scope,id,field,index=0)=>scope.locator('.service-port-editor[data-container="'+id+'"] .service-port-row').nth(index).locator('[data-port-field="'+field+'"]');
  assert.equal(await portInput(page.locator('#service-ports'),'redis','host').inputValue(),'6379');assert.equal(await page.isVisible('#service-setup'),false);
@@ -176,6 +176,21 @@ try {
  const binding=states.get('vscode').containers[0].ports;states.get('vscode').containers[0].ports=[];
  await page.waitForFunction(()=>document.querySelector('#vscode-web-code-server').hidden);
  states.get('vscode').containers[0].ports=binding;await page.waitForFunction(()=>!document.querySelector('#vscode-web-code-server').hidden);
+ await page.click('#services-add-open');await page.selectOption('#service-type','frp-client');
+ assert.equal(await page.locator('#install-password').getAttribute('type'),'password');
+ assert.equal(await page.inputValue('#install-relay'),'jeeprdfrp-01.eu.jeedom.link');
+ assert.equal(await page.inputValue('#install-local-ip'),'127.0.0.1');
+ assert.equal(await page.inputValue('#install-local-port'),'80');
+ assert.equal(await page.inputValue('#install-ca-file'),'/etc/ssl/certs/ca-certificates.crt');
+ assert.equal(await page.locator('#service-ports .service-port-editor').count(),0,'FRP has no published ports');
+ await page.fill('#install-username','dns-user');await page.fill('#install-password','private-dns-password');
+ await page.click('#service-install');await page.waitForSelector('#service-frp-client');
+ assert.equal(calls.at(-1).body.parameters.password,'private-dns-password');
+ assert.equal(await page.inputValue('#install-password'),'','DNS password cleared after install');
+ const frp=page.locator('#service-frp-client');await frp.locator('summary').click();
+ assert.equal(await page.inputValue('#config-frp-client-password'),'','saved DNS secret stays private');
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/frp-client/configure')&&r.status()===202),frp.getByText('Appliquer la configuration',{exact:true}).click()]);
+ assert.equal(calls.at(-1).body.parameters?.password,undefined,'blank DNS secret is omitted during configuration');
  const expectedActions = new Map([
   ['mosquitto',['Arrêter','Redémarrer','Lire les journaux']],
   ['redis',['Arrêter','Redémarrer','Lire les journaux']],
@@ -183,6 +198,7 @@ try {
   ['zerotier',['Arrêter','Redémarrer','Lire les journaux']],
   ['cloudflared',['Arrêter','Redémarrer','Lire les journaux']],
   ['vscode',['Arrêter','Redémarrer','Lire les journaux']],
+  ['frp-client',['Arrêter','Redémarrer','Lire les journaux']],
  ]);
  for(const width of [1280,375,320]){
   await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'remote service layout at '+width);

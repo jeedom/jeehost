@@ -15,11 +15,21 @@ renseignez les informations demandées et lancez l’installation.
 | [LNS / ChirpStack](lns.md) | Gérer des équipements LoRaWAN. |
 | ZeroTier | Relier la machine à un réseau privé distant. |
 | Cloudflared | Relier un service à un tunnel Cloudflare. |
+| FRP — Accès distant Jeedom | Accéder à Jeedom avec les identifiants du service DNS Jeedom. |
 | VS Code | Modifier des fichiers depuis un navigateur. |
 
 Installez les services dont vous avez besoin.
 Pour Mosquitto, préparez d’abord le mode **Broker géré par Jeego**
 dans le plugin **MQTT Manager** de Jeedom.
+
+Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
+serveur relais. L’image est publique : aucun compte GitHub n’est nécessaire.
+Arrêtez l’ancien accès DNS avant de démarrer ce client.
+Si le relais utilise un certificat autosigné, copiez son certificat public dans
+`/etc/ssl/certs/` sur la box et indiquez ce fichier dans les réglages du service.
+Le fichier doit être lisible par le conteneur. Ne copiez jamais la clé privée.
+Après une perte de session ou un redémarrage de la box, redémarrez le service FRP.
+Son état décrit le conteneur ; vérifiez aussi votre accès distant.
 
 Chaque carte propose les actions disponibles : démarrer, arrêter, redémarrer
 et lire les journaux. L’icône de lien ouvre l’interface du service lorsqu’elle existe.

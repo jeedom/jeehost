@@ -25,7 +25,7 @@ func embeddedRemoteService(t *testing.T, id string) ServiceManifest {
 }
 
 func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
-	for _, id := range []string{"zerotier", "cloudflared", "vscode"} {
+	for _, id := range []string{"zerotier", "cloudflared", "vscode", "frp-client"} {
 		t.Run(id, func(t *testing.T) {
 			m, e, _ := catalogFixture(t)
 			d := embeddedRemoteService(t, id)
@@ -35,6 +35,9 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 			}
 			if id == "vscode" {
 				values = map[string]string{"password": "vscode-private-password"}
+			}
+			if id == "frp-client" {
+				values = map[string]string{"username": "dns-user", "password": "frp-private-password"}
 			}
 			if err := runCatalog(m, d, "install", ServiceRequest{}); err == nil {
 				t.Fatal("missing required parameter accepted")
@@ -68,6 +71,20 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 					return v.Type == "bind" && v.Source == "/" && v.Destination == "/host" && v.RW
 				}) {
 					t.Fatal("host filesystem not writable")
+				}
+			case "frp-client":
+				if !strings.HasPrefix(c.Config.Image, "ghcr.io/jeedom/frp-client@sha256:") || c.Config.User != "10001:10001" || c.HostConfig.NetworkMode != "host" || c.HostConfig.RestartPolicy.Name != "no" || c.HostConfig.Privileged || len(c.HostConfig.CapAdd) != 0 || len(c.HostConfig.Devices) != 0 || len(c.HostConfig.PortBindings) != 0 {
+					t.Fatal("FRP must use the pinned public image, host network and explicit reconnects without extra privileges")
+				}
+				for _, expected := range []string{"FRP_USERNAME=dns-user", "FRP_PASSWORD=frp-private-password", "FRP_RELAY=jeeprdfrp-01.eu.jeedom.link", "FRP_LOCAL_IP=127.0.0.1", "FRP_LOCAL_PORT=80", "FRP_CA_FILE=/etc/ssl/certs/ca-certificates.crt"} {
+					if !slices.Contains(c.Config.Env, expected) {
+						t.Fatal("FRP parameter missing from container environment")
+					}
+				}
+				if slices.Contains(c.Config.Cmd, values["password"]) || !slices.ContainsFunc(c.Mounts, func(v docker.Mount) bool {
+					return v.Type == "bind" && v.Source == "/etc/ssl/certs" && v.Destination == "/etc/ssl/certs" && !v.RW
+				}) {
+					t.Fatal("FRP secret in command or missing public certificate mount")
 				}
 			}
 			for _, action := range []string{"configure", "recreate", "stop", "start", "restart", "update"} {
@@ -108,6 +125,46 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
+	d := embeddedRemoteService(t, "frp-client")
+	for _, invalid := range []map[string]string{
+		{"username": ""}, {"password": ""}, {"password": strings.Repeat("p", 513)},
+		{"relay": "https://relay.example.test"}, {"relay": "relay.example.test:443"},
+		{"relay": "localhost"}, {"local-port": "0"}, {"local-port": "65536"},
+		{"ca-file": "/root/relay.key"}, {"ca-file": "/etc/ssl/certs/../private.key"},
+	} {
+		values := map[string]string{"username": "dns-user", "password": "frp-private-password"}
+		for key, value := range invalid {
+			values[key] = value
+		}
+		if _, err := d.Values(values); err == nil {
+			t.Fatal("invalid FRP connection parameters accepted")
+		}
+	}
+}
+
+func TestServiceRestartPolicyDefaultsAndValidation(t *testing.T) {
+	d := embeddedRemoteService(t, "cloudflared")
+	values := map[string]string{"token": "private-token"}
+	for _, policy := range []string{"", "no", "unless-stopped"} {
+		d.Containers[0].RestartPolicy = policy
+		if err := d.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		want := policy
+		if want == "" {
+			want = "unless-stopped"
+		}
+		if got := serviceSpec(d, d.Containers[0], "test", "image", "", values).HostConfig.RestartPolicy.Name; got != want {
+			t.Fatalf("restart policy %q: got %q, want %q", policy, got, want)
+		}
+	}
+	d.Containers[0].RestartPolicy = "arbitrary-policy"
+	if err := d.Validate(); err == nil {
+		t.Fatal("invalid restart policy accepted")
 	}
 }
 

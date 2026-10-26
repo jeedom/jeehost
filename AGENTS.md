@@ -66,7 +66,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, labels de propriété et exclusion des images et configurations partagées. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
-| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS/ZeroTier/Cloudflared/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
+| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS/ZeroTier/Cloudflared/FRP/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
 | `internal/deploy/service_catalog_builtin.go` | Décodage/validation unique des seuls JSON embarqués et copies profondes indépendantes pour chaque appelant ; aucune mémorisation des fichiers locaux. |
 | `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
@@ -574,6 +574,13 @@ dans les plans privés en 0600 et l’environnement Docker, jamais dans les éta
 web/API. Les champs UI secrets sont vides, masqués, omis à la configuration
 lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
 valeur obligatoire manquante est refusée après fusion sous verrou.
+`services/frp-client.json` utilise l'image publique GHCR, le réseau hôte, un
+utilisateur non privilégié et les certificats publics hôte montés en lecture seule.
+Le secret DNS est un paramètre secret transmis uniquement par environnement.
+`restart_policy` accepte `no` ou `unless-stopped` (défaut historique inchangé).
+FRP utilise `no` : sa session J1 consommée exige une relance explicite après perte
+ou reboot, sans boucle de bootstrap qui pourrait reprendre une affectation perdue.
+Ne pas déduire la publication du tunnel de l'état Running de Docker.
 Les descriptions locales de confiance peuvent fixer le point d’entrée, les
 permissions NET_ADMIN/SYS_ADMIN, `/dev/net/tun`, un montage de `/` sous `/host` et
 la désactivation du HEALTHCHECK ; ces choix sont reconnus à chaque action.

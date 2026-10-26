@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "frp-client",
+  "name": "FRP — Accès distant Jeedom",
+  "setup_hint": "Utilisez les identifiants du service DNS Jeedom et arrêtez l’ancien accès DNS avant de démarrer ce client. Pour un relais avec certificat autosigné, copiez son certificat public dans /etc/ssl/certs/ puis indiquez son chemin ci-dessous.",
+  "parameters": [
+    {
+      "id": "username",
+      "label": "Utilisateur DNS Jeedom",
+      "type": "string",
+      "default": "",
+      "required": true,
+      "pattern": ".{1,255}"
+    },
+    {
+      "id": "password",
+      "label": "Mot de passe DNS Jeedom",
+      "type": "secret",
+      "default": "",
+      "required": true,
+      "pattern": ".{1,512}"
+    },
+    {
+      "id": "relay",
+      "label": "Serveur relais FRP",
+      "type": "string",
+      "default": "jeeprdfrp-01.eu.jeedom.link",
+      "required": true,
+      "pattern": "(?:[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?"
+    },
+    {
+      "id": "local-ip",
+      "label": "Adresse locale de Jeedom",
+      "type": "string",
+      "default": "127.0.0.1",
+      "required": true
+    },
+    {
+      "id": "local-port",
+      "label": "Port HTTP de Jeedom",
+      "type": "port",
+      "default": "80",
+      "required": true
+    },
+    {
+      "id": "ca-file",
+      "label": "Fichier du certificat CA sur la box",
+      "type": "string",
+      "default": "/etc/ssl/certs/ca-certificates.crt",
+      "required": true,
+      "pattern": "/etc/ssl/certs/[A-Za-z0-9._\\-]+"
+    }
+  ],
+  "containers": [
+    {
+      "id": "frpc",
+      "image": "ghcr.io/jeedom/frp-client:latest",
+      "network": "host",
+      "user": "10001:10001",
+      "restart_policy": "no",
+      "environment": {
+        "FRP_USERNAME": "{{username}}",
+        "FRP_PASSWORD": "{{password}}",
+        "FRP_RELAY": "{{relay}}",
+        "FRP_LOCAL_IP": "{{local-ip}}",
+        "FRP_LOCAL_PORT": "{{local-port}}",
+        "FRP_CA_FILE": "{{ca-file}}"
+      },
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/etc/ssl/certs",
+          "target": "/etc/ssl/certs",
+          "read_only": true
+        },
+        {
+          "type": "tmpfs",
+          "target": "/tmp"
+        }
+      ]
+    }
+  ]
+}
