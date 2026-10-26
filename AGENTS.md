@@ -578,6 +578,12 @@ valeur obligatoire manquante est refusée après fusion sous verrou.
 utilisateur non privilégié et le certificat du relais embarqué dans l'image.
 Le paramètre historique `ca-file` est conservé pour l'API et les plans existants
 mais marqué `hidden` pour ne plus demander de chemin dans l'interface.
+Les nouvelles installations ne transmettent plus `FRP_CA_FILE` : le défaut de
+l'image choisit son certificat embarqué. Un plan ancien peut encore transmettre
+un chemin personnalisé devenu absent ; le corriger explicitement via `configure`
+avec `ca-file=/etc/ssl/certs/ca-certificates.crt` (normalisé par l'image vers son
+bundle embarqué), ou retirer puis réinstaller pour adopter la nouvelle description.
+Une lecture du catalogue ou une mise à jour d'image ne migre pas ce plan.
 `ServiceParameter.Hidden` est une métadonnée de présentation : le filtre commun
 des formulaires l'applique sans branche par service. Pour les services installés,
 `Services()` reprend `hidden` et le texte d'aide du catalogue courant, sans

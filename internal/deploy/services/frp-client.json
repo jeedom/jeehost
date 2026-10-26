@@ -64,8 +64,7 @@
         "FRP_PASSWORD": "{{password}}",
         "FRP_RELAY": "{{relay}}",
         "FRP_LOCAL_IP": "{{local-ip}}",
-        "FRP_LOCAL_PORT": "{{local-port}}",
-        "FRP_CA_FILE": "{{ca-file}}"
+        "FRP_LOCAL_PORT": "{{local-port}}"
       },
       "mounts": [
         {

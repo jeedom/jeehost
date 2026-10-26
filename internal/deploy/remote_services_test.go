@@ -76,10 +76,13 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 				if !strings.HasPrefix(c.Config.Image, "ghcr.io/jeedom/frp-client@sha256:") || c.Config.User != "10001:10001" || c.HostConfig.NetworkMode != "host" || c.HostConfig.RestartPolicy.Name != "no" || c.HostConfig.Privileged || len(c.HostConfig.CapAdd) != 0 || len(c.HostConfig.Devices) != 0 || len(c.HostConfig.PortBindings) != 0 {
 					t.Fatal("FRP must use the pinned public image, host network and explicit reconnects without extra privileges")
 				}
-				for _, expected := range []string{"FRP_USERNAME=dns-user", "FRP_PASSWORD=frp-private-password", "FRP_RELAY=jeeprdfrp-01.eu.jeedom.link", "FRP_LOCAL_IP=127.0.0.1", "FRP_LOCAL_PORT=80", "FRP_CA_FILE=/etc/ssl/certs/ca-certificates.crt"} {
+				for _, expected := range []string{"FRP_USERNAME=dns-user", "FRP_PASSWORD=frp-private-password", "FRP_RELAY=jeeprdfrp-01.eu.jeedom.link", "FRP_LOCAL_IP=127.0.0.1", "FRP_LOCAL_PORT=80"} {
 					if !slices.Contains(c.Config.Env, expected) {
 						t.Fatal("FRP parameter missing from container environment")
 					}
+				}
+				if slices.ContainsFunc(c.Config.Env, func(value string) bool { return strings.HasPrefix(value, "FRP_CA_FILE=") }) {
+					t.Fatal("FRP must use the certificate default provided by the image")
 				}
 				if slices.Contains(c.Config.Cmd, values["password"]) || slices.ContainsFunc(c.Mounts, func(v docker.Mount) bool {
 					return v.Type == "bind" && v.Destination == "/etc/ssl/certs"
@@ -215,6 +218,45 @@ func TestHiddenServiceParameterRequiresUsableDefault(t *testing.T) {
 	d.Parameters[0].Hidden = true
 	if err := d.Validate(); err == nil {
 		t.Fatal("required secret hidden without a usable default")
+	}
+}
+
+func TestInstalledFRPCanResetHiddenCAWithoutLosingCredentials(t *testing.T) {
+	m, e, _ := catalogFixture(t)
+	d := embeddedRemoteService(t, "frp-client")
+	// Reproduce the manifest and custom CA path saved before the image
+	// included its own certificate. Merely hiding the field must not rewrite it.
+	d.Containers[0].Environment["FRP_CA_FILE"] = "{{ca-file}}"
+	d.Containers[0].Mounts = append(d.Containers[0].Mounts, ServiceMount{Type: "bind", Source: "/etc/ssl/certs", Target: "/etc/ssl/certs", ReadOnly: true})
+	if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{
+		"username": "dns-user", "password": "private-password", "ca-file": "/etc/ssl/certs/relay.crt",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	name := serviceName(d, d.Containers[0])
+	previous := e.members[name]
+	var selected ServiceDefinition
+	for _, service := range m.Services() {
+		if service.ID == d.ID {
+			selected = service
+		}
+	}
+	work, err := PrepareServiceWork(selected, "configure", ServiceRequest{Confirm: true, Parameters: map[string]string{
+		"ca-file": "/etc/ssl/certs/ca-certificates.crt",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Tasks.Run(context.Background(), "frp-client-configure", work); err != nil {
+		t.Fatal(err)
+	}
+	current := e.members[name]
+	if current.ID == previous.ID || current.Image != previous.Image || !slices.Contains(current.Config.Env, "FRP_CA_FILE=/etc/ssl/certs/ca-certificates.crt") || slices.Contains(current.Config.Env, "FRP_CA_FILE=/etc/ssl/certs/relay.crt") {
+		t.Fatal("explicit correction must replace the container with the same image and corrected CA")
+	}
+	s, err := m.loadServiceState(d.ID)
+	if err != nil || s.Current.Parameters["password"] != "private-password" || s.Current.Parameters["username"] != "dns-user" {
+		t.Fatal("CA correction lost stored credentials", err)
 	}
 }
 
