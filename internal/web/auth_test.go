@@ -192,6 +192,37 @@ func TestAuthenticationProtectsEveryPrivateRoute(t *testing.T) {
 		t.Fatal("logged out session works")
 	}
 }
+func TestLoginRateLimitResponse(t *testing.T) {
+	backend := &passwordBackend{password: "correct-root-password"}
+	sessions, err := auth.New(backend, "", "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessions.Close)
+	h, err := New(Options{Auth: sessions, Snapshot: func() Status { return Status{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		r := httptest.NewRequest("POST", "https://127.0.0.1:81/api/v1/auth/login", strings.NewReader(`{"username":"root","password":"wrong"}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if i < 5 {
+			if w.Code != http.StatusUnauthorized {
+				t.Fatal("attempt refused before quota", i, w.Code)
+			}
+		} else if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "300" || backend.calls != 5 {
+			t.Fatal("incorrect five-minute limit response", w.Code, w.Header(), backend.calls)
+		}
+	}
+	w := httptest.NewRecorder()
+	recoveryFailure(w, auth.ErrLimited)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "60" {
+		t.Fatal("physical recovery limit changed", w.Code, w.Header())
+	}
+}
+
 func TestLoginOriginCookieIsolationAndPageCSP(t *testing.T) {
 	sessions, _ := auth.New(&passwordBackend{password: "correct-root-password"}, "", "box", nil)
 	t.Cleanup(sessions.Close)

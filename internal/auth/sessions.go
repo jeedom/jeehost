@@ -16,9 +16,10 @@ import (
 )
 
 const Lifetime = 24 * time.Hour
+const LoginAttemptWindow = 5 * time.Minute
 
 var ErrCredentials = errors.New("Identifiants incorrects ou compte root indisponible")
-var ErrLimited = errors.New("Trop de tentatives ; réessayez dans une minute")
+var ErrLimited = errors.New("Trop de tentatives ; réessayez après le délai de blocage")
 var ErrUnavailable = errors.New("Authentification système indisponible")
 
 type Backend interface {
@@ -151,7 +152,7 @@ func (m *Manager) lookupID(id string) (Session, bool) {
 
 // permitAttempt is shared by login and physical recovery. The caller owns the
 // map's lock; each path keeps its own quota and bounded table.
-func permitAttempt(attempts map[string]attempt, peer string, now time.Time, limit int) bool {
+func permitAttempt(attempts map[string]attempt, peer string, now time.Time, limit int, window time.Duration) bool {
 	for key, a := range attempts {
 		if !a.Until.After(now) {
 			delete(attempts, key)
@@ -162,7 +163,7 @@ func permitAttempt(attempts map[string]attempt, peer string, now time.Time, limi
 		return false
 	}
 	if a.Count == 0 {
-		a.Until = now.Add(time.Minute)
+		a.Until = now.Add(window)
 	}
 	a.Count++
 	attempts[peer] = a
@@ -171,7 +172,7 @@ func permitAttempt(attempts map[string]attempt, peer string, now time.Time, limi
 func (m *Manager) permit(peer string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return permitAttempt(m.attempts, peer, m.now(), 5)
+	return permitAttempt(m.attempts, peer, m.now(), 5, LoginAttemptWindow)
 }
 func (m *Manager) acquireWorker(peer string) (func(), error) {
 	if !m.permit(peer) {

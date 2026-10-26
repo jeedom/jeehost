@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jeedom/jeego/internal/auth"
@@ -47,7 +48,7 @@ func peer(r *http.Request) string {
 func authFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, auth.ErrLimited):
-		w.Header().Set("Retry-After", "60")
+		w.Header().Set("Retry-After", strconv.FormatInt(int64(auth.LoginAttemptWindow/time.Second), 10))
 		fail(w, 429, err.Error())
 	case errors.Is(err, auth.ErrCredentials):
 		fail(w, 401, err.Error())

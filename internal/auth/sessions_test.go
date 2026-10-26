@@ -126,7 +126,11 @@ func TestLoginRateLimitAndLogout(t *testing.T) {
 	backend := &testBackend{password: "valid-password"}
 	m, _ := New(backend, "", "box", nil)
 	defer m.Close()
+	start := time.Now()
+	now := start
+	m.now = func() time.Time { return now }
 	for i := 0; i < 5; i++ {
+		now = start.Add(time.Duration(i) * time.Minute)
 		if _, _, err := m.Login(context.Background(), "wrong", "peer"); !errors.Is(err, ErrCredentials) {
 			t.Fatal(err)
 		}
@@ -136,6 +140,14 @@ func TestLoginRateLimitAndLogout(t *testing.T) {
 	}
 	if backend.calls != 5 {
 		t.Fatal("limited request reached PAM")
+	}
+	now = start.Add(5*time.Minute - time.Nanosecond)
+	if _, _, err := m.Login(context.Background(), backend.password, "peer"); !errors.Is(err, ErrLimited) || backend.calls != 5 {
+		t.Fatal("quota expired before five minutes", err, backend.calls)
+	}
+	now = start.Add(5 * time.Minute)
+	if _, _, err := m.Login(context.Background(), backend.password, "peer"); err != nil {
+		t.Fatal("limited attempts extended the original window", err)
 	}
 	token, s, err := m.Login(context.Background(), backend.password, "another")
 	if err != nil {

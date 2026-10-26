@@ -69,7 +69,7 @@ func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
 	if r.request != nil || r.busy || r.pressed {
 		return "", RecoveryStatus{}, ErrRecoveryBusy
 	}
-	if !permitAttempt(r.attempts, peer, now, 3) {
+	if !permitAttempt(r.attempts, peer, now, 3, time.Minute) {
 		return "", RecoveryStatus{}, ErrLimited
 	}
 	token, err := Random()
