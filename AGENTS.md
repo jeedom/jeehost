@@ -590,9 +590,13 @@ des formulaires l'applique sans branche par service. Pour les services installé
 modifier les paramètres privés, les montages ni les plans enregistrés. Un champ
 obligatoire caché exige une valeur par défaut utilisable.
 Le secret DNS est un paramètre secret transmis uniquement par environnement.
-`restart_policy` accepte `no` ou `unless-stopped` (défaut historique inchangé).
-FRP utilise `no` : sa session J1 consommée exige une relance explicite après perte
-ou reboot, sans boucle de bootstrap qui pourrait reprendre une affectation perdue.
+`restart_policy` accepte `no`, `on-failure` ou `unless-stopped` (défaut historique
+inchangé). FRP utilise `on-failure` pour les crashes ; le client de l'image gère
+les pannes avec backoff et bootstrap conditionnel, sans reprendre une affectation
+perdue. Un refus permanent termine proprement le client et arrête les relances
+Docker. Un arrêt volontaire reste respecté ; `on-failure` ne redémarre pas le
+service au reboot de l'hôte. Les plans existants gardent leur politique : retirer
+puis réinstaller le service adopte celle du catalogue courant.
 Ne pas déduire la publication du tunnel de l'état Running de Docker.
 Les descriptions locales de confiance peuvent fixer le point d’entrée, les
 permissions NET_ADMIN/SYS_ADMIN, `/dev/net/tun`, un montage de `/` sous `/host` et

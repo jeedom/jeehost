@@ -27,7 +27,9 @@ serveur relais. L’image est publique : aucun compte GitHub n’est nécessaire
 Arrêtez l’ancien accès DNS avant de démarrer ce client.
 Le certificat du relais est inclus dans l’image : aucun fichier à copier
 ni chemin de certificat à renseigner.
-Après une perte de session ou un redémarrage de la box, redémarrez le service FRP.
+Le client réessaie automatiquement après une panne réseau ou du relais.
+Un refus d’autorisation arrête les tentatives. Après un redémarrage de la box,
+redémarrez le service FRP.
 Son état décrit le conteneur ; vérifiez aussi votre accès distant.
 
 Chaque carte propose les actions disponibles : démarrer, arrêter, redémarrer

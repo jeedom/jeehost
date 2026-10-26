@@ -73,8 +73,8 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 					t.Fatal("host filesystem not writable")
 				}
 			case "frp-client":
-				if !strings.HasPrefix(c.Config.Image, "ghcr.io/jeedom/frp-client@sha256:") || c.Config.User != "10001:10001" || c.HostConfig.NetworkMode != "host" || c.HostConfig.RestartPolicy.Name != "no" || c.HostConfig.Privileged || len(c.HostConfig.CapAdd) != 0 || len(c.HostConfig.Devices) != 0 || len(c.HostConfig.PortBindings) != 0 {
-					t.Fatal("FRP must use the pinned public image, host network and explicit reconnects without extra privileges")
+				if !strings.HasPrefix(c.Config.Image, "ghcr.io/jeedom/frp-client@sha256:") || c.Config.User != "10001:10001" || c.HostConfig.NetworkMode != "host" || c.HostConfig.RestartPolicy.Name != "on-failure" || c.HostConfig.Privileged || len(c.HostConfig.CapAdd) != 0 || len(c.HostConfig.Devices) != 0 || len(c.HostConfig.PortBindings) != 0 {
+					t.Fatal("FRP must recover crashes while respecting terminal client refusals without extra privileges")
 				}
 				for _, expected := range []string{"FRP_USERNAME=dns-user", "FRP_PASSWORD=frp-private-password", "FRP_RELAY=jeeprdfrp-01.eu.jeedom.link", "FRP_LOCAL_IP=127.0.0.1", "FRP_LOCAL_PORT=80"} {
 					if !slices.Contains(c.Config.Env, expected) {
@@ -152,7 +152,7 @@ func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
 func TestServiceRestartPolicyDefaultsAndValidation(t *testing.T) {
 	d := embeddedRemoteService(t, "cloudflared")
 	values := map[string]string{"token": "private-token"}
-	for _, policy := range []string{"", "no", "unless-stopped"} {
+	for _, policy := range []string{"", "no", "on-failure", "unless-stopped"} {
 		d.Containers[0].RestartPolicy = policy
 		if err := d.Validate(); err != nil {
 			t.Fatal(err)
@@ -175,6 +175,7 @@ func TestInstalledFRPHidesCAPathWithoutChangingItsSavedDeployment(t *testing.T) 
 	m, e, _ := catalogFixture(t)
 	d := embeddedRemoteService(t, "frp-client")
 	d.SetupHint = "Ancienne indication de copie du certificat."
+	d.Containers[0].RestartPolicy = "no"
 	for i := range d.Parameters {
 		d.Parameters[i].Hidden = false
 	}

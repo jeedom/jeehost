@@ -58,7 +58,7 @@
       "image": "ghcr.io/jeedom/frp-client:latest",
       "network": "host",
       "user": "10001:10001",
-      "restart_policy": "no",
+      "restart_policy": "on-failure",
       "environment": {
         "FRP_USERNAME": "{{username}}",
         "FRP_PASSWORD": "{{password}}",

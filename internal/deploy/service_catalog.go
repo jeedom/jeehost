@@ -68,7 +68,7 @@ type ServiceContainer struct {
 	Command            []string               `json:"command,omitempty"`
 	Environment        map[string]string      `json:"environment,omitempty"`
 	Network            string                 `json:"network,omitempty"`        // bridge (private network) or host
-	RestartPolicy      string                 `json:"restart_policy,omitempty"` // default unless-stopped; no for clients requiring an explicit new session
+	RestartPolicy      string                 `json:"restart_policy,omitempty"` // default unless-stopped; on-failure preserves a client's terminal clean exit
 	DependsOn          []string               `json:"depends_on,omitempty"`
 	Ports              []ServicePort          `json:"ports,omitempty"`
 	LocalPorts         []ServicePort          `json:"local_ports,omitempty"`
@@ -220,7 +220,7 @@ func (d ServiceManifest) Validate() error {
 		if len(c.Entrypoint) > 128 || len(c.Capabilities) > 2 || len(c.Devices) > 1 {
 			return bad()
 		}
-		if !slices.Contains([]string{"", "no", "unless-stopped"}, c.RestartPolicy) {
+		if !slices.Contains([]string{"", "no", "on-failure", "unless-stopped"}, c.RestartPolicy) {
 			return bad()
 		}
 		for _, capability := range c.Capabilities {
