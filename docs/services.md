@@ -36,8 +36,8 @@ Un refus d’autorisation arrête les tentatives, même après un redémarrage.
 Son état décrit le conteneur ; vérifiez aussi votre accès distant.
 
 Pour activer plusieurs relais sur un ancien service FRP, mettez à jour les
-serveurs et l’image client, puis retirez et réinstallez le service dans Jeego
-après sa mise à jour. Cela permet d’adopter le nouveau formulaire.
+serveurs, l’image client et Jeego. Dans **Images et configuration**, renseignez
+la liste des relais et cliquez sur **Appliquer la configuration**.
 
 Les services redémarrent automatiquement après un reboot de la box.
 Un service arrêté volontairement reste arrêté.

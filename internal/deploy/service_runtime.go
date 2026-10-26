@@ -360,7 +360,14 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 				}
 			}
 		} else if !s.Removed || action != "install" {
-			definition = s.Current.Definition
+			installed := s.Current.Definition
+			if action == "configure" && s.Pending == nil {
+				installed = serviceWithParameterMetadata(installed, definition)
+				if err := installed.Validate(); err != nil {
+					return err
+				}
+			}
+			definition = installed
 		}
 		existing := map[string]docker.Container{}
 		if !fresh {

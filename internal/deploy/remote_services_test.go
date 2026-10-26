@@ -167,6 +167,63 @@ func TestFRPAcceptsOrderedRelayLists(t *testing.T) {
 	}
 }
 
+func TestInstalledFRPAcceptsMultipleRelaysWithoutReinstallation(t *testing.T) {
+	m, e, _ := catalogFixture(t)
+	d := embeddedRemoteService(t, "frp-client")
+	for i := range d.Parameters {
+		if d.Parameters[i].ID == "relay" {
+			d.Parameters[i].Label = "Serveur relais FRP"
+			d.Parameters[i].Pattern = `(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?`
+		}
+	}
+	// A parameter upgrade must preserve the installed container specification.
+	d.Containers[0].RestartPolicy = "on-failure"
+	if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{"username": "dns-user", "password": "private-password"}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(m.serviceStatePath(d.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creates, stops := e.creates, e.stops
+	var selected ServiceDefinition
+	for _, service := range m.Services() {
+		if service.ID == d.ID {
+			selected = service
+		}
+	}
+	relays := "jeeprdfrp-01.eu.jeedom.link,jeeprdfrp-02.eu.jeedom.link"
+	request := ServiceRequest{Confirm: true, Parameters: map[string]string{"relay": relays}}
+	work, err := PrepareServiceWork(selected, "configure", request)
+	if err != nil {
+		t.Fatal("installed service still rejects the relay list", err)
+	}
+	for _, parameter := range selected.Definition.Parameters {
+		if parameter.ID == "relay" && parameter.Label == "Serveur relais FRP" {
+			t.Fatal("installed form still displays the obsolete single-relay label")
+		}
+	}
+	after, err := os.ReadFile(m.serviceStatePath(d.ID))
+	if err != nil || string(before) != string(after) || e.creates != creates || e.stops != stops {
+		t.Fatal("reading the current parameter schema modified the deployment", err)
+	}
+	if _, err := m.Tasks.Run(context.Background(), "frp-client-configure", work); err != nil {
+		t.Fatal("configuration failed after the request was accepted", err)
+	}
+	s, err := m.loadServiceState(d.ID)
+	if err != nil || s.Current.Parameters["relay"] != relays || s.Current.Parameters["password"] != "private-password" || s.Current.Parameters["username"] != "dns-user" {
+		t.Fatal("relay list or credentials lost", err)
+	}
+	c := e.members[serviceName(d, d.Containers[0])]
+	if !slices.Contains(c.Config.Env, "FRP_RELAY="+relays) || c.HostConfig.RestartPolicy.Name != "on-failure" || c.Config.User != d.Containers[0].User {
+		t.Fatal("parameter upgrade changed the saved specification or failed to set the relay list")
+	}
+	// The adopted validation must remain usable for subsequent lifecycle actions.
+	if err := runCatalog(m, s.Current.Definition, "restart", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAllBuiltinServicesUseAutomaticRestartPolicy(t *testing.T) {
 	definitions, err := loadServiceManifests("")
 	if err != nil {

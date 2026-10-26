@@ -91,6 +91,24 @@ func PrepareServiceWork(service ServiceDefinition, action string, request Servic
 	}
 	return service.Work(action), nil
 }
+
+// Parameter labels and validation follow the trusted catalogue while container
+// specifications and private values stay owned by the saved deployment. Only
+// an explicit configure action persists the updated validation in a new plan.
+func serviceWithParameterMetadata(installed, current ServiceManifest) ServiceManifest {
+	installed.Parameters = slices.Clone(installed.Parameters)
+	for i, parameter := range installed.Parameters {
+		for _, candidate := range current.Parameters {
+			if parameter.ID == candidate.ID && parameter.Type == candidate.Type {
+				installed.Parameters[i].Label = candidate.Label
+				installed.Parameters[i].Hidden = candidate.Hidden
+				installed.Parameters[i].Pattern = candidate.Pattern
+			}
+		}
+	}
+	return installed
+}
+
 func (m *Manager) Services() []ServiceDefinition {
 	definitions, catalogErr := loadServiceManifests(m.ServiceCatalogPath)
 	// The saved manifest remains authoritative for existing resources. Removing
@@ -115,18 +133,9 @@ func (m *Manager) Services() []ServiceDefinition {
 		}
 		if i, ok := byID[id]; ok {
 			if !state.Removed {
-				installed := state.Current.Definition
-				// Presentation metadata may follow the catalogue without changing
-				// the saved Docker specification or its private parameter values.
+				installed := serviceWithParameterMetadata(state.Current.Definition, definitions[i])
+				// Reading the current form never mutates the saved deployment.
 				installed.SetupHint = definitions[i].SetupHint
-				installed.Parameters = slices.Clone(installed.Parameters)
-				for j, parameter := range installed.Parameters {
-					for _, current := range definitions[i].Parameters {
-						if parameter.ID == current.ID && parameter.Type == current.Type {
-							installed.Parameters[j].Hidden = current.Hidden
-						}
-					}
-				}
 				installed.Containers = slices.Clone(installed.Containers)
 				for j, member := range installed.Containers {
 					for _, current := range definitions[i].Containers {

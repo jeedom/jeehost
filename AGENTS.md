@@ -586,17 +586,23 @@ bundle embarqué), ou retirer puis réinstaller pour adopter la nouvelle descrip
 Une lecture du catalogue ou une mise à jour d'image ne migre pas ce plan.
 `ServiceParameter.Hidden` est une métadonnée de présentation : le filtre commun
 des formulaires l'applique sans branche par service. Pour les services installés,
-`Services()` reprend `hidden` et le texte d'aide du catalogue courant, sans
+`Services()` reprend les libellés, `hidden`, `pattern` et le texte d'aide du
+catalogue courant pour les paramètres de mêmes identifiant et type, sans
 modifier les paramètres privés, les montages ni les plans enregistrés. Un champ
 obligatoire caché exige une valeur par défaut utilisable.
+`serviceWithParameterMetadata` est partagé avec `ServiceWork` : seule une
+configuration explicite, sans plan en attente, adopte les nouvelles règles de
+validation dans le plan candidat, après revalidation sous le verrou des tâches.
+Ne pas remplacer la spécification Docker enregistrée, les valeurs par défaut,
+les choix ni les identifiants privés ; les autres actions gardent le plan existant.
 Le secret DNS est un paramètre secret transmis uniquement par environnement.
 Le paramètre `relay` accepte de 1 à 16 FQDN séparés par des virgules, avec espaces
 facultatifs autour des virgules, transmis intact dans `FRP_RELAY`. Le client
 assure la bascule et la conservation du relais actif ; les erreurs TLS, les
 refus et les affectations perdues restent bloquants. Mettre à jour les relais
-avant l’image multi-relais. Une ancienne description installée garde sa validation
-mono-relais ; retirer/réinstaller adopte le nouveau catalogue, sans migration
-implicite lors des lectures ou mises à jour d’image.
+avant l’image multi-relais. Une ancienne installation accepte désormais la liste
+dans son formulaire et lors d'une configuration explicite, sans retrait du
+service ; les lectures et mises à jour d’image n’écrivent pas cette migration.
 `restart_policy` accepte `no`, `on-failure` ou `unless-stopped`. Tous les services
 du catalogue, FRP inclus, utilisent le défaut `unless-stopped` : reprise après
 crash/reboot et respect d'un arrêt volontaire. Le client FRP gère les pannes avec
