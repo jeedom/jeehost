@@ -45,6 +45,7 @@ type ServiceParameter struct {
 	Type     string   `json:"type"` // string, secret, integer, boolean, port
 	Default  string   `json:"default"`
 	Required bool     `json:"required,omitempty"`
+	Hidden   bool     `json:"hidden,omitempty"`
 	Min      *int     `json:"min,omitempty"`
 	Max      *int     `json:"max,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
@@ -175,6 +176,9 @@ func (d ServiceManifest) Validate() error {
 			return bad()
 		}
 		if p.Min != nil && p.Max != nil && *p.Min > *p.Max {
+			return bad()
+		}
+		if p.Hidden && p.Required && p.Default == "" {
 			return bad()
 		}
 

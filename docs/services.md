@@ -25,9 +25,8 @@ dans le plugin **MQTT Manager** de Jeedom.
 Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
 serveur relais. L’image est publique : aucun compte GitHub n’est nécessaire.
 Arrêtez l’ancien accès DNS avant de démarrer ce client.
-Si le relais utilise un certificat autosigné, copiez son certificat public dans
-`/etc/ssl/certs/` sur la box et indiquez ce fichier dans les réglages du service.
-Le fichier doit être lisible par le conteneur. Ne copiez jamais la clé privée.
+Le certificat du relais est inclus dans l’image : aucun fichier à copier
+ni chemin de certificat à renseigner.
 Après une perte de session ou un redémarrage de la box, redémarrez le service FRP.
 Son état décrit le conteneur ; vérifiez aussi votre accès distant.
 

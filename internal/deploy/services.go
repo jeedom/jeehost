@@ -116,6 +116,17 @@ func (m *Manager) Services() []ServiceDefinition {
 		if i, ok := byID[id]; ok {
 			if !state.Removed {
 				installed := state.Current.Definition
+				// Presentation metadata may follow the catalogue without changing
+				// the saved Docker specification or its private parameter values.
+				installed.SetupHint = definitions[i].SetupHint
+				installed.Parameters = slices.Clone(installed.Parameters)
+				for j, parameter := range installed.Parameters {
+					for _, current := range definitions[i].Parameters {
+						if parameter.ID == current.ID && parameter.Type == current.Type {
+							installed.Parameters[j].Hidden = current.Hidden
+						}
+					}
+				}
 				installed.Containers = slices.Clone(installed.Containers)
 				for j, member := range installed.Containers {
 					for _, current := range definitions[i].Containers {

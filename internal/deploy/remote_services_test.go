@@ -81,10 +81,10 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 						t.Fatal("FRP parameter missing from container environment")
 					}
 				}
-				if slices.Contains(c.Config.Cmd, values["password"]) || !slices.ContainsFunc(c.Mounts, func(v docker.Mount) bool {
-					return v.Type == "bind" && v.Source == "/etc/ssl/certs" && v.Destination == "/etc/ssl/certs" && !v.RW
+				if slices.Contains(c.Config.Cmd, values["password"]) || slices.ContainsFunc(c.Mounts, func(v docker.Mount) bool {
+					return v.Type == "bind" && v.Destination == "/etc/ssl/certs"
 				}) {
-					t.Fatal("FRP secret in command or missing public certificate mount")
+					t.Fatal("FRP must use the image certificate without mounting the host trust store")
 				}
 			}
 			for _, action := range []string{"configure", "recreate", "stop", "start", "restart", "update"} {
@@ -165,6 +165,56 @@ func TestServiceRestartPolicyDefaultsAndValidation(t *testing.T) {
 	d.Containers[0].RestartPolicy = "arbitrary-policy"
 	if err := d.Validate(); err == nil {
 		t.Fatal("invalid restart policy accepted")
+	}
+}
+
+func TestInstalledFRPHidesCAPathWithoutChangingItsSavedDeployment(t *testing.T) {
+	m, e, _ := catalogFixture(t)
+	d := embeddedRemoteService(t, "frp-client")
+	d.SetupHint = "Ancienne indication de copie du certificat."
+	for i := range d.Parameters {
+		d.Parameters[i].Hidden = false
+	}
+	d.Containers[0].Mounts = append(d.Containers[0].Mounts, ServiceMount{Type: "bind", Source: "/etc/ssl/certs", Target: "/etc/ssl/certs", ReadOnly: true})
+	if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{"username": "dns-user", "password": "private-password"}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(m.serviceStatePath(d.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creates, stops := e.creates, e.stops
+	found := false
+	for _, service := range m.Services() {
+		if service.ID != d.ID {
+			continue
+		}
+		if strings.Contains(service.Definition.SetupHint, "Ancienne indication") {
+			t.Fatal("old certificate instructions are still shown")
+		}
+		for _, parameter := range service.Definition.Parameters {
+			if parameter.ID == "ca-file" {
+				found = parameter.Hidden
+			}
+		}
+	}
+	if !found {
+		t.Fatal("installed FRP CA path was not hidden")
+	}
+	after, err := os.ReadFile(m.serviceStatePath(d.ID))
+	if err != nil || string(before) != string(after) || creates != e.creates || stops != e.stops {
+		t.Fatal("reading presentation metadata changed the existing deployment", err)
+	}
+	if err := runCatalog(m, d, "restart", ServiceRequest{}); err != nil {
+		t.Fatal("the saved deployment remains manageable", err)
+	}
+}
+
+func TestHiddenServiceParameterRequiresUsableDefault(t *testing.T) {
+	d := embeddedRemoteService(t, "cloudflared")
+	d.Parameters[0].Hidden = true
+	if err := d.Validate(); err == nil {
+		t.Fatal("required secret hidden without a usable default")
 	}
 }
 

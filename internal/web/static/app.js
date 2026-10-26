@@ -1574,7 +1574,7 @@ function collectParameters(fields) {
 function serviceParameters(d) {
   // A parameter used only as a published port is edited in the common port
   // table. Keep the parameter API compatible without showing two controls.
-  return (d?.parameters || []).filter(p => p.type !== 'port' || !d.containers.some(c => c.ports?.some(port => port.host === '{{' + p.id + '}}')) || d.containers.some(c => JSON.stringify([c.user,c.command,c.environment]).includes('{{' + p.id + '}}')));
+  return (d?.parameters || []).filter(p => !p.hidden && (p.type !== 'port' || !d.containers.some(c => c.ports?.some(port => port.host === '{{' + p.id + '}}')) || d.containers.some(c => JSON.stringify([c.user,c.command,c.environment]).includes('{{' + p.id + '}}'))));
 }
 function portFields(parent, d, prefix) {
   const groups = new Map();let disabled = false,dirty = false,serial = 0,signature = '';

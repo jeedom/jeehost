@@ -181,13 +181,14 @@ try {
  assert.equal(await page.inputValue('#install-relay'),'jeeprdfrp-01.eu.jeedom.link');
  assert.equal(await page.inputValue('#install-local-ip'),'127.0.0.1');
  assert.equal(await page.inputValue('#install-local-port'),'80');
- assert.equal(await page.inputValue('#install-ca-file'),'/etc/ssl/certs/ca-certificates.crt');
+ assert.equal(await page.locator('#install-ca-file').count(),0,'embedded certificate needs no CA path prompt');
  assert.equal(await page.locator('#service-ports .service-port-editor').count(),0,'FRP has no published ports');
  await page.fill('#install-username','dns-user');await page.fill('#install-password','private-dns-password');
  await page.click('#service-install');await page.waitForSelector('#service-frp-client');
  assert.equal(calls.at(-1).body.parameters.password,'private-dns-password');
  assert.equal(await page.inputValue('#install-password'),'','DNS password cleared after install');
  const frp=page.locator('#service-frp-client');await frp.locator('summary').click();
+ assert.equal(await page.locator('#config-frp-client-ca-file').count(),0,'CA path stays absent from configuration');
  assert.equal(await page.inputValue('#config-frp-client-password'),'','saved DNS secret stays private');
  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/frp-client/configure')&&r.status()===202),frp.getByText('Appliquer la configuration',{exact:true}).click()]);
  assert.equal(calls.at(-1).body.parameters?.password,undefined,'blank DNS secret is omitted during configuration');

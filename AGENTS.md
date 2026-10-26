@@ -575,7 +575,14 @@ web/API. Les champs UI secrets sont vides, masqués, omis à la configuration
 lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
 valeur obligatoire manquante est refusée après fusion sous verrou.
 `services/frp-client.json` utilise l'image publique GHCR, le réseau hôte, un
-utilisateur non privilégié et les certificats publics hôte montés en lecture seule.
+utilisateur non privilégié et le certificat du relais embarqué dans l'image.
+Le paramètre historique `ca-file` est conservé pour l'API et les plans existants
+mais marqué `hidden` pour ne plus demander de chemin dans l'interface.
+`ServiceParameter.Hidden` est une métadonnée de présentation : le filtre commun
+des formulaires l'applique sans branche par service. Pour les services installés,
+`Services()` reprend `hidden` et le texte d'aide du catalogue courant, sans
+modifier les paramètres privés, les montages ni les plans enregistrés. Un champ
+obligatoire caché exige une valeur par défaut utilisable.
 Le secret DNS est un paramètre secret transmis uniquement par environnement.
 `restart_policy` accepte `no` ou `unless-stopped` (défaut historique inchangé).
 FRP utilise `no` : sa session J1 consommée exige une relance explicite après perte
