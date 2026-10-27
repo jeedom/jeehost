@@ -12,8 +12,31 @@ import (
 
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/tasks"
 )
+
+func TestOnlyBusyRefusalsAllowActionRetry(t *testing.T) {
+	for _, test := range []struct {
+		status  int
+		message string
+		code    string
+	}{
+		{http.StatusConflict, lock.ErrBusy.Error(), "operation_busy"},
+		{http.StatusConflict, "changement réseau en attente", ""},
+		{http.StatusForbidden, lock.ErrBusy.Error(), ""},
+	} {
+		w := httptest.NewRecorder()
+		fail(w, test.status, test.message)
+		var body map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != test.status || body["error"] != test.message || body["code"] != test.code {
+			t.Fatal(w.Code, body)
+		}
+	}
+}
 
 func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	d := t.TempDir()
@@ -102,6 +125,10 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	w = call("POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token})
 	if w.Code != 409 {
 		t.Fatal("double submission accepted", w.Code)
+	}
+	var refusal map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &refusal); err != nil || refusal["code"] != "operation_busy" {
+		t.Fatal("busy refusal cannot be retried", refusal, err)
 	}
 	close(finish)
 	m.Wait()

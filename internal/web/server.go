@@ -217,7 +217,13 @@ func reply(w http.ResponseWriter, code int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 func fail(w http.ResponseWriter, code int, message string) {
-	reply(w, code, map[string]string{"error": message})
+	body := map[string]string{"error": message}
+	// Only an explicit operation-lock refusal is safe to resubmit. Other
+	// conflicts may require new input or follow a partially completed action.
+	if code == http.StatusConflict && message == lock.ErrBusy.Error() {
+		body["code"] = "operation_busy"
+	}
+	reply(w, code, body)
 }
 
 func (a *API) allowedHost(value string) bool {

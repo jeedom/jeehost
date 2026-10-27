@@ -132,6 +132,14 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 
+Les actions web refusées avec HTTP 409 et `code: operation_busy` sont renvoyées
+au plus deux fois, à trois secondes d’intervalle, avec les mêmes entrées confirmées
+et un jeton CSRF relu à chaque essai. Ce code désigne uniquement le refus avant
+exécution dû à une autre opération. Les autres conflits, erreurs réseau et délais
+expirés ne sont jamais rejoués. Un changement de session ou l’annulation de la
+requête arrête les tentatives. `.github/tests/request-checks.mjs` couvre ce contrat
+avec des minuteries simulées, sans parcours navigateur.
+
 L’interface web écoute en **HTTPS uniquement** sur `0.0.0.0:81`. PAM vérifie
 le compte root Debian ; les sessions web expirent au bout de 24 h sans renouvellement
 par le polling. Host/Origin/CSRF restent des protections complémentaires. L’API

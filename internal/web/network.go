@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -53,7 +54,7 @@ func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
 		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
-			fail(w, 409, "Mise à jour Jeego en cours")
+			fail(w, 409, lock.ErrBusy.Error())
 			return
 		}
 	}
@@ -81,7 +82,7 @@ func (a *API) networkSetup(w http.ResponseWriter, r *http.Request) {
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
 		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
-			fail(w, 409, "Mise à jour Jeego en cours")
+			fail(w, 409, lock.ErrBusy.Error())
 			return
 		}
 	}
