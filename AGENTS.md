@@ -206,6 +206,13 @@ Seul le catalogue immuable embarqué est décodé/validé une fois. Toujours pas
 modifier les originaux de `builtinServiceManifests`. Tout nouveau champ mutable
 doit être copié dans `cloneServiceManifest` et couvert par le test d’indépendance.
 
+`GET /api/v1/services/{service}` sur l’API machine appelle directement l’observateur
+du service avec le contexte de la requête et un délai de cinq secondes. Ce résultat
+sert à choisir installer/configurer/démarrer : ne pas utiliser le relevé périodique
+qui peut précéder une tâche terminée. Un verrou occupé reste un état `busy`, sans
+repli sur un ancien état installé ou non installé. Les lectures globales restent
+des relevés de télémétrie et ne réveillent pas la collecte web.
+
 Les statistiques Docker utilisent `stream=false&one-shot=true` (API 1.41 minimum).
 Le CPU est normalisé sur la capacité totale de l’hôte : 100 % pour tous les cœurs,
 dans les mesures hôte, Jeedom, services et API. Le compteur système Docker inclut

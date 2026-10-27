@@ -135,16 +135,19 @@ func (a *API) service(w http.ResponseWriter, id string) (deploy.ServiceDefinitio
 
 func (a *API) serviceStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("service")
-	if _, ok := a.service(w, id); !ok {
+	service, ok := a.service(w, id)
+	if !ok {
 		return
 	}
-	for _, status := range a.options.Snapshot().Services {
-		if status.ID == id {
-			reply(w, 200, status)
-			return
-		}
+	if service.Status == nil {
+		fail(w, 503, "observation_pending", "Observation du service indisponible")
+		return
 	}
-	fail(w, 503, "observation_pending", "Observation du service en attente")
+	// Machine clients use this result to choose install/configure/start. The
+	// telemetry snapshot may precede a completed task by several minutes.
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	reply(w, 200, service.Status(ctx))
 }
 
 func (a *API) install(w http.ResponseWriter, r *http.Request) {
