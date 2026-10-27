@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -23,7 +25,9 @@ func fixture(t *testing.T, work tasks.Work) (Options, *tasks.Manager) {
 	options := Options{Context: context.Background(), Tasks: m, Authenticate: func(key string) bool { return key == testKey }, Snapshot: func() Snapshot {
 		return Snapshot{Version: "test", Services: []deploy.ServiceStatus{{ID: "mosquitto", Name: "Mosquitto", Status: "running"}}}
 	}, Services: func() []deploy.ServiceDefinition {
-		return []deploy.ServiceDefinition{{ID: "mosquitto", Actions: []string{"install", "start", "stop", "restart", "recreate", "update", "remove"}, Work: func(string) tasks.Work { return work }, Logs: func(context.Context) (string, error) { return "test logs", nil }}}
+		return []deploy.ServiceDefinition{{ID: "mosquitto", Actions: []string{"install", "start", "stop", "restart", "recreate", "update", "remove"}, Status: func(context.Context) deploy.ServiceStatus {
+			return deploy.ServiceStatus{ID: "mosquitto", Status: "running"}
+		}, Work: func(string) tasks.Work { return work }, Logs: func(context.Context) (string, error) { return "test logs", nil }}}
 	}}
 	return options, m
 }
@@ -226,5 +230,109 @@ func TestManifestParametersShareValidationAndReachServiceWork(t *testing.T) {
 	w = request(h, "GET", "/api/v1/services/catalog", "", headers)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"parameters"`) || strings.Contains(w.Body.String(), `"Prepare"`) {
 		t.Fatal(w.Code, w.Body)
+	}
+}
+
+func TestServiceStatusIgnoresTelemetryAfterCompletedOperations(t *testing.T) {
+	var installed, stopped atomic.Bool
+	o, manager := fixture(t, nil)
+	o.Snapshot = func() Snapshot {
+		// No browser is visiting Jeego: telemetry still says not installed.
+		return Snapshot{Services: []deploy.ServiceStatus{{ID: "mosquitto", Status: "not-installed"}}}
+	}
+	o.Services = func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{
+			ID: "mosquitto", Actions: []string{"install", "stop"},
+			Status: func(ctx context.Context) deploy.ServiceStatus {
+				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 5*time.Second {
+					t.Error("unbounded live observation")
+				}
+				status := "not-installed"
+				if installed.Load() {
+					status = "running"
+					if stopped.Load() {
+						status = "exited"
+					}
+				}
+				return deploy.ServiceStatus{ID: "mosquitto", Installed: installed.Load(), Status: status}
+			},
+			Work: func(action string) tasks.Work {
+				return func(context.Context, *tasks.Progress) error {
+					installed.Store(true)
+					stopped.Store(action == "stop")
+					return nil
+				}
+			},
+		}}
+	}
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	for _, action := range []string{"install", "stop"} {
+		w := request(h, "POST", "/api/v1/services/mosquitto/actions/"+action, "{}", headers)
+		if w.Code != 202 {
+			t.Fatal(w.Code, w.Body)
+		}
+		manager.Wait()
+		w = request(h, "GET", "/api/v1/services/mosquitto", "", headers)
+		var status deploy.ServiceStatus
+		if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
+			t.Fatal(err)
+		}
+		want := "running"
+		if action == "stop" {
+			want = "exited"
+		}
+		if w.Code != 200 || !status.Installed || status.Status != want {
+			t.Fatal("completed operation hidden by telemetry", w.Code, w.Body)
+		}
+	}
+}
+
+func TestServiceStatusDoesNotFallBackToCachedObservation(t *testing.T) {
+	o, _ := fixture(t, nil)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	for _, status := range []deploy.ServiceStatus{
+		{ID: "mosquitto", Status: "busy", ObservationBusy: true},
+		{ID: "mosquitto", Status: "unavailable", Error: "Docker unavailable"},
+		{ID: "mosquitto", Status: "not-installed", Removed: true},
+	} {
+		o.Services = func() []deploy.ServiceDefinition {
+			return []deploy.ServiceDefinition{{ID: "mosquitto", Status: func(context.Context) deploy.ServiceStatus { return status }}}
+		}
+		w := request(New(o), "GET", "/api/v1/services/mosquitto", "", headers)
+		var got deploy.ServiceStatus
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || got.Status != status.Status || got.ObservationBusy != status.ObservationBusy || got.Removed != status.Removed {
+			t.Fatal("live state replaced by cached running state", w.Code, w.Body)
+		}
+	}
+	o.Services = func() []deploy.ServiceDefinition { return []deploy.ServiceDefinition{{ID: "mosquitto"}} }
+	w := request(New(o), "GET", "/api/v1/services/mosquitto", "", headers)
+	if w.Code != 503 {
+		t.Fatal("missing observer replaced by cached state", w.Code, w.Body)
+	}
+}
+
+func TestServiceStatusPreservesRequestCancellation(t *testing.T) {
+	o, _ := fixture(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+	o.Services = func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{ID: "mosquitto", Status: func(ctx context.Context) deploy.ServiceStatus {
+			called = true
+			if ctx.Err() != context.Canceled {
+				t.Error("observation detached from request")
+			}
+			return deploy.ServiceStatus{ID: "mosquitto", Status: "unavailable"}
+		}}}
+	}
+	r := httptest.NewRequest("GET", "http://127.0.0.1:82/api/v1/services/mosquitto", nil).WithContext(ctx)
+	r.Header.Set("Authorization", "Bearer "+testKey)
+	New(o).ServeHTTP(httptest.NewRecorder(), r)
+	if !called {
+		t.Fatal("live observer not called")
 	}
 }
