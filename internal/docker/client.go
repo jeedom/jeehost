@@ -229,7 +229,7 @@ func (c *Client) Pull(ctx context.Context, ref, arch string, report func(string)
 	if e := c.registry(ref); e != nil {
 		return e
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
 	r, e := c.do(ctx, "POST", c.API+"/images/create?"+url.Values{"fromImage": {ref}, "platform": {"linux/" + arch}}.Encode(), nil)
 	if e != nil {

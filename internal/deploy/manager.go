@@ -127,7 +127,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if m.Reason != "" {
 			return errors.New(m.Reason)
 		}
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Minute)
 		defer cancel()
 		settings, e := LoadSettings(m.SettingsPath)
 		if e != nil {
