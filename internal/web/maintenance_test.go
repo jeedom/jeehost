@@ -82,6 +82,14 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 	if w = call("POST", "host/update", `{"confirm":true,"force":true}`, session.Token); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
+	for _, body := range []string{`{"confirm":true,"strategy":"unknown"}`, `{"confirm":true,"strategy":"restore"}`, `{"confirm":false,"strategy":"direct"}`} {
+		if w = call("POST", "image/update", body, session.Token); w.Code != 400 {
+			t.Fatal(body, w.Code, w.Body)
+		}
+	}
+	if w = call("POST", "host/update", `{"confirm":true,"strategy":"restore"}`, session.Token); w.Code != 400 {
+		t.Fatal(w.Code, w.Body)
+	}
 	if w = call("POST", "host/check", `{}`, session.Token); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
 	}

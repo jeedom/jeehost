@@ -6,10 +6,23 @@ Téléchargez une [sauvegarde Jeedom](backups.md) avant une intervention importa
 
 Mettez à jour Jeedom et ses plugins depuis l’interface Jeedom.
 
-Dans **Accueil**, les actions sur l’**image du conteneur** remplacent
-l’environnement qui fait fonctionner Jeedom en conservant ses données.
-Une interruption de Jeedom est nécessaire.
-Revenir à une ancienne image ne restaure pas vos données.
+Dans **Accueil → Images et maintenance**, chaque changement d’image propose :
+
+- **Changer sans sauvegarder** : conserver les fichiers et la base de données actuels.
+- **Sauvegarder puis changer** (choix par défaut) : créer une sauvegarde Jeedom, puis conserver les données lors du changement.
+- **Réinitialiser et restaurer** : mettre la sauvegarde à l’abri, effacer les fichiers et la base de données, installer la nouvelle image et restaurer la sauvegarde.
+
+Jeedom est temporairement interrompu. Démarrez-le avant de choisir une option
+avec sauvegarde. Si la sauvegarde échoue, le changement est bloqué.
+La réinitialisation supprime aussi les anciennes sauvegardes locales ; seule
+la sauvegarde créée pour ce changement est remise dans la nouvelle installation.
+Les dépendances des plugins peuvent nécessiter une réinstallation.
+
+Ces choix s’appliquent aussi au retour vers une image précédente. Jeego ne choisit
+pas à votre place selon la version de Debian. Pour changer de version majeure
+de Debian ou de MariaDB, préférez la réinitialisation avec restauration.
+Si l’opération est interrompue, **Reprendre le remplacement** conserve le mode,
+l’image et la sauvegarde déjà enregistrés.
 
 ## Jeego
 

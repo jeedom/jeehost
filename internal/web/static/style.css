@@ -214,6 +214,7 @@ progress::-moz-progress-bar { background: var(--brand); border-radius: 8px; }
 .supervision-diagnostics dd { max-width: 65%; }
 .image-detail { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; }
 .image-reference { font-family: ui-monospace,monospace; font-size: 10px; }
+#image-transition-target { overflow-wrap: anywhere; }
 .install-message { margin-top: 16px!important; }
 .install-detail { margin-top: 8px!important; }
 .docker-engine .update-actions { justify-content: flex-start; margin-top: 12px; }

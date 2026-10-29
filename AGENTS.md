@@ -60,6 +60,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/storage.go` | Mesure Docker images/volumes, estimation minimale hors couches partagées, gain mesuré après nettoyage, protection des images actives et plans persistés, aperçu révisé et nettoyage confirmé sans volumes. |
 | `internal/deploy/image_history.go` | Deux images précédentes par conteneur, validation, retour par digest exact et protection contre le nettoyage ; historique conservé dans les états Jeedom et services. |
 | `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
+| `internal/deploy/image_transition.go` | Trois modes de changement d’image, sauvegarde/restauration PHP, copie privée temporaire hors volumes, validation gzip/tar et phases de réinitialisation liées au plan image. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation de l’identité des volumes, étapes persistées et reprise, sans contrôle des autres consommateurs. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
@@ -404,6 +405,20 @@ ou le frontend.
   réutilise les volumes anonymes et garde l’ancien conteneur jusqu’à réussite.
 - Conserver les confirmations des opérations destructives et les verrous pendant
   les téléchargements. Un reset efface aussi les sauvegardes locales du volume.
+- Les changements d’image web/CLI proposent `direct`, `backup` (défaut) et
+  `restore`. Les recréations internes de clé API gardent leur comportement sans
+  sauvegarde. Aucune détection de montée/descente Debian. Le plan image conserve
+  le mode choisi, sa cible, le SHA-256 de la sauvegarde et l’identité des nouveaux
+  volumes ; la reprise ne réinitialise jamais une seconde fois les volumes créés.
+  `restore` exige l’identité confirmée de l’installation. La sauvegarde PHP doit
+  réussir et son archive contenir le SQL et la version du Core avant effacement.
+  La copie privée dans `image-backups/` est synchronisée hors des volumes et
+  conservée en cas d’échec ; elle est retirée après succès, la sauvegarde locale
+  restant téléchargeable. `ExecMaintenance` a un délai distinct des comptes ;
+  `flock` et `timeout` bornent aussi le processus dans le conteneur après une
+  déconnexion. Les sorties PHP et chemins retournés ne vont jamais dans les logs.
+  Les tests de transitions utilisent un moteur et des archives simulés ; le
+  parcours `images-ui.mjs` vérifie le choix par défaut et le dialogue mobile.
 - Réutiliser les points d’injection (`Engine`, `Runner`, chemins, horloge) pour
   les tests ; ne pas exécuter de vraie commande d’arrêt, modification réseau ou
   suppression de volumes pendant un test unitaire.

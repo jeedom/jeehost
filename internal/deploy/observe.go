@@ -88,7 +88,7 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		return r
 	}
 	observed := state
-	if state.ImageChange != nil && (state.ImageChange.Phase == "creating" || state.ImageChange.Phase == "created" || state.ImageChange.Phase == "started") {
+	if state.ImageChange != nil && state.ImageChange.hasCandidate() {
 		observed = replacementState(state)
 	}
 	if state.Reset != nil && (state.Reset.Phase == "creating" || state.Reset.Phase == "created" || state.Reset.Phase == "started" || state.Reset.Phase == "stopping") {

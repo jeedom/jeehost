@@ -66,6 +66,9 @@ func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
 	if s.Reset != nil || s.Phase != "ready" {
 		return nil, errors.New("données indisponibles pendant l’installation ou une réinitialisation en attente")
 	}
+	if s.ImageChange != nil && s.ImageChange.hasCandidate() {
+		s = replacementState(s)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	e, _, err := m.connectEngine(ctx)
@@ -85,9 +88,6 @@ func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
 		return nil, err
 	}
 	if err == nil {
-		if s.ImageChange != nil && (s.ImageChange.Phase == "creating" || s.ImageChange.Phase == "created" || s.ImageChange.Phase == "started") {
-			s = replacementState(s)
-		}
 		if err = m.validateContainer(c, s); err != nil {
 			return nil, err
 		}

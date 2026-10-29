@@ -97,6 +97,9 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 
 func replacementState(s State) State {
 	if change := s.ImageChange; change != nil {
+		if change.ResetInstanceID != "" {
+			s.ID = change.ResetInstanceID
+		}
 		s.PinnedImage = change.Target
 		s.ImageID = change.ImageID
 		s.ContainerID = change.ContainerID
@@ -122,6 +125,7 @@ type replacementOptions struct {
 	force, local, rotate, boot bool
 	version                    string
 	revert                     string
+	strategy, instanceID       string
 }
 
 func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
@@ -129,11 +133,14 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		if m.Reason != "" {
 			return errors.New(m.Reason)
 		}
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 		defer cancel()
 		s, err := LoadState(m.StatePath)
 		if err != nil {
 			return err
+		}
+		if options.instanceID != "" && options.instanceID != s.ID {
+			return errors.New("installation modifiée depuis la confirmation ; actualisez la page")
 		}
 		if s.Phase != "ready" || s.PendingStop || s.HostChange != nil || s.Reset != nil {
 			return errors.New("terminez l'installation, l'arrêt demandé ou la maintenance hôte avant de remplacer l'image")
@@ -213,7 +220,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 					if !active.MatchesImageID(s.ImageID) {
 						return errors.New("identité du manifeste actif incohérente")
 					}
-					if active.Digest == remote.Digest {
+					if active.Digest == remote.Digest && options.strategy != ImageRestore {
 						if reference != s.Settings.Image {
 							s.Settings.Image = reference
 							if err = atomicfile.WriteJSON(m.SettingsPath, s.Settings); err != nil {
@@ -275,6 +282,19 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				wasRunning = c.State.Running || bootEligible(s)
 			}
 			s.ImageChange = &ImageChange{Reference: reference, Target: target, ImageID: imageID, Phase: "prepared", Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: wasRunning, APIKeyGeneration: generation, APIBootRotation: options.boot}
+			s.ImageChange.Strategy = options.strategy
+			if options.strategy == ImageBackup || options.strategy == ImageRestore {
+				s.ImageChange.BackupID, err = newID()
+				if err != nil {
+					return err
+				}
+			}
+			if options.strategy == ImageRestore {
+				s.ImageChange.ResetInstanceID, err = newID()
+				if err != nil {
+					return err
+				}
+			}
 			s.Mode = "maintenance"
 			if err = SaveState(m.StatePath, s); err != nil {
 				return err
@@ -287,7 +307,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		defer func() {
 			if result != nil && !committed {
-				result = errors.Join(result, p.Step("Maintenance conservée ; volumes conservés. Reprenez la même cible avec jeego image update. Aucun downgrade MariaDB."))
+				result = errors.Join(result, p.Step("Maintenance conservée ; reprenez le changement d’image pour continuer le plan enregistré."))
 			}
 		}()
 		image, err := e.InspectImage(ctx, change.Target)
@@ -296,6 +316,11 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		if image.ID != change.ImageID || image.Os != "linux" || image.Architecture != m.Arch {
 			return errors.New("identité de l'image cible modifiée")
+		}
+		if change.Phase == "prepared" && (change.Strategy == ImageBackup || change.Strategy == ImageRestore) {
+			if err = m.backupImage(ctx, e, &s, p); err != nil {
+				return err
+			}
 		}
 		if change.Phase == "prepared" || change.Phase == "removing" {
 			c, err := e.Container(ctx, ContainerName)
@@ -344,7 +369,15 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				}
 			}
 			change.Phase = "creating"
+			if change.Strategy == ImageRestore {
+				change.Phase = "removing-html"
+			}
 			if err = SaveState(m.StatePath, s); err != nil {
+				return err
+			}
+		}
+		if change.Strategy == ImageRestore {
+			if err = m.resetImageVolumes(ctx, e, &s, p); err != nil {
 				return err
 			}
 		}
@@ -356,7 +389,11 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				if err = m.checkStorage(ctx, e, candidate); err != nil {
 					return err
 				}
-				if err = p.Step("Recréation du conteneur ; volumes HTML et SQL réutilisés sans initialisation"); err != nil {
+				message := "Recréation du conteneur ; volumes HTML et SQL conservés"
+				if change.Strategy == ImageRestore {
+					message = "Installation de la nouvelle image sur des volumes Jeedom vierges"
+				}
+				if err = p.Step(message); err != nil {
 					return err
 				}
 				id, err := m.createJeedom(ctx, e, candidate)
@@ -393,12 +430,14 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			return err
 		}
 		// Respect a stopped instance, including manual/maintenance operation.
-		if change.WasRunning {
+		if change.WasRunning || (change.Strategy == ImageRestore && change.Phase != "stopping") {
 			if !c.State.Running {
 				if err = m.CheckPort(); err != nil {
 					return err
 				}
-				change.Phase = "started"
+				if change.Phase == "created" {
+					change.Phase = "started"
+				}
 				if err = SaveState(m.StatePath, s); err != nil {
 					return err
 				}
@@ -409,16 +448,62 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if err = p.Step("Attente de la santé de la nouvelle image ; aucun retour automatique vers l'ancienne"); err != nil {
 				return err
 			}
-			if err = m.waitHealthy(ctx, e, candidate); err != nil {
-				return err
+			// An interrupted restore may have stopped Jeedom or left its SQL
+			// temporarily incomplete. It must be retried before requiring health.
+			if change.Phase != "restoring" {
+				if err = m.waitHealthy(ctx, e, candidate); err != nil {
+					return err
+				}
 			}
 		} else if c.State.Running {
-			return errors.New("conteneur démarré de façon inattendue ; vérification requise")
+			if change.Phase != "stopping" {
+				return errors.New("conteneur démarré de façon inattendue ; vérification requise")
+			}
+		}
+		if change.Strategy == ImageRestore {
+			if change.Phase != "restored" && change.Phase != "stopping" {
+				change.Phase = "restoring"
+				if err = SaveState(m.StatePath, s); err != nil {
+					return err
+				}
+				if err = m.restoreImageBackup(ctx, e, s, p); err != nil {
+					return err
+				}
+				change.Phase = "restored"
+				if err = SaveState(m.StatePath, s); err != nil {
+					return err
+				}
+				if err = m.waitHealthy(ctx, e, candidate); err != nil {
+					return err
+				}
+			}
+			if !change.WasRunning {
+				change.Phase = "stopping"
+				if err = SaveState(m.StatePath, s); err != nil {
+					return err
+				}
+				if err = e.Stop(ctx, c.ID); err != nil {
+					return err
+				}
+				c, err = e.Container(ctx, ContainerName)
+				if err != nil {
+					return err
+				}
+				if err = m.validateContainer(c, candidate); err != nil {
+					return err
+				}
+				if c.State.Running || c.State.Restarting {
+					return errors.New("arrêt après restauration non confirmé ; maintenance conservée")
+				}
+			}
 		}
 		candidate.Mode, candidate.PreviousMode = change.Mode, change.PreviousMode
 		candidate.ImageChange = nil
 		candidate.ImageHistory = rememberImage(s.ImageHistory, PreviousImage{Reference: s.Settings.Image, PinnedImage: s.PinnedImage, ImageID: s.ImageID}, candidate.PinnedImage)
 		candidate.Recovery = Recovery{GraceUntil: m.Now().Add(time.Duration(s.Settings.HealthTimeout) * time.Second), LastResult: "Image remplacée ; données et état souhaité conservés"}
+		if change.Strategy == ImageRestore {
+			candidate.Recovery.LastResult = "Image remplacée ; données réinitialisées et sauvegarde Jeedom restaurée"
+		}
 		if change.APIBootRotation {
 			candidate.Recovery = s.Recovery
 			if change.WasRunning {
@@ -432,15 +517,29 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			return err
 		}
 		committed = true
+		if change.Strategy == ImageRestore {
+			if err = m.seedBoot(candidate); err != nil {
+				return err
+			}
+		}
 		if err = m.syncPolicy(ctx, e, c, candidate); err != nil {
 			return err
 		}
 		if err = os.Remove(m.imageStatusPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		if change.BackupSHA256 != "" {
+			// The normal Jeedom backup (or its restored local copy) remains
+			// available. Only the temporary copy outside the volumes is removed.
+			if err = os.Remove(m.imageBackupPath(change)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if err = p.Step("Changement terminé ; copie de sauvegarde protégée conservée sur l’hôte"); err != nil {
+					return err
+				}
+			}
+		}
 		if !change.WasRunning {
 			return p.Step("Image recréée ; Jeedom reste arrêté. Santé à vérifier au prochain démarrage explicite.")
 		}
-		return p.Step("Image remplacée et Jeedom sain ; mode précédent rétabli, HTML et SQL conservés")
+		return p.Step(candidate.Recovery.LastResult)
 	}
 }

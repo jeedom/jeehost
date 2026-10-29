@@ -40,7 +40,7 @@ Usage :
   jeego docker start
   jeego api enable|rotate --yes
   jeego image check
-  jeego image update [--force] --yes
+  jeego image update [--force] [--strategy direct|backup|restore] --yes
   jeego reset --confirm RESET | --resume
   jeego network status
   jeego network install-manager|cancel-setup
@@ -61,7 +61,7 @@ Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
 
 0.7.x : téléchargement des sauvegardes locales depuis le web ; version du Core dans status.
 Configuration IP de l’hôte et Wi-Fi avec retour automatique.
-Avant image update : sauvegarde cohérente HTML/SQL, sans rollback SQL garanti.
+Image update : sauvegarde Jeedom par défaut ; restore réinitialise puis restaure.
 host update peut interrompre Docker/Jeedom ; aucun reboot automatique.
 Reset : effacement définitif HTML/SQL et sauvegardes locales, sans sauvegarde automatique.
 Installation du service réservée à Debian 11/12/13 avec systemd et root.

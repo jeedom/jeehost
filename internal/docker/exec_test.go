@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func execFrame(stream byte, text string) []byte {
@@ -17,6 +18,48 @@ func execFrame(stream byte, text string) []byte {
 	header[0] = stream
 	binary.BigEndian.PutUint32(header[4:], uint32(len(text)))
 	return append(header, text...)
+}
+
+type maintenanceTransport struct{ t *testing.T }
+
+func (tr maintenanceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	text := `{"Id":"exec-id"}`
+	if strings.HasSuffix(r.URL.Path, "/start") {
+		deadline, ok := r.Context().Deadline()
+		if !ok || time.Until(deadline) < 30*time.Minute || time.Until(deadline) > 31*time.Minute {
+			tr.t.Fatal("maintenance did not get its bounded long deadline")
+		}
+		text = string(append(execFrame(2, "mysql: Deprecated program name. It will be removed in a future release, use '/usr/bin/mariadb' instead\n"), execFrame(1, "JEEGO_RESTORE_OK")...))
+	} else if strings.HasSuffix(r.URL.Path, "/json") {
+		text = `{"Running":false,"ExitCode":0}`
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(text)), Header: make(http.Header)}, nil
+}
+
+func TestMaintenanceOnlyAllowsKnownMariaDBAliasWarnings(t *testing.T) {
+	warning := "mysqldump: Deprecated program name. It will be removed in a future release, use '/usr/bin/mariadb-dump' instead\n"
+	for _, extra := range []string{"", "ERROR: import failed\n"} {
+		data := append(execFrame(2, warning+extra), execFrame(1, "result")...)
+		if _, err := decodeExec(bytes.NewReader(data)); err == nil {
+			t.Fatal("account exec accepted stderr")
+		}
+		out, err := decodeExecOutput(bytes.NewReader(data), true)
+		if extra == "" {
+			if err != nil || string(out) != "result" {
+				t.Fatal(string(out), err)
+			}
+		} else if err == nil {
+			t.Fatal("maintenance hid an SQL error")
+		}
+	}
+}
+
+func TestExecMaintenanceKeepsLongDeadlineAndOutputValidation(t *testing.T) {
+	c := &Client{Base: "http://docker", API: "/v1.47", HTTP: &http.Client{Transport: maintenanceTransport{t}}}
+	out, err := c.ExecMaintenance(context.Background(), "managed", []string{"timeout", "1800s", "php"})
+	if err != nil || string(out) != "JEEGO_RESTORE_OK" {
+		t.Fatal(string(out), err)
+	}
 }
 
 func TestExecChecksOutputAndExitWithoutLeakingSecrets(t *testing.T) {

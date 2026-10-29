@@ -347,6 +347,7 @@ try {
   await page.click('#instance-retry');
   await waitFor(() => !document.getElementById('instance-restart').disabled);
   await page.click('#instance-restart');
+  dockerAvailable = false; // Simulate the stopped engine before testing its Start action.
   await waitFor(() => !document.getElementById('docker-start').disabled);
   await page.click('#tab-services');
   await waitFor(() => !document.getElementById('panel-services').hidden);
@@ -368,16 +369,17 @@ try {
   await waitFor(() => !document.getElementById('image-check').disabled);
   await page.click('#image-check');
   await waitFor(() => document.getElementById('image-message').textContent.includes('disponible') && !document.getElementById('image-update').disabled);
-  page.once('dialog', d => d.dismiss());
   await page.click('#image-update');
+  await page.click('#image-transition-cancel');
   assert.equal(maintenanceCalls.filter(x => x.action === 'update').length,0,'cancelling confirmation sends no update');
-  page.once('dialog', d => d.accept());
   await page.click('#image-update');
+  await page.click('#image-transition-submit');
   await waitFor(() => document.getElementById('image-message').textContent.includes('Image à jour') && !document.getElementById('image-force').disabled);
   assert.equal(maintenanceCalls.filter(x => x.scope === 'image' && x.action === 'update').length,1);
-  page.once('dialog', d => d.accept());
   await page.locator('.image-maintenance summary').click();
   await page.click('#image-force');
+  await page.selectOption('#image-transition-strategy','direct');
+  await page.click('#image-transition-submit');
   await waitFor(() => !document.getElementById('image-force').disabled);
   assert.equal(maintenanceCalls.at(-1).force,true);
   await page.click('#tab-hote');

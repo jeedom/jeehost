@@ -116,6 +116,10 @@ type HostChange struct {
 // Kept with the old deployment until the replacement has passed its health check.
 // A failed or interrupted operation is resumed explicitly with the same target.
 type ImageChange struct {
+	Strategy         string `json:"strategy,omitempty"`
+	BackupID         string `json:"backup_id,omitempty"`
+	BackupSHA256     string `json:"backup_sha256,omitempty"`
+	ResetInstanceID  string `json:"reset_instance_id,omitempty"`
 	Reference        string `json:"reference,omitempty"`
 	APIBootRotation  bool   `json:"api_boot_rotation,omitempty"`
 	APIKeyGeneration string `json:"api_key_generation,omitempty"`
@@ -160,13 +164,16 @@ func (s State) Validate() error {
 		}
 	}
 	if change := s.ImageChange; change != nil {
+		if err := change.validateTransition(s.ID); err != nil {
+			return err
+		}
 		if change.Reference != "" {
 			if ref, err := ImageReference(s.Settings.Image, change.Reference); err != nil || ref != change.Reference {
 				return errors.New("référence du remplacement invalide")
 			}
 		}
 		ref, d, ok := strings.Cut(change.Target, "@")
-		if !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) || !digestPattern.MatchString(change.ImageID) || (change.Phase != "prepared" && change.Phase != "removing" && change.Phase != "creating" && change.Phase != "created" && change.Phase != "started") || (change.ContainerID != "" && !containerIDPattern.MatchString(change.ContainerID)) || (change.Mode != "auto" && change.Mode != "manual" && change.Mode != "maintenance") || (change.PreviousMode != "" && change.PreviousMode != "auto" && change.PreviousMode != "manual") || s.Mode != "maintenance" || s.Phase != "ready" || ((change.Phase == "created" || change.Phase == "started") && change.ContainerID == "") {
+		if !ok || ref != Repository(s.Settings.Image) || !digestPattern.MatchString(d) || !digestPattern.MatchString(change.ImageID) || !validImageChangePhase(change.Phase) || (change.ContainerID != "" && !containerIDPattern.MatchString(change.ContainerID)) || (change.Mode != "auto" && change.Mode != "manual" && change.Mode != "maintenance") || (change.PreviousMode != "" && change.PreviousMode != "auto" && change.PreviousMode != "manual") || s.Mode != "maintenance" || s.Phase != "ready" || (change.hasCandidate() && change.Phase != "creating" && change.ContainerID == "") {
 			return errors.New("plan de remplacement d'image invalide ; fichier conservé")
 		}
 	}

@@ -445,9 +445,41 @@ for (const id of ['image']) el(id + '-history').addEventListener('click', async 
   const button = event.target.closest('button[data-image]');
   if (!button || button.disabled || actionPending()) return;
   const target = button.dataset.image;
-  const name = 'Jeedom';
-  if (!window.confirm('Revenir à cette image ' + name + ' ?\n' + target + '\nLe service sera temporairement interrompu. Les données actuelles sont conservées, sans restauration.')) return;
-  await runAction('/api/v1/image/revert', {confirm:true,image:target}, id + '-error');
+  openImageTransition('/api/v1/image/revert', {image:target});
+});
+
+let imageTransition = null;
+function describeImageTransition() {
+  const strategy = el('image-transition-strategy').value;
+  setText(el('image-transition-description'), {
+    direct:'Le conteneur est remplacé en conservant les fichiers et la base de données actuels, sans créer de sauvegarde.',
+    backup:'Une sauvegarde Jeedom est créée, puis le conteneur est remplacé en conservant les fichiers et la base de données actuels. Si la sauvegarde échoue, le changement est bloqué.',
+    restore:'Une sauvegarde Jeedom est mise à l’abri, puis tous les fichiers Jeedom et la base de données sont effacés. La nouvelle image est installée et la sauvegarde est restaurée. Les anciennes sauvegardes locales seront supprimées. Les dépendances des plugins peuvent nécessiter une réinstallation.'
+  }[strategy]);
+}
+function openImageTransition(path, body) {
+  if (actionPending() || el('image-transition-dialog').open) return;
+  const state = hostStatus?.installation?.state;
+  imageTransition = {path,body:{...body,instance_id:state?.id || ''}};
+  el('image-transition-strategy').value = 'backup';
+  setText(el('image-transition-target'), body.version || body.image || state?.settings?.image || 'Image configurée');
+  describeImageTransition();
+  el('image-transition-dialog').showModal();
+}
+el('image-transition-strategy').addEventListener('change', describeImageTransition);
+el('image-transition-cancel').addEventListener('click', () => el('image-transition-dialog').close());
+el('image-transition-dialog').addEventListener('close', () => { imageTransition = null; });
+window.addEventListener('jeego-auth', () => { el('image-transition-dialog').close(); imageTransition = null; });
+el('image-transition-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!imageTransition || actionPending()) return;
+  const {path,body} = imageTransition;
+  const strategy = el('image-transition-strategy').value;
+  imageTransition = null;
+  el('image-transition-dialog').close();
+  if (await runAction(path,{...body,strategy,confirm:true},'image-error')) {
+    if (body.version && el('image-version').value.trim() === body.version) el('image-version').value = '';
+  }
 });
 
 function renderMaintenance(s) {
@@ -489,7 +521,10 @@ function renderMaintenance(s) {
 }
 async function maintenanceAction(scope, action, force = false) {
   if (actionPending()) return;
-  if (action === 'update' && !window.confirm(scope === 'image' ? 'Remplacer le conteneur Jeedom en conservant ses données ? Jeedom sera temporairement interrompu.' : 'Mettre à jour les paquets de la machine ? Docker et Jeedom peuvent être interrompus. Aucun redémarrage automatique de la machine.')) return;
+  if (scope === 'image' && action === 'update') {
+    if (!hostStatus?.installation?.state?.image_change) return openImageTransition('/api/v1/image/update',{force});
+    if (!window.confirm('Reprendre le changement d’image avec le mode et la sauvegarde déjà enregistrés ?')) return;
+  } else if (action === 'update' && !window.confirm('Mettre à jour les paquets de la machine ? Docker et Jeedom peuvent être interrompus. Aucun redémarrage automatique de la machine.')) return;
   return runAction('/api/v1/' + scope + '/' + action, action === 'update' ? {confirm:true,force} : {}, scope+'-error');
 }
 for (const scope of ['image','host']) for (const action of ['check','update']) el(scope+'-'+action).addEventListener('click', () => maintenanceAction(scope,action));
@@ -498,8 +533,7 @@ el('image-version-form').addEventListener('submit', async event => {
   event.preventDefault();
   const version = el('image-version').value.trim();
   if (!version || actionPending() || el('image-select').disabled) return;
-  if (!window.confirm('Installer l’image Jeedom ' + version + ' ? Le conteneur sera remplacé en conservant ses données. Jeedom sera temporairement interrompu.')) return;
-  if (await runAction('/api/v1/image/update', {confirm:true,version}, 'image-error')) el('image-version').value = '';
+  openImageTransition('/api/v1/image/update',{version});
 });
 el('image-force').addEventListener('click', () => maintenanceAction('image','update',true));
 

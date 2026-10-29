@@ -21,8 +21,9 @@ func maintenance(ctx context.Context, args []string, out, stderr io.Writer) erro
 		return errors.New("usage : jeego image|host check|update [--yes] [--force pour l'image]")
 	}
 	f, p := flags(args[0]+" "+args[1], stderr)
-	yes := f.Bool("yes", false, "confirmer la sauvegarde préalable et l'interruption possible")
+	yes := f.Bool("yes", false, "confirmer l’opération et l’interruption possible")
 	force := f.Bool("force", false, "recréer même si le digest d'image est inchangé")
+	strategy := f.String("strategy", "backup", "changement d’image : direct, backup (défaut) ou restore (réinitialisation puis restauration)")
 	if err := f.Parse(args[2:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -36,7 +37,7 @@ func maintenance(ctx context.Context, args []string, out, stderr io.Writer) erro
 		return errors.New("--force est réservé à image update")
 	}
 	if args[1] == "update" && !*yes {
-		return errors.New("confirmez avec --yes : sauvegarde HTML/SQL préalable pour l'image ; interruption possible de Docker/Jeedom, aucun rollback SQL ou APT garanti")
+		return errors.New("confirmez avec --yes : interruption possible de Docker/Jeedom ; sauvegarde Jeedom par défaut pour l’image, aucun rollback SQL ou APT garanti")
 	}
 	if *p == app.DefaultPaths() {
 		if err := service.CheckInstall(); err != nil {
@@ -58,7 +59,14 @@ func maintenance(ctx context.Context, args []string, out, stderr io.Writer) erro
 	if args[0] == "host" {
 		work = m.HostWork(args[1] == "update")
 	} else if args[1] == "update" {
-		work = m.ImageUpdateWork(*force)
+		request := deploy.ImageTransitionRequest{Confirm: *yes, Force: *force, Strategy: *strategy}
+		if state, err := deploy.LoadState(m.StatePath); err == nil {
+			request.InstanceID = state.ID
+		}
+		if err := request.Validate(); err != nil {
+			return err
+		}
+		work = m.ImageTransitionWork(request)
 	}
 	t, err := m.Tasks.Run(ctx, args[0]+"-"+args[1], work)
 	if t.ID != "" {

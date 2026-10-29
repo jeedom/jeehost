@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,19 @@ const execMaxBytes = 64 << 10
 func (c *Client) Exec(ctx context.Context, id string, argv []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
+	return c.exec(ctx, id, argv, false)
+}
+
+// ExecMaintenance is reserved for bounded backup/restore commands. The caller
+// also supplies timeout/flock inside the container, so a lost HTTP connection
+// cannot leave an unlimited or concurrent maintenance process behind.
+func (c *Client) ExecMaintenance(ctx context.Context, id string, argv []string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 31*time.Minute)
+	defer cancel()
+	return c.exec(ctx, id, argv, true)
+}
+
+func (c *Client) exec(ctx context.Context, id string, argv []string, maintenance bool) ([]byte, error) {
 	var created struct {
 		ID string `json:"Id"`
 	}
@@ -34,7 +48,7 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	output, err := decodeExec(r.Body)
+	output, err := decodeExecOutput(r.Body, maintenance)
 	r.Body.Close()
 	if err != nil {
 		return nil, err
@@ -53,14 +67,17 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) ([]byte, er
 }
 
 func decodeExec(body io.Reader) ([]byte, error) {
+	return decodeExecOutput(body, false)
+}
+
+func decodeExecOutput(body io.Reader, maintenance bool) ([]byte, error) {
 	reader := &io.LimitedReader{R: body, N: execMaxBytes + 1}
-	var stdout bytes.Buffer
-	stderr := false
+	var stdout, stderr bytes.Buffer
 	for {
 		var header [8]byte
 		_, err := io.ReadFull(reader, header[:])
 		if errors.Is(err, io.EOF) && reader.N > 0 {
-			if stderr {
+			if stderr.Len() > 0 && (!maintenance || !mariaDBAliasWarnings(stderr.String())) {
 				return nil, errors.New("la commande du Core Jeedom a signalé une erreur")
 			}
 			return stdout.Bytes(), nil
@@ -74,11 +91,27 @@ func decodeExec(body io.Reader) ([]byte, error) {
 		}
 		var dest io.Writer = &stdout
 		if header[0] == 2 {
-			stderr = stderr || size > 0
-			dest = io.Discard
+			dest = &stderr
 		}
 		if _, err = io.CopyN(dest, reader, size); err != nil {
 			return nil, errors.New("sortie de commande Docker interrompue")
 		}
 	}
+}
+
+// MariaDB 11 emits these exact diagnostics for the legacy names used by Core
+// scripts. They do not indicate a failed SQL command. All other stderr remains
+// an error, and account/password operations never accept even these warnings.
+func mariaDBAliasWarnings(output string) bool {
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		allowed := false
+		for old, current := range map[string]string{"mysql": "mariadb", "mysqldump": "mariadb-dump", "mysqlcheck": "mariadb-check"} {
+			warning := old + ": Deprecated program name. It will be removed in a future release, use '/usr/bin/" + current + "' instead"
+			allowed = allowed || line == warning || line == "/usr/bin/"+warning
+		}
+		if !allowed {
+			return false
+		}
+	}
+	return true
 }
