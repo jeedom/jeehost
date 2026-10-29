@@ -388,3 +388,74 @@ func TestAutomaticImageTagMovingDuringPullKeepsExactWaitedDigest(t *testing.T) {
 		t.Fatal("moving tag was resolved twice", engine.tagCalls, engine.pulledReference)
 	}
 }
+
+func TestImageCheckAfterManualJeedomUpdateHasNoFalseError(t *testing.T) {
+	for _, different := range []bool{false, true} {
+		name := "checked image"
+		if different {
+			name = "another image"
+		}
+		t.Run(name, func(t *testing.T) {
+			m, f := fixture(t)
+			run(t, m)
+			newRemote(f)
+			before := imageChecksTask(t, m).Targets["jeedom"]
+			if different {
+				f.nextDigest = "sha256:" + strings.Repeat("9", 64)
+			}
+			if err := imageTask(m, false); err != nil {
+				t.Fatal(err)
+			}
+			calls := f.platformCalls
+			check := m.ImageUpdatesStatus().Targets["jeedom"]
+			want := "current"
+			if different {
+				want = "stale"
+			}
+			if check.Status != want || check.Error != "" || check.Blocked != "" || !check.FirstSeenAt.IsZero() {
+				t.Fatal(check)
+			}
+			if !different && check.Identity != m.managedImageIdentity("jeedom") {
+				t.Fatal("known installed image not reconciled", check)
+			}
+			if f.platformCalls != calls {
+				t.Fatal("status polling queried registry")
+			}
+			cache, err := m.loadImageChecks()
+			if err != nil || cache.Targets["jeedom"].Identity != before.Identity {
+				t.Fatal("status read changed scheduler cache", cache, err)
+			}
+		})
+	}
+}
+
+func TestImageCheckAfterManualServiceUpdateHasNoFalseError(t *testing.T) {
+	m, e, d := catalogFixture(t)
+	wrapped := &waitedCatalogEngine{e}
+	m.Engine = func() (Engine, error) { return wrapped, nil }
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	e.next = true
+	imageChecksTask(t, m)
+	if err := runCatalog(m, d, "update", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	check := m.ImageUpdatesStatus().Targets["service:stack"]
+	if check.Status != "current" || check.Error != "" || check.Identity != m.managedImageIdentity("service:stack") {
+		t.Fatal(check)
+	}
+}
+
+func TestImageCheckStillShowsActualRegistryFailure(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	f.resolveErr = errors.New("registry offline")
+	if _, err := m.Tasks.Run(context.Background(), "images-check", m.ImagesCheckWork()); err == nil {
+		t.Fatal("registry failure not exercised")
+	}
+	check := m.ImageUpdatesStatus().Targets["jeedom"]
+	if check.Status != "unknown" || check.Error == "" {
+		t.Fatal("actual registry failure was hidden", check)
+	}
+}

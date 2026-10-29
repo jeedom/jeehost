@@ -20,27 +20,37 @@ func (m *Manager) composeImageOverridePath(project string) string {
 }
 
 func (m *Manager) managedImageIdentity(key string) string {
+	target, _ := m.managedImageState(key)
+	return target.Identity
+}
+
+// Read only the persisted selection, without Docker or registry access. Status
+// polling can reconcile a completed manual replacement with its previous check.
+func (m *Manager) managedImageState(key string) (imageUpdateTarget, bool) {
 	if key == "jeedom" {
 		s, err := LoadState(m.StatePath)
 		if err == nil {
-			return s.ID + ":" + s.ContainerID
+			t := imageUpdateTarget{Identity: s.ID + ":" + s.ContainerID, Members: []imageUpdateMember{{s.Settings.Image, s.PinnedImage, s.ImageID}}}
+			return t, s.Phase == "ready" && s.ImageChange == nil && s.HostChange == nil && s.Reset == nil
 		}
 	} else if key == "service:mosquitto" {
 		s, err := m.loadMosquitto()
 		if err == nil && !s.isRemoved() {
-			return s.ID + ":" + s.ContainerID
+			t := imageUpdateTarget{Identity: s.ID + ":" + s.ContainerID, Members: []imageUpdateMember{{s.Reference, s.PinnedImage, s.ImageID}}}
+			return t, s.Replacement == nil
 		}
 	} else if id, ok := strings.CutPrefix(key, "service:"); ok {
 		s, err := m.loadServiceState(id)
 		if err == nil && !s.Removed {
-			identity := s.ID
+			t := imageUpdateTarget{Identity: s.ID}
 			for _, member := range s.Current.Members {
-				identity += ":" + member.ContainerID
+				t.Identity += ":" + member.ContainerID
+				t.Members = append(t.Members, imageUpdateMember{member.Reference, member.PinnedImage, member.ImageID})
 			}
-			return identity
+			return t, s.Pending == nil
 		}
 	}
-	return ""
+	return imageUpdateTarget{}, false
 }
 
 // Docker accepts familiar names; registry reads require an explicit host/tag.

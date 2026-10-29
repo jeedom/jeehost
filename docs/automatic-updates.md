@@ -31,9 +31,12 @@ La mise à jour automatique des images est **désactivée par défaut**.
 Pour l’activer :
 
 1. Dans **Accueil → Environnement Jeedom**, ou dans **Images et configuration**
-   sur la carte d’un service, cochez **Mise à jour automatique**.
-2. Choisissez l’heure, dans le fuseau de l’hôte, et le délai de stabilité.
-3. Cliquez sur **Enregistrer**. Chaque service et Jeedom ont leurs propres réglages.
+   sur la carte d’un service, cliquez sur **Configurer** dans la ligne
+   **Mise à jour automatique**.
+2. Activez la mise à jour automatique puis choisissez l’heure, dans le fuseau
+   de l’hôte, et le délai de stabilité.
+3. Cliquez sur **Enregistrer**. Le résumé de la carte affiche les réglages choisis.
+   Chaque service et Jeedom ont leurs propres réglages.
 
 Le délai proposé est de **48 heures** depuis la première détection de la même
 image. Si elle change, ce délai repart à zéro. Cela laisse passer un délai

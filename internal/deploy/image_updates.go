@@ -144,9 +144,26 @@ func (m *Manager) ImageUpdatesStatus() ImageUpdatesStatus {
 	c, ce := m.loadImageChecks()
 	r := ImageUpdatesStatus{Policies: p.Targets, Targets: c.Targets, NextCheckAt: c.NextCheckAt, Timezone: imageUpdateLocation().String()}
 	for key, check := range r.Targets {
-		if (key == "jeedom" || strings.HasPrefix(key, "service:")) && m.managedImageIdentity(key) != check.Identity {
-			check.Status, check.Error = "unknown", "Service modifié depuis la dernière vérification"
-			check.Blocked = ""
+		if key == "jeedom" || strings.HasPrefix(key, "service:") {
+			target, complete := m.managedImageState(key)
+			if target.Identity == check.Identity {
+				continue
+			}
+			// Recreating a container invalidates its old identity, not the
+			// registry check. A known installed digest can still be current;
+			// another selection simply awaits a new check, without an error.
+			current := complete && check.Error == "" && len(target.Members) > 0
+			for _, member := range target.Members {
+				manifest, ok := check.Images[member.Reference]
+				current = current && ok && digestPattern.MatchString(manifest.Digest) && member.Pinned == Repository(member.Reference)+"@"+manifest.Digest
+			}
+			check.Status, check.Error, check.Blocked, check.Fingerprint = "stale", "", "", ""
+			check.FirstSeenAt = time.Time{}
+			if current {
+				check.Status, check.Identity = "current", target.Identity
+			} else {
+				check.Images = nil
+			}
 			r.Targets[key] = check
 		}
 	}

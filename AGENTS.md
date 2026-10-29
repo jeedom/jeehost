@@ -812,6 +812,14 @@ pour Jeedom, chaque service du catalogue, chaque conteneur indépendant et chaqu
 projet Compose. L’ancienneté commence au premier relevé du même ensemble de
 manifestes de plateforme et de la même identité installée ; un changement remet
 le délai à zéro. Ne jamais comparer les seuls index multi-architectures.
+Les cartes affichent seulement un résumé et un bouton Configurer ; un dialogue
+commun reprend les champs et actions existants, sans écraser les saisies pendant
+le polling. Annuler, fermer ou changer de session abandonne les modifications.
+Un remplacement manuel rend l’ancien relevé obsolète : le statut web réconcilie
+les digests connus avec la sélection persistée sans Docker ni registre. Une
+sélection identique au dernier manifeste est courante ; sinon `stale` est neutre,
+sans fausse erreur. Les vraies erreurs du registre sur une identité inchangée
+restent visibles. Ce rendu ne réécrit jamais le cache du planificateur.
 Les nouveaux fichiers ont leur propre schéma strict : aucune réécriture des états
 historiques. Une politique illisible suspend les mutations automatiques.
 
