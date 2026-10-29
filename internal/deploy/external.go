@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logs"
@@ -451,6 +452,9 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 	}
 	base := []string{"--host", "unix:///var/run/docker.sock", "compose", "--ansi", "never", "--project-name", source.Project, "--project-directory", source.Directory}
 	for _, file := range source.Files {
+		if file == m.composeImageOverridePath(source.Project) {
+			continue
+		}
 		base = append(base, "--file", file)
 	}
 	for _, file := range source.EnvFiles {
@@ -466,6 +470,7 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 	}
 	var config struct {
 		Services map[string]struct {
+			Image         string            `json:"image"`
 			ContainerName string            `json:"container_name"`
 			Labels        map[string]string `json:"labels"`
 		}
@@ -487,6 +492,40 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	if m.automaticImages != nil {
+		// Keep the override durable: Compose records its path in container
+		// metadata, which must remain usable after a restart or a failed pull.
+		type pinnedService struct {
+			Image  string            `json:"image"`
+			Labels map[string]string `json:"labels"`
+		}
+		override := map[string]pinnedService{}
+		for _, c := range items {
+			name := c.Config.Labels[composeServiceLabel]
+			reference, err := normalizedImageReference(config.Services[name].Image)
+			if err != nil {
+				return err
+			}
+			tracked := c.Config.Labels["io.jeego.image-reference"]
+			if tracked == "" {
+				tracked = c.Config.Image
+			}
+			current, err := normalizedImageReference(tracked)
+			if err != nil || current != reference {
+				return errors.New("image du Compose modifiée depuis la vérification")
+			}
+			manifest, err := m.resolveUpdateImage(ctx, e, reference)
+			if err != nil {
+				return err
+			}
+			override[name] = pinnedService{Image: Repository(reference) + "@" + manifest.Digest, Labels: map[string]string{"io.jeego.image-reference": reference}}
+		}
+		path := m.composeImageOverridePath(source.Project)
+		if err = atomicfile.WriteJSON(path, map[string]any{"services": override}); err != nil {
+			return err
+		}
+		base = append(base, "--file", path)
+	}
 	if action == "update" {
 		if err = p.Step("Téléchargement des images du projet Compose"); err != nil {
 			return err

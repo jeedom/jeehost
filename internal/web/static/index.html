@@ -97,6 +97,7 @@
         <div class="image-version-fields"><input id="image-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="4.6.2 ou sha256:…" aria-describedby="image-version-hint" disabled><button id="image-select" data-icon="download" type="submit" disabled>Installer cette version</button></div>
         <p id="image-version-hint" class="hint">Numéro de version (ex. 4.6.2) ou digest SHA-256.</p>
       </form><div class="image-history-section"><h3>Images précédentes</h3><ul id="image-history" class="image-history"></ul></div><dl><div><dt>Dépôt</dt><dd id="image-repository" class="image-reference">…</dd></div><div><dt>Plateforme</dt><dd id="image-platform">…</dd></div><div><dt>Image active</dt><dd id="image-active" class="image-reference">…</dd></div><div><dt>Image disponible</dt><dd id="image-available" class="image-reference">…</dd></div><div><dt>Dernier contrôle</dt><dd id="image-checked">Non effectué</dd></div></dl><div class="update-actions"><button id="image-force" data-icon="recreate" class="secondary" disabled>Forcer la recréation</button></div></details>
+      <div id="jeedom-image-automatic"></div>
       <div id="image-error" class="notice error" role="alert" hidden></div>
     </section>
     <div class="panel-grid account-grid">
@@ -192,6 +193,11 @@
         <div class="engine-info"><p id="docker-version">…</p><dl><div><dt>API du moteur</dt><dd id="docker-api">…</dd></div></dl><div class="update-actions"><button id="docker-install" data-icon="download" disabled>Installer Docker</button><button id="docker-start" data-icon="start" class="secondary" disabled>Démarrer Docker</button></div></div>
         <p id="docker-detail" class="muted">Vérification du moteur local…</p>
         <p id="docker-error" class="notice error" role="alert" hidden></p>
+      </section>
+      <section class="activity" aria-labelledby="images-check-title">
+        <div class="section-head"><h2 id="images-check-title">Images Jeedom et services</h2><button id="images-check" data-icon="search" class="secondary" disabled>Vérifier toutes les images</button></div>
+        <p id="images-check-summary" class="hint" aria-live="polite">Vérification automatique toutes les six heures.</p>
+        <p id="images-check-error" class="notice error" role="alert" hidden></p>
       </section>
       <div id="catalog-services" class="docker-services"></div>
  <p id="service-catalog-error" class="notice error" role="alert" hidden></p>

@@ -98,10 +98,22 @@ func (m *Manager) recreateExternal(ctx context.Context, e Engine, c docker.Conta
 		if err != nil {
 			return err
 		}
-		if err = e.Pull(ctx, reference, image.Architecture, p.Update); err != nil {
+		pullReference := reference
+		if m.automaticImages != nil {
+			normalized, err := normalizedImageReference(reference)
+			if err != nil {
+				return err
+			}
+			manifest, err := m.resolveUpdateImage(ctx, e, normalized)
+			if err != nil {
+				return err
+			}
+			pullReference = Repository(normalized) + "@" + manifest.Digest
+		}
+		if err = e.Pull(ctx, pullReference, image.Architecture, p.Update); err != nil {
 			return err
 		}
-		newImage, err := e.InspectImage(ctx, reference)
+		newImage, err := e.InspectImage(ctx, pullReference)
 		if err != nil {
 			return err
 		}

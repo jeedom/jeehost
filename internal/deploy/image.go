@@ -205,7 +205,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				}
 				target, imageID = previous.PinnedImage, previous.ImageID
 			} else if !options.local {
-				remote, err := e.ResolvePlatform(ctx, reference, m.Arch)
+				remote, err := m.resolveUpdateImage(ctx, e, reference)
 				if err != nil {
 					return err
 				}

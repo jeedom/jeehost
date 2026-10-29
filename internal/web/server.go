@@ -36,27 +36,28 @@ import (
 var assets embed.FS
 
 type Status struct {
-	Power          *tasks.PowerRequest        `json:"power,omitempty"`
-	Network        network.Report             `json:"network"`
-	Cellular       *cellular.Report           `json:"cellular,omitempty"`
-	Version        string                     `json:"version"`
-	Commit         string                     `json:"commit"`
-	StartedAt      time.Time                  `json:"started_at"`
-	Host           host.Info                  `json:"host"`
-	Config         config.Config              `json:"config"`
-	ConfigSource   string                     `json:"config_source"`
-	Observation    bool                       `json:"observation"`
-	Warnings       []string                   `json:"warnings"`
-	Jeedom         string                     `json:"jeedom"`
-	TasksTruncated bool                       `json:"tasks_truncated"`
-	Tasks          []tasks.Task               `json:"tasks"`
-	Installation   deploy.Report              `json:"installation"`
-	SelfUpdate     update.WebStatus           `json:"self_update"`
-	ImageUpdate    *deploy.ImageStatus        `json:"image_update,omitempty"`
-	HostUpdate     *deploy.HostStatus         `json:"host_update,omitempty"`
-	ServiceCatalog []deploy.ServiceDefinition `json:"service_catalog,omitempty"`
-	Services       []deploy.ServiceStatus     `json:"services,omitempty"`
-	DockerServices deploy.ExternalReport      `json:"docker_services"`
+	Power           *tasks.PowerRequest        `json:"power,omitempty"`
+	Network         network.Report             `json:"network"`
+	Cellular        *cellular.Report           `json:"cellular,omitempty"`
+	Version         string                     `json:"version"`
+	Commit          string                     `json:"commit"`
+	StartedAt       time.Time                  `json:"started_at"`
+	Host            host.Info                  `json:"host"`
+	Config          config.Config              `json:"config"`
+	ConfigSource    string                     `json:"config_source"`
+	Observation     bool                       `json:"observation"`
+	Warnings        []string                   `json:"warnings"`
+	Jeedom          string                     `json:"jeedom"`
+	TasksTruncated  bool                       `json:"tasks_truncated"`
+	Tasks           []tasks.Task               `json:"tasks"`
+	Installation    deploy.Report              `json:"installation"`
+	SelfUpdate      update.WebStatus           `json:"self_update"`
+	ImageUpdate     *deploy.ImageStatus        `json:"image_update,omitempty"`
+	ContainerImages *deploy.ImageUpdatesStatus `json:"container_images,omitempty"`
+	HostUpdate      *deploy.HostStatus         `json:"host_update,omitempty"`
+	ServiceCatalog  []deploy.ServiceDefinition `json:"service_catalog,omitempty"`
+	Services        []deploy.ServiceStatus     `json:"services,omitempty"`
+	DockerServices  deploy.ExternalReport      `json:"docker_services"`
 }
 
 type Options struct {
@@ -164,6 +165,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/cellular/{action}", a.cellularAction)
 	mux.HandleFunc("POST /api/v1/instance/{action}", a.instanceAction)
 	mux.HandleFunc("POST /api/v1/image/{action}", a.imageMaintenance)
+	mux.HandleFunc("POST /api/v1/images/check", a.checkImages)
+	mux.HandleFunc("POST /api/v1/images/automatic", a.setImageAutomatic)
 	mux.HandleFunc("GET /api/v1/storage", a.storage)
 	mux.HandleFunc("POST /api/v1/storage/clean-images", a.cleanImages)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
@@ -312,6 +315,18 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	if a.options.Installation != nil {
 		s.Installation.SupervisionError = a.options.Installation.SupervisionError()
 		s.ImageUpdate = a.options.Installation.ImageStatus()
+		images := a.options.Installation.ImageUpdatesStatus()
+		s.ContainerImages = &images
+		if check, ok := images.Targets["jeedom"]; ok && (s.ImageUpdate == nil || !check.CheckedAt.Before(s.ImageUpdate.CheckedAt)) {
+			image := &deploy.ImageStatus{Status: check.Status, Platform: "linux/" + a.options.Installation.Arch, CheckedAt: check.CheckedAt, Error: check.Error}
+			if state := s.Installation.State; state != nil {
+				image.Reference, image.Active = state.Settings.Image, state.PinnedImage
+				if manifest, ok := check.Images[state.Settings.Image]; ok {
+					image.Available = deploy.Repository(state.Settings.Image) + "@" + manifest.Digest
+				}
+			}
+			s.ImageUpdate = image
+		}
 		s.HostUpdate = a.options.Installation.HostStatus()
 	}
 	if a.options.Network != nil {

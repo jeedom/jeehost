@@ -60,6 +60,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/storage.go` | Mesure Docker images/volumes, estimation minimale hors couches partagées, gain mesuré après nettoyage, protection des images actives et plans persistés, aperçu révisé et nettoyage confirmé sans volumes. |
 | `internal/deploy/image_history.go` | Deux images précédentes par conteneur, validation, retour par digest exact et protection contre le nettoyage ; historique conservé dans les états Jeedom et services. |
 | `internal/deploy/image.go` | Vérification et remplacement de l’image, recréation forcée, plan de remplacement persistant et reprise. |
+| `internal/deploy/image_updates.go`, `image_update_targets.go` | Contrôle global périodique des images, politiques par service/Jeedom, ancienneté observée des manifestes de plateforme, planification locale et sélection exacte des digests automatiques. |
 | `internal/deploy/image_transition.go` | Trois modes de changement d’image, sauvegarde/restauration PHP, copie privée temporaire hors volumes, validation gzip/tar et phases de réinitialisation liées au plan image. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation de l’identité des volumes, étapes persistées et reprise, sans contrôle des autres consommateurs. |
@@ -114,6 +115,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
 | `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
+| `internal/web/image_updates.go` | Contrôle global des images et réglages automatiques par cible, réservés au web root et protégés par les tâches/verrous communs. |
 | `internal/host/hardware_linux.go` | Type de machine, inventaire matériel à la demande via procfs/sysfs : CPU/fréquences, RAM/swap, disques et USB avec ports et nœuds Linux ; aucun processus ni sondage actif. |
 | `internal/web/host.go` | Inventaire matériel privé et routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
@@ -322,6 +324,8 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/mosquitto.json` | État et plan de remplacement Mosquitto ; `internal/deploy/mosquitto.go`. |
 | `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
+| `/var/lib/jeego/container-image-policies.json`, `/var/lib/jeego/container-image-checks.json` | Politiques opt-in, échéance du contrôle global, premiers relevés des digests et blocages après échec des images ; `internal/deploy/image_updates.go`. |
+| `/var/lib/jeego/compose-image-overrides/*.json` | Images exactes et référence de suivi des seuls services Compose sélectionnés automatiquement ; fichiers privés durables car Compose mémorise leurs chemins. |
 | `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
 | `/var/lib/jeego/network-setup.json` | Sauvegarde privée des fichiers/unités et progression de migration NetworkManager ; ne pas exposer les images de fichiers. |
 | `/var/lib/jeego/cellular.json` | Configuration privée 4G, identité modem/SIM, secrets et intentions interrompues ; `internal/cellular`. Ne jamais exposer cet état en HTTP. |
@@ -506,6 +510,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
+| `container-images-ui.mjs` | Vérification globale, réglages automatiques indépendants, défaut désactivé/48 h, saisies préservées, erreurs, blocage d’une image et mobile ; qualification manuelle uniquement. |
 | `catalog-ui.mjs` | Formulaires générés, ports, versions et journaux par conteneur, entrées conservées pendant le polling, confirmations et mobile. |
 | `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
 | `logs-ui.mjs` | Direct, lecture figée, annulation/reprise, sources, mémoire bornée, ZIP réel, erreurs/reprise de l’export, révocation et mobile. |
@@ -798,6 +803,36 @@ après rechargement du navigateur.
 - `docs/history.md` décrit les unités, la conservation et les limites du disque.
 
 ## Mises à jour automatiques
+
+Les automatismes des images Docker sont distincts de ceux du binaire Jeego.
+`RunImageUpdates` fonctionne sans navigateur, après READY : contrôle global toutes
+les six heures, nouvelle tentative après une heure en cas d’erreur. Les politiques
+restent désactivées par défaut, heure hôte 03:00 et attente 48 h, indépendantes
+pour Jeedom, chaque service du catalogue, chaque conteneur indépendant et chaque
+projet Compose. L’ancienneté commence au premier relevé du même ensemble de
+manifestes de plateforme et de la même identité installée ; un changement remet
+le délai à zéro. Ne jamais comparer les seuls index multi-architectures.
+Les nouveaux fichiers ont leur propre schéma strict : aucune réécriture des états
+historiques. Une politique illisible suspend les mutations automatiques.
+
+Les tâches planifiées respectent le verrou, les arrêts volontaires, les plans en
+attente, la migration réseau, une confirmation réseau et le worker Jeego. La
+fenêtre de démarrage est de dix minutes dans le fuseau de l’hôte ; les services
+admissibles sont traités dans une seule tâche, un par un, même si un téléchargement
+dépasse cette fenêtre. Revalider le registre sous verrou puis figer les seuls
+digests ayant attendu le délai via `resolveUpdateImage`, sans changer les tags
+suivis. Le chemin Jeedom impose `direct`, sans sauvegarde ni reset.
+Bloquer durablement l’empreinte avant téléchargement : échec/interruption ne
+retente jamais cette image sans intervention manuelle. Les paramètres, secrets
+et spécifications Docker ne figurent jamais dans le cache public des contrôles.
+
+Compose garde ses fichiers d’origine. Les seuls services sélectionnés reçoivent
+un fichier privé de surcharge avec leurs digests et le label de référence suivie.
+Conserver ce fichier après l’action : son chemin est mémorisé dans les labels
+Compose. Exclure uniquement ce chemin Jeego connu de la prochaine lecture de la
+configuration d’origine ; ne pas suivre son digest comme tag et ne pas effacer
+le fichier tant que des conteneurs le référencent. Les tests utilisent des
+moteurs/commandes simulés ; les parcours navigateur restent manuels.
 
 - La boucle dédiée démarre après READY et ne dépend pas du navigateur. Le boot ID
   Linux et la prochaine échéance sont persistés ; un redémarrage de Jeego seul

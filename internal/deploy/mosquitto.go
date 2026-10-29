@@ -505,7 +505,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if err = p.Step("Téléchargement de l’image Mosquitto pour linux/" + m.Arch); err != nil {
 				return err
 			}
-			manifest, err := e.ResolvePlatform(ctx, reference, m.Arch)
+			manifest, err := m.resolveUpdateImage(ctx, e, reference)
 			if err != nil {
 				return err
 			}

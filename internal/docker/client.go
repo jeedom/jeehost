@@ -28,6 +28,7 @@ type Distribution struct {
 }
 type Image struct {
 	ID               string `json:"Id"`
+	RepoDigests      []string
 	Os, Architecture string
 	Config           struct {
 		Healthcheck struct{ Test []string }

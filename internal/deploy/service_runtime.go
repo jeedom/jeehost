@@ -519,7 +519,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					if err = p.Step("Téléchargement de l’image : " + definition.Name + " / " + c.ID); err != nil {
 						return err
 					}
-					manifest, err := e.ResolvePlatform(ctx, member.Reference, m.Arch)
+					manifest, err := m.resolveUpdateImage(ctx, e, member.Reference)
 					if err != nil {
 						return err
 					}

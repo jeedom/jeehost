@@ -61,6 +61,8 @@ type Manager struct {
 	DiskSamplingInterval                  func() time.Duration
 	DiskSamplingWake                      <-chan struct{}
 	Diagnostic                            func(string)
+	ImageUpdatesReady                     func() bool
+	automaticImages                       map[string]docker.Manifest
 	supervision                           *supervisionStatus
 	disk                                  *diskSampler
 }

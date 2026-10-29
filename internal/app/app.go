@@ -173,6 +173,10 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		state := s.Installation.State
 		return state == nil || state.Phase == "ready" && state.ImageChange == nil && state.HostChange == nil && state.Reset == nil
 	}
+	installation.ImageUpdatesReady = func() bool {
+		s := snapshot()
+		return !cellularManager.Blocked() && !s.Observation && s.Installation.Enabled && s.Host.Docker.State == "available"
+	}
 	var recovery *auth.Recovery
 	var keys *sshkeys.Manager
 	if paths == DefaultPaths() {
@@ -374,6 +378,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		networkManager.RunMonitor(serviceCtx, cellularManager.Tick)
 	}()
 	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
+	go installation.RunImageUpdates(serviceCtx, func(err error) { logger.Warn("Vérification ou mise à jour d’images différée", "error", err) })
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {

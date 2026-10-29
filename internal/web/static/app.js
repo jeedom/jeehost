@@ -130,8 +130,8 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
-  for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button')) button.disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
+  for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button, .image-auto-form input, .image-auto-form button')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
   try { await post(path, body); }
@@ -350,6 +350,7 @@ async function refresh() {
     renderNetwork(s);
     renderCellular(s);
     renderServices(s);
+    renderContainerImageUpdates(s);
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
     if (activeTab === 'historique') refreshMetrics();
@@ -370,8 +371,8 @@ async function refresh() {
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
-    for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle)')) button.disabled = true;
+    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle), .image-auto-form input, .image-auto-form button')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -2424,3 +2425,90 @@ function hotspotSecurity() {
  setText(el('hotspot-security-hint'),wpa3?'WPA3 nécessite un système, un pilote et des appareils clients compatibles SAE/PMF. Aucun repli automatique vers WPA2.':(unavailable?reason+' ':'')+'WPA2 offre la meilleure compatibilité avec les appareils existants.');
 }
 el('hotspot-security').addEventListener('change',hotspotSecurity);
+
+// Image checks and opt-in schedules share the operation state with Docker actions.
+Object.assign(kinds, {'images-check':'Vérification des images Jeedom et services','images-settings':'Réglages des mises à jour d’images','images-auto-update':'Mise à jour automatique des images'});
+const imagePolicyForms = new WeakMap();
+let imagePolicySequence = 0;
+function imagePolicyForm(holder, key) {
+  if (imagePolicyForms.has(holder)) return imagePolicyForms.get(holder);
+  const form = dockerElement('form','image-auto-form');form.dataset.imagePolicy = key;
+  const prefix = 'image-auto-' + (++imagePolicySequence);
+  const enabled = document.createElement('input');enabled.type = 'checkbox';enabled.id = prefix + '-enabled';
+  const toggle = dockerElement('label','image-auto-toggle');toggle.htmlFor = enabled.id;toggle.append(enabled,document.createTextNode('Mise à jour automatique'));
+  const fields = dockerElement('div','image-auto-fields');
+  const timeLabel = dockerElement('label','','Heure'),time = document.createElement('input');time.type = 'time';time.required = true;time.id = prefix + '-time';timeLabel.htmlFor = time.id;
+  const delayLabel = dockerElement('label','','Délai de stabilité (heures)'),delay = document.createElement('input');delay.type = 'number';delay.min = '0';delay.max = '8760';delay.step = '1';delay.required = true;delay.id = prefix + '-delay';delayLabel.htmlFor = delay.id;
+  const hourField = dockerElement('div'),delayField = dockerElement('div');hourField.append(timeLabel,time);delayField.append(delayLabel,delay);fields.append(hourField,delayField);
+  const hint = dockerElement('p','hint'),save = dockerElement('button','secondary','Enregistrer','save');save.type = 'submit';
+  const error = dockerElement('p','notice error');error.id = prefix + '-error';error.hidden = true;error.setAttribute('role','alert');
+  form.append(toggle,fields,hint,save,error);holder.append(form);
+  const model = {form,enabled,time,delay,hint,save,error,dirty:false,signature:''};
+  form.addEventListener('input',()=>{model.dirty = true;});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();if (actionPending() || !form.reportValidity()) return;
+    const body = {target:key,enabled:enabled.checked,time:time.value,stable_hours:Number(delay.value)};
+    if (await runAction('/api/v1/images/automatic',body,error.id)) {model.dirty = false;model.signature = JSON.stringify({enabled:body.enabled,time:body.time,stable_hours:body.stable_hours});}
+  });
+  imagePolicyForms.set(holder,model);return model;
+}
+function renderImagePolicy(holder,key,s,blocked) {
+  const model = imagePolicyForm(holder,key),policy = s.container_images?.policies?.[key] || {enabled:false,time:'03:00',stable_hours:48};
+  const signature = JSON.stringify(policy);
+  if (!model.dirty && model.signature !== signature && !model.form.contains(document.activeElement)) {
+    model.enabled.checked = policy.enabled;model.time.value = policy.time;model.delay.value = policy.stable_hours;model.signature = signature;
+  }
+  const zone = s.container_images?.timezone || 'fuseau de l’hôte';
+  setText(model.hint,'Heure de l’hôte : ' + zone + '. Délai depuis la première détection.' + (key === 'jeedom' ? ' Jeedom : changement d’image direct, sans sauvegarde ni réinitialisation.' : ' Volumes et données conservés.'));
+  for (const input of [model.enabled,model.time,model.delay,model.save]) input.disabled = blocked;
+}
+function renderImageCheckBadge(card,check) {
+  if (!card.imageCheck) {card.imageCheck = dockerElement('p','hint service-image-check');card.imageCheck.setAttribute('aria-live','polite');card.head.after(card.imageCheck);}
+  const blocked = check?.blocked && check.blocked === check.fingerprint;
+  const text = blocked ? 'Mise à jour automatique suspendue pour cette image. Vérifiez les événements puis intervenez manuellement.' : check?.error ? 'Vérification impossible : ' + check.error : check?.status === 'available' ? 'Nouvelle image disponible' + (check.first_seen_at && !check.first_seen_at.startsWith('0001-') ? ' · détectée le ' + date(check.first_seen_at) : '') : check?.status === 'current' ? 'Images à jour' : 'Images non vérifiées';
+  setText(card.imageCheck,text);card.imageCheck.classList.toggle('image-update-available',check?.status === 'available' && !blocked && !check?.error);card.imageCheck.classList.toggle('image-check-failed',!!blocked || !!check?.error);card.imageCheck.title = check?.checked_at ? 'Dernière vérification : ' + date(check.checked_at) : '';
+}
+function renderContainerImageUpdates(s) {
+  const report = s.container_images,checks = report?.targets || {};
+  const blocked = !csrf || s.observation || operationBusy(s) || !s.installation?.enabled;
+  el('images-check').disabled = blocked || s.host?.docker?.state !== 'available';
+  const task = (s.tasks || []).find(t=>t.kind === 'images-check' && t.status === 'running');
+  const available = Object.values(checks).filter(c=>c.status === 'available').length;
+  setText(el('images-check-summary'),task?.step || 'Vérification automatique toutes les six heures.' + (available ? ' ' + available + (available > 1 ? ' mises à jour disponibles.' : ' mise à jour disponible.') : '') + (report?.next_check_at && !report.next_check_at.startsWith('0001-') ? ' Prochain contrôle : ' + date(report.next_check_at) + '.' : ''));
+  if (report?.error) {setText(el('images-check-error'),report.error);el('images-check-error').hidden = false;el('images-check-error').dataset.observation = 'true';}
+  else if (el('images-check-error').dataset.observation) {el('images-check-error').hidden = true;delete el('images-check-error').dataset.observation;}
+  const jeedom = el('jeedom-image-automatic');jeedom.hidden = s.installation?.state?.phase !== 'ready';
+  if (!jeedom.hidden) renderImagePolicy(jeedom,'jeedom',s,blocked || !!report?.error);
+  for (const [id,card] of catalogCards) {
+    if (!card.node.isConnected) continue;
+    const key = 'service:' + id;
+    renderImageCheckBadge(card,checks[key]);renderImagePolicy(card.details,key,s,blocked || !!report?.error);
+  }
+  const external = s.docker_services || {containers:[],projects:[]};
+  for (const c of external.containers || []) {
+    const card = externalCards.get(c.id);if (!card) continue;
+    const key = c.project ? 'compose:' + c.project : 'docker:' + c.name;
+    const revision = c.project ? external.projects?.find(p=>p.id === c.project_id)?.revision : c.revision;
+    const check = checks[key]?.identity === revision ? checks[key] : null;
+    renderImageCheckBadge(card,check);
+    // A Compose stack has one policy shared by all of its containers.
+    if (!c.project || !(external.containers || []).some(other=>other.id !== c.id && other.project_id === c.project_id)) {
+      if ((c.actions || []).includes('update')) renderImagePolicy(card.details,key,s,blocked || !!external.busy || !!report?.error);
+    }
+  }
+  for (const project of external.projects || []) {
+    const card = externalGroups.get(project.id);if (!card?.node.isConnected) continue;
+    const key = 'compose:' + project.name;
+    renderImageCheckBadge(card,checks[key]?.identity === project.revision ? checks[key] : null);
+    if ((project.actions || []).includes('update')) renderImagePolicy(card.details,key,s,blocked || !!external.busy || !!report?.error);
+  }
+}
+el('images-check').addEventListener('click',()=>runAction('/api/v1/images/check',{},'images-check-error'));
+window.addEventListener('jeego-auth',()=>{
+  for (const form of document.querySelectorAll('[data-image-policy]')) {
+    const model = imagePolicyForms.get(form.parentElement);if (!model) continue;
+    model.dirty = false;model.signature = '';model.enabled.checked = false;model.time.value = '';model.delay.value = '';
+    for (const input of [model.enabled,model.time,model.delay,model.save]) input.disabled = true;
+  }
+  el('images-check').disabled = true;
+});
