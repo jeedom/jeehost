@@ -599,6 +599,10 @@ button.container-info-button::before { width: 18px; height: 18px; flex-basis: 18
 #container-info-dialog h2 { margin: 0; overflow-wrap: anywhere; }
 #container-info-dialog .hardware-section dt { overflow-wrap: anywhere; }
 #container-info-dialog .hardware-section dd { white-space: pre-line; }
+#container-info-dialog .network-secret-field { align-items: center; }
+#container-info-dialog .network-secret-field textarea { flex: 1; width: 0; min-width: 0; box-sizing: border-box; resize: vertical; padding: 9px 12px; border: 1px solid var(--dialog-field-line); border-radius: 8px; font: 13px/16px ui-monospace,monospace; color: var(--ink); background: var(--paper); cursor: text; }
+#container-info-dialog .network-secret-field textarea:placeholder-shown { cursor: pointer; }
+#container-info-dialog .network-secret-field button { min-width: 102px; }
 .container-info-advanced { margin-top: 16px; }
 .container-info-advanced>summary { padding: 10px 0; cursor: pointer; }
 @media (max-width: 520px) {
