@@ -87,7 +87,6 @@ func Repository(ref string) string {
 }
 
 type State struct {
-	Preloaded        *PreloadedImage `json:"preloaded,omitempty"`
 	APIKeyGeneration string          `json:"api_key_generation,omitempty"`
 	SchemaVersion    int             `json:"schema_version"`
 	ID               string          `json:"id"`
@@ -148,17 +147,6 @@ type Recovery struct {
 }
 
 func (s State) Validate() error {
-	if s.Preloaded != nil {
-		if err := s.Preloaded.validate(); err != nil {
-			return err
-		}
-		if s.PinnedImage == s.Preloaded.pinned() && s.ImageID != s.Preloaded.ImageID {
-			return errors.New("identité préchargée différente du plan")
-		}
-		if Repository(s.Preloaded.Reference) != Repository(s.Settings.Image) {
-			return errors.New("dépôt préchargé incohérent")
-		}
-	}
 	if err := validateImageHistory(s.Settings.Image, s.ImageHistory); err != nil {
 		return err
 	}

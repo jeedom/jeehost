@@ -43,8 +43,6 @@ type Engine interface {
 type Manager struct {
 	Tasks                                 *tasks.Manager
 	SettingsPath, StatePath, Reason, Arch string
-	preloadedUID                          uint32 // injectable ownership in unprivileged tests; production requires root.
-	PreloadedPath                         string
 	Engine                                func() (Engine, error)
 	EnsureDocker                          func(context.Context, func(string) error) error
 	CheckSpace                            func(string) error
@@ -75,7 +73,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
 	}
-	return &Manager{PreloadedPath: PreloadedImagePath, ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+	return &Manager{ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
 		Engine: func() (Engine, error) {
 			auth, e := RegistryAuth(RegistryAuthPath)
 			if e != nil {
@@ -207,46 +205,31 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if e = m.CheckSpace(info.DockerRootDir); e != nil {
 				return e
 			}
-			preloaded, e := m.loadPreloaded()
+			if e = p.Step("Résolution du manifeste pour linux/" + m.Arch); e != nil {
+				return e
+			}
+			manifest, e := engine.Resolve(ctx, settings.Image)
 			if e != nil {
 				return e
 			}
-			var pinned string
-			if preloaded != nil {
-				if e = m.verifyPreloaded(ctx, engine, preloaded, settings); e != nil {
-					return e
+			supported := false
+			for _, platform := range manifest.Platforms {
+				if platform.OS == "linux" && platform.Architecture == m.Arch {
+					supported = true
 				}
-				pinned = preloaded.pinned()
-			} else {
-				if e = p.Step("Résolution du manifeste pour linux/" + m.Arch); e != nil {
-					return e
-				}
-				manifest, e := engine.Resolve(ctx, settings.Image)
-				if e != nil {
-					return e
-				}
-				supported := false
-				for _, platform := range manifest.Platforms {
-					if platform.OS == "linux" && platform.Architecture == m.Arch {
-						supported = true
-					}
-				}
-				if !supported {
-					return fmt.Errorf("l'image %s ne publie pas linux/%s ; aucun volume Jeedom créé", settings.Image, m.Arch)
-				}
-				if !digestPattern.MatchString(manifest.Descriptor.Digest) {
-					return errors.New("digest de manifeste Docker invalide")
-				}
-				pinned = Repository(settings.Image) + "@" + manifest.Descriptor.Digest
 			}
+			if !supported {
+				return fmt.Errorf("l'image %s ne publie pas linux/%s ; aucun volume Jeedom créé", settings.Image, m.Arch)
+			}
+			if !digestPattern.MatchString(manifest.Descriptor.Digest) {
+				return errors.New("digest de manifeste Docker invalide")
+			}
+			pinned := Repository(settings.Image) + "@" + manifest.Descriptor.Digest
 			id, e := newID()
 			if e != nil {
 				return e
 			}
-			state = State{SchemaVersion: 1, ID: id, Settings: settings, Phase: "planned", PinnedImage: pinned, Preloaded: preloaded, Mode: "auto", Desired: "running"}
-			if preloaded != nil {
-				state.ImageID = preloaded.ImageID
-			}
+			state = State{SchemaVersion: 1, ID: id, Settings: settings, Phase: "planned", PinnedImage: pinned, Mode: "auto", Desired: "running"}
 			if e = atomicfile.WriteJSON(m.SettingsPath, settings); e != nil {
 				return e
 			}
@@ -254,32 +237,8 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				return e
 			}
 		}
-		if state.Preloaded != nil && state.localImageReference() == state.ImageID {
-			expected := settings
-			if state.Phase == "ready" {
-				expected.Image = state.Preloaded.Reference
-			}
-			if e = m.verifyPreloaded(ctx, engine, state.Preloaded, expected); e != nil {
-				return e
-			}
-			if !fresh {
-				declared, err := m.loadPreloaded()
-				if err != nil {
-					return err
-				}
-				if declared != nil && !samePreloaded(declared, state.Preloaded) {
-					return errors.New("déclaration préchargée modifiée depuis le plan ; reprise refusée")
-				}
-			}
-			if e = p.Step("Utilisation de l'image préchargée vérifiée ; aucun accès au registre : " + state.PinnedImage); e != nil {
-				return e
-			}
-		}
-		image, e := engine.InspectImage(ctx, state.localImageReference())
+		image, e := engine.InspectImage(ctx, state.PinnedImage)
 		if errors.Is(e, docker.ErrNotFound) {
-			if state.localImageReference() == state.ImageID {
-				return errors.New("image préchargée absente ; aucun téléchargement de remplacement")
-			}
 			if state.Phase != "planned" {
 				return errors.New("image locale déployée manquante ; restauration explicite nécessaire")
 			}
@@ -445,7 +404,7 @@ func volumeRole(name string) string {
 }
 func (m *Manager) spec(s State) docker.Create {
 	var c docker.Create
-	c.Image = s.localImageReference()
+	c.Image = s.PinnedImage
 	c.Env = []string{"TZ=" + s.Settings.Timezone}
 	c.Labels = labels(s.ID, "jeedom")
 	c.StopTimeout = 90
@@ -463,7 +422,7 @@ func (m *Manager) spec(s State) docker.Create {
 	return c
 }
 func (m *Manager) validateContainer(c docker.Container, s State) error {
-	if !owned(c.Config.Labels, s.ID, "jeedom") || c.Name != "/"+ContainerName || c.Image != s.ImageID || c.Config.Image != s.localImageReference() || (s.ContainerID != "" && c.ID != s.ContainerID) {
+	if !owned(c.Config.Labels, s.ID, "jeedom") || c.Name != "/"+ContainerName || c.Image != s.ImageID || c.Config.Image != s.PinnedImage || (s.ContainerID != "" && c.ID != s.ContainerID) {
 		return conflict("conteneur", ContainerName)
 	}
 	h := c.HostConfig

@@ -903,17 +903,14 @@ moteurs/commandes simulés ; les parcours navigateur restent manuels.
 
 Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue de configuration. Les membres des groupes gardent leur propre bouton ; aucun bouton pour un groupe abstrait ni un conteneur sans ID Docker. La lecture se fait uniquement au clic ou à l’actualisation explicite, y compris pour un conteneur arrêté ou modifié hors Jeego. Ne pas publier un inspect brut : `ContainerDetails` définit les seuls champs autorisés. Les noms/index des variables et leur caractère vide sont publics dans cette seule fiche privée ; toutes les valeurs non vides sont masquées, sans heuristique de nom. `POST /api/v1/containers/{id}/environment/reveal` exige session web/CSRF et revalide ID/index/nom sous verrou partagé avec cinq secondes de délai. Elle ne retourne que la valeur choisie, sans cache, tâche, journal ni API machine. Masquer efface la valeur ; une nouvelle révélation la relit. Actualiser, fermer, masquer la page ou changer de session annule les lectures et efface les valeurs ; les réponses tardives sont ignorées. Le parcours manuel `container-info-ui.mjs` couvre Jeedom, services simples/multiples et Compose, révélation/masquage, mobile, erreur/reprise, sélection de l’ID courant et déconnexion.
 
-## Images préchargées et EEPROM Raspberry Pi
+## Images système et EEPROM Raspberry Pi
 
-- `internal/deploy/preloaded.go` lit `/etc/jeego/preloaded-image.json` uniquement
-  pour une nouvelle installation. La déclaration root vérifiée est persistée
-  dans `State.Preloaded`. `localImageReference()` utilise l'ID exact quand cette
-  image est active, y compris les reprises, resets, rotations API et retours.
-  `PinnedImage` reste le manifeste de plateforme du registre. Ne pas inventer
-  de RepoDigest ni imposer sa présence après `docker load`. Les comparaisons
-  utilisent `activeManifest` et conservent index/config/manifeste distincts.
-  Le constructeur reste responsable de l'attestation initiale ; contrat dans
-  `docs/preloaded-image.md`. Aucun importeur d'archive ni secret DB ici.
+- Une image système de distribution conserve une installation Docker/Jeego
+  normale, arrêtée, dont les volumes HTML et SQL ont été vidés après arrêt de
+  Jeego et Docker. Aucun contrat de préchargement ni détection d'image locale
+  particulière. Le prochain reboot Linux renouvelle la clé API via
+  `internal/deploy/api_boot.go`, puis Jeedom initialise ses volumes vierges.
+  Le constructeur est responsable du nettoyage final sans redémarrage.
 - `internal/eeprom/` détecte les Raspberry à partir du Device Tree et pilote
   uniquement la préparation différée via l'outil officiel. `eeprom.json` dans le
   state-dir conserve contrôles, fraîcheur APT, intention, boot Linux et cible.

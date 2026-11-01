@@ -84,7 +84,7 @@ func TestFullInstalledDiskClonesGetDifferentKeysAutomatically(t *testing.T) {
 		}
 		keys[key] = true
 		state := stateOf(t, m)
-		if state.ID != template.ID || state.PinnedImage != template.PinnedImage || state.ImageID != template.ImageID || state.Recovery.Attempts != 2 || f.pulls != original.pulls || f.platformCalls != original.platformCalls || f.creates != 2 || len(f.volumes) != 2 || len(f.volumeRemoves) != 0 || state.ImageChange != nil {
+		if state.ID != template.ID || state.PinnedImage != template.PinnedImage || state.ImageID != template.ImageID || state.Recovery.Attempts != 2 || f.pulls != original.pulls || f.resolveCalls != original.resolveCalls || f.platformCalls != original.platformCalls || f.creates != 2 || len(f.volumes) != 2 || len(f.volumeRemoves) != 0 || state.ImageChange != nil {
 			t.Fatal("personalization changed image, volumes or recovery budget")
 		}
 		// Restarting only Jeego in the same host boot must not rotate again.

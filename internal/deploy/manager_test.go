@@ -488,3 +488,12 @@ func TestSettingsAndRegistryCredentials(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestFreshInstallResolvesVersionEvenWhenAnImageIsCached(t *testing.T) {
+	m, engine := fixture(t)
+	engine.pulled = true
+	run(t, m)
+	if engine.resolveCalls != 1 || stateOf(t, m).PinnedImage == "" {
+		t.Fatal("fresh installation skipped version resolution")
+	}
+}

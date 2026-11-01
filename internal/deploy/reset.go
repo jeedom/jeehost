@@ -136,7 +136,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			return errors.New("architecture Docker différente de Jeego")
 		}
 		// Local inspect by the *active pinned digest*, never resolve/pull a tag.
-		image, err := e.InspectImage(ctx, s.localImageReference())
+		image, err := e.InspectImage(ctx, s.PinnedImage)
 		if err != nil {
 			return fmt.Errorf("image active locale inaccessible ; aucune suppression : %w", err)
 		}

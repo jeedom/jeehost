@@ -73,7 +73,7 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 		if err = p.Step("Recherche distante du manifeste pour " + r.Platform); err != nil {
 			return err
 		}
-		active, err := m.activeManifest(ctx, e, s.PinnedImage, s.ImageID)
+		active, err := e.ResolvePlatform(ctx, s.PinnedImage, m.Arch)
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 					return errors.New("manifeste de plateforme invalide")
 				}
 				if !options.force {
-					active, err := m.activeManifest(ctx, e, s.PinnedImage, s.ImageID)
+					active, err := e.ResolvePlatform(ctx, s.PinnedImage, m.Arch)
 					if err != nil {
 						return err
 					}
@@ -310,7 +310,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				result = errors.Join(result, p.Step("Maintenance conservée ; reprenez le changement d’image pour continuer le plan enregistré."))
 			}
 		}()
-		image, err := e.InspectImage(ctx, replacementState(s).localImageReference())
+		image, err := e.InspectImage(ctx, replacementState(s).PinnedImage)
 		if err != nil {
 			return fmt.Errorf("image cible locale inaccessible ; aucun changement de cible : %w", err)
 		}
