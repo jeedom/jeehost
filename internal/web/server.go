@@ -171,6 +171,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/storage/clean-images", a.cleanImages)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
 	mux.HandleFunc("GET /api/v1/host/hardware", a.hostHardware)
+	mux.HandleFunc("GET /api/v1/containers/{id}/info", a.containerDetails)
 	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)
 	mux.HandleFunc("POST /api/v1/host/hostname", a.hostHostnameConfigure)
 	mux.HandleFunc("GET /api/v1/host/time", a.hostTime)

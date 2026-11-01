@@ -281,7 +281,11 @@ func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
 	}
 	defer func() {
 		d := mosquittoDefinition(s.Network)
-		r.Containers = []ServiceContainerStatus{{ID: "broker", Name: MosquittoName, Status: r.Status, Image: r.Image, PinnedImage: r.PinnedImage, ImageHistory: r.ImageHistory, Resources: r.Resources, Network: d.Containers[0].Network, Ports: resolvedServicePorts(d.Containers[0], nil)}}
+		containerID := ""
+		if containerErr == nil {
+			containerID = c.ID
+		}
+		r.Containers = []ServiceContainerStatus{{ContainerID: containerID, ID: "broker", Name: MosquittoName, Status: r.Status, Image: r.Image, PinnedImage: r.PinnedImage, ImageHistory: r.ImageHistory, Resources: r.Resources, Network: d.Containers[0].Network, Ports: resolvedServicePorts(d.Containers[0], nil)}}
 	}()
 	r.ImageHistory = s.ImageHistory
 	if s.Replacement != nil {

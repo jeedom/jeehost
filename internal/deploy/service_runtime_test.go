@@ -172,6 +172,11 @@ func TestCatalogStackLifecycleAndConfiguration(t *testing.T) {
 	if status.Status != "running" || len(status.Containers) != 2 || status.Parameters["port"] != "8088" {
 		t.Fatal(status)
 	}
+	for _, member := range status.Containers {
+		if member.ContainerID == "" || member.ContainerID != e.members[member.Name].ID {
+			t.Fatal("missing observed Docker identity", member)
+		}
+	}
 	e.calls = nil
 	if err = runCatalog(m, d, "configure", ServiceRequest{Parameters: map[string]string{"port": "8089"}}); err != nil {
 		t.Fatal(err)

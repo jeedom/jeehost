@@ -589,3 +589,19 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .service-image-check { margin: .75rem 0; overflow-wrap: anywhere; }
 .image-update-available { color: var(--green); font-weight: 600; }
 .image-check-failed { color: var(--bad); }
+
+/* One compact information action for every concrete Docker container. */
+button.container-info-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); box-shadow: none; }
+button.container-info-button:hover { background: var(--hover); color: var(--ink); }
+button.container-info-button::before { width: 18px; height: 18px; flex-basis: 18px; }
+#container-info-dialog { width: min(800px,calc(100vw - 32px)); }
+#container-info-dialog .section-head { display: flex; align-items: center; }
+#container-info-dialog h2 { margin: 0; overflow-wrap: anywhere; }
+#container-info-dialog .hardware-section dt { overflow-wrap: anywhere; }
+#container-info-dialog .hardware-section dd { white-space: pre-line; }
+.container-info-advanced { margin-top: 16px; }
+.container-info-advanced>summary { padding: 10px 0; cursor: pointer; }
+@media (max-width: 520px) {
+  #container-info-dialog .hardware-section dl>div { grid-template-columns: minmax(0,1fr); gap: 4px; padding: 8px 0; }
+  #container-info-dialog .hardware-section dd { text-align: left; }
+}
