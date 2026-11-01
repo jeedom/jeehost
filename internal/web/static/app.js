@@ -1937,8 +1937,61 @@ function renderCatalogServices(s) {
 }
 
 // Explicit reads only. Details are never polled or stored in browser storage.
-let containerInfoRequest = null, containerInfoID = '';
+let containerInfoRequest = null, containerInfoID = '', containerInfoGeneration = 0;
+const containerEnvironmentRequests = new Map(), containerEnvironmentFields = new Set();
 const containerInfoDialog = el('container-info-dialog');
+function maskContainerEnvironment(field) {
+  field.input.value = '';field.input.rows = 1;field.input.placeholder = '********';field.revealed = false;
+  field.button.textContent = 'Afficher';field.button.setAttribute('aria-pressed','false');
+  field.button.setAttribute('aria-label','Afficher la valeur de '+field.name);
+}
+function clearContainerEnvironment() {
+  containerInfoGeneration++;
+  for (const controller of containerEnvironmentRequests.values()) controller.abort();
+  containerEnvironmentRequests.clear();
+  for (const field of containerEnvironmentFields) maskContainerEnvironment(field);
+  containerEnvironmentFields.clear();
+}
+async function toggleContainerEnvironment(field) {
+  if (field.revealed) {maskContainerEnvironment(field);return;}
+  if (containerEnvironmentRequests.has(field) || !containerInfoDialog.open || !window.JeegoAuth.authenticated || document.hidden) return;
+  const controller = new AbortController(), id = containerInfoID, generation = containerInfoGeneration, authGeneration = window.JeegoAuth.generation;
+  containerEnvironmentRequests.set(field,controller);field.button.disabled = true;field.button.textContent = 'Lecture…';field.error.hidden = true;
+  try {
+    const result = await post('/api/v1/containers/'+encodeURIComponent(id)+'/environment/reveal',{index:field.index,name:field.name},{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
+    if (controller.signal.aborted || generation !== containerInfoGeneration || authGeneration !== window.JeegoAuth.generation || !window.JeegoAuth.authenticated || !containerInfoDialog.open || document.hidden || containerInfoID !== id || !field.input.isConnected) return;
+    if (result.index !== field.index || result.name !== field.name || typeof result.value !== 'string') throw new Error('Variable d’environnement indisponible ; actualisez la configuration.');
+    field.input.value = result.value;field.input.rows = Math.min(4,Math.max(1,result.value.split('\n').length));field.input.placeholder = 'Valeur vide';field.revealed = true;
+    field.button.textContent = 'Masquer';field.button.setAttribute('aria-pressed','true');
+    field.button.setAttribute('aria-label','Masquer la valeur de '+field.name);
+  } catch (error) {
+    if (!controller.signal.aborted && generation === containerInfoGeneration && containerInfoDialog.open) {
+      maskContainerEnvironment(field);field.error.textContent = error.message;field.error.hidden = false;
+    }
+  } finally {
+    if (containerEnvironmentRequests.get(field) === controller) {containerEnvironmentRequests.delete(field);field.button.disabled = false;}
+  }
+}
+function containerEnvironmentSection(environment) {
+  const section = hardwareSection('Variables d’environnement',environment?.length ? [] : [['Variables','Aucune']]);
+  for (const entry of environment || []) {
+    const row = dockerElement('div'), name = dockerElement('dt','',entry.name || '(nom vide)'), value = dockerElement('dd');
+    if (entry.empty) value.textContent = 'Valeur vide';
+    else {
+      const wrapper = dockerElement('div','network-secret-field'), input = document.createElement('textarea');
+      input.id = 'container-env-'+entry.index;input.readOnly = true;input.autocomplete = 'off';input.spellcheck = false;input.dataset.secret = 'true';
+      input.setAttribute('aria-label','Valeur de '+entry.name);
+      const button = dockerElement('button','secondary',undefined,'eye');button.type = 'button';button.setAttribute('aria-controls',input.id);
+      const error = dockerElement('p','notice error');error.hidden = true;error.setAttribute('role','alert');
+      const field = {input,button,error,index:entry.index,name:entry.name};maskContainerEnvironment(field);containerEnvironmentFields.add(field);
+      button.addEventListener('click',()=>toggleContainerEnvironment(field));
+      input.addEventListener('click',()=>{if (!field.revealed) toggleContainerEnvironment(field);});
+      wrapper.append(input,button);value.append(wrapper,error);
+    }
+    row.append(name,value);section.querySelector('dl').append(row);
+  }
+  return section;
+}
 function updateContainerInfoButton(button, id, name) {
   const valid = /^[a-f0-9]{64}$/.test(id || '');
   button.hidden = !valid;button.dataset.containerInfo = valid ? id : '';
@@ -1991,6 +2044,7 @@ function renderContainerInfo(d) {
     ['Périphériques',h.Devices?.length ? h.Devices.map(x=>x.PathOnHost+' → '+x.PathInContainer+' ('+x.CgroupPermissions+')').join('\n') : 'Aucun accès explicite'],
     ['Règles périphériques',list(h.DeviceCgroupRules)]
   ]));
+  sections.push(containerEnvironmentSection(c.Env));
   const limits = document.createElement('details');limits.className = 'container-info-advanced';
   limits.append(dockerElement('summary','','Limites et exécution'),section('Ressources',[
     ['Limite RAM',size(h.Memory)],['Réservation RAM',h.MemoryReservation > 0 ? memorySize(h.MemoryReservation) : 'Aucune'],
@@ -2011,6 +2065,7 @@ function renderContainerInfo(d) {
 }
 async function refreshContainerInfo() {
   if (!containerInfoDialog.open || !containerInfoID) return;
+  clearContainerEnvironment();
   containerInfoRequest?.abort();const controller = new AbortController();containerInfoRequest = controller;
   const id = containerInfoID, generation = window.JeegoAuth.generation;
   el('container-info-refresh').disabled = true;el('container-info-error').hidden = true;
@@ -2034,14 +2089,16 @@ document.addEventListener('click',event=>{
 el('container-info-refresh').addEventListener('click',refreshContainerInfo);
 el('container-info-close').addEventListener('click',()=>containerInfoDialog.close());
 containerInfoDialog.addEventListener('close',()=>{
+  clearContainerEnvironment();
   containerInfoRequest?.abort();containerInfoRequest = null;containerInfoID = '';
   el('container-info-content').replaceChildren();setText(el('container-info-message'),'');setText(el('container-info-error'),'');
 });
 window.addEventListener('jeego-auth',()=>{
+  clearContainerEnvironment();
   containerInfoDialog.close();
   for (const button of document.querySelectorAll('button[data-container-info]')) {button.hidden = true;button.dataset.containerInfo = '';}
 });
-document.addEventListener('visibilitychange',()=>{if (document.hidden) containerInfoDialog.close();});
+document.addEventListener('visibilitychange',()=>{if (document.hidden) {clearContainerEnvironment();containerInfoDialog.close();}});
 
 // Machine inventory is requested on demand, never by status polling.
 let hardwareRequest;

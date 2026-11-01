@@ -38,3 +38,33 @@ func (m *Manager) ContainerDetails(ctx context.Context, id string) (docker.Conta
 	}
 	return reader.ContainerDetails(ctx, id)
 }
+
+// ContainerEnvironmentValue is an explicit, uncached human read. Secrets never
+// enter tasks, observations, deployment state or the machine API.
+func (m *Manager) ContainerEnvironmentValue(ctx context.Context, id string, index int, name string) (string, error) {
+	if !containerIDPattern.MatchString(id) {
+		return "", ErrContainerID
+	}
+	if index < 0 || name == "" {
+		return "", docker.ErrEnvironmentNotFound
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	l, err := lock.AcquireRead(m.Tasks.LockPath)
+	if err != nil {
+		return "", err
+	}
+	defer l.Close()
+	e, err := m.serviceEngine(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer e.Close()
+	reader, ok := e.(interface {
+		ContainerEnvironmentValue(context.Context, string, int, string) (string, error)
+	})
+	if !ok {
+		return "", errors.New("configuration Docker indisponible")
+	}
+	return reader.ContainerEnvironmentValue(ctx, id, index, name)
+}

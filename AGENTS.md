@@ -81,7 +81,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/api_boot.go` | Rotation automatique de clé après reboot, notamment pour les images disque clonées, avec reprise et budget de tentatives. |
 | `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
 | `internal/docker/network.go` | Réseaux privés étiquetés, aliases DNS et structures de publication des ports des services. |
-| `internal/docker/details.go` | Projection explicite de la configuration Docker pour le web, sans environnement, commandes, labels, sorties de santé ni options de journaux. |
+| `internal/docker/details.go` | Projection explicite de la configuration Docker pour le web, noms des variables sans valeurs ; lecture séparée d’une seule valeur par ID/index/nom, sans commandes, labels, sorties de santé ni options de journaux. |
 | `internal/deploy/container_details.go`, `internal/web/container_details.go` | Lecture privée au clic par ID Docker complet, sous verrou partagé et délai de cinq secondes, sans cache, tâche ni extension de l’API machine. |
 | `internal/docker/snapshot.go` | Configuration complète pour recréer un conteneur indépendant, volumes anonymes réutilisés et filtrage des métadonnées réseau dynamiques. |
 | `internal/docker/registry.go` | Résolution des références et manifestes par plateforme. |
@@ -613,7 +613,8 @@ Une réinstallation peut télécharger les images nettoyées et conserve les vol
 Un volume manquant après préparation exige une intervention explicite.
 Les paramètres ordinaires sont publics. Les valeurs de type `secret` restent
 dans les plans privés en 0600 et l’environnement Docker, jamais dans les états
-web/API. Les champs UI secrets sont vides, masqués, omis à la configuration
+web/API. Seule la révélation explicite d’une variable dans la fiche conteneur
+retourne sa valeur à la requête initiale authentifiée. Les champs UI secrets sont vides, masqués, omis à la configuration
 lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
 valeur obligatoire manquante est refusée après fusion sous verrou.
 `services/frp-client.json` utilise l'image publique GHCR, le réseau hôte, un
@@ -900,4 +901,4 @@ moteurs/commandes simulés ; les parcours navigateur restent manuels.
 - `internal/network/hotspot_diagnostics.go` conserve séparément les erreurs de radio et de partage du hotspot. Les exposer dans `hotspot.error` et les dédupliquer dans le journal. Ne jamais les écrire dans `PriorityReport.Error`, qui pilote les décisions du secours 4G. Un diagnostic ne bloque pas l’accès aux commandes permettant de corriger le hotspot.
 
 
-Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue de configuration. Les membres des groupes gardent leur propre bouton ; aucun bouton pour un groupe abstrait ni un conteneur sans ID Docker. La lecture se fait uniquement au clic ou à l’actualisation explicite, y compris pour un conteneur arrêté ou modifié hors Jeego. Ne pas publier un inspect brut : `ContainerDetails` définit les seuls champs autorisés. Fermer, masquer la page ou changer de session annule la lecture et efface le contenu ; les réponses tardives sont ignorées. Le parcours manuel `container-info-ui.mjs` couvre Jeedom, services simples/multiples et Compose, mobile, erreur/reprise, sélection de l’ID courant et déconnexion.
+Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue de configuration. Les membres des groupes gardent leur propre bouton ; aucun bouton pour un groupe abstrait ni un conteneur sans ID Docker. La lecture se fait uniquement au clic ou à l’actualisation explicite, y compris pour un conteneur arrêté ou modifié hors Jeego. Ne pas publier un inspect brut : `ContainerDetails` définit les seuls champs autorisés. Les noms/index des variables et leur caractère vide sont publics dans cette seule fiche privée ; toutes les valeurs non vides sont masquées, sans heuristique de nom. `POST /api/v1/containers/{id}/environment/reveal` exige session web/CSRF et revalide ID/index/nom sous verrou partagé avec cinq secondes de délai. Elle ne retourne que la valeur choisie, sans cache, tâche, journal ni API machine. Masquer efface la valeur ; une nouvelle révélation la relit. Actualiser, fermer, masquer la page ou changer de session annule les lectures et efface les valeurs ; les réponses tardives sont ignorées. Le parcours manuel `container-info-ui.mjs` couvre Jeedom, services simples/multiples et Compose, révélation/masquage, mobile, erreur/reprise, sélection de l’ID courant et déconnexion.
