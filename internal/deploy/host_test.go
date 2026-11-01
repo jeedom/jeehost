@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/provision"
 )
 
@@ -87,5 +88,15 @@ func TestHostMaintenancePreservesModesAndResumesAfterAPTFailure(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestHostUpgradeBlockedByPendingEEPROM(t *testing.T) {
+	m, _ := fixture(t)
+	if err := atomicfile.WriteJSON(filepath.Join(filepath.Dir(m.StatePath), "eeprom.json"), map[string]any{"status": "reboot_required", "reboot_required": true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Tasks.Run(context.Background(), "host-update", m.HostWork(true)); err == nil || !strings.Contains(err.Error(), "EEPROM") {
+		t.Fatal("host upgrade bypassed pending EEPROM", err)
 	}
 }

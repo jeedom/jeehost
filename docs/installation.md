@@ -32,3 +32,7 @@ automatiquement.
 
 Les [scripts de préparation](https://github.com/jeedom/jeego/blob/main/docs/scripts-installation.md) servent aux installations
 qui demandent une préparation particulière.
+
+Une image système peut embarquer l'image Docker Jeedom sans instance initialisée.
+Le [contrat d'image préchargée](preloaded-image.md) décrit la déclaration root,
+le chargement préalable de l'archive et les contrôles avant installation.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/eeprom"
 	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -36,6 +37,16 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) (result error) {
 		if m.Reason != "" {
 			return errors.New(m.Reason)
+		}
+		if apply {
+			var firmware eeprom.Status
+			err := atomicfile.ReadJSON(filepath.Join(filepath.Dir(m.StatePath), "eeprom.json"), &firmware)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return errors.New("état EEPROM illisible ; vérifiez-le avant une mise à jour système")
+			}
+			if firmware.Plan != nil || firmware.RebootRequired || firmware.ServiceGuard {
+				return errors.New("préparation EEPROM en attente ; vérifiez-la et redémarrez avant la mise à jour système")
+			}
 		}
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 		defer cancel()

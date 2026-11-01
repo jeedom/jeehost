@@ -87,6 +87,7 @@ jobs:
           node .github/tests/logs-ui.mjs
           node .github/tests/metrics-ui.mjs
           node .github/tests/host-ui.mjs
+          node .github/tests/eeprom-ui.mjs
           node .github/tests/ui.mjs
           node .github/tests/images-ui.mjs
           node .github/tests/container-images-ui.mjs

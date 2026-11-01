@@ -21,6 +21,7 @@ import (
 	"github.com/jeedom/jeego/internal/cellular"
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/eeprom"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/integration"
 	"github.com/jeedom/jeego/internal/lock"
@@ -197,7 +198,15 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := metricStore.Prune(); err != nil {
 		logger.Warn("Purge des métriques impossible", "error", err)
 	}
-	handler, err := web.New(web.Options{Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: host.NewController()})
+	eepromManager := eeprom.New(m)
+	eepromManager.Blocked = func() bool {
+		if cellularManager.Blocked() {
+			return true
+		}
+		state, err := deploy.LoadState(installation.StatePath)
+		return !errors.Is(err, os.ErrNotExist) && (err != nil || state.Phase != "ready" || state.ImageChange != nil || state.HostChange != nil || state.Reset != nil)
+	}
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: host.NewController()})
 	if err != nil {
 		return err
 	}
@@ -384,6 +393,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		networkManager.RunMonitor(serviceCtx, cellularManager.Tick)
 	}()
 	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
+	go eepromManager.RunChecks(serviceCtx, func(err error) {
+		if !errors.Is(err, lock.ErrBusy) {
+			logger.Warn("Vérification EEPROM différée", "error", err)
+		}
+	})
 	go installation.RunImageUpdates(serviceCtx, func(err error) { logger.Warn("Vérification ou mise à jour d’images différée", "error", err) })
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

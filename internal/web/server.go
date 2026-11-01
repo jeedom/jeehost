@@ -21,6 +21,7 @@ import (
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/console"
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/eeprom"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/metrics"
@@ -36,6 +37,7 @@ import (
 var assets embed.FS
 
 type Status struct {
+	EEPROM          *eeprom.Status             `json:"eeprom,omitempty"`
 	Power           *tasks.PowerRequest        `json:"power,omitempty"`
 	Network         network.Report             `json:"network"`
 	Cellular        *cellular.Report           `json:"cellular,omitempty"`
@@ -61,6 +63,7 @@ type Status struct {
 }
 
 type Options struct {
+	EEPROM        *eeprom.Manager
 	InstallChrony func(context.Context, func(string) error) error
 	Metrics       *metrics.Store
 	Recovery      *auth.Recovery
@@ -170,6 +173,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/storage", a.storage)
 	mux.HandleFunc("POST /api/v1/storage/clean-images", a.cleanImages)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
+	mux.HandleFunc("POST /api/v1/host/eeprom/{action}", a.eepromMaintenance)
 	mux.HandleFunc("GET /api/v1/host/hardware", a.hostHardware)
 	mux.HandleFunc("GET /api/v1/containers/{id}/info", a.containerDetails)
 	mux.HandleFunc("POST /api/v1/containers/{id}/environment/reveal", a.containerEnvironmentValue)
@@ -308,6 +312,9 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		a.options.ViewActivity()
 	}
 	s := a.options.Snapshot()
+	if a.options.EEPROM != nil {
+		s.EEPROM = a.options.EEPROM.Report()
+	}
 	s.Power, _ = a.options.Tasks.PendingPower()
 	items, err := a.options.Tasks.List()
 	s.Tasks = items

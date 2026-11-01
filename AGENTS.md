@@ -902,3 +902,44 @@ moteurs/commandes simulés ; les parcours navigateur restent manuels.
 
 
 Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue de configuration. Les membres des groupes gardent leur propre bouton ; aucun bouton pour un groupe abstrait ni un conteneur sans ID Docker. La lecture se fait uniquement au clic ou à l’actualisation explicite, y compris pour un conteneur arrêté ou modifié hors Jeego. Ne pas publier un inspect brut : `ContainerDetails` définit les seuls champs autorisés. Les noms/index des variables et leur caractère vide sont publics dans cette seule fiche privée ; toutes les valeurs non vides sont masquées, sans heuristique de nom. `POST /api/v1/containers/{id}/environment/reveal` exige session web/CSRF et revalide ID/index/nom sous verrou partagé avec cinq secondes de délai. Elle ne retourne que la valeur choisie, sans cache, tâche, journal ni API machine. Masquer efface la valeur ; une nouvelle révélation la relit. Actualiser, fermer, masquer la page ou changer de session annule les lectures et efface les valeurs ; les réponses tardives sont ignorées. Le parcours manuel `container-info-ui.mjs` couvre Jeedom, services simples/multiples et Compose, révélation/masquage, mobile, erreur/reprise, sélection de l’ID courant et déconnexion.
+
+## Images préchargées et EEPROM Raspberry Pi
+
+- `internal/deploy/preloaded.go` lit `/etc/jeego/preloaded-image.json` uniquement
+  pour une nouvelle installation. La déclaration root vérifiée est persistée
+  dans `State.Preloaded`. `localImageReference()` utilise l'ID exact quand cette
+  image est active, y compris les reprises, resets, rotations API et retours.
+  `PinnedImage` reste le manifeste de plateforme du registre. Ne pas inventer
+  de RepoDigest ni imposer sa présence après `docker load`. Les comparaisons
+  utilisent `activeManifest` et conservent index/config/manifeste distincts.
+  Le constructeur reste responsable de l'attestation initiale ; contrat dans
+  `docs/preloaded-image.md`. Aucun importeur d'archive ni secret DB ici.
+- `internal/eeprom/` détecte les Raspberry à partir du Device Tree et pilote
+  uniquement la préparation différée via l'outil officiel. `eeprom.json` dans le
+  state-dir conserve contrôles, fraîcheur APT, intention, boot Linux et cible.
+  `internal/provision/eeprom_linux.go` partage distribution, délais et verrous
+  APT ; seul `rpi-eeprom` et ses dépendances peuvent être actualisés.
+- `internal/web/eeprom.go` expose les deux POST web privés avec session/CSRF et
+  tâches communes. Le statut est passif ; la boucle démarre après READY et
+  recontrôle au démarrage puis toutes les 24 h, sans navigateur. APT frais est
+  réutilisé lors d'un redémarrage du service ; les contrôles manuels l'actualisent.
+  Les versions de l'outil sont qualifiées par leurs options `-m` / `-j` et leur
+  protocole structuré (0 courant, 1 disponible, 2 échec, 3 figé). Ne pas analyser
+  les dates humaines pour conclure qu'un firmware est à jour.
+- `guard_linux.go` protège aussi les invocations systemd par les scripts APT :
+  masque temporaire runtime possédé et intention persistée, restauration après
+  interruption. Ne jamais lever un masque administrateur. L'environnement seul
+  ne suffit pas : le fichier defaults du système le remplace et un service
+  systemd n'hérite pas de celui d'APT. Toute configuration qui force un flashage
+  immédiat, downgrade ou hook non garanti bloque l'action.
+- L'EEPROM ne passe pas par la maintenance qui arrête Jeedom. Les configurations
+  actives sont vérifiées dans l'image préparée puis après reboot. Un résultat
+  n'est réussi qu'après relecture réelle de la cible ; conserver une erreur pour
+  les préparations externes dont la cible reste inconnue. Les tests injectent
+  toutes les commandes et chemins, sans flashage ni reboot.
+- `.github/tests/eeprom-ui.mjs` est le parcours manuel ordinateur/mobile de la
+  carte, des protections, des états inconnus/périmés et du redémarrage existant.
+  Il reste hors de la CI automatique courte. Qualifier sur Pi 4 B et Pi 5 réels
+  (SD et supports USB/NVMe), Debian/Raspberry Pi OS 12 et 13 : versions anciennes
+  et récentes des outils, restauration après coupure du processus, fichiers
+  préparés par le système, bootloader actif, BOOT_ORDER et canal avant/après.
