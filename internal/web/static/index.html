@@ -155,6 +155,13 @@
       <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
       <div id="host-error" class="notice error" role="alert" hidden></div>
     </section>
+<section id="eeprom-card" class="activity" aria-labelledby="eeprom-title" hidden>
+ <div class="section-head"><div><h2 id="eeprom-title">EEPROM Raspberry Pi <span id="eeprom-indicator" class="pill warn" hidden>Mise à jour disponible</span></h2></div><div class="update-actions"><button id="eeprom-check" data-icon="search" class="secondary" disabled>Rechercher</button><button id="eeprom-update" data-icon="download" disabled>Mettre à jour l’EEPROM</button></div></div>
+ <p id="eeprom-message" class="muted" aria-live="polite"></p>
+ <dl><div><dt>Version active</dt><dd id="eeprom-current">Inconnue</dd></div><div><dt>Version disponible</dt><dd id="eeprom-available">Inconnue</dd></div><div><dt>Canal</dt><dd id="eeprom-channel">Inconnu</dd></div><div><dt>Dernière vérification</dt><dd id="eeprom-checked">Non effectuée</dd></div></dl>
+ <p id="eeprom-package" class="hint"></p><p id="eeprom-reboot-hint" class="hint" hidden>Utilisez « Redémarrer la machine » pour appliquer la mise à jour.</p>
+ <div id="eeprom-error" class="notice error" role="alert" hidden></div>
+</section>
 <section class="activity" aria-labelledby="tls-title">
       <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" data-icon="download" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
       <p class="hint">Empreinte SHA-256 du certificat à importer</p><code id="tls-fingerprint" class="tls-fingerprint">Lecture…</code>

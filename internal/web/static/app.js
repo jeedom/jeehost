@@ -130,7 +130,7 @@ function operationBusy(s) { return !!s.power || actionPending() || (s.tasks || [
 async function runAction(path, body, errorID) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el(id).disabled = true;
   for (const button of document.querySelectorAll('.service-actions button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
   el(errorID).hidden = true;
   let failure;
@@ -337,7 +337,7 @@ async function refresh() {
     renderDocker(s);
     setText(el('distribution'), s.host.distribution || 'Distribution inconnue');
     setText(el('architecture'), (s.host.architecture === 'amd64' ? 'x64 / amd64' : s.host.architecture) + ' · ' + (s.host.systemd ? 'systemd actif' : 'systemd non détecté'));
-    setText(el('reboot'), s.host.reboot_required ? 'Oui' : 'Non détecté');
+    setText(el('reboot'), (s.host.reboot_required || s.eeprom?.reboot_required) ? 'Oui' : 'Non détecté');
     setText(el('warnings'), (s.warnings || []).join('\n')); el('warnings').hidden = !s.warnings?.length;
     renderOperation(s.tasks || []);
     renderUpdate(s);
@@ -372,7 +372,7 @@ async function refresh() {
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
+    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el(id).disabled = true;
     for (const button of document.querySelectorAll('.image-history button, #docker-services button:not(.service-members-toggle), .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
@@ -485,6 +485,7 @@ el('image-transition-form').addEventListener('submit', async event => {
 });
 
 function renderMaintenance(s) {
+  renderEEPROM(s);
   const state = s.installation?.state;
   const image = s.image_update;
   const host = s.host_update;
@@ -506,7 +507,7 @@ function renderMaintenance(s) {
   renderImageHistory('image', state?.image_history, disabled || !ready || !!pendingImage || !!pendingHost);
   setText(el('image-update'), pendingImage ? 'Reprendre le remplacement' : 'Mettre à jour l’image');
   el('host-check').disabled = disabled || !!pendingImage;
-  el('host-update').disabled = disabled || !!pendingImage || (!pendingHost && host?.status !== 'available');
+  el('host-update').disabled = disabled || !!pendingImage || !!s.eeprom?.plan || !!s.eeprom?.reboot_required || (!pendingHost && host?.status !== 'available');
   setText(el('host-update'), pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour le système');
   const imageTask = (s.tasks || []).find(t => t.kind.startsWith('image-') && t.status === 'running');
   const hostTask = (s.tasks || []).find(t => ['host-check','host-update'].includes(t.kind) && t.status === 'running');
@@ -2687,4 +2688,30 @@ window.addEventListener('jeego-auth',()=>{
   el('image-policy-dialog').close();imagePolicyEditing = null;imagePolicyStatus = null;
   for (const button of document.querySelectorAll('.image-auto-summary button')) button.disabled = true;
   el('images-check').disabled = true;
+});
+
+Object.assign(kinds, {'eeprom-check':'Vérification de l’EEPROM','eeprom-update':'Préparation de l’EEPROM'});
+function renderEEPROM(s) {
+ const r=s.eeprom;el('eeprom-card').hidden=!r;if(!r)return;
+ const task=(s.tasks||[]).find(t=>t.kind.startsWith('eeprom-')&&t.status==='running');
+ const pending=s.installation?.state;
+ const blocked=operationBusy(s)||s.observation||!!pending?.image_change||!!pending?.host_change||!!pending?.reset;
+ el('eeprom-check').disabled=blocked;
+ el('eeprom-update').disabled=blocked||r.status!=='available'||r.reboot_required||!!r.protection||!!r.package?.error;
+ el('eeprom-indicator').hidden=r.status!=='available'&&!r.reboot_required;
+ setText(el('eeprom-indicator'),r.reboot_required?'Redémarrage requis':'Mise à jour disponible');
+ const version=v=>v?date(new Date(v*1000).toISOString())+' ('+v+')':'Inconnue';
+ setText(el('eeprom-current'),version(r.current));setText(el('eeprom-available'),version(r.available));
+ setText(el('eeprom-channel'),r.channel||'Inconnu');setText(el('eeprom-checked'),r.checked_at&&!r.checked_at.startsWith('0001-')?date(r.checked_at):'Non effectuée');
+ const messages={current:'EEPROM à jour.',available:'Mise à jour disponible.',preparing:'Préparation en cours.',reboot_required:'Redémarrage requis.',verified:'Version active vérifiée après redémarrage.',stale:'Vérification à actualiser.',unknown:'Version ou disponibilité inconnue.',unsupported:'Matériel ou environnement non pris en charge.',tool_missing:'Outil rpi-eeprom-update absent.',protected:'Mise à jour protégée sur cet hôte.',failed:'Vérification ou préparation en échec.'};
+ setText(el('eeprom-message'),task?.step||messages[r.status]||'Vérification à effectuer.');
+ setText(el('eeprom-package'),r.package?.error?'Informations des dépôts périmées ou indisponibles : '+r.package.error:(r.stale?'Informations à actualiser. ': '')+(r.package?.available?'Paquet rpi-eeprom à actualiser : '+r.package.candidate:'')+(r.package?.held?' Paquet figé par APT.':''));
+ if(r.usb_current) setText(el('eeprom-package'),el('eeprom-package').textContent+' · VL805 : '+r.usb_current+(r.usb_available&&r.usb_available!==r.usb_current?' → '+r.usb_available:''));
+ const error=r.error||r.protection||'';setText(el('eeprom-error'),error);el('eeprom-error').hidden=!error;
+ el('eeprom-reboot-hint').hidden=!r.reboot_required;
+}
+for(const action of ['check','update'])el('eeprom-'+action).addEventListener('click',()=>{
+ if(actionPending())return;
+ if(action==='update'&&!window.confirm('Préparer la mise à jour de l’EEPROM ? Vous déclencherez ensuite le redémarrage de la machine.'))return;
+ return runAction('/api/v1/host/eeprom/'+action,action==='update'?{confirm:true}:{},'eeprom-error');
 });

@@ -46,3 +46,57 @@ Dans **Services**, analysez le stockage Docker avant de confirmer le nettoyage
 des anciennes images proposées. Ce nettoyage conserve vos données.
 
 Le suivi des interventions se trouve dans **Événements**.
+
+## EEPROM des Raspberry Pi
+
+Sur un Raspberry Pi compatible, **Hôte** affiche une carte EEPROM : version et
+date actives, version disponible localement, canal de l'hôte et dernier contrôle.
+La carte est masquée sur les autres machines. Les Pi 4 B, Pi 400, Pi 5 et Pi
+500/500+ sont reconnus par leurs informations matérielles. Les Pi plus anciens
+et Compute Modules ne sont pas proposés pour cette préparation différée ; leur
+procédure matérielle doit être réalisée séparément.
+
+Jeego vérifie en arrière-plan au démarrage, puis au plus toutes les 24 heures.
+**Rechercher** permet un contrôle manuel. L'affichage ne lance aucune commande
+EEPROM et une vérification ne prépare ni ne flashe le firmware. Les contrôles
+APT et EEPROM ne s'exécutent pas en parallèle avec les autres tâches Jeego.
+
+Le paquet officiel `rpi-eeprom` fournit les outils de mise à jour et les firmwares
+locaux. Raspberry Pi OS doit aussi disposer de `binutils` (`strings`), des outils
+Raspberry nécessaires à la lecture de configuration (`raspi-utils`, ou
+`raspberrypi-bin` selon la version), de Python et des dépendances déclarées par le
+paquet, d'APT, de `util-linux` (`findmnt`) et de systemd. La partition de démarrage
+FAT doit être montée en écriture dans `/boot` ou `/boot/firmware`.
+
+Un contrôle APT du seul paquet `rpi-eeprom` complète la comparaison des firmwares
+locaux : un paquet plus récent dans les dépôts peut apporter un firmware encore
+absent du disque. Un contrôle des dépôts impossible ou ancien est affiché comme
+une information indisponible ou périmée, jamais comme une preuve d'absence de mise
+à jour. Les informations APT fraîches sont conservées lors d'un simple
+redémarrage du service Jeego ; le contrôle manuel peut les actualiser.
+
+Lorsqu'une mise à jour est disponible, **Mettre à jour l'EEPROM** actualise si
+nécessaire le paquet officiel et ses dépendances depuis les dépôts configurés,
+puis prépare l'application au prochain redémarrage. Cette action ne lance pas de
+mise à jour générale du système et ne demande pas l'arrêt de Jeedom.
+
+Le canal et la configuration du bootloader, notamment l'ordre de démarrage,
+sont conservés. Une version figée, un paquet retenu, un service EEPROM masqué,
+une configuration personnalisée impossible à garantir ou un flashage immédiat
+configuré sur l'hôte bloquent la préparation. Jeego ne contourne pas ces
+protections et n'utilise jamais `rpi-update` ni un téléchargement de firmware
+sur GitHub. Pendant l'actualisation du paquet, son service automatique est
+protégé temporairement pour éviter qu'un script APT lance un flashage immédiat.
+
+Après préparation, la carte indique **Redémarrage requis**. Utiliser le bouton
+existant **Redémarrer la machine** : Jeego ne redémarre jamais automatiquement.
+Une préparation effectuée par les outils système est aussi reconnue et n'est
+pas écrasée. La mise à jour générale du système reste bloquée tant que cette
+préparation n'est pas réconciliée.
+
+Après le redémarrage Linux, Jeego relit la version réellement active et vérifie
+la cible enregistrée avant d'annoncer la réussite. Une cible inconnue ou un
+résultat différent reste signalé ; redémarrer seulement le service Jeego ne
+valide rien. Une préparation interrompue sans fichier préparé peut être réessayée
+explicitement après vérification de l'erreur. Aucun flashage ni redémarrage réel
+n'est exécuté par les tests.

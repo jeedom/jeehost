@@ -244,7 +244,7 @@ func (m *Manager) checkImageTarget(ctx context.Context, key string, target image
 		current := manifest.MatchesImageID(member.ImageID)
 		if err == nil && member.Pinned != "" {
 			var active docker.Manifest
-			active, err = e.ResolvePlatform(ctx, member.Pinned, m.Arch)
+			active, err = m.activeManifest(ctx, e, member.Pinned, member.ImageID)
 			if err == nil && !active.MatchesImageID(member.ImageID) {
 				err = errors.New("identité de l’image active incohérente")
 			}
