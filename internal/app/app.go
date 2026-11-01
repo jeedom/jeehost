@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -201,6 +202,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return err
 	}
 	server := &http.Server{TLSConfig: tlsProvider.Config(), Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	startupHostname, _ := os.Hostname()
+	webListener := webtls.RedirectHTTP(listener, func(value string) bool {
+		return web.AllowedHost(value, strings.ToLower(startupHostname), loaded.Config.TLS.Hostname)
+	})
+	defer webListener.Close()
 	apiHandler := integration.New(integration.Options{
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services,
 		Snapshot: func() integration.Snapshot {
@@ -252,7 +258,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 
 	errorsCh := make(chan error, 3)
 	var cellularDone chan struct{}
-	go func() { errorsCh <- server.ServeTLS(listener, "", "") }()
+	go func() { errorsCh <- server.ServeTLS(webListener, "", "") }()
 	go func() { errorsCh <- controlServer.Serve(control) }()
 	if apiListener != nil {
 		go func() { errorsCh <- apiServer.Serve(apiListener) }()

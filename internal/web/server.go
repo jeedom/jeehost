@@ -231,6 +231,16 @@ func fail(w http.ResponseWriter, code int, message string) {
 }
 
 func (a *API) allowedHost(value string) bool {
+	configured := ""
+	if a.options.Snapshot != nil {
+		configured = a.options.Snapshot().Config.TLS.Hostname
+	}
+	return AllowedHost(value, a.hostname, configured)
+}
+
+// AllowedHost keeps the plaintext redirect and the HTTPS guard on the same
+// local-name policy, including hostname changes made since service startup.
+func AllowedHost(value, startupHostname, configuredHostname string) bool {
 	h := value
 	if name, _, err := net.SplitHostPort(value); err == nil {
 		h = name
@@ -243,12 +253,10 @@ func (a *API) allowedHost(value string) bool {
 		short, _, _ := strings.Cut(name, ".")
 		return name != "" && (h == name || h == name+".local" || h == short || h == short+".local")
 	}
-	if a.options.Snapshot != nil {
-		if configured := a.options.Snapshot().Config.TLS.Hostname; configured != "" && strings.EqualFold(h, configured) {
-			return true
-		}
+	if configuredHostname != "" && strings.EqualFold(h, configuredHostname) {
+		return true
 	}
-	return net.ParseIP(h) != nil || h == "localhost" || match(a.hostname) || match(strings.ToLower(current))
+	return net.ParseIP(h) != nil || h == "localhost" || match(startupHostname) || match(strings.ToLower(current))
 }
 
 // All web operations, downloads and console upgrades share this session boundary.

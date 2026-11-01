@@ -109,6 +109,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
 | `internal/web/recovery.go`, `sshkeys.go`, `static/access.js` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
+| `internal/webtls/redirect.go` | Détection HTTP/TLS sur le même port, redirection GET/HEAD vers HTTPS, lectures bornées et fermeture des connexions en attente. |
 | `internal/console/console_linux.go` | PTY root et WebSocket authentifié, tickets à usage unique, contrôle de flux borné et fermeture avec la session. |
 | `internal/web/auth.go` | Connexion/déconnexion/PAM, cookie sécurisé, protection de toutes les routes privées et accès Unix root séparé. |
 | `internal/web/cookies.go` | Politique commune des cookies privés de session/récupération et rejet des cookies dupliqués. |
@@ -145,7 +146,10 @@ expirés ne sont jamais rejoués. Un changement de session ou l’annulation de 
 requête arrête les tentatives. `.github/tests/request-checks.mjs` couvre ce contrat
 avec des minuteries simulées, sans parcours navigateur.
 
-L’interface web écoute en **HTTPS uniquement** sur `0.0.0.0:81`. PAM vérifie
+L’interface web est servie en **HTTPS** sur `0.0.0.0:81`. Une requête HTTP GET/HEAD
+sur ce même port reçoit une redirection 308 vers HTTPS, avec chemin et requête
+conservés. Aucun handler applicatif ni authentification en clair ; les autres
+méthodes et les hôtes non autorisés sont refusés. PAM vérifie
 le compte root Debian ; les sessions web expirent au bout de 24 h sans renouvellement
 par le polling. Host/Origin/CSRF restent des protections complémentaires. L’API
 machine écoute par défaut sur `127.0.0.1:82`, avec une clé distincte. Le réseau
@@ -755,7 +759,10 @@ après rechargement du navigateur.
   importer d'options authorized_keys ou supprimer des clés gérées hors Jeego.
   Le parcours `.github/tests/access-ui.mjs` complète `auth-ui.mjs` avec les cas
   mot de passe usine, récupération et téléchargement/import/suppression de clés.
-- HTTP n’écoute sur aucun port : conserver le port web existant en passant à TLS.
+- Aucun port HTTP distinct : le port web existant redirige uniquement les accès
+  HTTP GET/HEAD vers HTTPS. `web.AllowedHost` partage la validation Host avec le
+  garde HTTPS ; ne pas utiliser les en-têtes Forwarded pour construire la cible.
+  Ne jamais ouvrir le port 80 réservé à Jeedom ni traiter de connexion en clair.
   Les clients et tests systemd locaux utilisent le socket root, ou une vraie session
   HTTPS ; ne jamais ajouter de désactivation de l’authentification en production.
 - Les cookies sont Secure/HttpOnly/SameSite Strict. Les fichiers privés

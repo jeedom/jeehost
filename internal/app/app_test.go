@@ -72,6 +72,16 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	if err := Run(ctx, p, logger); err == nil {
 		t.Fatal("second instance started")
 	}
+	redirectClient := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer redirectClient.CloseIdleConnections()
+	redirect, err := redirectClient.Get("http://" + c.Address() + "/api/v1/status?view=all")
+	if err != nil {
+		t.Fatal("HTTP connection was not redirected to HTTPS", err)
+	}
+	redirect.Body.Close()
+	if redirect.StatusCode != http.StatusPermanentRedirect || redirect.Header.Get("Location") != "https://"+c.Address()+"/api/v1/status?view=all" || len(redirect.Cookies()) != 0 {
+		t.Fatal("invalid HTTP redirect", redirect.Status, redirect.Header)
+	}
 	privateResponse, err := client.Get("https://" + c.Address() + "/api/v1/status")
 	if err != nil {
 		t.Fatal(err)
