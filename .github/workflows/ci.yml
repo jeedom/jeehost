@@ -90,6 +90,7 @@ jobs:
           node .github/tests/ui.mjs
           node .github/tests/images-ui.mjs
           node .github/tests/container-images-ui.mjs
+          node .github/tests/container-info-ui.mjs
           node .github/tests/services-ui.mjs
           node .github/tests/catalog-ui.mjs
       - name: Clipboard compatibility in WebKit

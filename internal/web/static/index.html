@@ -61,7 +61,7 @@
 
     <section class="activity install-panel" aria-labelledby="install-title">
       <div class="jeedom-head">
-        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span></div></div></div>
+        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span><button id="jeedom-info" data-icon="info" class="container-info-button" type="button" aria-label="Configuration du conteneur Jeedom" aria-haspopup="dialog" hidden></button></div></div></div>
         <a id="jeedom-link" data-icon="open" class="button-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Ouvrir Jeedom</a>
       </div>
       <p id="core-version-row" class="core-version" hidden>Version <strong id="core-version">Indisponible</strong></p>
@@ -337,6 +337,14 @@
     <div class="hotspot-clients-table-wrap" tabindex="0" role="region" aria-label="Liste des clients connectés" hidden>
       <table class="hotspot-clients-table"><thead><tr><th scope="col">Nom du client</th><th scope="col">Adresse MAC</th><th scope="col">Adresse IP</th></tr></thead><tbody id="hotspot-clients-rows"></tbody></table>
     </div>
+  </dialog>
+  <dialog id="container-info-dialog" aria-labelledby="container-info-title">
+    <div class="section-head"><h2 id="container-info-title">Configuration du conteneur</h2><button id="container-info-close" data-icon="close" class="secondary" type="button">Fermer</button></div>
+    <p id="container-info-message" class="hint" role="status"></p>
+    <div id="container-info-error" class="notice error" role="alert" hidden></div>
+    <div id="container-info-content"></div>
+    <p class="hint">Les variables d’environnement, commandes et labels sont omis pour protéger les secrets.</p>
+    <div class="update-actions"><button id="container-info-refresh" data-icon="refresh" class="secondary" type="button">Actualiser</button></div>
   </dialog>
   <dialog id="hardware-dialog" aria-labelledby="hardware-title">
     <div class="section-head"><h2 id="hardware-title">Informations machine</h2><button id="hardware-close" data-icon="close" class="secondary" type="button">Fermer</button></div>

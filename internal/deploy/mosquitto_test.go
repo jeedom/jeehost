@@ -267,7 +267,7 @@ func TestMosquittoRefusesForeignResourcesAndMissingInitializedData(t *testing.T)
 }
 
 func TestMQTTIntegrationReportsCommonServiceContainerShape(t *testing.T) {
-	m, _, _ := setupBroker(t)
+	m, f, _ := setupBroker(t)
 	if err := runBroker(m, "install"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestMQTTIntegrationReportsCommonServiceContainerShape(t *testing.T) {
 		t.Fatal("missing integration metadata", definition)
 	}
 	status := definition.Status(context.Background())
-	if len(status.Containers) != 1 || status.Containers[0].ID != definition.Definition.Containers[0].ID || status.Containers[0].Status != "running" || status.Containers[0].PinnedImage != status.PinnedImage {
+	if len(status.Containers) != 1 || status.Containers[0].ID != definition.Definition.Containers[0].ID || status.Containers[0].Status != "running" || status.Containers[0].ContainerID != f.broker.ID || status.Containers[0].PinnedImage != status.PinnedImage {
 		t.Fatal("service renderer needs a special case", status)
 	}
 }

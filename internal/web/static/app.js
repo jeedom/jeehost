@@ -212,6 +212,7 @@ function renderInstallation(s) {
   setText(el('install-image'), i.state?.pinned_image || i.settings?.image || '');
   const error = i.error || '';
   setText(el('install-error'), error); el('install-error').hidden = !error;
+  updateContainerInfoButton(el('jeedom-info'),['missing','not-installed'].includes(i.container_status) ? '' : i.state?.container_id,'Jeedom');
   el('jeedom-link').hidden = !healthy;
   if (healthy) { const target = new URL(window.location.href); target.protocol = 'http:'; target.port = '80'; target.pathname = '/'; target.search = ''; target.hash = ''; el('jeedom-link').href = target.href; }
   renderSupervision(s, i, busy);
@@ -1775,10 +1776,10 @@ function serviceCardFrame(key, heading = 'h2') {
   return {node,head,name,state,links,resource,cpu,memory,disk,ports,bottom,lifecycle,details,advanced,error};
 }
 // Keep DOM, visual and keyboard order identical, regardless of creation order or member count.
-const serviceActionOrder = ['web','start','stop','restart','logs','members','recreate','update','remove'];
+const serviceActionOrder = ['web','info','start','stop','restart','logs','members','recreate','update','remove'];
 const serviceActionIcons = {start:'start',stop:'stop',restart:'restart',logs:'logs',members:'members',recreate:'recreate',update:'download',remove:'remove'};
 function appendServiceAction(card, action, node) {
-  const target = action === 'web' ? card.links : ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
+  const target = ['web','info'].includes(action) ? card.links : ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
   const rank = serviceActionOrder.indexOf(action);
   node.dataset.serviceAction = action;
   if (serviceActionIcons[action]) node.dataset.icon = serviceActionIcons[action];
@@ -1793,6 +1794,7 @@ function serviceMembersDisclosure(card, list) {
   appendServiceAction(card,'members',button);card.node.append(list);return button;
 }
 function renderServiceFrame(card, service) {
+  renderContainerInfoButton(card,service);
   const names = {'not-installed':'Non installé',running:'Actif',exited:'Arrêté',created:'Prêt à démarrer',paused:'En pause',missing:'Conteneur absent',partial:'Partiellement actif',pending:'Opération à reprendre',busy:'Actualisation en attente',unavailable:'Indisponible',conflict:'À vérifier',restarting:'Redémarrage',dead:'En erreur',interrupted:'À reprendre'};
   setText(card.name,service.name);setText(card.state,names[service.status] || service.status || 'Indisponible');
   card.state.className = 'pill' + (service.status === 'busy' ? ' neutral' : service.status === 'running' ? '' : ' warn');
@@ -1933,6 +1935,113 @@ function renderCatalogServices(s) {
   if (prior && !logOptions.some(option => option.value === current)) {const option = prior.cloneNode(true);option.disabled = true;logOptions.push(option);}
   setChildren(group,logOptions);group.hidden = !logOptions.length;select.value = current;
 }
+
+// Explicit reads only. Details are never polled or stored in browser storage.
+let containerInfoRequest = null, containerInfoID = '';
+const containerInfoDialog = el('container-info-dialog');
+function updateContainerInfoButton(button, id, name) {
+  const valid = /^[a-f0-9]{64}$/.test(id || '');
+  button.hidden = !valid;button.dataset.containerInfo = valid ? id : '';
+  button.title = 'Configuration du conteneur ' + (name || '');button.setAttribute('aria-label',button.title);
+  button.setAttribute('aria-haspopup','dialog');
+}
+function renderContainerInfoButton(card, service) {
+  const id = service.container_id || (card.node.dataset.container ? service.id : '');
+  if (!card.info && /^[a-f0-9]{64}$/.test(id || '')) {
+    card.info = dockerElement('button','container-info-button',undefined,'info');card.info.type = 'button';
+    appendServiceAction(card,'info',card.info);
+  }
+  if (card.info) updateContainerInfoButton(card.info,id,service.name);
+}
+function renderContainerInfo(d) {
+  const c = d.Config || {}, h = d.HostConfig || {}, state = d.State || {};
+  const list = values => values?.length ? values.join(', ') : 'Aucun';
+  const yes = value => value === true ? 'Oui' : value === false ? 'Non' : 'Non disponible';
+  const size = value => value > 0 ? memorySize(value) : 'Aucune limite';
+  const timestamp = value => value && !value.startsWith('0001-') ? date(value) : '—';
+  const section = (title, pairs) => hardwareSection(title,pairs);
+  const sections = [section('Conteneur',[
+    ['Nom',(d.Name || '').replace(/^\//,'')],['ID Docker',d.Id],['Image',c.Image || 'Non disponible'],['ID de l’image',d.Image],
+    ['État',state.Status || 'Non disponible'],['Santé',state.Health?.Status || 'Non définie'],
+    ['Créé le',timestamp(d.Created)],['Dernier démarrage',timestamp(state.StartedAt)],
+    ['Redémarrage automatique',h.RestartPolicy?.Name || 'no'],
+    ...(h.RestartPolicy?.MaximumRetryCount > 0 ? [['Tentatives maximales',h.RestartPolicy.MaximumRetryCount]] : []),
+    ['Redémarrages après échec',d.RestartCount ?? 'Non disponible']
+  ])];
+  const mounts = (d.Mounts || []).map(m => [m.Source || m.Name || 'Mémoire temporaire',m.Destination + '\n' + [m.Type,m.Name && m.Type === 'volume' ? m.Name : '',m.RW ? 'Lecture / écriture' : 'Lecture seule',m.Mode,m.Propagation].filter(Boolean).join(' · ')]);
+  for (const [target,options] of Object.entries(h.Tmpfs || {})) if (!(d.Mounts || []).some(m=>m.Destination === target)) mounts.push(['Mémoire temporaire',target + (options ? '\n' + options : '')]);
+  sections.push(section('Montages · hôte → conteneur',mounts.length ? mounts : [['Montages','Aucun']]));
+  const ports = [];
+  for (const port of [...new Set([...Object.keys(c.ExposedPorts || {}),...Object.keys(h.PortBindings || {})])].sort()) {
+    const bindings = h.PortBindings?.[port] || [];
+    ports.push([port,bindings.length ? bindings.map(b=> (b.HostIp?.includes(':') ? '['+b.HostIp+']' : b.HostIp || '0.0.0.0') + ':' + (b.HostPort || 'Automatique')).join('\n') : 'Non publié']);
+  }
+  const networks = [];
+  for (const [name,n] of Object.entries(d.NetworkSettings?.Networks || {}).sort(([a],[b])=>a.localeCompare(b))) networks.push([name,[n.IPAddress,n.GlobalIPv6Address,n.Gateway ? 'Passerelle '+n.Gateway : '',n.IPv6Gateway ? 'Passerelle IPv6 '+n.IPv6Gateway : '',n.Aliases?.length ? 'Alias : '+n.Aliases.join(', ') : ''].filter(Boolean).join('\n') || 'Aucune adresse Docker']);
+  sections.push(section('Réseau et ports',[
+    ['Mode réseau',h.NetworkMode || 'Non disponible'],...networks,
+    ['DNS personnalisés',list(h.Dns)],['Recherche DNS',list(h.DnsSearch)],['Hôtes supplémentaires',list(h.ExtraHosts)],
+    ...ports,...(h.NetworkMode === 'host' ? [['Ports','Réseau partagé avec l’hôte ; aucune publication Docker nécessaire.']] : !ports.length ? [['Ports publiés','Aucun']] : [])
+  ]));
+  sections.push(section('Droits et sécurité',[
+    ['Utilisateur',c.User || 'root (UID 0, par défaut)'],['Groupes supplémentaires',list(h.GroupAdd)],
+    ['Mode privilégié (--privileged)',yes(h.Privileged)],['Racine en lecture seule (--read-only)',yes(h.ReadonlyRootfs)],
+    ['Capacités ajoutées (--cap-add)',list(h.CapAdd)],['Capacités retirées (--cap-drop)',list(h.CapDrop)],
+    ['Options de sécurité',list(h.SecurityOpt)],['Profil AppArmor',d.AppArmorProfile || 'Non défini'],
+    ['Périphériques',h.Devices?.length ? h.Devices.map(x=>x.PathOnHost+' → '+x.PathInContainer+' ('+x.CgroupPermissions+')').join('\n') : 'Aucun accès explicite'],
+    ['Règles périphériques',list(h.DeviceCgroupRules)]
+  ]));
+  const limits = document.createElement('details');limits.className = 'container-info-advanced';
+  limits.append(dockerElement('summary','','Limites et exécution'),section('Ressources',[
+    ['Limite RAM',size(h.Memory)],['Réservation RAM',h.MemoryReservation > 0 ? memorySize(h.MemoryReservation) : 'Aucune'],
+    ['RAM + swap',h.MemorySwap === -1 ? 'Illimité' : h.MemorySwap > 0 ? memorySize(h.MemorySwap) : 'Défaut Docker'],
+    ['Limite CPU',h.NanoCpus > 0 ? number(h.NanoCpus / 1e9,2)+' CPU' : h.CpuQuota > 0 && h.CpuPeriod > 0 ? number(h.CpuQuota / h.CpuPeriod,2)+' CPU' : h.CpuQuota > 0 ? 'Quota '+h.CpuQuota+' µs' : 'Aucune limite'],
+    ['Poids CPU',h.CpuShares || 'Défaut Docker'],['CPU autorisés',h.CpusetCpus || 'Tous'],
+    ['Nœuds mémoire',h.CpusetMems || 'Tous'],['Processus maximum',h.PidsLimit > 0 ? h.PidsLimit : 'Défaut Docker / illimité'],
+    ['Mémoire partagée (/dev/shm)',h.ShmSize > 0 ? memorySize(h.ShmSize) : 'Non disponible']
+  ]),section('Exécution et isolation',[
+    ['Nom d’hôte',c.Hostname || 'Défaut Docker'],['Répertoire de travail',c.WorkingDir || '/'],
+    ['Runtime',h.Runtime || 'Défaut Docker'],['Processus init (--init)',yes(h.Init)],['Terminal TTY',yes(c.Tty)],
+    ['Suppression à l’arrêt (--rm)',yes(h.AutoRemove)],['Délai d’arrêt',c.StopTimeout == null ? 'Défaut Docker' : c.StopTimeout+' s'],
+    ['Pilote de journaux',h.LogConfig?.Type || 'Défaut Docker'],
+    ...[['PID',h.PidMode],['IPC',h.IpcMode],['UTS',h.UTSMode],['Utilisateurs',h.UsernsMode],['Cgroup',h.CgroupnsMode]].map(([label,value])=>['Isolation '+label,value || 'Défaut Docker']),
+    ['Dernier code de sortie',state.ExitCode ?? 'Non disponible'],['Arrêt par manque de mémoire',yes(state.OOMKilled)]
+  ]));
+  sections.push(limits);el('container-info-content').replaceChildren(...sections);
+}
+async function refreshContainerInfo() {
+  if (!containerInfoDialog.open || !containerInfoID) return;
+  containerInfoRequest?.abort();const controller = new AbortController();containerInfoRequest = controller;
+  const id = containerInfoID, generation = window.JeegoAuth.generation;
+  el('container-info-refresh').disabled = true;el('container-info-error').hidden = true;
+  el('container-info-content').replaceChildren();setText(el('container-info-message'),'Lecture de la configuration Docker…');
+  try {
+    const details = await request('/api/v1/containers/'+encodeURIComponent(id)+'/info',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
+    if (controller.signal.aborted || !containerInfoDialog.open || generation !== window.JeegoAuth.generation || containerInfoID !== id) return;
+    renderContainerInfo(details);setText(el('container-info-message'),'Configuration relevée le '+date(new Date().toISOString()));
+  } catch (error) {
+    if (!controller.signal.aborted && containerInfoDialog.open && generation === window.JeegoAuth.generation) {
+      setText(el('container-info-message'),'');setText(el('container-info-error'),error.message);el('container-info-error').hidden = false;
+    }
+  } finally {if (containerInfoRequest === controller) {containerInfoRequest = null;el('container-info-refresh').disabled = false;}}
+}
+document.addEventListener('click',event=>{
+  const button = event.target.closest('button[data-container-info]');
+  if (!button || !window.JeegoAuth.authenticated || !/^[a-f0-9]{64}$/.test(button.dataset.containerInfo)) return;
+  containerInfoID = button.dataset.containerInfo;setText(el('container-info-title'),button.title);
+  containerInfoDialog.showModal();refreshContainerInfo();
+});
+el('container-info-refresh').addEventListener('click',refreshContainerInfo);
+el('container-info-close').addEventListener('click',()=>containerInfoDialog.close());
+containerInfoDialog.addEventListener('close',()=>{
+  containerInfoRequest?.abort();containerInfoRequest = null;containerInfoID = '';
+  el('container-info-content').replaceChildren();setText(el('container-info-message'),'');setText(el('container-info-error'),'');
+});
+window.addEventListener('jeego-auth',()=>{
+  containerInfoDialog.close();
+  for (const button of document.querySelectorAll('button[data-container-info]')) {button.hidden = true;button.dataset.containerInfo = '';}
+});
+document.addEventListener('visibilitychange',()=>{if (document.hidden) containerInfoDialog.close();});
 
 // Machine inventory is requested on demand, never by status polling.
 let hardwareRequest;

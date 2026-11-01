@@ -2,6 +2,12 @@
 
 L’onglet **Services** affiche les services installés, leur état et leur consommation.
 
+Le bouton **ⓘ** affiche les montages, le réseau, les ports, les droits et les limites du conteneur.
+Il est aussi disponible sur la carte Jeedom dans **Accueil**. Pour un service avec
+plusieurs conteneurs, dépliez **Conteneurs** pour consulter chacun d’eux.
+Les informations sont lues au clic ; **Actualiser** recharge la configuration.
+Les variables d’environnement et les commandes restent privées.
+
 Si Docker est absent, installez-le depuis le bloc **Moteur Docker**.
 Vous pourrez ensuite installer Jeedom depuis **Accueil** ou ajouter des services ici.
 
