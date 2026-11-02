@@ -20,21 +20,25 @@ type resetBackend struct{ passwordBackend }
 func (b *resetBackend) ResetPassword(_ context.Context, p string) error { b.password = p; return nil }
 
 func TestFactorySessionCannotReachConsoleDownloadsOrSSHKeys(t *testing.T) {
-	b := &passwordBackend{password: "Mjeedom96"}
-	sessions, _ := auth.New(b, "", "box", nil)
-	defer sessions.Close()
-	h, _ := New(Options{Auth: sessions})
-	token, s, _ := sessions.Login(context.Background(), b.password, "peer")
-	for _, item := range []struct{ method, path string }{{"GET", "/api/v1/status"}, {"GET", "/api/v1/host/hardware"}, {"GET", "/api/v1/containers/" + strings.Repeat("a", 64) + "/info"}, {"GET", "/api/v1/backups/file"}, {"GET", "/api/v1/console/ws"}, {"POST", "/api/v1/console/ticket"}, {"GET", "/api/v1/ssh/keys"}, {"POST", "/api/v1/ssh/keys/generate"}, {"GET", "/api/v1/logs"}, {"GET", "/api/v1/logs/download"}, {"POST", "/api/v1/install/full"}} {
-		r := httptest.NewRequest(item.method, "https://127.0.0.1:81"+item.path, strings.NewReader("{}"))
-		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", s.CSRF)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		if w.Code != 403 || !strings.Contains(w.Body.String(), "must_change_password") {
-			t.Fatal("factory session bypass", item, w.Code)
-		}
+	for _, password := range []string{"Mjeedom96", "jeedom"} {
+		t.Run(password, func(t *testing.T) {
+			b := &passwordBackend{password: password}
+			sessions, _ := auth.New(b, "", "box", nil)
+			defer sessions.Close()
+			h, _ := New(Options{Auth: sessions})
+			token, s, _ := sessions.Login(context.Background(), b.password, "peer")
+			for _, item := range []struct{ method, path string }{{"GET", "/api/v1/status"}, {"GET", "/api/v1/host/hardware"}, {"GET", "/api/v1/containers/" + strings.Repeat("a", 64) + "/info"}, {"GET", "/api/v1/backups/file"}, {"GET", "/api/v1/console/ws"}, {"POST", "/api/v1/console/ticket"}, {"GET", "/api/v1/ssh/keys"}, {"POST", "/api/v1/ssh/keys/generate"}, {"GET", "/api/v1/logs"}, {"GET", "/api/v1/logs/download"}, {"POST", "/api/v1/install/full"}} {
+				r := httptest.NewRequest(item.method, "https://127.0.0.1:81"+item.path, strings.NewReader("{}"))
+				r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("X-Jeego-CSRF", s.CSRF)
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if w.Code != 403 || !strings.Contains(w.Body.String(), "must_change_password") {
+					t.Fatal("factory session bypass", item, w.Code)
+				}
+			}
+		})
 	}
 }
 func TestRecoveryHTTPRequiresOwningBrowserAndRootOnlyButton(t *testing.T) {

@@ -18,6 +18,10 @@ import (
 const Lifetime = 24 * time.Hour
 const LoginAttemptWindow = 5 * time.Minute
 
+// The classification of factory credentials changed; old sessions must log in
+// again because they may have been unrestricted while using a default password.
+const sessionSchema = 3
+
 var ErrCredentials = errors.New("Identifiants incorrects ou compte root indisponible")
 var ErrLimited = errors.New("Trop de tentatives ; réessayez après le délai de blocage")
 var ErrUnavailable = errors.New("Authentification système indisponible")
@@ -73,7 +77,7 @@ func New(backend Backend, path, identity string, account func() string) (*Manage
 		var data saved
 		if err := atomicfile.ReadJSON(path, &data); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
-		} else if err == nil && data.Schema == 2 && data.Identity == identity && data.Account == m.stamp {
+		} else if err == nil && data.Schema == sessionSchema && data.Identity == identity && data.Account == m.stamp {
 			if len(data.Sessions) > 64 {
 				return nil, ErrUnavailable
 			}
@@ -103,7 +107,7 @@ func (m *Manager) save() error {
 	if m.path == "" {
 		return nil
 	}
-	data := saved{Schema: 2, Identity: m.identity, Account: m.stamp}
+	data := saved{Schema: sessionSchema, Identity: m.identity, Account: m.stamp}
 	for _, s := range m.sessions {
 		data.Sessions = append(data.Sessions, s)
 	}
@@ -269,9 +273,18 @@ func (m *Manager) ChangePassword(ctx context.Context, session Session, current, 
 
 const factoryPassword = "Mjeedom96"
 
+func factoryPasswords() [2]string { return [2]string{factoryPassword, "jeedom"} }
+
 // IsFactoryPassword checks known public image credentials, never a shadow hash
 // (whose salt differs between images). The submitted secret is not persisted.
-func IsFactoryPassword(password string) bool { return password == factoryPassword }
+func IsFactoryPassword(password string) bool {
+	for _, candidate := range factoryPasswords() {
+		if password == candidate {
+			return true
+		}
+	}
+	return false
+}
 
 // RetireFactoryPassword is a startup-only operation, before accepting clients.
 // Never replace a password unless physical recovery is installed and usable.
@@ -282,24 +295,27 @@ func (m *Manager) RetireFactoryPassword(ctx context.Context, recoverable func() 
 	}
 	m.credentials.Lock()
 	defer m.credentials.Unlock()
-	if err := m.backend.Authenticate(ctx, factoryPassword); err != nil {
-		if errors.Is(err, ErrCredentials) {
-			return false, nil // Preserve personal passwords and disabled accounts.
+	for _, current := range factoryPasswords() {
+		if err := m.backend.Authenticate(ctx, current); err != nil {
+			if errors.Is(err, ErrCredentials) {
+				continue // Preserve personal passwords and disabled accounts.
+			}
+			return false, err
 		}
-		return false, err
+		next, err := randomPassword()
+		if err != nil {
+			return false, err
+		}
+		if !recoverable() {
+			return false, ErrRecoveryUnavailable
+		}
+		// PAM reauthenticates the matching credential; no privileged reset.
+		if err := m.backend.ChangePassword(ctx, current, next); err != nil {
+			return false, err
+		}
+		return true, m.passwordChanged()
 	}
-	next, err := randomPassword()
-	if err != nil {
-		return false, err
-	}
-	if !recoverable() {
-		return false, ErrRecoveryUnavailable
-	}
-	// PAM reauthenticates the old password; do not use the privileged reset.
-	if err := m.backend.ChangePassword(ctx, factoryPassword, next); err != nil {
-		return false, err
-	}
-	return true, m.passwordChanged()
+	return false, nil
 }
 
 // Authorize requires a fresh PAM check for changes to persistent SSH access.

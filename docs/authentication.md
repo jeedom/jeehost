@@ -20,7 +20,9 @@ Cliquez sur **Mot de passe** dans l’en-tête.
 Le changement concerne aussi les autres accès au compte root de la machine.
 Les connexions web existantes sont fermées.
 
-Si Jeego demande de remplacer le mot de passe d’usine, faites-le avant de continuer.
+Les mots de passe d’usine `jeedom` et `Mjeedom96` imposent un remplacement avant
+l’accès à l’interface et à ses fonctions. Choisissez un mot de passe personnel
+différent d’au moins huit caractères.
 
 ## Mot de passe oublié
 

@@ -35,8 +35,10 @@ func TestStartupRetiresFactoryPasswordOnlyWithRecovery(t *testing.T) {
 		want                   error
 	}{
 		{name: "Luna factory", password: factoryPassword, recovery: true, changed: true},
+		{name: "Luna jeedom default", password: "jeedom", recovery: true, changed: true},
 		{name: "personal password", password: "personal-root-password", recovery: true},
 		{name: "other machine", password: factoryPassword},
+		{name: "jeedom without physical recovery", password: "jeedom"},
 		{name: "locked account", password: factoryPassword, recovery: true, authError: ErrCredentials},
 		{name: "PAM unavailable", password: factoryPassword, recovery: true, authError: ErrUnavailable, want: ErrUnavailable},
 		{name: "password policy failure", password: factoryPassword, recovery: true, changeError: ErrUnavailable, want: ErrUnavailable},

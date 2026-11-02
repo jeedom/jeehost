@@ -48,50 +48,55 @@ func (b *recoveryBackend) ResetPassword(_ context.Context, n string) error {
 }
 
 func TestFactorySessionPersistsRestrictionAndRejectsOldSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sessions.json")
-	b := &testBackend{password: "Mjeedom96"}
-	m, err := New(b, path, "box", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	token, s, err := m.Login(context.Background(), b.password, "peer")
-	if err != nil || !s.MustChangePassword {
-		t.Fatal("unrestricted factory login", err)
-	}
-	restarted, err := New(b, path, "box", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer restarted.Close()
-	if s, ok := restarted.Lookup(token); !ok || !s.MustChangePassword {
-		t.Fatal("restriction lost at restart")
-	}
-	if err := m.Authorize(context.Background(), s, b.password, "peer", func() error { t.Fatal("factory session changed SSH access"); return nil }); !errors.Is(err, ErrCredentials) {
-		t.Fatal(err)
-	}
-	if err := m.ChangePassword(context.Background(), s, b.password, "Mjeedom96", "peer"); err == nil {
-		t.Fatal("factory password accepted as new password")
-	}
-	data, _ := os.ReadFile(path)
-	data = []byte(strings.Replace(string(data), `"schema_version": 2`, `"schema_version": 1`, 1))
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	old, _ := New(b, path, "box", nil)
-	defer old.Close()
-	if _, ok := old.Lookup(token); ok {
-		t.Fatal("old sessions bypassed new restriction")
-	}
-	if err := m.ChangePassword(context.Background(), s, b.password, "personal-password", "peer"); err != nil {
-		t.Fatal(err)
-	}
-	_, s, err = m.Login(context.Background(), "personal-password", "peer")
-	if err != nil || s.MustChangePassword {
-		t.Fatal("personal password restricted", err)
-	}
-	if _, ok := m.Lookup(token); ok {
-		t.Fatal("factory session survived change")
+	for _, password := range []string{"Mjeedom96", "jeedom"} {
+		t.Run(password, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "sessions.json")
+			b := &testBackend{password: password}
+			m, err := New(b, path, "box", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Close()
+			token, s, err := m.Login(context.Background(), b.password, "peer")
+			if err != nil || !s.MustChangePassword {
+				t.Fatal("unrestricted factory login", err)
+			}
+			restarted, err := New(b, path, "box", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer restarted.Close()
+			if s, ok := restarted.Lookup(token); !ok || !s.MustChangePassword {
+				t.Fatal("restriction lost at restart")
+			}
+			if err := m.Authorize(context.Background(), s, b.password, "peer", func() error { t.Fatal("factory session changed SSH access"); return nil }); !errors.Is(err, ErrCredentials) {
+				t.Fatal(err)
+			}
+			if err := m.ChangePassword(context.Background(), s, b.password, "Mjeedom96", "peer"); err == nil {
+				t.Fatal("factory password accepted as new password")
+			}
+			data, _ := os.ReadFile(path)
+			data = []byte(strings.Replace(string(data), `"schema_version": 3`, `"schema_version": 2`, 1))
+			data = []byte(strings.Replace(string(data), `"must_change_password": true`, `"must_change_password": false`, 1))
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			old, _ := New(b, path, "box", nil)
+			defer old.Close()
+			if _, ok := old.Lookup(token); ok {
+				t.Fatal("old sessions bypassed new restriction")
+			}
+			if err := m.ChangePassword(context.Background(), s, b.password, "personal-password", "peer"); err != nil {
+				t.Fatal(err)
+			}
+			_, s, err = m.Login(context.Background(), "personal-password", "peer")
+			if err != nil || s.MustChangePassword {
+				t.Fatal("personal password restricted", err)
+			}
+			if _, ok := m.Lookup(token); ok {
+				t.Fatal("factory session survived change")
+			}
+		})
 	}
 }
 func TestRecoveryRequiresFreshShortPhysicalPressAndIsOneUse(t *testing.T) {

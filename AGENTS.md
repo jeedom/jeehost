@@ -743,7 +743,11 @@ après rechargement du navigateur.
 - Une connexion au mot de passe usine ouvre seulement une session de changement
   de mot de passe. La restriction est persistée et imposée dans le garde HTTP,
   y compris pour les GET privés et WebSocket ; ne pas la limiter à l'interface.
-  Le schéma de sessions 2 invalide les anciennes sessions non qualifiées.
+  `IsFactoryPassword` reconnaît `Mjeedom96` et `jeedom`, également refusés comme
+  nouveau mot de passe. Le retrait au démarrage Luna teste ces deux valeurs
+  uniquement avec une récupération physique opérationnelle. Le schéma de
+  sessions 3 invalide les anciennes sessions, dont celles ouvertes avec `jeedom`
+  avant l'ajout de sa restriction ; une nouvelle authentification est nécessaire.
 - Les routes publiques de récupération physique utilisent leur propre cookie
   Secure/HttpOnly et leur jeton CSRF. Ne jamais y accepter une session web ou une
   clé machine comme preuve d'appui. La route bouton exige le socket Unix root,

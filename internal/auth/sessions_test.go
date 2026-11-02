@@ -160,3 +160,16 @@ func TestLoginRateLimitAndLogout(t *testing.T) {
 		t.Fatal("logout ignored")
 	}
 }
+
+func TestFactoryPasswordDetectionIsExact(t *testing.T) {
+	for _, password := range []string{"Mjeedom96", "jeedom"} {
+		if !IsFactoryPassword(password) {
+			t.Fatalf("factory password %q was not recognized", password)
+		}
+	}
+	for _, password := range []string{"", "Jeedom", " jeedom", "jeedom ", "Mjeedom96!", "personal-password"} {
+		if IsFactoryPassword(password) {
+			t.Fatalf("personal password %q was classified as factory", password)
+		}
+	}
+}
