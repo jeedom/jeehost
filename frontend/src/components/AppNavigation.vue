@@ -2,7 +2,7 @@
 import {navigation} from '../composables/navigation.js';
 </script>
 <template>
-    <nav class="tabs" role="tablist" @keydown="navigation.keydown" aria-label="Navigation principale">
+    <nav class="tabs" role="tablist" :aria-orientation="navigation.vertical.value ? 'vertical' : 'horizontal'" @keydown="navigation.keydown" aria-label="Navigation principale">
       <button id="tab-accueil" role="tab" :aria-selected="navigation.active.value === 'accueil'" aria-controls="panel-accueil" data-tab="accueil" :tabindex="navigation.active.value === 'accueil' ? 0 : -1" @click="navigation.select('accueil')"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m3 9 7-6 7 6M5 8v9h10V8M8 17v-6h4v6"/></svg>Accueil</button>
       <button id="tab-hote" role="tab" :aria-selected="navigation.active.value === 'hote'" aria-controls="panel-hote" data-tab="hote" :tabindex="navigation.active.value === 'hote' ? 0 : -1" @click="navigation.select('hote')"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="6" rx="2"/><rect x="3" y="11" width="14" height="6" rx="2"/><path d="M6 6h1m-1 8h1m5-8h2m-2 8h2"/></svg>Hôte</button>
       <button id="tab-services" role="tab" :aria-selected="navigation.active.value === 'services'" aria-controls="panel-services" data-tab="services" :tabindex="navigation.active.value === 'services' ? 0 : -1" @click="navigation.select('services')"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="7" height="6" rx="1"/><rect x="11" y="3" width="7" height="6" rx="1"/><rect x="2" y="11" width="7" height="6" rx="1"/><path d="M12 14h5m-2.5-2.5v5"/></svg>Services</button>

@@ -137,7 +137,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/composables/api.js`, `navigation.js`, `feedback.js` | Requêtes HTTP et répétitions bornées, navigation réactive par hash/clavier, confirmations annulées au changement de session et notifications éphémères. |
 | `frontend/src/controllers/operations.js`, `access.js`, `console.js` | Contrôleurs des parcours existants, conservés pour les formulaires, les listes dynamiques et les API natives. Montage unique après les composants Vue ; pas de remontage au changement d’onglet. |
 | `frontend/src/controllers/content.js`, `frontend/src/composables/format.js` | Mises à jour natives qui préservent les sélections et formateurs partagés sans recréer les `Intl`. |
-| `frontend/src/styles/{tokens,components,modern}.css` | Valeurs de base, rôles sémantiques du seul template Moderne (clair/sombre), composants partagés et mise en page responsive. |
+| `frontend/src/styles/{tokens,components,modern,pro}.css` | Valeurs de base et rôles sémantiques des templates Moderne/Pro (clair/sombre), composants partagés, mises en page mobile et menu latéral Pro sur grand écran. |
 | `frontend/index.html`, `frontend/vite.config.js` | Entrée web et build IIFE/runtime-only : aucun CDN, `eval`, compilation de template à la volée ou assouplissement CSP. |
 | `internal/web/static/{index.html,app.js,style.css}` | Sorties générées et suivies dans Git ; ne jamais les modifier directement. La CI les reconstruit et refuse un écart. |
 | `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
@@ -180,7 +180,8 @@ Les réglages Hôte utilisent deux piles indépendantes (`host-layout` /
 Sur mobile, les piles passent en une colonne.
 
 L’apparence est indépendante de l’état serveur et des opérations : ne pas désactiver
-son sélecteur pendant une tâche. Le mode automatique est le défaut ; les accès au
+ses sélecteurs pendant une tâche. Moderne est le template par défaut ; le mode
+automatique est le défaut d’affichage. Les accès au
 stockage navigateur restent facultatifs. Les composants et canvas utilisent les
 variables de palette de `style.css` ; `jeego-theme` redessine les graphiques sans
 relancer leur lecture. Le script externe précoce reste dans la liste des ressources
@@ -628,9 +629,15 @@ Ne pas réintroduire `window.confirm`, ni mettre un secret dans une notification
 `.github/tests/confirmations.mjs` pilote les vrais boutons du dialogue pour les
 fixtures navigateur. Ces parcours restent en validation manuelle complète.
 
-Le mode clair/sombre/automatique conserve la préférence locale existante et le
-bootstrap avant CSS. Le seul template livré est Moderne ; ne pas ajouter Pro ou
-Legacy pour reproduire la barre de démonstration des références. Les couleurs
+Les sélecteurs Hôte → Apparence sont indépendants : Thème (Moderne/Pro) et Mode
+d’affichage (Clair/Sombre/Automatique). `jeego-theme` conserve la préférence locale
+existante ; `jeego-template` enregistre `moderne` ou `pro`. Les deux attributs racine
+sont appliqués avant CSS, suivis entre onglets et utilisables sans stockage.
+Changer de template ne remonte aucune vue, ne réinitialise aucune saisie et ne
+relance aucune lecture API. L’événement `jeego-theme` redessine aussi les canvas
+lorsque le template change. Pro utilise une navigation latérale verticale au-dessus
+de 860 px ; garder les flèches haut/bas, le défilement et `aria-orientation` cohérents.
+Sur petit écran, les deux templates conservent la navigation basse. Les couleurs
 textuelles et de focus sont ajustées pour le contraste ; les actions destructives
 restent en contour rouge, leur confirmation utilise un fond rouge.
 

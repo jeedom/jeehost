@@ -1,4 +1,4 @@
-/* 1. Common values. 2. Semantic roles for the modern template. Components
+/* 1. Common values. 2. Semantic roles for each template. Components
    consume these roles; light/dark never requires a component variant. */
 :root {
   --green-jeedom: #94ca02;
@@ -7,6 +7,9 @@
   --font-size: 15px;
   --radius-control: 12px; --radius-card: 18px; --radius-modal: 22px;
   --density: 1.1;
+  --border-card: 1px solid transparent; --card-padding: var(--space-6);
+  --control-height: 40px; --control-padding: 8px 16px;
+  --heading-size: 2em; --metric-size: 2.6em; --big-size: 2em; --card-tint: 10%;
   --color-primary: var(--green-jeedom); --color-on-primary: #1c2400;
   --color-primary-hover: #84b500;
   --color-bg: #eef1ec; --color-surface: #fff; --color-surface-2: #f4f6f2;
@@ -51,4 +54,21 @@
   --color-toast: #eceff0; --color-on-toast: #10140e;
   --chart-blue: #79b8ec; --chart-purple: #c3a0e4; --chart-green: #b1db50; --chart-orange: #f0ad7a;
   color-scheme: dark;
+}
+:root[data-template="pro"] {
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size: 14px;
+  --radius-control: 6px; --radius-card: 8px; --radius-modal: 10px; --density: .85;
+  --color-bg: #f3f4f6; --color-surface: #fff; --color-surface-2: #f7f8fa;
+  --color-text: #161b26; --color-text-muted: #5c6577; --color-border: #dde1e8;
+  --color-control-border: #7c8594;
+  --border-card: 1px solid var(--color-border); --card-padding: var(--space-4);
+  --shadow-card: none; --card-tint: 0%;
+  --control-height: 34px; --control-padding: 6px 12px;
+  --heading-size: 1.6em; --metric-size: 1.9em; --big-size: 1.6em;
+}
+:root[data-template="pro"][data-theme="dark"] {
+  --color-bg: #0f1218; --color-surface: #171b23; --color-surface-2: #1e232d;
+  --color-text: #e6e9ef; --color-text-muted: #98a1b3; --color-border: #2b313d;
+  --color-control-border: #7c8594;
 }

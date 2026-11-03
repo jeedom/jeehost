@@ -19,8 +19,11 @@ defineProps({active: String});
 <div class="settings-stack">
 <section class="activity" aria-labelledby="appearance-title">
         <h2 id="appearance-title">Apparence</h2>
-        <div class="network-form"><label for="theme-preference">Thème</label><select id="theme-preference" aria-describedby="theme-hint"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select></div>
-        <p id="theme-hint" class="hint" role="status">Automatique suit le thème de votre appareil. Ce choix est propre à ce navigateur.</p>
+        <div class="network-form appearance-fields">
+          <div><label for="template-preference">Thème</label><select id="template-preference" aria-describedby="theme-hint"><option value="moderne">Moderne</option><option value="pro">Pro</option></select></div>
+          <div><label for="theme-preference">Mode d’affichage</label><select id="theme-preference" aria-describedby="theme-hint"><option value="light">Clair</option><option value="dark">Sombre</option><option value="auto">Automatique</option></select></div>
+        </div>
+        <p id="theme-hint" class="hint" role="status">Automatique suit le mode clair ou sombre de votre appareil. Ces choix sont propres à ce navigateur.</p>
       </section>
 <section class="activity" aria-labelledby="hostname-title">
         <div class="section-head"><div><h2 id="hostname-title">Nom de la machine</h2></div></div>
