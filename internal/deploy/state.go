@@ -87,25 +87,25 @@ func Repository(ref string) string {
 }
 
 type State struct {
-	Preloaded        *PreloadedImage `json:"preloaded,omitempty"`
-	APIKeyGeneration string          `json:"api_key_generation,omitempty"`
-	SchemaVersion    int             `json:"schema_version"`
-	ID               string          `json:"id"`
-	Settings         Settings        `json:"settings"`
-	Phase            string          `json:"phase"`
-	PinnedImage      string          `json:"pinned_image"`
-	ImageID          string          `json:"image_id,omitempty"`
-	ImageHistory     []PreviousImage `json:"image_history,omitempty"`
-	ContainerID      string          `json:"container_id,omitempty"`
-	Mode             string          `json:"mode"`
-	Desired          string          `json:"desired"`
-	InstalledAt      *time.Time      `json:"installed_at,omitempty"`
-	PreviousMode     string          `json:"previous_mode,omitempty"`
-	PendingStop      bool            `json:"pending_stop,omitempty"`
-	Recovery         Recovery        `json:"recovery"`
-	ImageChange      *ImageChange    `json:"image_change,omitempty"`
-	HostChange       *HostChange     `json:"host_change,omitempty"`
-	Reset            *ResetPlan      `json:"reset,omitempty"`
+	LegacyPreloaded  *legacyPreloadedImage `json:"preloaded,omitempty"`
+	APIKeyGeneration string                `json:"api_key_generation,omitempty"`
+	SchemaVersion    int                   `json:"schema_version"`
+	ID               string                `json:"id"`
+	Settings         Settings              `json:"settings"`
+	Phase            string                `json:"phase"`
+	PinnedImage      string                `json:"pinned_image"`
+	ImageID          string                `json:"image_id,omitempty"`
+	ImageHistory     []PreviousImage       `json:"image_history,omitempty"`
+	ContainerID      string                `json:"container_id,omitempty"`
+	Mode             string                `json:"mode"`
+	Desired          string                `json:"desired"`
+	InstalledAt      *time.Time            `json:"installed_at,omitempty"`
+	PreviousMode     string                `json:"previous_mode,omitempty"`
+	PendingStop      bool                  `json:"pending_stop,omitempty"`
+	Recovery         Recovery              `json:"recovery"`
+	ImageChange      *ImageChange          `json:"image_change,omitempty"`
+	HostChange       *HostChange           `json:"host_change,omitempty"`
+	Reset            *ResetPlan            `json:"reset,omitempty"`
 }
 
 type HostChange struct {
@@ -148,14 +148,14 @@ type Recovery struct {
 }
 
 func (s State) Validate() error {
-	if s.Preloaded != nil {
-		if err := s.Preloaded.validate(); err != nil {
+	if s.LegacyPreloaded != nil {
+		if err := s.LegacyPreloaded.validate(); err != nil {
 			return err
 		}
-		if s.PinnedImage == s.Preloaded.pinned() && s.ImageID != s.Preloaded.ImageID {
+		if s.PinnedImage == s.LegacyPreloaded.pinned() && s.ImageID != s.LegacyPreloaded.ImageID {
 			return errors.New("identité préchargée différente du plan")
 		}
-		if Repository(s.Preloaded.Reference) != Repository(s.Settings.Image) {
+		if Repository(s.LegacyPreloaded.Reference) != Repository(s.Settings.Image) {
 			return errors.New("dépôt préchargé incohérent")
 		}
 	}

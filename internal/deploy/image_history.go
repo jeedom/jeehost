@@ -59,7 +59,7 @@ func findPreviousImage(history []PreviousImage, target string) (PreviousImage, e
 // download exactly that digest if an external cleanup removed it.
 func (m *Manager) preparePreviousImage(ctx context.Context, e Engine, image PreviousImage, p *tasks.Progress) (docker.Image, error) {
 	reference := image.PinnedImage
-	if s, err := LoadState(m.StatePath); err == nil && s.Preloaded != nil && s.Preloaded.pinned() == reference && s.Preloaded.ImageID == image.ImageID {
+	if s, err := LoadState(m.StatePath); err == nil && s.LegacyPreloaded != nil && s.LegacyPreloaded.pinned() == reference && s.LegacyPreloaded.ImageID == image.ImageID {
 		reference = image.ImageID
 	}
 	local, err := e.InspectImage(ctx, reference)
