@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -53,8 +54,8 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage({viewport:{width:1280,height:1050}});
- page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
+ const page=await browser.newPage({viewport:{width:1280,height:1050}});const confirmations=await observeConfirmations(page);
+ page.on('pageerror',e=>errors.push(e.message));confirmations.on(dialog=>dialog.accept());
  await page.goto('http://127.0.0.1:'+server.address().port+'/#services');
  await page.waitForFunction(()=>document.querySelectorAll('#service-type option').length===1);
  assert.equal(await page.getAttribute('#tab-services','aria-selected'),'true');
@@ -82,8 +83,8 @@ try{
  const withMetrics=await page.locator('.service-panel').boundingBox();
  const stopGeometry=await page.locator('#mosquitto-stop').evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};});
  for(const id of ['mosquitto-restart','mosquitto-logs-broker'])assert.deepEqual(await page.locator('#'+id).evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};}),stopGeometry,'service action sizes match');
- const stopColor=await page.locator('#mosquitto-stop').evaluate(n=>getComputedStyle(n).backgroundColor.match(/\d+/g).map(Number));
- assert.ok(stopColor[0]>stopColor[1]*1.5 && stopColor[0]>stopColor[2]*1.5,'stop has a red background');
+ const stopColor=await page.locator('#mosquitto-stop').evaluate(n=>getComputedStyle(n).borderTopColor.match(/\d+/g).map(Number));
+ assert.ok(stopColor[0]>stopColor[1]*1.5 && stopColor[0]>stopColor[2]*1.5,'stop has the destructive action border');
  assert.equal(await page.isVisible('#service-dialog'),false,'successful installation closes the picker');
  assert.equal(await page.isDisabled('#services-add-open'),true,'installed services cannot be added twice');
  assert.ok(await page.locator('#mosquitto-cpu').evaluate(n=>parseFloat(getComputedStyle(n.parentElement).fontSize))>=17,'metrics are readable');
@@ -138,7 +139,7 @@ try{
  assert.equal(await page.textContent('#mosquitto-cpu'),'—');
  assert.equal(await page.textContent('#mosquitto-disk'),'—');
  await page.locator('.service-maintenance summary').click();
- for(const action of ['restart','recreate','update']){await page.click('#mosquitto-'+action);await page.waitForFunction(()=>!document.getElementById('mosquitto-restart').disabled);}
+ for(const action of ['restart','recreate','update']){await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/services/mosquitto/'+action),page.click('#mosquitto-'+action)]);await page.waitForFunction(()=>!document.getElementById('mosquitto-restart').disabled);}
  status='busy';
  await page.waitForFunction(()=>document.getElementById('mosquitto-state').title.includes('Dernier relevé'));
  assert.equal(await page.textContent('#mosquitto-state'),'Actif','contention preserves the active service');

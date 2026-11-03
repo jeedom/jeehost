@@ -1,0 +1,60 @@
+<script setup>
+import {onMounted} from 'vue';
+import AppHeader from './components/AppHeader.vue';
+import AppNavigation from './components/AppNavigation.vue';
+import LoginPanel from './components/LoginPanel.vue';
+import PasswordDialog from './components/PasswordDialog.vue';
+import OperationDialogs from './components/OperationDialogs.vue';
+import ConfirmDialog from './components/ConfirmDialog.vue';
+import ToastList from './components/ToastList.vue';
+import {session, initializeSession} from './composables/session.js';
+import {navigation} from './composables/navigation.js';
+import {mountOperations} from './controllers/operations.js';
+import {mountAccess} from './controllers/access.js';
+import {mountConsole} from './controllers/console.js';
+import OverviewView from './views/OverviewView.vue';
+import HostView from './views/HostView.vue';
+import ServicesView from './views/ServicesView.vue';
+import NetworkView from './views/NetworkView.vue';
+import LogsView from './views/LogsView.vue';
+import ConsoleView from './views/ConsoleView.vue';
+import MetricsView from './views/MetricsView.vue';
+import EventsView from './views/EventsView.vue';
+
+onMounted(() => {
+  // Forms, native dialogs, canvas and xterm nodes exist before workflows start.
+  mountOperations();
+  mountAccess();
+  mountConsole();
+  initializeSession();
+});
+</script>
+
+<template>
+  <a class="skip-link" href="#view-title">Aller au contenu</a>
+  <main>
+    <AppHeader />
+    <LoginPanel />
+    <div id="app-content" :hidden="!session.authenticated">
+<div id="network-pending" class="activity notice" role="status" hidden><strong id="network-pending-title">Vérifiez le nouvel accès</strong><p id="network-countdown"></p><p id="network-confirm-error" class="notice error" role="alert" hidden></p><a id="network-link" data-icon="open" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse</a><div class="update-actions"><button id="network-confirm" data-icon="check" type="button">Confirmer cet accès</button><button id="network-cancel" data-icon="undo" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
+      <AppNavigation />
+    <section class="intro"><div><h1 id="view-title" tabindex="-1">{{ navigation.title.value }}</h1></div><div class="intro-actions"><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" :hidden="navigation.active.value !== 'services'" data-icon="plus" class="button-link secondary" type="button" disabled>Ajouter un service</button></div></section>
+    <div id="error" class="notice error" role="alert" hidden></div>
+    <div id="warnings" class="notice" role="status" hidden></div>
+    <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#evenements">Voir le suivi <span aria-hidden="true">↗</span></a></div>
+      <OverviewView :active="navigation.active.value" />
+      <HostView :active="navigation.active.value" />
+      <ServicesView :active="navigation.active.value" />
+      <NetworkView :active="navigation.active.value" />
+      <LogsView :active="navigation.active.value" />
+      <ConsoleView :active="navigation.active.value" />
+      <MetricsView :active="navigation.active.value" />
+      <EventsView :active="navigation.active.value" />
+      <footer><span id="updated">Actualisation automatique</span></footer>
+    </div>
+  </main>
+  <OperationDialogs />
+  <PasswordDialog />
+  <ConfirmDialog />
+  <ToastList />
+</template>

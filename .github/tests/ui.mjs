@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -135,7 +136,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
-  const page = await browser.newPage({viewport:{width:1280,height:1100}});
+  const page = await browser.newPage({viewport:{width:1280,height:1100}});const confirmations=await observeConfirmations(page);
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:'+server.address().port);
   const waitFor = fn => page.waitForFunction(fn,undefined,{timeout:15000});
@@ -389,7 +390,7 @@ try {
   await page.click('#host-packages-details summary');
   assert.match(await page.textContent('#host-packages'),/docker-ce → 29.8.3/);
   await page.screenshot({path:'/tmp/jeego-ui/host-desktop.png',fullPage:true});
-  page.once('dialog', d => d.accept());
+  confirmations.once( d => d.accept());
   await page.click('#host-update');
   await waitFor(() => document.getElementById('host-message').textContent.includes('Redémarrage de la machine requis'));
   await page.setViewportSize({width:375,height:900});

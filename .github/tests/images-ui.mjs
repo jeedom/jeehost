@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -41,7 +42,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});const confirmations=await observeConfirmations(page);page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForFunction(()=>!document.getElementById('image-version').disabled);
  await page.locator('.image-maintenance summary').click();
@@ -61,12 +62,12 @@ try{
  await page.click('#tab-services');await page.click('#services-add-open');await page.fill('#service-version','2.0.22');await page.click('#service-install');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/install',{version:'2.0.22',ports:{broker:manifest.containers[0].ports.map(port=>({...port,protocol:port.protocol||'tcp'}))}}]);
  await page.locator('.service-maintenance summary').click();
- await page.fill('#version-mosquitto-broker',nextDigest);page.once('dialog',d=>d.accept());await page.click('#mosquitto-update');await page.waitForFunction(()=>document.getElementById('mosquitto-title').title.startsWith('docker.io/library/eclipse-mosquitto@sha256:'));
+ await page.fill('#version-mosquitto-broker',nextDigest);confirmations.once(d=>d.accept());await page.click('#mosquitto-update');await page.waitForFunction(()=>document.getElementById('mosquitto-title').title.startsWith('docker.io/library/eclipse-mosquitto@sha256:'));
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/update',{confirm:true,versions:{broker:nextDigest}}]);
  pendingBroker=true;await page.waitForFunction(()=>document.querySelector('#history-mosquitto-broker button').disabled);
  pendingBroker=false;await page.waitForFunction(()=>!document.querySelector('#history-mosquitto-broker button').disabled);
- const beforeRevert=calls.length;page.once('dialog',d=>d.dismiss());await page.click('#history-mosquitto-broker button');assert.equal(calls.length,beforeRevert,'cancel does not revert');
- page.once('dialog',d=>{assert.match(d.message(),/données actuelles/);return d.accept();});await page.click('#history-mosquitto-broker button');
+ const beforeRevert=calls.length;confirmations.once(d=>d.dismiss());await page.click('#history-mosquitto-broker button');assert.equal(calls.length,beforeRevert,'cancel does not revert');
+ confirmations.once(d=>{assert.match(d.message(),/données actuelles/);return d.accept();});await page.click('#history-mosquitto-broker button');
  await page.waitForFunction(()=>document.getElementById('mosquitto-title').title.split('\n')[0].endsWith(':2.0.22'));
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/revert',{container:'broker',image:'docker.io/library/eclipse-mosquitto@'+digest,confirm:true}]);
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'service history fits mobile');
@@ -92,11 +93,11 @@ try{
  assert.equal(await page.textContent('#storage-reclaimable'),'Au moins 1 Gio');
  sharedOnly=true;await page.click('#storage-refresh');await page.waitForFunction(()=>document.getElementById('storage-reclaimable').textContent==='À mesurer au nettoyage');
  await page.locator('#storage-candidates summary').click();
- const before=calls.length;page.once('dialog',d=>d.dismiss());await page.click('#storage-clean');assert.equal(calls.length,before,'cancel does not clean images');
+ const before=calls.length;confirmations.once(d=>d.dismiss());await page.click('#storage-clean');assert.equal(calls.length,before,'cancel does not clean images');
  await page.screenshot({path:'/tmp/jeego-ui/images-storage-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'long image digests fit mobile');
  await page.screenshot({path:'/tmp/jeego-ui/images-storage-mobile.png',fullPage:true});
- page.once('dialog',d=>{assert.match(d.message(),new RegExp(nextDigest));return d.accept();});await page.click('#storage-clean');
+ confirmations.once(d=>{assert.match(d.message(),new RegExp(nextDigest));return d.accept();});await page.click('#storage-clean');
  await page.waitForFunction(()=>document.getElementById('storage-images').textContent==='1 Gio');
  assert.equal(await page.textContent('#storage-volumes'),'3 Gio');assert.equal(await page.isDisabled('#storage-clean'),true);
  storageError=true;await page.click('#storage-refresh');await page.waitForFunction(()=>document.getElementById('storage-error').textContent==='Docker inaccessible');assert.equal(await page.isDisabled('#storage-clean'),true);

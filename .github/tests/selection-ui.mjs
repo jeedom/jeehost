@@ -32,6 +32,10 @@ const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,he
 try {
   const page = await browser.newPage({viewport:{width:1280,height:1000}});
   page.on('pageerror', error => errors.push(error.message));
+  for (const source of ['controllers/content.js','composables/format.js']) {
+    const expose = source.includes('content') ? 'Object.assign(window,{setText});' : 'Object.assign(window,{number,date});';
+    await page.addInitScript({content:(await readFile('frontend/src/'+source,'utf8')).replaceAll('export ', '') + '\n' + expose});
+  }
   const selected = () => page.evaluate(() => getSelection().toString());
   const clear = () => page.evaluate(() => getSelection().removeAllRanges());
   const select = async selector => {

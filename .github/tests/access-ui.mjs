@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -18,7 +19,7 @@ const failures=[],downloadPath='/tmp/jeego-access-test-private-'+process.pid;
 try {
  await mkdir('/tmp/jeego-ui',{recursive:true});
  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:1000},acceptDownloads:true});
- const page=await context.newPage();page.on('pageerror',e=>failures.push(e.message));
+ const page=await context.newPage();const confirmations=await observeConfirmations(page);page.on('pageerror',e=>failures.push(e.message));
  // WebKit's screenshot automation injects styles rejected by the strict CSP.
  // Keep captures in Chromium; both engines retain the CSP checks and interactions.
  const capture=options=>browserName==='webkit'?Promise.resolve():page.screenshot(options);
@@ -50,7 +51,7 @@ try {
  assert.equal(await page.inputValue('#ssh-key-current'),'');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'SSH dialog overflows mobile');
  await capture({path:'/tmp/jeego-ui/access-ssh-mobile.png',fullPage:true});
- await page.fill('#ssh-key-current','personal-fixture-password');page.once('dialog',d=>d.accept());await page.click('.ssh-key-row button');
+ await page.fill('#ssh-key-current','personal-fixture-password');confirmations.once(d=>d.accept());await page.click('.ssh-key-row button');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Aucune clé'));
  await page.selectOption('#ssh-key-mode','import');await page.fill('#ssh-key-name','Clé importée');await page.fill('#ssh-key-public',publicKey);await page.fill('#ssh-key-current','personal-fixture-password');await page.click('#ssh-key-submit');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Clé importée'));
@@ -62,7 +63,7 @@ try {
  assert.equal((await context.request.post(configuration.url+'/api/v1/auth/recovery/button',{data:{action:'released',seen:0}})).status(),401);
  assert.equal((await context.request.post(configuration.url+'/fixture/button',{data:{}})).status(),204);
  await page.waitForSelector('#root-recovery-result:visible');
- const password=await page.inputValue('#root-recovery-password');assert.equal(password.length,32);
+ const password=await page.inputValue('#root-recovery-password');assert.match(password,/^[a-zA-Z0-9]{5}-[a-zA-Z0-9]{5}-[a-zA-Z0-9]{5}$/);
  await checkSecretCopy(page,'root-recovery-password','root-recovery-copy');
  assert.equal((await context.request.get(configuration.url+'/api/v1/auth/recovery/status')).status(),403,'consumed recovery can be read again');
  await capture({path:'/tmp/jeego-ui/access-recovery-result-mobile.png',fullPage:true});

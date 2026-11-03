@@ -1,3 +1,4 @@
+import {nextStatus} from './polling.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -50,17 +51,17 @@ try{
  await wait(()=>document.getElementById('recovery-message').textContent.includes('Panne observée'));
  assert.equal(await page.isVisible('#recovery-message'),true,'stopped Jeedom must explain pending recovery');
  installation.supervision_error='Stockage inaccessible : relance suspendue.';
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.match(await page.textContent('#recovery-message'),/Stockage inaccessible/);
  assert.equal(await page.locator('#recovery-message.notice.error').count(),1);
  installation.supervision_error='';
  pending={id:'change',interface:'wlan0',action:'connect',phase:'applying',deadline:new Date(Date.now()+120000).toISOString()};
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.equal(await page.isVisible('#network-pending'),true,'network progress remains visible outside network tab');
  assert.equal(await page.isEnabled('#network-confirm'),false);
  holdRead=true;
  pending={...pending,phase:'waiting',applied_at:new Date().toISOString(),expected_ip:'192.168.1.42'};
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  await wait(()=>document.getElementById('network-pending-title').textContent.includes('Actualisation'));
  assert.equal(await page.isEnabled('#network-confirm'),false,'confirmation waits for fresh address observation');
  assert.ok(networkReads>0);
@@ -73,19 +74,19 @@ try{
  failConfirm=true;
  await page.click('#network-confirm');
  await wait(()=>!document.getElementById('network-confirm-error').hidden);
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.equal(await page.isVisible('#network-confirm-error'),true,'HTTP failure persists across polling');
  failConfirm=false;
  await page.click('#network-confirm');
  await wait(()=>document.getElementById('network-pending').hidden);
  tasks=[{id:'background',kind:'network-priority',status:'succeeded',step:'Priorités appliquées',logs:[],started_at:new Date().toISOString()}, {id:'failed-user',kind:'network-change',status:'failed',error:'Wi-Fi inaccessible',step:'Connexion',logs:[],started_at:oldAt}];
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.match(await page.textContent('#network-error'),/Wi-Fi inaccessible/,'background reconciliation cannot conceal user failure');
  mobile={...mobile,phase:'uninstalled',installed:false};failCellular=true;
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  await page.click('#cellular-install');
  await wait(()=>!document.getElementById('cellular-error').hidden);
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.match(await page.textContent('#cellular-error'),/temporairement indisponible/);
  failCellular=false;
  await page.click('#cellular-install');
@@ -94,7 +95,7 @@ try{
  await page.click('#cellular-refresh');
  await wait(()=>document.getElementById('cellular-state').textContent==='Secours à vérifier');
  mobile={...mobile,checked_at:oldAt,phase:'standby',reason:''};
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.match(await page.textContent('#cellular-reason'),/Internet 4G/,'old status cannot overwrite manual modem read');
  for(const width of [1280,375]){
   await page.setViewportSize({width,height:1000});
@@ -103,8 +104,9 @@ try{
  }
  // A late read must not restore a banner after the session was locked.
  holdRead=true;
- await page.evaluate(()=>{networkReadAt=0;refreshNetworkReport();});
- await wait(()=>networkRead!==null);
+ const pendingRead=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/v1/network/status');
+ await page.click('#network-refresh');
+ await pendingRead;
  await page.evaluate(()=>window.JeegoAuth.lock('Session expirée.'));
  holdRead=false;releaseRead();
  assert.equal(await page.locator('#network-pending').evaluate(e=>e.hidden),true);

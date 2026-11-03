@@ -1,0 +1,54 @@
+/* 1. Common values. 2. Semantic roles for the modern template. Components
+   consume these roles; light/dark never requires a component variant. */
+:root {
+  --green-jeedom: #94ca02;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size: 15px;
+  --radius-control: 12px; --radius-card: 18px; --radius-modal: 22px;
+  --density: 1.1;
+  --color-primary: var(--green-jeedom); --color-on-primary: #1c2400;
+  --color-primary-hover: #84b500;
+  --color-bg: #eef1ec; --color-surface: #fff; --color-surface-2: #f4f6f2;
+  --color-text: #1b1f17; --color-text-muted: #596452; --color-border: #dce2d7;
+  --color-control-border: #7d8876; --color-link: #426000; --color-focus: #527600;
+  --color-danger: #b4232c; --color-on-danger: #fff; --color-danger-hover: #971b24;
+  --color-danger-soft: #fff0f0; --color-danger-border: #d7a2a5;
+  --color-warning: #795011; --color-warning-soft: #fff6e4; --color-warning-border: #e1c99c;
+  --color-success-soft: #eaf2db;
+  --shadow-card: 0 1px 2px rgb(20 30 10 / 5%), 0 8px 22px rgb(20 30 10 / 7%);
+  --shadow-modal: 0 20px 60px rgb(0 0 0 / 30%);
+  --color-overlay: rgb(8 10 14 / 50%);
+  --color-toast: #1b1f17; --color-on-toast: #fff;
+  --chart-blue: #3979ae; --chart-purple: #8861ae; --chart-green: #65892b; --chart-orange: #b85e2d;
+  --category-system: 60, 115, 165; --category-services: 58, 120, 85; --category-security: 175, 60, 60;
+  color-scheme: light;
+  /* Shared role aliases used by the native canvas and operation presenters. */
+  --bg: var(--color-bg); --paper: var(--color-surface); --surface: var(--color-surface-2);
+  --ink: var(--color-text); --muted: var(--color-text-muted); --brand: var(--color-primary);
+  --green: var(--color-link); --line: var(--color-border); --soft: var(--color-success-soft);
+  --warn: var(--color-warning); --warn-soft: var(--color-warning-soft);
+  --surface-line: var(--color-border); --hover: var(--color-surface-2); --selected-ink: var(--color-on-primary);
+  --soft-line: var(--color-border); --soft-hover-line: var(--color-control-border); --symbol-line: var(--color-border);
+  --spinner-line: var(--color-border); --meter-track: var(--color-border); --field-line: var(--color-control-border);
+  --dialog-field-line: var(--color-control-border); --connection-line: var(--color-border);
+  --notice-bg: var(--color-warning-soft); --notice-line: var(--color-warning-border);
+  --bad: var(--color-danger); --bad-soft: var(--color-danger-soft); --error-bg: var(--color-danger-soft);
+  --error-line: var(--color-danger-border); --danger: var(--color-danger); --danger-bg: var(--color-danger-soft);
+  --danger-line: var(--color-danger-border); --danger-hover: var(--color-danger-soft);
+  --danger-hover-line: var(--color-danger); --reset-line: var(--color-danger-border); --chart-cursor: var(--color-text-muted);
+}
+:root[data-theme="dark"] {
+  --color-primary: #a3d916; --color-primary-hover: #b6eb29;
+  --color-bg: #0f120d; --color-surface: #1a1e17; --color-surface-2: #21261d;
+  --color-text: #eceff0; --color-text-muted: #a5ae9f; --color-border: #343d2e;
+  --color-control-border: #79866e; --color-link: #b1db50; --color-focus: #a3d916;
+  --color-danger: #ff9da3; --color-on-danger: #251113; --color-danger-hover: #ffb9be;
+  --color-danger-soft: #3e2326; --color-danger-border: #89565c;
+  --color-warning: #f0c37f; --color-warning-soft: #362c1e; --color-warning-border: #785e35;
+  --color-success-soft: #2b381e;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 22px rgb(0 0 0 / 35%);
+  --color-toast: #eceff0; --color-on-toast: #10140e;
+  --chart-blue: #79b8ec; --chart-purple: #c3a0e4; --chart-green: #b1db50; --chart-orange: #f0ad7a;
+  color-scheme: dark;
+}

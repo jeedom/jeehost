@@ -8,8 +8,9 @@ ci-dessous sont relatifs à la racine du dépôt.
 
 Jeego est le gestionnaire **de l’hôte Debian** qui installe et pilote Jeedom sous
 Docker, ses services associés et la configuration de la box. Ce dépôt contient
-un exécutable Go avec ses fichiers web embarqués, sans framework frontend ni
-étape de compilation JavaScript. La version de Go requise figure dans `go.mod`.
+un exécutable Go avec son interface Vue 3 compilée par Vite et embarquée. Les
+sources sont dans `frontend/`, les ressources distribuées dans `internal/web/static/`.
+La version de Go requise figure dans `go.mod` ; le build web utilise Node 24 et `npm ci`.
 Les cibles actuelles sont Debian 11/12/13 avec systemd, Linux amd64 et arm64.
 
 Le code de Jeedom, de son image Core et du plugin MQTT2 appartient à d’autres
@@ -108,13 +109,13 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/auth/recovery.go` | Demande de récupération éphémère liée au navigateur, appui physique bref et autorisation consommable une seule fois. |
 | `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification Luna par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
 | `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
-| `internal/web/recovery.go`, `sshkeys.go`, `static/access.js` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
+| `internal/web/recovery.go`, `sshkeys.go`, `frontend/src/controllers/access.js` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
 | `internal/webtls/redirect.go` | Détection HTTP/TLS sur le même port, redirection GET/HEAD vers HTTPS, lectures bornées et fermeture des connexions en attente. |
 | `internal/console/console_linux.go` | PTY root et WebSocket authentifié, tickets à usage unique, contrôle de flux borné et fermeture avec la session. |
 | `internal/web/auth.go` | Connexion/déconnexion/PAM, cookie sécurisé, protection de toutes les routes privées et accès Unix root séparé. |
 | `internal/web/cookies.go` | Politique commune des cookies privés de session/récupération et rejet des cookies dupliqués. |
-| `internal/web/static/auth.js`, `console.js` | Connexion, changement du mot de passe root, révocation visuelle, copie commune des secrets par geste utilisateur et terminal xterm.js. |
+| `frontend/src/composables/session.js`, `frontend/src/controllers/console.js` | Session réactive, connexion, changement du mot de passe root, révocation visuelle, copie commune des secrets par geste utilisateur et terminal xterm.js. |
 | `internal/web/server.go` | Routes web, réponse d’état, fichiers statiques embarqués, protections Host/Origin/CSRF et handlers d’installation, de contrôle et de mise à jour. |
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
@@ -132,9 +133,13 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/log_export.go`, `docs/logs.md` | Téléchargement privé `GET /api/v1/logs/download`, un ZIP temporaire masqué à la fois ; nettoyage après transfert, limites et manifeste. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
 | `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
-| `internal/web/static/index.html` | Structure des onglets Accueil, Hôte, Services, Réseau, Journaux, Console, Historique et Événements ; formulaires et dialogues. |
-| `internal/web/static/app.js` | Appels HTTP, rafraîchissement, rendu des états, confirmations, formulaires et navigation. |
-| `internal/web/static/style.css` | Apparence commune, palettes clair/sombre, composants et adaptation mobile. |
+| `frontend/src/App.vue`, `views/*.vue`, `components/*.vue` | Structure Vue des huit vues et composants partagés : navigation, connexion, mot de passe, confirmations et notifications. |
+| `frontend/src/composables/api.js`, `navigation.js`, `feedback.js` | Requêtes HTTP et répétitions bornées, navigation réactive par hash/clavier, confirmations annulées au changement de session et notifications éphémères. |
+| `frontend/src/controllers/operations.js`, `access.js`, `console.js` | Contrôleurs des parcours existants, conservés pour les formulaires, les listes dynamiques et les API natives. Montage unique après les composants Vue ; pas de remontage au changement d’onglet. |
+| `frontend/src/controllers/content.js`, `frontend/src/composables/format.js` | Mises à jour natives qui préservent les sélections et formateurs partagés sans recréer les `Intl`. |
+| `frontend/src/styles/{tokens,components,modern}.css` | Valeurs de base, rôles sémantiques du seul template Moderne (clair/sombre), composants partagés et mise en page responsive. |
+| `frontend/index.html`, `frontend/vite.config.js` | Entrée web et build IIFE/runtime-only : aucun CDN, `eval`, compilation de template à la volée ou assouplissement CSP. |
+| `internal/web/static/{index.html,app.js,style.css}` | Sorties générées et suivies dans Git ; ne jamais les modifier directement. La CI les reconstruit et refuse un écart. |
 | `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
@@ -156,8 +161,14 @@ par le polling. Host/Origin/CSRF restent des protections complémentaires. L’A
 machine écoute par défaut sur `127.0.0.1:82`, avec une clé distincte. Le réseau
 hôte du conteneur Jeedom lui permet de joindre cette boucle locale.
 
-Pour une modification d’interface, suivre ensemble le handler Go, les éléments
-HTML identifiés par leur `id` et leur utilisation dans `app.js`. Le contenu est
+Pour une modification d’interface, suivre ensemble le handler Go, les composants
+Vue identifiés par leurs `id` et leur utilisation dans `frontend/src/controllers/`.
+Les vues restent montées lorsqu’elles sont masquées pour conserver les saisies,
+sélections, formulaires dynamiques et la console. Le shell, la session, la navigation
+et les confirmations sont réactifs ; les sous-arbres natifs des contrôleurs ne doivent
+pas recevoir de bindings Vue concurrents. Étendre ces parcours en composants Vue
+implique de retirer aussi leurs écritures DOM du contrôleur, sans doubler les requêtes.
+Le contenu est
 embarqué avec `go:embed` : il faut reconstruire le binaire pour distribuer un
 changement HTML/CSS/JS. La politique CSP exclut les scripts et styles inline non autorisés. Le HTML
 reçoit un nonce aléatoire par réponse pour les feuilles dynamiques de xterm.js ;
@@ -512,6 +523,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 
 | Script | Couverture |
 | --- | --- |
+| `vue-ui.mjs` | Montage Vue et entrée unique, modale réelle, Échap/focus, annulation au changement de session, notification, contrastes AA des rôles et navigation clavier/mobile. |
 | `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
 | `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès, connexions actives et débits mesurés RX/TX (unités, trafic nul et mesures indisponibles). |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
@@ -600,6 +612,28 @@ Le vert principal est `#94CA02` ; conserver le contraste des textes et boutons.
 `dist/` et le binaire local `jeego` sont des sorties de compilation ignorées par
 Git. Ne pas les ajouter au dépôt.
 
+### Développement de l’interface Vue
+
+`npm --prefix frontend ci --ignore-scripts --no-audit --no-fund`, puis
+`npm --prefix frontend run build` reconstruit les trois ressources embarquées.
+Effectuer ce build avant `go build` ou `bash scripts/build.sh amd64|arm64` après
+une modification frontend. Node et npm ne sont nécessaires qu’au développement ;
+la box utilise toujours le seul binaire Go. Les dépendances web et leur lock sont
+épinglés. Le thème externe précoce et les ressources xterm restent embarqués séparément.
+
+Les confirmations des contrôleurs utilisent `await confirmAction(message)` ;
+inclure le nom de la cible et les conséquences dans le message. Le dialogue natif
+Vue garde le focus, place Annuler en premier et restaure le focus à sa fermeture.
+Ne pas réintroduire `window.confirm`, ni mettre un secret dans une notification.
+`.github/tests/confirmations.mjs` pilote les vrais boutons du dialogue pour les
+fixtures navigateur. Ces parcours restent en validation manuelle complète.
+
+Le mode clair/sombre/automatique conserve la préférence locale existante et le
+bootstrap avant CSS. Le seul template livré est Moderne ; ne pas ajouter Pro ou
+Legacy pour reproduire la barre de démonstration des références. Les couleurs
+textuelles et de focus sont ajustées pour le contraste ; les actions destructives
+restent en contour rouge, leur confirmation utilise un fond rouge.
+
 
 
 Les services génériques ont une description enregistrée : ne pas appliquer un
@@ -679,7 +713,7 @@ renvoyer `{}` ou `null` lorsqu’aucun port n’est publié. Ces représentation
 équivalentes ; une différence réelle de clé ou de binding reste un conflit.
 
 Les cartes de services utilisent toutes `serviceCardFrame` et
-`renderServiceFrame` dans `app.js`, y compris Mosquitto, les conteneurs externes
+`renderServiceFrame` dans `frontend/src/controllers/operations.js`, y compris Mosquitto, les conteneurs externes
 et les membres Compose. Les contrôles sont dérivés du catalogue et des capacités,
 sans branche de présentation par identifiant de service. L’adaptation MQTT2
 fournit le même tableau `containers` et un `setup_hint` lorsque la configuration
@@ -806,7 +840,7 @@ après rechargement du navigateur.
   aussi les relevés expirés et ceux devenus futurs après un recul d’horloge.
 - `internal/web/metrics.go` expose `GET /api/v1/metrics?target=…` sur le web privé,
   sans renouveler l’activité de collecte, sans extension de l’API machine.
-- `app.js` dessine trois canvas de ressources, un sélecteur de cible
+- `frontend/src/controllers/operations.js` dessine trois canvas de ressources, un sélecteur de cible
   et un canvas à deux courbes RX/TX par interface pour la cible Hôte.
   Les séries réseau sont alignées sur les points de ressources, y compris les
   anciens relevés sans réseau et les interfaces disparues. Le repère temporel est
@@ -884,7 +918,7 @@ moteurs/commandes simulés ; les parcours navigateur restent manuels.
 - `internal/network/hotspot_radio.go` isole les seules interfaces partageant le chemin physique `phy80211` du hotspot, avant son activation. `network-hotspot-radio.json` conserve les états managed initiaux ; `96-jeego-hotspot-radio.conf` empêche leurs scans après reboot. Recharger uniquement la configuration NM, sans redémarrage. La transaction porte le retour avant/après ; arrêt et rollback restaurent les états initiaux, y compris non géré. Le moniteur adopte les hotspots existants et répare les interruptions sans tâche répétée à l’état stable. Ne pas modifier une autre radio, un matériel remplacé ou une configuration éditée par un tiers. Les journaux réseau incluent le supplicant et ses instances.
 - Les actions `hotspot`, `hotspot-stop`, `wifi-disable` utilisent la transaction réseau existante et sa reprise. La première activation du hotspot est conservée sans confirmation uniquement après contrôle du profil actif et de son IPv4. Un changement de SSID/clé conserve l’ancien profil pour restauration et exige une confirmation ; arrêt et désactivation client gardent aussi leur confirmation. Les 120 secondes commencent après application, distinctes des 90 secondes d’activation NM. Les anciennes valeurs autoconnect/connexions actives sont privées et persistées avant mutation. Confirmation possible depuis Ethernet ou la CLI locale. SSID/clé dans un keyfile 0600 ; jamais de clé dans argv, rapports publics, tâches ou logs.
 - `internal/network/hotspot_firewall.go` ajoute deux sauts précis dans `DOCKER-USER` vers une chaîne privée `JEEGO-HS-*`, limitée au sous-réseau/interface du hotspot. Le match `state` évite de dépendre de `xt_comment`/`xt_conntrack` sur les noyaux embarqués ; la chaîne et ses règles sont retirées sans flush. Les anciennes règles à commentaire sont migrées uniquement si leur marqueur de propriété exact est présent. Ne jamais vider les règles, modifier une politique globale ou réécrire la configuration Docker. Un contrôle interrompu ne vaut pas un pare-feu prêt. Retirer les règles à l’arrêt/rollback et réparer les règles manquantes après reboot/Docker. NetworkManager reste responsable du DHCP/DNS/NAT.
-- `internal/web/static/app.js` affiche les capacités, dépendances manquantes, blocage Wi-Fi et confirmation. Distinguer application et attente de confirmation, puis rafraîchir après une tâche réseau terminée ; le `checked_at` d’un relevé empêche le cache d’écraser un état plus récent, mais la transaction en attente reste toujours lue en direct. Les mots de passe sont effacés après soumission, sortie de Réseau ou déconnexion ; le polling préserve la saisie. Le parcours manuel `cellular-ui.mjs` couvre aussi le hotspot sur ordinateur/mobile. Maintenir la CI automatique courte ; ne pas y ajouter les parcours navigateur ni de qualification matérielle.
+- `frontend/src/controllers/operations.js` affiche les capacités, dépendances manquantes, blocage Wi-Fi et confirmation. Distinguer application et attente de confirmation, puis rafraîchir après une tâche réseau terminée ; le `checked_at` d’un relevé empêche le cache d’écraser un état plus récent, mais la transaction en attente reste toujours lue en direct. Les mots de passe sont effacés après soumission, sortie de Réseau ou déconnexion ; le polling préserve la saisie. Le parcours manuel `cellular-ui.mjs` couvre aussi le hotspot sur ordinateur/mobile. Maintenir la CI automatique courte ; ne pas y ajouter les parcours navigateur ni de qualification matérielle.
 - Le hotspot propose WPA2 (`wpa-psk`, PMF désactivé) et WPA3 (`sae`, PMF requis), avec RSN/CCMP ; aucun repli silencieux. La sécurité est relue dans le profil public, jamais la clé. Toutes les priorités `connection.autoconnect-priority` doivent rester dans -999..999 ; Jeego utilise 999. La lecture terse NM conserve les espaces des SSID.
 - Le choix WPA3 du hotspot exige `wpa_supplicant >= 2.10` (correctif SAE du mode AP absent en 2.9) ; une version absente ou illisible le masque aussi. `wpa3_available`/`wpa3_reason` décrivent cette restriction sans bloquer WPA2 ni changer un profil WPA3 existant. La même condition est revérifiée côté serveur avant lecture de la clé et mutation. La compatibilité matérielle reste à qualifier ; ne pas appliquer ce seuil au Wi-Fi client ni installer un paquet automatiquement.
 - `internal/network/keyfile_integration_test.go`, `.github/tests/nm-keyfiles.py` et `check-nm-keyfiles.sh` valident hors ligne les profils générés avec libnm Debian 11/12/13. Cette qualification reste exclusivement manuelle (`full_validation`). Relever les paramètres relus : un parseur peut remplacer une valeur invalide par un défaut sans faire échouer `verify()`.

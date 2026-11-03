@@ -1,3 +1,5 @@
+import {trafficRate} from '../../frontend/src/composables/format.js';
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -31,7 +33,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});const confirmations=await observeConfirmations(page);page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#reseau');
  const wait=fn=>page.waitForFunction(fn,undefined,{timeout:10000});
  await wait(()=>!document.getElementById('network-apply').disabled);
@@ -46,7 +48,7 @@ try{
  assert.match(await page.textContent('#connections-list .connection-card:first-child'),/↑ Envoi1 Mbit\/s/);
  assert.match(await page.textContent('#connections-list .connection-card:nth-child(2)'),/↓ Réception0 bit\/s/,'known idle traffic remains visible');
  assert.match(await page.textContent('#connections-list .connection-card:nth-child(2)'),/↑ Envoi3,2 kbit\/s/);
- const rateCases=await page.evaluate(()=>[trafficRate(125000000),trafficRate(1),trafficRate(null),trafficRate(-1),trafficRate(NaN)]);
+ const rateCases=[trafficRate(125000000),trafficRate(1),trafficRate(null),trafficRate(-1),trafficRate(NaN)];
  assert.deepEqual(rateCases,['1 Gbit/s','8 bit/s','Indisponible','Indisponible','Indisponible']);
  assert.equal(await page.locator('#connections-list test').count(),0);
  assert.match(await page.textContent('#connections-list'),/DNS actifs192\.168\.1\.1 · 2001:4860:4860::8888/);
@@ -60,7 +62,7 @@ try{
  await page.fill('#network-dns','9.9.9.9, 1.1.1.1');
  await page.click('#network-refresh');
  assert.equal(await page.inputValue('#network-dns'),'9.9.9.9, 1.1.1.1','refresh preserves edits');
- page.once('dialog',d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
+ confirmations.once(d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
  assert.deepEqual(calls.at(-1).body,{interface:'eth0',mode:'dhcp',dns:['9.9.9.9','1.1.1.1']});
  assert.equal(await page.isEnabled('#network-dns-mode'),false,'pending configuration blocks DNS edits');
  await page.click('#network-cancel');await wait(()=>document.getElementById('network-pending').hidden);
@@ -68,7 +70,7 @@ try{
  assert.equal(await page.inputValue('#network-dns-mode'),'manual');
  assert.equal(await page.inputValue('#network-dns'),'9.9.9.9','configured DNS is distinct from active DNS');
  await page.selectOption('#network-dns-mode','auto');
- page.once('dialog',d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
+ confirmations.once(d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
  assert.deepEqual(calls.at(-1).body,{interface:'eth0',mode:'dhcp'},'automatic mode clears manual IPv4 DNS');
  await page.click('#network-confirm');await wait(()=>document.getElementById('network-pending').hidden);
  configuredDNS=[];calls=[];
@@ -77,8 +79,8 @@ try{
  assert.equal(await page.inputValue('#network-dns-mode'),'manual');
  await page.fill('#network-address','192.168.1.20/24');await page.fill('#network-gateway','192.168.1.1');await page.fill('#network-dns','192.168.1.1, 1.1.1.1');
  assert.match(await page.textContent('#network-preview'),/192.168.1.20/);
- page.once('dialog',d=>d.dismiss());await page.click('#network-apply');assert.equal(calls.length,0);
- page.once('dialog',d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
+ confirmations.once(d=>d.dismiss());await page.click('#network-apply');assert.equal(calls.length,0);
+ confirmations.once(d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
  assert.deepEqual(calls[0].body,{interface:'eth0',mode:'static',address:'192.168.1.20/24',gateway:'192.168.1.1',dns:['192.168.1.1','1.1.1.1']});
  assert.match(await page.getAttribute('#network-link','href'),/192.168.1.20/);assert.equal(await page.isEnabled('#network-apply'),false);
  await page.screenshot({path:'/tmp/jeego-ui/network-desktop.png',fullPage:true});
@@ -97,7 +99,7 @@ try{
  await page.click('#wifi-scan');await wait(()=>document.getElementById('wifi-networks').textContent.includes('Maison <script>'));
  assert.equal(await page.locator('#wifi-networks script').count(),0);
  await page.locator('#wifi-networks button').first().click();assert.equal(await page.inputValue('#wifi-ssid'),'Maison <script>');
- await page.fill('#wifi-password','S3cret wifi');page.once('dialog',d=>d.accept());await page.click('#wifi-connect');
+ await page.fill('#wifi-password','S3cret wifi');confirmations.once(d=>d.accept());await page.click('#wifi-connect');
  await wait(()=>!document.getElementById('network-pending').hidden);assert.equal(await page.inputValue('#wifi-password'),'');assert.equal(calls.at(-1).body.password,'S3cret wifi');
  assert.equal((await page.textContent('body')).includes('S3cret wifi'),false);
  await page.screenshot({path:'/tmp/jeego-ui/wifi-mobile.png',fullPage:true});
