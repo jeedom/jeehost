@@ -51,7 +51,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | --- | --- |
 | `internal/deploy/state.go` | Réglages Jeedom, noms des ressources, structures et validation des états, identités et labels de propriété. |
 | `internal/deploy/manager.go` | Installation Jeedom sur un moteur Docker déjà accessible, création des volumes et du conteneur, spécification Docker et vérification de l’installation. Définit l’interface `Engine` injectable dans les tests. |
-| `internal/deploy/preloaded.go` | Déclaration root explicite d'une image locale, validation avant ressources et reprise sans registre ; contrat constructeur dans `docs/preloaded-image.md`. |
+| `internal/deploy/legacy_image.go` | Lecture des identités de déploiements historiques uniquement ; aucune déclaration locale utilisée pour une nouvelle installation. |
 | `internal/deploy/docker.go` | Installation/réparation explicite du seul moteur Docker via le provisionneur existant ; aucun état, volume ou conteneur Jeedom créé. |
 | `internal/deploy/observe.go` | Rapport d’installation, état du conteneur, ressources, version du Core et lecture des identifiants de registre. |
 | `internal/deploy/control.go` | Démarrer, arrêter, redémarrer, réessayer et changer le mode ; intention persistée, politique Docker, contrôle du stockage et attente de santé. |
@@ -910,16 +910,12 @@ Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue 
 
 ## Images système et EEPROM Raspberry Pi
 
-- Une image système peut précharger les seules couches Docker et installer
-  `/etc/jeego/preloaded-image.json`, déclaration root stricte avec référence,
-  plateforme, manifeste/configuration et ID local distincts. Le constructeur
-  ne démarre jamais Jeedom et ne crée aucun volume, déploiement ni identité API.
-  `install full` vérifie cette déclaration avant toute résolution distante et
-  crée son plan normal, ses volumes et son conteneur avec l'ID local exact.
-  Une déclaration invalide ou une image absente bloque sans repli réseau.
-  La reprise garde le plan vérifié ; les changements d'image restent normaux.
-  Les anciennes images déjà installées conservent leur reprise et la rotation
-  API au reboot. Le contrat et ses tests sont dans `preloaded.go` / `_test.go`.
+- Les images système n'embarquent aucune image Docker Jeedom. Leur unité de
+  premier démarrage appelle `jeego install full`, qui résout le registre,
+  télécharge l'image et crée/démarre le déploiement normal sans navigateur.
+  Aucun fichier de déclaration locale n'est consulté. `legacy_image.go` conserve
+  seulement la lecture des identités déjà enregistrées par les anciennes versions,
+  pour ne pas casser leurs conteneurs, reprises et mises à jour.
 - `internal/eeprom/` détecte les Raspberry à partir du Device Tree et pilote
   uniquement la préparation différée via l'outil officiel. `eeprom.json` dans le
   state-dir conserve contrôles, fraîcheur APT, intention, boot Linux et cible.

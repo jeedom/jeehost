@@ -33,7 +33,9 @@ automatiquement.
 Les [scripts de préparation](https://github.com/jeedom/jeego/blob/main/docs/scripts-installation.md) servent aux installations
 qui demandent une préparation particulière.
 
-Une image système préparée peut contenir Jeego, Docker et l'image Jeedom
-préchargée. Le premier démarrage crée l'installation et ses données propres à
-la machine, sans télécharger Jeedom ni contacter son registre. Les mises à jour
-habituelles restent disponibles ensuite.
+Avec une image système Jeedom pour x64, Smart ou Raspberry Pi, branchez la machine
+à Internet : au premier démarrage, Jeego télécharge Jeedom, l'installe et le
+démarre automatiquement. Aucune connexion à l'interface n'est nécessaire.
+Cette étape peut prendre plusieurs dizaines de minutes selon la connexion.
+En cas d'interruption, l'installation reprend automatiquement sans effacer
+les données déjà créées.
