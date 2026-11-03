@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -46,7 +47,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
  await mkdir('/tmp/jeego-ui',{recursive:true});
- const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});
+ const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});const confirmations=await observeConfirmations(page);
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
  await page.waitForSelector('#time-setup:visible');
@@ -79,8 +80,8 @@ try{
  await page.reload();
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  assert.equal(await page.inputValue('#theme-preference'),'dark','preference survives reload');
- assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(20, 24, 22)');
- assert.equal(await page.locator('#hostname-input').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(30, 36, 32)');
+ assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(15, 18, 13)');
+ assert.equal(await page.locator('#hostname-input').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(33, 38, 29)');
  for(const width of [1280,375,320]) {
   await page.setViewportSize({width,height:1100});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'theme settings fit '+width);
@@ -100,7 +101,7 @@ try{
  await page.click('#hardware-open');await page.waitForSelector('#hardware-content .hardware-section');
  await page.emulateMedia({colorScheme:'dark'});
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
- assert.equal(await page.locator('#hardware-dialog').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(30, 36, 32)');
+ assert.equal(await page.locator('#hardware-dialog').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(26, 30, 23)');
  await page.screenshot({path:'/tmp/jeego-ui/theme-dark-dialog.png'});
  await page.emulateMedia({colorScheme:'light'});
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
@@ -191,8 +192,8 @@ try{
  hostname='a'.repeat(63);await page.waitForFunction(()=>document.getElementById('hostname').textContent.length===63);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'long hostname fits mobile');
  const beforePower=actions.length;
- page.once('dialog',d=>d.dismiss());await page.click('#host-reboot');assert.equal(actions.length,beforePower,'cancelled confirmation sends nothing');
- page.once('dialog',d=>d.accept());await page.click('#host-reboot');
+ confirmations.once(d=>d.dismiss());await page.click('#host-reboot');assert.equal(actions.length,beforePower,'cancelled confirmation sends nothing');
+ confirmations.once(d=>d.accept());await page.click('#host-reboot');
  await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Redémarrage de l’hôte programmé'));
  assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'reboot',confirm:true}]);
  assert.equal(await page.isDisabled('#time-save'),true,'pending reboot blocks time configuration');
@@ -202,7 +203,7 @@ try{
  assert.equal(await page.isDisabled('#host-poweroff'),true);assert.equal(await page.isDisabled('#time-sync'),true);
  assert.equal(await page.isDisabled('#hostname-input'),true,'observation blocks hostname configuration');
  observation=false;await page.waitForFunction(()=>!document.getElementById('host-poweroff').disabled);
- page.once('dialog',d=>d.accept());await page.click('#host-poweroff');
+ confirmations.once(d=>d.accept());await page.click('#host-poweroff');
  await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Arrêt de l’hôte programmé'));
  assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'poweroff',confirm:true}]);
  assert.deepEqual(errors,[]);console.log('Host web: hostname edits, polling, validation/task failures, retry, concurrency, host clock/timezone, NTP edits, sync failure, power confirmations, pending reboot, observation and mobile layout passed.');

@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -27,7 +28,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
- const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});const confirmations=await observeConfirmations(page);page.on('pageerror',e=>errors.push(e.message));confirmations.on(dialog=>dialog.accept());
  const base='http://127.0.0.1:'+server.address().port;
  const save=()=>Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v1/images/automatic')),page.click('#image-policy-save')]);
  await page.goto(base);await page.waitForFunction(()=>!document.querySelector('[data-image-policy="jeedom"] button')?.disabled);

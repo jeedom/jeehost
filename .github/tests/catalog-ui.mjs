@@ -1,3 +1,4 @@
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -55,7 +56,7 @@ const server = createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
- const page = await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
+ const page = await browser.newPage({viewport:{width:1280,height:1000}});const confirmations=await observeConfirmations(page);page.on('pageerror',e=>errors.push(e.message));confirmations.on(dialog=>dialog.accept());
  await page.goto('http://127.0.0.1:'+server.address().port+'/#services');await page.waitForFunction(expected=>document.querySelectorAll('#service-type option').length===expected,catalog.length);
  await page.click('#services-add-open');await page.selectOption('#service-type','redis');
  const portInput=(scope,id,field,index=0)=>scope.locator('.service-port-editor[data-container="'+id+'"] .service-port-row').nth(index).locator('[data-port-field="'+field+'"]');

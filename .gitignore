@@ -1,3 +1,4 @@
 /dist/
 /jeego
 /coverage.out
+/frontend/node_modules/

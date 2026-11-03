@@ -1,3 +1,9 @@
+import {session} from '../composables/session.js';
+import {post} from '../composables/api.js';
+import {navigation} from '../composables/navigation.js';
+import {confirmAction} from '../composables/feedback.js';
+
+export function mountConsole() {
 'use strict';
 window.JeegoConsole = (() => {
   const node = id => document.getElementById(id);
@@ -25,14 +31,14 @@ window.JeegoConsole = (() => {
     status('Déconnectée');
   }
   async function connect(focus = true) {
-    if (!window.JeegoAuth.authenticated || opening || socket) return;
+    if (!session.authenticated || opening || socket) return;
     attempted=true;opening=true;const current=++generation;
     node('console-connect').disabled=true;error('');status('Connexion…');
     try {
       createTerminal();resize();
       const ticket = await post('/api/v1/console/ticket');
-      if (current!==generation || !window.JeegoAuth.authenticated) return;
-      const url=new URL('/api/v1/console/ws',location.href);url.protocol='wss:';
+      if (current!==generation || !session.authenticated) return;
+      const url=new URL('/api/v1/console/ws',location.href);url.protocol=location.protocol === 'https:' ? 'wss:' : 'ws:';
       const connection=new WebSocket(url,['jeego-console',ticket.ticket]);connection.binaryType='arraybuffer';socket=connection;
       connection.onopen=()=>{ if (current!==generation){connection.close();return;}opening=false;node('console-disconnect').disabled=false;status('Connectée · root');terminal.reset();resize();if(focus)terminal.focus(); };
       connection.onmessage=event=>{
@@ -47,7 +53,7 @@ window.JeegoConsole = (() => {
     }
   }
   function activate(tab,focus = true) {
-    if (tab!=='console'||!window.JeegoAuth.authenticated) return;
+    if (tab!=='console'||!session.authenticated) return;
     if(!attempted)connect(focus);else {resize();if(focus)terminal?.focus();}
   }
   node('console-connect').addEventListener('click',()=>connect());
@@ -59,7 +65,9 @@ window.JeegoConsole = (() => {
   });
   window.addEventListener('resize',resize);document.addEventListener('fullscreenchange',resize);
   window.addEventListener('pagehide',()=>disconnect(true));
-  window.addEventListener('jeego-auth',event=>{if(!event.detail){disconnect(true);attempted=false;}else activate(activeTab);});
-  window.JeegoAuth.ready.then(()=>activate(activeTab));
+  window.addEventListener('jeego-auth',event=>{if(!event.detail){disconnect(true);attempted=false;}else activate(navigation.active.value);});
+  session.ready.then(()=>activate(navigation.active.value));
   return {activate};
 })();
+
+}

@@ -1,8 +1,15 @@
+import {session} from '../composables/session.js';
+import {confirmAction} from '../composables/feedback.js';
+
+export function mountAccess() {
 'use strict';
 (() => {
   const node = id => document.getElementById(id);
-  const api = window.JeegoAuth.call;
-  const message = (id,text) => { node(id).textContent = text; node(id).hidden = !text; };
+  const api = session.call;
+  const message = (id,text) => {
+    if (id === 'login-error') { session.error = text; return; }
+    node(id).textContent = text; node(id).hidden = !text;
+  };
   const recovery = node('root-recovery-dialog');
   let recoveryCSRF = '', timer, recoveryGeneration = 0, finishing = false;
   function stopRecovery() { clearTimeout(timer); recoveryGeneration++; }
@@ -49,7 +56,7 @@
     if (csrf) api('/api/v1/auth/recovery/cancel',{}, {'X-Jeego-Recovery':csrf}).catch(() => {});
     node('login-password').focus();
   });
-  node('root-recovery-copy').addEventListener('click',() => window.JeegoAuth.copySecret(node('root-recovery-password'),node('root-recovery-copy')));
+  node('root-recovery-copy').addEventListener('click',() => session.copySecret(node('root-recovery-password'),node('root-recovery-copy')));
 
   const keysDialog = node('ssh-keys-dialog');
   let keysBusy = false, keysGeneration = 0;
@@ -70,7 +77,7 @@
   async function loadKeys() {
     const generation = keysGeneration;
     const result = await api('/api/v1/ssh/keys');
-    if (generation !== keysGeneration || !keysDialog.open || !window.JeegoAuth.authenticated) return;
+    if (generation !== keysGeneration || !keysDialog.open || !session.authenticated) return;
     const rows = [];
     for (const key of result.keys) {
       const row = document.createElement('div'); row.className = 'ssh-key-row';
@@ -83,7 +90,7 @@
         remove.addEventListener('click',async () => {
           if (keysBusy) return;
           if (!node('ssh-key-current').value) { message('ssh-keys-error','Saisissez le mot de passe root actuel pour supprimer cette clé.'); node('ssh-key-current').focus(); return; }
-          if (!window.confirm(`Supprimer l’accès SSH « ${key.name} » ?`)) return;
+          if (!await confirmAction(`Supprimer l’accès SSH « ${key.name} » ?`)) return;
           busy(true); message('ssh-keys-error',''); message('ssh-keys-message','');
           try {
             await api('/api/v1/ssh/keys/delete',{current:node('ssh-key-current').value,fingerprint:key.fingerprint});
@@ -117,7 +124,7 @@
     busy(true); message('ssh-keys-error',''); message('ssh-keys-message','');
     try {
       const result = await api('/api/v1/ssh/keys'+(generate ? '/generate' : ''),body);
-      if (generation !== keysGeneration || !keysDialog.open || !window.JeegoAuth.authenticated) { result.private_key = ''; return; }
+      if (generation !== keysGeneration || !keysDialog.open || !session.authenticated) { result.private_key = ''; return; }
       if (generate) {
         const url = URL.createObjectURL(new Blob([result.private_key],{type:'application/octet-stream'})); result.private_key = '';
         downloads.add(url);
@@ -137,3 +144,5 @@
   window.addEventListener('jeego-auth',event => { if (!event.detail) clearSecrets(); });
   window.addEventListener('pagehide',() => { clearSecrets(); stopRecovery(); });
 })();
+
+}

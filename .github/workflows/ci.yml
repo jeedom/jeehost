@@ -41,6 +41,18 @@ jobs:
           go-version: stable
           cache: true
           cache-dependency-path: go.sum
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.arch == 'amd64'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build Vue interface and verify embedded assets
+        if: matrix.arch == 'amd64'
+        run: |
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+          npm --prefix frontend run build
+          git diff --exit-code -- internal/web/static
       # Keep automatic CI short. Browser/race/systemd suites require manual full_validation.
       # Run shared checks once; both architectures still build and smoke-test natively.
       - name: Formatting
@@ -52,7 +64,7 @@ jobs:
       - name: JavaScript syntax
         if: matrix.arch == 'amd64'
         run: |
-          for script in internal/web/static/{app,auth,access,console,theme}.js .github/tests/*.mjs; do
+          for script in internal/web/static/{app,theme}.js frontend/src/{controllers,composables}/*.js .github/tests/*.mjs; do
             node --check "$script"
           done
           node .github/tests/theme-checks.mjs
@@ -83,6 +95,7 @@ jobs:
         run: |
           export PLAYWRIGHT_MODULE=/tmp/jeego-ui/node_modules/playwright
           export CHROME_PATH="$(command -v google-chrome)"
+          node .github/tests/vue-ui.mjs
           node .github/tests/cellular-ui.mjs
           node .github/tests/logs-ui.mjs
           node .github/tests/metrics-ui.mjs

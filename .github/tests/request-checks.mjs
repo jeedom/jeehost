@@ -3,9 +3,9 @@ import {readFile} from 'node:fs/promises';
 import {setImmediate} from 'node:timers/promises';
 import vm from 'node:vm';
 
-const source = await readFile('internal/web/static/app.js', 'utf8');
+const source = await readFile('frontend/src/composables/api.js', 'utf8');
 // Exercise the actual HTTP helpers without loading the page or a browser.
-const helpers = source.slice(source.indexOf('async function request('), source.indexOf('function actionPending('));
+const helpers = source.replace(/^import .*;\n/gm, '').replaceAll('export ', '');
 const busy = {status:409, body:{error:'une autre opération Jeego est déjà en cours', code:'operation_busy'}};
 const accepted = {status:202, body:{id:'task'}};
 
@@ -31,7 +31,7 @@ function fixture(results) {
       return {ok:next.status < 400, status:next.status, json:async () => next.body};
     }
   });
-  vm.runInContext('let csrf = "";\n' + helpers, context);
+  vm.runInContext('const session = window.JeegoAuth;\n' + helpers, context);
   return {window, calls, delays, timers,
     post:(body = {confirm:true}, options = {}) => context.post('/api/v1/action', body, options),
     get:() => context.request('/api/v1/status'),

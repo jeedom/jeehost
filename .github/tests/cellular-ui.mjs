@@ -1,10 +1,12 @@
+import {nextStatus} from './polling.mjs';
+import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 let calls=[],failInstall=true,needReboot=true,networkPendingChange=null;
-let hotspotSavedPassword='';
+let hotspotSavedPassword='', observationOverride=null;
 let setup={installed:false,active:false,ready:false,can_install:true,reboot_required:true,phase:"required",reason:"Installez NetworkManager pour gérer le réseau."};
 let mobile={installed:false,available:true,luna_power:true,modems:[],phase:'uninstalled',reason:'La prise en charge 4G n’est pas installée.'};
 let hotspot={devices:[{name:'wlan0',supported:false}],wpa3_available:true,installed:false,missing:['dnsmasq-base','nftables'],client_configured:false,enabled:false,active:false};
@@ -37,7 +39,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/network/status'){json(network);return;}
  if(req.url==='/api/v1/cellular/status'){json(mobile);return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
- if(req.url==='/api/v1/status'){json({version:'test',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 12',architecture:'arm64'},network,cellular:mobile,tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/status'){json({version:'test',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom',docker:{state:'absent'},distribution:'Debian 12',architecture:'arm64'},network:observationOverride||network,cellular:mobile,tasks:[],installation:{enabled:false},self_update:{enabled:false}});return;}
  const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
@@ -45,7 +47,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try {
- const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];
+ const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];const confirmations=await observeConfirmations(page);
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#reseau');
  await page.waitForFunction(()=>!document.getElementById('network-manager-install').disabled);
@@ -55,7 +57,7 @@ try {
  assert.equal(await page.isVisible('#cellular-power'),true,'an undetected Luna modem can be powered explicitly');
  assert.equal(await page.textContent('#network-manager-install'),'Installer NetworkManager');
  assert.match(await page.textContent('#network-manager-reboot'),/redémarrage sera nécessaire/);
- const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});
+ const dialogs=[];confirmations.on(async d=>{dialogs.push(d.message());await d.accept();});
  await page.click('#network-manager-install');
  await page.waitForSelector('#network-manager-host',{state:'visible'});
  assert.deepEqual(calls.at(-1),{path:'/api/v1/network/setup',body:{}});
@@ -63,7 +65,7 @@ try {
  assert.equal(await page.isDisabled('#network-apply'),true);
  assert.match(await page.textContent('#network-manager-reboot'),/Redémarrez la machine/);
  await page.click('#network-manager-cancel');
- await page.waitForFunction(()=>!networkBusy&&!document.getElementById('network-manager-install').hidden&&networkReport.setup.phase==='required');
+ await page.waitForFunction(()=>!document.getElementById('network-manager-install').disabled&&!document.getElementById('network-manager-install').hidden&&document.getElementById('network-manager-cancel').hidden);
  needReboot=false;
  assert.match(await page.textContent('#network-manager-reboot'),/Aucun redémarrage nécessaire/);
  await page.click('#network-manager-install');
@@ -88,7 +90,7 @@ try {
  await page.click('#cellular-refresh');await page.waitForSelector('#cellular-form',{state:'visible'});
  assert.equal(await page.isVisible('#cellular-power'),false);
  await page.fill('#cellular-apn','orange');await page.fill('#cellular-pin','9876');await page.locator('#cellular-form summary').click();await page.fill('#cellular-username','carrier');await page.fill('#cellular-password','private-password');
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.equal(await page.inputValue('#cellular-pin'),'9876','polling preserves an unsaved secret');
  assert.equal(await page.inputValue('#cellular-apn'),'orange');
  await page.click('#cellular-save');
@@ -96,7 +98,7 @@ try {
  assert.equal(calls.at(-1).body.pin,'9876');assert.equal(calls.at(-1).body.password,'private-password');
  assert.equal(await page.inputValue('#cellular-pin'),'');assert.equal(await page.inputValue('#cellular-password'),'');
  mobile={...mobile,phase:'fallback'};await page.click('#cellular-refresh');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('sur la 4G'));
- await page.click('#cellular-save');await page.waitForFunction(()=>!cellularBusy);
+ await page.click('#cellular-save');await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
  assert.equal(calls.at(-1).body.pin,undefined);assert.equal(calls.at(-1).body.password,undefined);
  await page.fill('#cellular-pin','1234');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('tab-hote').getAttribute('aria-selected')==='true');assert.equal(await page.inputValue('#cellular-pin'),'');
  await page.click('#tab-reseau');await page.click('#cellular-disable');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('désactivé'));
@@ -108,9 +110,9 @@ try {
  assert.equal(await page.isVisible('#hotspot-ssid'),false,'unsupported hardware cannot create a hotspot');
  assert.equal(await page.isVisible('#hotspot-install'),false,'unsupported hardware does not offer packages');
  hotspot={...hotspot,devices:[{name:'wlan0',supported:true}],client_configured:true,reason:'Désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot.'};
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.equal(await page.isVisible('#hotspot-ssid'),false,'saved autoconnecting clients block hotspot');
- await page.click('#hotspot-install');await page.waitForFunction(()=>networkReport.hotspot.installed&&!networkBusy);
+ await page.click('#hotspot-install');await page.waitForFunction(()=>document.getElementById('hotspot-install').hidden&&!document.getElementById('hotspot-client-disable').disabled);
  assert.deepEqual(calls.at(-1),{path:'/api/v1/hotspot/install',body:{}});
  assert.match(dialogs.at(-1),/Aucun redémarrage/);
  assert.equal(await page.isVisible('#hotspot-ssid'),false,'installing packages never disables client Wi-Fi');
@@ -119,10 +121,10 @@ try {
  await page.fill('#hotspot-ssid','Jeego maison');await page.fill('#hotspot-password','hotspot-private');
  await page.click('#hotspot-password-toggle');assert.equal(await page.getAttribute('#hotspot-password','type'),'text');
  await page.click('#hotspot-password-toggle');assert.equal(await page.getAttribute('#hotspot-password','type'),'password');
- await page.evaluate(()=>refresh());assert.equal(await page.inputValue('#hotspot-password'),'hotspot-private','polling preserves hotspot input');
+ await nextStatus(page);assert.equal(await page.inputValue('#hotspot-password'),'hotspot-private','polling preserves hotspot input');
  await page.selectOption('#hotspot-security','sae');
  const callsBeforeRestriction=calls.length;
- hotspot={...hotspot,wpa3_available:false,wpa3_reason:'WPA3 indisponible avec wpa_supplicant 2.9 : version 2.10 ou ultérieure requise.'};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,wpa3_available:false,wpa3_reason:'WPA3 indisponible avec wpa_supplicant 2.9 : version 2.10 ou ultérieure requise.'};await nextStatus(page);
  assert.equal(await page.locator('#hotspot-security option[value="sae"]').count(),0,'buggy AP implementations do not offer WPA3');
  assert.equal(await page.isDisabled('#hotspot-security'),true);
  assert.equal(await page.inputValue('#hotspot-security'),'wpa-psk');
@@ -131,10 +133,10 @@ try {
  assert.equal(await page.inputValue('#hotspot-ssid'),'Jeego maison');
  assert.equal(await page.inputValue('#hotspot-password'),'hotspot-private');
  assert.equal(calls.length,callsBeforeRestriction,'a version observation never applies a security change');
- hotspot={...hotspot,wpa3_reason:'WPA3 indisponible : version de wpa_supplicant indéterminée.'};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,wpa3_reason:'WPA3 indisponible : version de wpa_supplicant indéterminée.'};await nextStatus(page);
  assert.equal(await page.locator('#hotspot-security option[value="sae"]').count(),0,'unknown versions cannot offer WPA3');
  assert.match(await page.textContent('#hotspot-security-hint'),/indéterminée/);
- hotspot={...hotspot,wpa3_available:true,wpa3_reason:''};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,wpa3_available:true,wpa3_reason:''};await nextStatus(page);
  assert.equal(await page.isDisabled('#hotspot-security'),false,'upgrading the supplicant restores the choice');
  assert.equal(await page.locator('#hotspot-security option[value="sae"]').count(),1);
  const activationDialogs=dialogs.length;
@@ -146,7 +148,7 @@ try {
  const hotspotNic={name:'wlan0',radio:'phy0',connected:true,up:true,wireless:true,hotspot:true,ssid:'Jeego maison',manager:'NetworkManager',mode:'shared',addresses:['10.42.0.1/24'],dns:[],signal:0};
  network.interfaces.push(hotspotNic);
  network.interfaces.push({name:'wlan1',radio:'phy0',connected:false,wireless:true,manager:'NetworkManager',addresses:[],dns:[]});
- await page.evaluate(()=>refresh());
+ await nextStatus(page);
  assert.equal(await page.locator('.network-panel #wifi-panel').count(),1,'Wi-Fi settings belong to network configuration');
  assert.deepEqual(await page.locator('#network-interface option').evaluateAll(nodes=>nodes.map(n=>n.value)),['eth0'],'all interfaces reserved for the hotspot radio are removed from IP settings');
  assert.equal(await page.textContent('#connections-count'),'1 connexion active','the hotspot is excluded from the uplink count');
@@ -169,15 +171,15 @@ try {
  await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/hotspot-clients-mobile.png'});
  await page.setViewportSize({width:1280,height:1000});
  await page.screenshot({path:'/tmp/jeego-ui/hotspot-clients-desktop.png'});
- hotspot={...hotspot,clients:[]};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,clients:[]};await nextStatus(page);
  assert.equal(await page.textContent('[data-hotspot-clients]'),'0 clients connectés');
  assert.equal(await page.textContent('#hotspot-clients-message'),'Aucun client connecté.');
  assert.equal(await page.locator('#hotspot-clients-rows tr').count(),0,'disconnected clients disappear while the dialog is open');
- hotspot={...hotspot,clients_known:false,clients_error:'Pilote Wi-Fi indisponible'};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,clients_known:false,clients_error:'Pilote Wi-Fi indisponible'};await nextStatus(page);
  assert.equal(await page.textContent('[data-hotspot-clients]'),'Clients indisponibles');
  assert.equal(await page.textContent('#hotspot-clients-message'),'Pilote Wi-Fi indisponible');
  await page.keyboard.press('Escape');await page.click('[data-hotspot-clients]');await page.click('#hotspot-clients-close');
- network.interfaces.splice(0,1);await page.evaluate(()=>refresh());
+ network.interfaces.splice(0,1);await nextStatus(page);
  assert.equal(await page.textContent('#connections-count'),'0 connexions actives','a standalone hotspot is still displayed with no uplink');
  assert.equal(await page.locator('.connection-card').count(),1);
  network.interfaces.unshift({name:'eth0',connected:true,up:true,addresses:['192.168.1.10/24'],dns:[]});
@@ -187,7 +189,7 @@ try {
  assert.equal(await page.inputValue('#hotspot-saved-password'),'');
  await page.click('#hotspot-saved-password-toggle');await page.waitForFunction(()=>document.getElementById('hotspot-saved-password').type==='text');
  assert.equal(await page.inputValue('#hotspot-saved-password'),'hotspot-private');
- await page.evaluate(()=>refresh());assert.equal(await page.inputValue('#hotspot-saved-password'),'hotspot-private');
+ await nextStatus(page);assert.equal(await page.inputValue('#hotspot-saved-password'),'hotspot-private');
  await page.click('#hotspot-saved-password-toggle');assert.equal(await page.inputValue('#hotspot-saved-password'),'');
  assert.equal(await page.getAttribute('#hotspot-saved-password','type'),'password');
  assert.equal(await page.inputValue('#hotspot-password'),'');
@@ -208,7 +210,7 @@ try {
  await page.click('#hotspot-edit');
  await page.fill('#hotspot-ssid','Jeego modifié');await page.selectOption('#hotspot-security','sae');
  assert.equal(await page.inputValue('#hotspot-password'),'');assert.equal(await page.getAttribute('#hotspot-password','required'),null,'an existing key may be retained without being revealed');
- await page.click('#hotspot-start');await page.waitForFunction(()=>!networkBusy);
+ await page.click('#hotspot-start');await page.waitForSelector('#network-pending',{state:'visible'});
  assert.match(dialogs.at(-1),/confirmez sous deux minutes/);
  assert.equal(calls.at(-1).body.security,'sae');
  assert.equal(calls.at(-1).body.password,'','a blank edit retains the stored key server-side');
@@ -222,26 +224,30 @@ try {
  await page.click('#network-confirm');await page.waitForSelector('#network-pending',{state:'hidden'});
  await page.click('#tab-reseau');
  const callsBeforeExistingRestriction=calls.length;
- hotspot={...hotspot,wpa3_available:false,wpa3_reason:'WPA3 indisponible avec wpa_supplicant 2.9 : version 2.10 ou ultérieure requise.'};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,wpa3_available:false,wpa3_reason:'WPA3 indisponible avec wpa_supplicant 2.9 : version 2.10 ou ultérieure requise.'};await nextStatus(page);
  assert.equal(await page.textContent('#hotspot-current-security'),'WPA3 personnel','an existing profile is reported without automatic downgrade');
  await page.click('#hotspot-edit');await page.waitForSelector('#hotspot-ssid',{state:'visible'});
  assert.equal(await page.inputValue('#hotspot-security'),'wpa-psk');
  assert.equal(await page.locator('#hotspot-security option[value="sae"]').count(),0);
  assert.equal(calls.length,callsBeforeExistingRestriction);
  await page.click('#hotspot-cancel-edit');
- hotspot={...hotspot,wpa3_available:true,wpa3_reason:''};await page.evaluate(()=>refresh());
+ hotspot={...hotspot,wpa3_available:true,wpa3_reason:''};await nextStatus(page);
  await page.click('#hotspot-saved-password-toggle');await page.waitForFunction(()=>document.getElementById('hotspot-saved-password').type==='text');
  assert.equal(await page.inputValue('#hotspot-saved-password'),'hotspot-private');
  await page.click('#tab-hote');assert.equal(await page.inputValue('#hotspot-saved-password'),'');await page.click('#tab-reseau');
  assert.equal(await page.inputValue('#hotspot-password'),'');
  // A cached observation cannot replace a newer explicit network read.
- await page.evaluate(()=>renderNetwork({network:{...networkReport,checked_at:'2000-01-01T00:00:00Z',hotspot:{...networkReport.hotspot,active:false,enabled:false},pending:null}}));
+ await page.click('#network-refresh');await page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/network/status');
+ observationOverride={...network,checked_at:'2000-01-01T00:00:00Z',hotspot:{...hotspot,active:false,enabled:false},pending:null};
+ await nextStatus(page);
  assert.equal(await page.textContent('#hotspot-state'),'Actif');
  // Applying is distinct from the actual two-minute confirmation phase.
- await page.evaluate(()=>renderNetwork({network:{...networkReport,checked_at:new Date().toISOString(),pending:{id:'applying',action:'hotspot',interface:'wlan0',phase:'applying',no_confirmation:true,deadline:new Date(Date.now()+120000).toISOString()}}}));
+ observationOverride={...network,checked_at:new Date().toISOString(),pending:{id:'applying',action:'hotspot',interface:'wlan0',phase:'applying',no_confirmation:true,deadline:new Date(Date.now()+120000).toISOString()}};
+ await page.waitForFunction(()=>document.getElementById('hotspot-state').textContent==='Activation en cours…');
  assert.equal(await page.textContent('#hotspot-state'),'Activation en cours…');
  assert.equal(await page.isVisible('#network-pending'),false);
- await page.evaluate(()=>refresh());
+ observationOverride=null;
+ await nextStatus(page);
  await page.click('#hotspot-stop');await page.waitForSelector('#hotspot-ssid',{state:'visible'});
  await page.fill('#hotspot-password','not-retained');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('hotspot-password').value==='');await page.click('#tab-reseau');
  await page.evaluate(()=>{document.getElementById('cellular-pin').value='1234';window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false}));});assert.equal(await page.inputValue('#cellular-pin'),'');
