@@ -1,19 +1,23 @@
-import {session} from '../composables/session.js';
-import {post} from '../composables/api.js';
-import {navigation} from '../composables/navigation.js';
-import {confirmAction} from '../composables/feedback.js';
+import {element as node} from './dom';
+import {session} from '../composables/session';
+import {post} from '../composables/api';
+import {navigation} from '../composables/navigation';
+import {confirmAction} from '../composables/feedback';
 
 export function mountConsole() {
 'use strict';
 window.JeegoConsole = (() => {
-  const node = id => document.getElementById(id);
-  let terminal, fit, observer, socket, opening = false, attempted = false, generation = 0;
-  function status(text) { node('console-status').textContent = text; }
-  function error(text) { node('console-error').textContent = text; node('console-error').hidden = !text; }
-  function send(message) { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); }
+  let terminal: import('@xterm/xterm').Terminal | null = null;
+  let fit: import('@xterm/addon-fit').FitAddon | null = null;
+  let observer: ResizeObserver | null = null;
+  let socket: WebSocket | null = null;
+  let opening = false, attempted = false, generation = 0;
+  function status(text: string) { node('console-status').textContent = text; }
+  function error(text: string) { node('console-error').textContent = text; node('console-error').hidden = !text; }
+  function send(message: object) { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); }
   function resize() {
     if (!terminal || node('panel-console').hidden || node('app-content').hidden) return;
-    fit.fit();
+    fit?.fit();
     send({type:'resize',cols:Math.max(2,Math.min(500,terminal.cols)),rows:Math.max(2,Math.min(200,terminal.rows))});
   }
   function createTerminal() {
@@ -36,11 +40,11 @@ window.JeegoConsole = (() => {
     node('console-connect').disabled=true;error('');status('Connexion…');
     try {
       createTerminal();resize();
-      const ticket = await post('/api/v1/console/ticket');
+      const ticket = await post<{ticket: string}>('/api/v1/console/ticket');
       if (current!==generation || !session.authenticated) return;
       const url=new URL('/api/v1/console/ws',location.href);url.protocol=location.protocol === 'https:' ? 'wss:' : 'ws:';
       const connection=new WebSocket(url,['jeego-console',ticket.ticket]);connection.binaryType='arraybuffer';socket=connection;
-      connection.onopen=()=>{ if (current!==generation){connection.close();return;}opening=false;node('console-disconnect').disabled=false;status('Connectée · root');terminal.reset();resize();if(focus)terminal.focus(); };
+      connection.onopen=()=>{ if (current!==generation){connection.close();return;}opening=false;node('console-disconnect').disabled=false;status('Connectée · root');terminal!.reset();resize();if(focus)terminal!.focus(); };
       connection.onmessage=event=>{
         if (current!==generation || !terminal) return;
         const output=event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : event.data;
@@ -48,11 +52,11 @@ window.JeegoConsole = (() => {
       };
       connection.onclose=()=>{ if(current!==generation)return;socket=null;opening=false;node('console-disconnect').disabled=true;node('console-connect').disabled=false;status('Déconnectée'); };
       connection.onerror=()=>{ if(current===generation)error('Connexion au terminal impossible. Cliquez sur Connecter pour réessayer.'); };
-    } catch (failure) {
+    } catch (caught) { const failure = caught as Error & {status?: number; code?: string};
       if(current!==generation)return;opening=false;node('console-connect').disabled=false;status('Déconnectée');error(failure.message);
     }
   }
-  function activate(tab,focus = true) {
+  function activate(tab: string,focus = true) {
     if (tab!=='console'||!session.authenticated) return;
     if(!attempted)connect(focus);else {resize();if(focus)terminal?.focus();}
   }

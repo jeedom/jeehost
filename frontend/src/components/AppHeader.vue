@@ -1,5 +1,5 @@
-<script setup>
-import {session, openPassword, logout} from '../composables/session.js';
+<script setup lang="ts">
+import {session, openPassword, logout} from '../composables/session';
 </script>
 <template>
     <header>

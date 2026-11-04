@@ -1,5 +1,5 @@
-<script setup>
-import {session, passwordState, clearPasswordForm, changePassword, closePassword} from '../composables/session.js';
+<script setup lang="ts">
+import {session, passwordState, clearPasswordForm, changePassword, closePassword} from '../composables/session';
 </script>
 <template>
 <dialog id="root-password-dialog" @cancel="passwordState.busy && $event.preventDefault()" @close="clearPasswordForm" aria-labelledby="root-password-title">

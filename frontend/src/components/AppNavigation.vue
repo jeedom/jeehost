@@ -1,5 +1,5 @@
-<script setup>
-import {navigation} from '../composables/navigation.js';
+<script setup lang="ts">
+import {navigation} from '../composables/navigation';
 </script>
 <template>
     <nav class="tabs" role="tablist" :aria-orientation="navigation.vertical.value ? 'vertical' : 'horizontal'" @keydown="navigation.keydown" aria-label="Navigation principale">
