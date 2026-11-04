@@ -1,4 +1,4 @@
-import {trafficRate} from '../../frontend/src/composables/format.js';
+import {trafficRate} from '../../frontend/src/composables/format.ts';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';

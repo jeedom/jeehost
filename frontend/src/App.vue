@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import {onMounted} from 'vue';
 import AppHeader from './components/AppHeader.vue';
 import AppNavigation from './components/AppNavigation.vue';
@@ -7,11 +7,11 @@ import PasswordDialog from './components/PasswordDialog.vue';
 import OperationDialogs from './components/OperationDialogs.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import ToastList from './components/ToastList.vue';
-import {session, initializeSession} from './composables/session.js';
-import {navigation} from './composables/navigation.js';
-import {mountOperations} from './controllers/operations.js';
-import {mountAccess} from './controllers/access.js';
-import {mountConsole} from './controllers/console.js';
+import {session, initializeSession} from './composables/session';
+import {navigation} from './composables/navigation';
+import {mountOperations} from './controllers/operations';
+import {mountAccess} from './controllers/access';
+import {mountConsole} from './controllers/console';
 import OverviewView from './views/OverviewView.vue';
 import HostView from './views/HostView.vue';
 import ServicesView from './views/ServicesView.vue';

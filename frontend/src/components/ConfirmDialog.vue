@@ -1,14 +1,15 @@
-<script setup>
+<script setup lang="ts">
 import {nextTick, ref, watch} from 'vue';
-import {confirmation, finishConfirmation} from '../composables/feedback.js';
+import {confirmation, finishConfirmation} from '../composables/feedback';
 
-const dialog = ref(null);
+const dialog = ref<HTMLDialogElement | null>(null);
 watch(confirmation, async (current, previous) => {
   await nextTick();
+  if (!dialog.value) return;
   if (current && !dialog.value.open) dialog.value.showModal();
   if (!current) {
     dialog.value.close();
-    if (previous?.trigger?.isConnected) previous.trigger.focus({preventScroll: true});
+    if (previous?.trigger instanceof HTMLElement && previous.trigger.isConnected) previous.trigger.focus({preventScroll: true});
   }
 });
 </script>

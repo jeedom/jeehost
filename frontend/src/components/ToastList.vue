@@ -1,5 +1,5 @@
-<script setup>
-import {toasts, dismissToast} from '../composables/feedback.js';
+<script setup lang="ts">
+import {toasts, dismissToast} from '../composables/feedback';
 </script>
 
 <template>

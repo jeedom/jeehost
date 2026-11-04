@@ -1,5 +1,5 @@
-<script setup>
-import {session, login, openPassword} from '../composables/session.js';
+<script setup lang="ts">
+import {session, login, openPassword} from '../composables/session';
 </script>
 <template>
 <section id="login-panel" :hidden="session.authenticated || session.restricted" class="activity login-panel" aria-labelledby="login-title">
