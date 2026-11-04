@@ -1,15 +1,17 @@
+import {mountMetrics} from './metrics';
+import {errorMessage, HTTPError} from '../composables/http';
 import type * as API from '../types/api';
 import {element as el} from './dom';
+import type {FormControl} from './dom';
 import {setText, setChildren, cancelContentUpdate} from './content';
-import {date, logTimeFormatter, number, numberFormatters, memorySize, trafficRate} from '../composables/format';
+import {date, logTimeFormatter, number, memorySize, trafficRate, isFiniteNumber} from '../composables/format';
 import {session} from '../composables/session';
 import {request, post} from '../composables/api';
 import {navigation} from '../composables/navigation';
 import {confirmAction, notify} from '../composables/feedback';
 
 export function mountOperations() {
-'use strict';
-type Control = HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement;
+const metrics = mountMetrics();
 type PortControls = Record<string, HTMLInputElement | HTMLSelectElement>;
 type PortGroup = {container: API.DeployServiceContainer; list: HTMLDivElement; add: HTMLButtonElement; rows: Map<HTMLElement, PortControls>};
 type ParameterFields = Map<string, HTMLInputElement | HTMLSelectElement>;
@@ -21,11 +23,6 @@ type CatalogCard = ServiceCard & {members: Map<string, MemberCard>; buttons: Map
 type ServicePresentation = {name: string; status: string; id?: string; container_id?: string; observation_busy?: boolean; pending_image?: string; image?: string; pinned_image?: string; ports?: string | Record<string, API.DeployServicePort[]>; resources?: Partial<API.DockerResources> | null; disk?: API.DeployDiskResources | null; error?: string};
 type EnvironmentField = {input: HTMLTextAreaElement; button: HTMLButtonElement; error: HTMLParagraphElement; index: number; name: string; revealed?: boolean};
 type PolicySummary = {node: HTMLDivElement; detail: HTMLParagraphElement; button: HTMLButtonElement; key: string; name: string; policy?: API.DeployImageUpdatePolicy};
-type MetricPoint = {at: string} & Partial<API.MetricsValues & API.MetricsTrafficValues>;
-type MetricKey = keyof API.MetricsValues | keyof API.MetricsTrafficValues;
-type MetricSeries = {key: MetricKey; color: string; dashed?: boolean; format?: (value: number) => string};
-// Number.isFinite alone does not narrow nullable samples in TypeScript.
-const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
 let csrf = '';
 let refreshing = false;
 let loadedVersion = '';
@@ -45,8 +42,6 @@ let logsGeneration = 0;
 let logsFollow = true;
 let logsLoaded = false;
 let historyBusy = false;
-let metricData: API.MetricsHistory | null = null, metricRequest: AbortController | null = null, metricCheckedAt = 0;
-let metricIndex = -1;
 let resetState: API.DeployState | null = null;
 let passwordAccounts: API.Accounts | null = null;
 let passwordLoading = false;
@@ -63,6 +58,9 @@ let storageStatus: API.WebStatus | null = null;
 function pendingUpdate() { try { const p = JSON.parse((sessionStorage.getItem('jeego-update'))!); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
 function rememberUpdate(id: string) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
 function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
+function taskFailed(task: API.TasksTask | undefined): task is API.TasksTask {
+  return task?.status === 'failed' || task?.status === 'interrupted';
+}
 const labels: Record<string, string> = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
 const kinds: Record<string, string> = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation de Jeedom', 'docker-install':'Installation de Docker', 'self-update': 'Mise à jour de Jeego', 'self-update-check': 'Contrôle automatique de Jeego' };
 kinds['api-boot-rotate']='Renouvellement de l’accès Jeedom';
@@ -74,14 +72,14 @@ function operationBusy(s: Partial<API.WebStatus>) { return !!s.power || actionPe
 async function runAction(path: string, body: object, errorID: string) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el<Control>(id).disabled = true;
-  for (const button of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('.service-actions button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
+  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el<FormControl>(id).disabled = true;
+  for (const button of document.querySelectorAll<FormControl>('.service-actions button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
   el(errorID).hidden = true;
-  let failure;
+  let failure: unknown;
   try { await post(path, body); notify('Demande prise en compte.'); }
-  catch (caught) { const error = caught as Error & {status?: number; code?: string}; failure = error; }
+  catch (error) { failure = error; }
   finally { postingAction = false; await refresh(); }
-  if (failure) { setText(el(errorID), failure.message); delete el(errorID).dataset.observation; el(errorID).hidden = false; }
+  if (failure) { setText(el(errorID), errorMessage(failure)); delete el(errorID).dataset.observation; el(errorID).hidden = false; }
   return !failure;
 }
 function renderUpdate(s: API.WebStatus) {
@@ -166,21 +164,24 @@ function renderInstallation(s: API.WebStatus) {
 function renderResources(i: API.DeployReport, ready: boolean) {
   const r = i.resources;
   const running = i.container_status === 'running';
-  const cpu = running && typeof r?.cpu_percent === 'number' && isFiniteNumber(r.cpu_percent);
-  const memory = running && typeof r?.memory_bytes === 'number' && isFiniteNumber(r.memory_bytes);
+  const cpuPercent = running ? r?.cpu_percent : null;
+  const memoryBytes = running ? r?.memory_bytes : null;
+  const memoryPercent = running ? r?.memory_percent : null;
+  const memoryLimit = r?.memory_limit_bytes ?? 0;
+  const cpu = isFiniteNumber(cpuPercent), memory = isFiniteNumber(memoryBytes);
+  const disk = i.disk;
+  const hasDisk = diskAvailable(disk);
   el('instance-resources').hidden = !ready;
-  setText(el('instance-cpu'), cpu ? number(r.cpu_percent!) + ' %' : '—');
-  setText(el('instance-memory'), memory ? memorySize(r.memory_bytes!) : '—');
-  const disk = diskAvailable(i.disk);
-  setText(el('instance-disk'), disk ? memorySize(i.disk!.bytes) : '—');
-  setText(el('disk-detail'), disk ? 'Fichiers et base de données' : 'Mesure indisponible');
-  el('instance-disk').title = disk ? 'Mesuré le ' + date(i.disk!.sampled_at) + ' · Hors images et journaux Docker' : '';
+  setText(el('instance-cpu'), cpu ? number(cpuPercent) + ' %' : '—');
+  setText(el('instance-memory'), memory ? memorySize(memoryBytes) : '—');
+  setText(el('instance-disk'), hasDisk ? memorySize(disk.bytes) : '—');
+  setText(el('disk-detail'), hasDisk ? 'Fichiers et base de données' : 'Mesure indisponible');
+  el('instance-disk').title = hasDisk ? 'Mesuré le ' + date(disk.sampled_at) + ' · Hors images et journaux Docker' : '';
   const unavailable = ['exited','created'].includes(i.container_status) ? 'Jeedom est arrêté' : 'Mesure indisponible';
   setText(el('cpu-detail'), cpu ? '' : unavailable); el('cpu-detail').hidden = cpu;
-  const hasLimit = memory && r.memory_limit_bytes > 0;
-  const hasPercent = memory && typeof r.memory_percent === 'number' && isFiniteNumber(r.memory_percent);
-  setText(el('memory-percent'), hasPercent ? number(r.memory_percent!) + ' %' : '');
-  setText(el('memory-detail'), memory ? hasLimit ? 'sur ' + memorySize(r.memory_limit_bytes) : 'Cache récupérable déduit' : unavailable);
+  const hasPercent = memory && isFiniteNumber(memoryPercent);
+  setText(el('memory-percent'), hasPercent ? number(memoryPercent) + ' %' : '');
+  setText(el('memory-detail'), memory ? memoryLimit > 0 ? 'sur ' + memorySize(memoryLimit) : 'Cache récupérable déduit' : unavailable);
   setText(el('resource-sampled-at'), r?.sampled_at && new Date(r.sampled_at).getFullYear() > 2000 ? date(r.sampled_at) : 'Non disponible');
   setText(el('resources-error'), i.resources_error || '');
   el('resources-error').hidden = !ready || !i.resources_error;
@@ -199,7 +200,7 @@ function renderSupervision(s: API.WebStatus, i: API.DeployReport, busy: boolean)
   setText(el('mode-description'), ({auto:'Jeego relance Jeedom en cas de panne.',manual:'Vous démarrez et relancez Jeedom.',maintenance:'Les relances automatiques sont suspendues.'} as Record<string, string>)[state?.mode!] || ''); el('mode-description').hidden = !ready;
   el('mode-resume').hidden = state?.mode !== 'maintenance' || !state?.previous_mode;
   el('mode-resume').disabled = disabled;
-  for (const action of ['start','stop','restart','retry']) el<Control>('instance-'+action).disabled = disabled;
+  for (const action of ['start','stop','restart','retry']) el<FormControl>('instance-'+action).disabled = disabled;
   el('instance-start').disabled = disabled || engineUnavailable;
   el('instance-restart').disabled = disabled || engineUnavailable;
   el('instance-retry').disabled = disabled || engineUnavailable || state?.mode !== 'auto' || state?.desired !== 'running';
@@ -207,14 +208,14 @@ function renderSupervision(s: API.WebStatus, i: API.DeployReport, busy: boolean)
   el('instance-start').hidden = i.container_status === 'running' && !recovery.suspended;
   el('instance-stop').hidden = stopped && !state?.pending_stop;
   el('instance-restart').disabled = disabled || engineUnavailable || stopped;
-  el('instance-retry').hidden = !recovery.suspended && !(recovery.attempts! > 0) && !['degraded','error'].includes(i.instance_status);
+  el('instance-retry').hidden = !recovery.suspended && !((recovery.attempts ?? 0) > 0) && !['degraded','error'].includes(i.instance_status);
   setText(el('desired-state'), state?.desired === 'running' ? 'démarré' : 'arrêté');
   const recoveryTask=(s.tasks || []).find(t=>['jeedom-recover','jeedom-boot','api-boot-rotate','jeedom-start','jeedom-restart','jeedom-retry'].includes(t.kind));
-  const failure=['failed','interrupted'].includes(recoveryTask?.status!)&&i.instance_status!=='healthy'?recoveryTask!.error:'';
+  const failure=taskFailed(recoveryTask)&&i.instance_status!=='healthy'?recoveryTask.error:'';
   const mismatch = state?.desired === 'running' && ['stopped','degraded','error'].includes(i.instance_status);
   setText(el('recovery-message'), i.supervision_error || failure || recovery.reason || (mismatch ? 'Jeedom doit être démarré. Vérification de la relance en cours…' : 'Surveillance de Jeedom en cours.'));
   el('recovery-message').className = recovery.suspended || i.supervision_error || failure ? 'notice error' : 'muted';
-  el('recovery-message').hidden = !i.supervision_error && !mismatch && !recovery.suspended && !(recovery.attempts! > 0) && !['degraded','error'].includes(i.instance_status);
+  el('recovery-message').hidden = !i.supervision_error && !mismatch && !recovery.suspended && !((recovery.attempts ?? 0) > 0) && !['degraded','error'].includes(i.instance_status);
   setText(el('instance-health'), (i.container_status || 'inconnu') + ' / ' + (i.health || 'non disponible'));
   setText(el('recovery-attempts'), (recovery.attempts || 0) + ' / 3' + (recovery.suspended ? ' · suspendues' : ''));
   const next = new Date(recovery.next_attempt || 0);
@@ -239,8 +240,8 @@ function renderDocker(s: API.WebStatus) {
   el('docker-start').hidden = ready || docker.state === 'absent';
   el('docker-start').disabled = disabled || ready || docker.state === 'absent';
   if (ready || running) el('docker-error').hidden = true;
-  else if (['failed','interrupted'].includes(task?.status!)) {
-    setText(el('docker-error'), task!.error || 'Installation Docker interrompue. Relancez sa vérification.');
+  else if (taskFailed(task)) {
+    setText(el('docker-error'), task.error || 'Installation Docker interrompue. Relancez sa vérification.');
     el('docker-error').hidden = false;
   }
 }
@@ -294,9 +295,9 @@ async function refresh() {
     renderContainerImageUpdates(s);
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
-    if (activeTab === 'historique') refreshMetrics();
+    if (activeTab === 'historique') metrics.refresh();
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     const restarting = updateBusy || postingUpdate || pendingUpdate();
     stopBackups();
     backupsBlocked = true;
@@ -310,16 +311,16 @@ async function refresh() {
     el('password-open').disabled = true; passwordControls();
     clockSample = null; setText(el('host-clock'), 'Connexion interrompue');
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
-    if (networkPending) { for (const input of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
+    if (networkPending) { for (const input of document.querySelectorAll<FormControl>('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el<Control>(id).disabled = true;
-    for (const button of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('.image-history button, #docker-services button:not(.service-members-toggle), .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
+    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el<FormControl>(id).disabled = true;
+    for (const button of document.querySelectorAll<FormControl>('.image-history button, #docker-services button:not(.service-members-toggle), .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
       el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
       el('update-progress').hidden = false; setText(el('update-step'), 'Jeego redémarre. Reconnexion automatique…');
-    } else { setText(el('error'), 'Connexion à Jeego impossible : ' + error.message); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
+    } else { setText(el('error'), 'Connexion à Jeego impossible : ' + errorMessage(error)); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
   }
   finally { refreshing = false; }
 }
@@ -329,7 +330,7 @@ el('install-full').addEventListener('click', async () => {
   postingInstall = true; el('install-full').disabled = true; el('update-check').disabled = true;
   el('install-error').hidden = true;
   try { await post('/api/v1/install/full', resetState ? {} : {version:el('image-version').value.trim()}); }
-  catch (caught) { const error = caught as Error & {status?: number; code?: string}; setText(el('install-error'), error.message); el('install-error').hidden = false; }
+  catch (error) { setText(el('install-error'), errorMessage(error)); el('install-error').hidden = false; }
   finally { postingInstall = false; await refresh(); }
 });
 function instanceAction(action: string, mode?: string) {
@@ -345,11 +346,11 @@ async function checkUpdates() {
   const channel = el('update-channel').value;
   postingCheck = true;
   el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').hidden = true; el('update-error').hidden = true;
-  let failure;
+  let failure: unknown;
   try { await post('/api/v1/update/check', {channel}); }
-  catch (caught) { const error = caught as Error & {status?: number; code?: string}; failure = error; }
+  catch (error) { failure = error; }
   finally { postingCheck = false; await refresh(); }
-  if (failure) { setText(el('update-error'), failure.message); el('update-error').hidden = false; }
+  if (failure) { setText(el('update-error'), errorMessage(failure)); el('update-error').hidden = false; }
 }
 el('update-check').addEventListener('click', checkUpdates);
 el('update-channel').addEventListener('change', checkUpdates);
@@ -363,7 +364,7 @@ el('update-install').addEventListener('click', async () => {
   postingUpdate = true; el('update-install').disabled = true; el('update-check').disabled = true;
   el('update-progress').hidden = false; setText(el('update-step'), 'Préparation de la mise à jour…');
   try { const result = await post('/api/v1/update', {version, channel}); rememberUpdate(result.id); }
-  catch (caught) { const error = caught as Error & {status?: number; code?: string}; setText(el('update-error'), error.message + ' Vérifiez l’état et les événements avant de réessayer.'); el('update-error').hidden = false; }
+  catch (error) { setText(el('update-error'), errorMessage(error) + ' Vérifiez l’état et les événements avant de réessayer.'); el('update-error').hidden = false; }
   finally { postingUpdate = false; await refresh(); }
 });
 
@@ -381,7 +382,7 @@ function renderImageHistory(id: string, history: API.DeployPreviousImage[] | und
   });
   if (!rows.length) { const row = document.createElement('li'); row.className = 'hint'; row.textContent = 'Aucune image précédente.'; rows.push(row); }
   setChildren(el(id + '-history'), rows);
-  for (const button of el(id + '-history').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('button')) button.disabled = disabled;
+  for (const button of el(id + '-history').querySelectorAll<FormControl>('button')) button.disabled = disabled;
 }
 for (const id of ['image']) el(id + '-history').addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLButtonElement>('button[data-image]');
@@ -486,11 +487,11 @@ function renderOperation(tasks: API.TasksTask[]) {
   setText(el('operation-title'), task ? kinds[task.kind] || task.kind : '');
   setText(el('operation-step'), task?.step || '');
 }
-function meter(id: string, value: number) {
+function meter(id: string, value: number | null | undefined) {
   setMeter(el(id), value);
 }
 function setMeter(node: HTMLProgressElement, value: number | null | undefined) {
-  const visible = typeof value === 'number' && isFiniteNumber(value);
+  const visible = isFiniteNumber(value);
   node.hidden = !visible;
   if (visible) node.value = Math.max(0, Math.min(100, value));
 }
@@ -502,19 +503,18 @@ function renderHost(h: API.HostInfo) {
   setText(el('disk-total'), disk ? memorySize(h.total_bytes) : '—');
   setText(el('disk-used'), disk ? memorySize(h.used_bytes) : '—');
   setText(el('disk-path'), h.storage_path || 'Non disponible');
-  pill('disk-percent', disk ? number(diskPercent!, 0) + ' % utilisés' : 'Indisponible', disk && diskPercent! > 90 ? 'warn' : '');
-  meter('disk-meter', diskPercent!);
+  pill('disk-percent', diskPercent !== null ? number(diskPercent, 0) + ' % utilisés' : 'Indisponible', diskPercent !== null && diskPercent > 90 ? 'warn' : '');
+  meter('disk-meter', diskPercent);
   const r = h.resources;
-  const cpu = typeof r?.cpu_percent === 'number' && isFiniteNumber(r.cpu_percent);
-  const memory = typeof r?.memory_bytes === 'number' && isFiniteNumber(r.memory_bytes);
-  setText(el('host-cpu'), cpu ? number(r.cpu_percent!) + ' %' : '—');
+  const cpuPercent = r?.cpu_percent, memoryBytes = r?.memory_bytes, memoryPercent = r?.memory_percent;
+  const cpu = isFiniteNumber(cpuPercent), memory = isFiniteNumber(memoryBytes);
+  setText(el('host-cpu'), cpu ? number(cpuPercent) + ' %' : '—');
   setText(el('host-cpu-detail'), cpu ? '' : 'Mesure indisponible'); el('host-cpu-detail').hidden = cpu;
-  setText(el('host-memory'), memory ? memorySize(r.memory_bytes!) : '—');
-  const memoryPercent = typeof r?.memory_percent === 'number' && isFiniteNumber(r.memory_percent);
-  setText(el('host-memory-percent'), memoryPercent ? number(r.memory_percent!) + ' %' : '');
-  setText(el('host-memory-detail'), memory ? 'sur ' + memorySize(r.memory_total_bytes) : 'Mesure indisponible');
-  meter('host-cpu-meter', (cpu ? r.cpu_percent : null)!);
-  meter('host-memory-meter', (memoryPercent ? r.memory_percent : null)!);
+  setText(el('host-memory'), memory ? memorySize(memoryBytes) : '—');
+  setText(el('host-memory-percent'), isFiniteNumber(memoryPercent) ? number(memoryPercent) + ' %' : '');
+  setText(el('host-memory-detail'), memory && r ? 'sur ' + memorySize(r.memory_total_bytes) : 'Mesure indisponible');
+  meter('host-cpu-meter', cpuPercent);
+  meter('host-memory-meter', memoryPercent);
   setText(el('host-sampled-at'), r?.sampled_at ? 'Dernière mesure : ' + date(r.sampled_at) : 'Mesure en cours…');
 }
 function renderHistory(tasks: API.TasksTask[]) {
@@ -530,8 +530,8 @@ async function refreshHistory(status?: API.WebStatus) {
   try {
     const tasks = await request<API.TasksTask[]>('/api/v1/tasks');
     renderHistory(tasks);
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-    setText(el('history-error'), 'Chargement des événements impossible : ' + error.message);
+  } catch (error) {
+    setText(el('history-error'), 'Chargement des événements impossible : ' + errorMessage(error));
     el('history-error').hidden = false;
   } finally { historyBusy = false; el('history-refresh').disabled = false; }
 }
@@ -583,9 +583,9 @@ async function refreshLogs() {
     el('logs-truncated').hidden = !data.truncated;
     el('logs-error').hidden = true;
     setText(el('logs-updated'), 'Dernière lecture : ' + logTimeFormatter.format(new Date()));
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (generation !== logsGeneration) return;
-    setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : error.message);
+    setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : errorMessage(error));
     el('logs-error').hidden = false;
   } finally {
     clearTimeout(timeout);
@@ -671,9 +671,9 @@ el('logs-download').addEventListener('click', async () => {
     link.download = /filename="(jeego-logs-[0-9-]+\.zip)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'jeego-logs.zip';
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (generation === session.generation && session.authenticated) {
-      setText(el('logs-download-error'), controller.signal.aborted ? 'Export interrompu ou trop long. Réessayez.' : error.message);
+      setText(el('logs-download-error'), controller.signal.aborted ? 'Export interrompu ou trop long. Réessayez.' : errorMessage(error));
       el('logs-download-error').hidden = false;
     }
   } finally {
@@ -707,7 +707,7 @@ function tabChanged(name: import('../composables/navigation').ViewName, previous
   activeTab = name;
   if (activeTab === 'evenements') refreshHistory();
   logsTabChanged();
-  metricsTabChanged();
+  metrics.update();
   window.JeegoConsole?.activate(activeTab, previousTab !== activeTab);
 }
 navigation.subscribe(tabChanged);
@@ -768,16 +768,16 @@ async function refreshBackups() {
     setChildren(el('backups-list'), rows);
     const count = report.backups?.length || 0;
     setText(el('backups-message'), count ? count + (count > 1 ? ' sauvegardes disponibles.' : ' sauvegarde disponible.') : 'Aucune sauvegarde locale disponible.');
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (generation !== backupsGeneration) return;
     setChildren(el('backups-list'));
-    if (error.status === 409) {
+    if (error instanceof HTTPError && error.status === 409) {
       backupsCheckedAt = 0;
       backupsRetryAt = Date.now() + 2000;
       setText(el('backups-message'), 'Lecture des sauvegardes après l’opération en cours…');
     } else {
       setText(el('backups-message'), 'Sauvegardes indisponibles.');
-      setText(el('backups-error'), error.message); el('backups-error').hidden = false;
+      setText(el('backups-error'), errorMessage(error)); el('backups-error').hidden = false;
     }
   } finally {
     if (generation === backupsGeneration) {
@@ -831,10 +831,10 @@ el('password-open').addEventListener('click', async () => {
     }
     el('password-form').hidden = report.users.length === 0;
     setText(el('password-message'), report.users.length ? 'Choisissez le compte dont vous souhaitez remplacer le mot de passe.' : 'Aucun compte Jeedom disponible.');
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (generation !== passwordGeneration) return;
     setText(el('password-message'), 'Fermez puis rouvrez cette fenêtre pour réessayer.');
-    setText(el('password-error'), error.message); el('password-error').hidden = false;
+    setText(el('password-error'), errorMessage(error)); el('password-error').hidden = false;
   } finally {
     if (generation === passwordGeneration) {
       passwordLoading = false; passwordRequest = null;
@@ -863,11 +863,11 @@ el('password-form').addEventListener('submit', async event => {
     setText(el('password-message'), 'Mot de passe remplacé.');
     setText(el('password-copy'), 'Copier');
     el('password-value').focus(); el('password-value').select();
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     // A lost response may follow a successful reset. Do not retry it silently.
     el('password-form').hidden = true;
     setText(el('password-message'), 'Résultat non confirmé. Fermez puis rouvrez cette fenêtre avant de réessayer.');
-    setText(el('password-error'), error.message); el('password-error').hidden = false;
+    setText(el('password-error'), errorMessage(error)); el('password-error').hidden = false;
   } finally {
     passwordBusy = false;
     passwordControls();
@@ -894,7 +894,7 @@ el('password-copy').addEventListener('click', () => session.copySecret(el('passw
 let statusTimer: ReturnType<typeof setTimeout> | undefined, viewTimer: ReturnType<typeof setTimeout> | undefined;
 function updatePolling() {
   clearInterval(statusTimer); clearInterval(viewTimer);
-  metricsTabChanged();
+  metrics.update();
   if (document.hidden || !session.authenticated) return;
   refresh();
   statusTimer = setInterval(refresh, 2500);
@@ -906,7 +906,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
- else { for (const input of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input[data-secret]')) input.value = '';csrf='';clearMetrics();updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
 session.ready.then(authenticated => { if (authenticated) {csrf=session.csrf;updatePolling();logsTabChanged();} });
 
@@ -961,10 +961,11 @@ function taskNotice(tasks: API.TasksTask[], predicate: (task: API.TasksTask) => 
 function networkObservationReady() {
   const p = networkPending;
   if (!p || !p.applied_at) return true;
-  if (!(Date.parse(networkReport?.checked_at!) >= Date.parse(p.applied_at))) return false;
-  if (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action!)) return true;
+  const checkedAt = networkReport?.checked_at;
+  if (!checkedAt || !(Date.parse(checkedAt) >= Date.parse(p.applied_at))) return false;
+  if (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action || '')) return true;
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
-  return Date.parse(networkReport?.checked_at!) >= Date.parse(p.applied_at) && nic?.connected === true && (nic.addresses || []).some(a => a.split('/')[0] === p.expected_ip);
+  return nic?.connected === true && (nic.addresses || []).some(a => a.split('/')[0] === p.expected_ip);
 }
 async function refreshNetworkReport(manual = false) {
   if (networkRead || document.hidden || !session.authenticated || (!manual && Date.now() - networkReadAt < 2000)) return;
@@ -973,8 +974,8 @@ async function refreshNetworkReport(manual = false) {
   try {
     const report = await request<API.NetworkReport>('/api/v1/network/status', {signal:controller.signal});
     if (!controller.signal.aborted && generation === session.generation && session.authenticated) renderNetwork({network:report});
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-    if (manual && !controller.signal.aborted && generation === session.generation) {networkActionError=error.message;renderNetwork({});}
+  } catch (error) {
+    if (manual && !controller.signal.aborted && generation === session.generation) {networkActionError=errorMessage(error);renderNetwork({});}
   } finally {
     if (networkRead === controller) {networkRead=null;el('network-refresh').disabled=false;}
   }
@@ -985,7 +986,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelNetwo
 function networkURL(ip: string) { const url = new URL(window.location.href); url.hostname = ip; url.hash = 'reseau'; return url.href; }
 function selectedNetwork() { return networkReport?.interfaces?.find(i => i.name === el('network-interface').value); }
 function configurableNetworkInterfaces(report: API.NetworkReport | null | undefined) {
-  const interfaces=report!.interfaces || [], hotspot=report!.hotspot;
+  const interfaces=report?.interfaces || [], hotspot=report?.hotspot;
   const radio=hotspot?.enabled ? interfaces.find(i=>i.name===hotspot.interface)?.radio : '';
   return interfaces.filter(i=>!i.hotspot&&!i.mobile&&!(hotspot?.enabled&&(i.name===hotspot.interface||(radio&&i.wireless&&i.radio===radio))));
 }
@@ -1046,21 +1047,21 @@ function renderNetwork(s: Partial<API.WebStatus>) {
   el('network-manager-install').hidden = !setup?.can_install;
   el('network-manager-install').disabled = busy || !!networkPending || !!s.observation;
   setText(el('network-manager-install'), setup?.phase === 'preparing' ? 'Reprendre la préparation' : !setup?.installed ? 'Installer NetworkManager' : !setup?.active ? 'Activer NetworkManager' : 'Désactiver les gestionnaires concurrents');
-  el('network-manager-cancel').hidden = !['preparing','awaiting-reboot'].includes(setup?.phase!);
+  el('network-manager-cancel').hidden = !['preparing','awaiting-reboot'].includes(setup?.phase || '');
   el('network-manager-cancel').disabled = busy;
   el('network-manager-host').hidden = !setup?.pending_reboot;
   const disabled = busy || !!networkPending || s.observation || (setup && !setup.ready) || !i || !!i.reason || !!networkReport.error;
   select.disabled = busy || !!networkPending || !interfaces.length;
   el('network-ip-settings').hidden=!i;
   el('network-hotspot-note').hidden=!networkReport.hotspot?.enabled;
-  for (const input of el('network-form').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input, select, button')) input.disabled = disabled;
+  for (const input of el('network-form').querySelectorAll<FormControl>('input, select, button')) input.disabled = disabled;
   setText(el('network-summary'), i ? '' : networkReport.hotspot?.enabled ? 'Désactivez le hotspot pour configurer sa connexion Wi-Fi.' : 'Aucune interface réseau prise en charge disponible.');
   setText(el('network-reason'), networkReport.error || i?.reason || '');
   if (i?.wireless && i.radio) { const shared = interfaces.filter(nic => nic.name !== i.name && nic.radio === i.radio).map(nic => nic.name); if (shared.length) setText(el('network-summary'), 'Radio ' + i.radio + ' partagée avec ' + shared.join(', ') + '.'); }
   el('network-summary').hidden = !el('network-summary').textContent;
   el('wifi-panel').hidden = !i?.wireless || !!i?.hotspot;
   setText(el('wifi-state'), i?.manager !== 'NetworkManager' ? 'Activez le gestionnaire réseau pour configurer le Wi-Fi.' : i?.ssid ? 'Connecté à « ' + i.ssid + ' »' + (networkSignal(i) ? ' · Signal ' + networkSignal(i) : '') : 'Wi-Fi déconnecté');
-  for (const input of el('wifi-panel').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager' || !!networkReport.hotspot?.enabled;
+  for (const input of el('wifi-panel').querySelectorAll<FormControl>('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager' || !!networkReport.hotspot?.enabled;
   const wifiButtons = [];
   for (const ap of networkReport.scans?.[i?.name!] || []) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.dataset.icon = 'wifi'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
@@ -1069,13 +1070,13 @@ function renderNetwork(s: Partial<API.WebStatus>) {
     wifiButtons.push(b);
   }
   setChildren(el('wifi-networks'), wifiButtons);
-  const latestNetworkTask = taskNotice(s.tasks!,userNetworkTask,'network-message',networkBusy);
+  const latestNetworkTask = taskNotice(s.tasks || [],userNetworkTask,'network-message',networkBusy);
   const taskState = latestNetworkTask ? latestNetworkTask.id + ':' + latestNetworkTask.status : '';
   const pendingState = networkPending ? networkPending.id + ':' + networkPending.phase : '';
   const changed = taskState !== networkTaskState || pendingState !== networkPendingState;
   networkTaskState=taskState;networkPendingState=pendingState;
   if ((changed && (networkPending?.phase === 'waiting' || latestNetworkTask && latestNetworkTask.status !== 'running')) || networkPending?.phase === 'waiting' && !networkObservationReady()) refreshNetworkReport();
-  const error = networkActionError || (!networkBusy && ['failed','interrupted'].includes(latestNetworkTask?.status!) ? latestNetworkTask!.error || 'Configuration réseau en échec. Consultez les événements.' : '');
+  const error = networkActionError || (!networkBusy && taskFailed(latestNetworkTask) ? latestNetworkTask.error || 'Configuration réseau en échec. Consultez les événements.' : '');
   setText(el('network-error'),error);el('network-error').hidden=!error || !!networkPending;
   setText(el('network-confirm-error'),networkActionError);el('network-confirm-error').hidden=!networkActionError || !networkPending;
   renderNetworkPending();
@@ -1087,9 +1088,9 @@ function renderNetworkPending() {
   setText(el('network-pending-title'), ({applying:'Connexion en cours',rollback:'Retour aux anciens réglages',confirmed:'Accès confirmé'} as Record<string, string>)[p.phase] || (!networkObservationReady() ? 'Actualisation de la connexion…' : 'Confirmez le nouvel accès'));
   const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
   const countdown = p.phase === 'applying' ? 'Connexion sur ' + p.interface + '… Le délai commencera quand la connexion sera prête.' : p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
-  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action!) ? ' Confirmez depuis une connexion active ou la commande locale jeego network confirm.' : ''));
+  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action || '') ? ' Confirmez depuis une connexion active ou la commande locale jeego network confirm.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
-  const ip = ['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action!) ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
+  const ip = ['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action || '') ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
   el('network-link').hidden = !ip || p.phase === 'applying';
   if (ip) { el('network-link').href = networkURL(ip); setText(el('network-link'), 'Ouvrir ' + networkURL(ip) + ' ↗'); }
   else {el('network-link').removeAttribute('href');setText(el('network-link'),'');}
@@ -1104,7 +1105,7 @@ async function networkPost(path: string, body: object) {
     const task=await post(path,body);
     if (generation!==session.generation) return;
     if (task.id && task.kind) networkPageStatus.tasks=[task,...(networkPageStatus.tasks || []).filter(t=>t.id!==task.id)];
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};if(generation===session.generation)networkActionError=error.message;}
+  } catch (error) {if(generation===session.generation)networkActionError=errorMessage(error);}
   finally {if(generation===session.generation){networkBusy=false;if(session.authenticated){renderNetwork({});await refresh();}}}
 
 }
@@ -1198,15 +1199,16 @@ function diskAvailable(disk: API.DeployDiskResources | null | undefined): disk i
   return typeof disk?.bytes === 'number' && isFiniteNumber(disk.bytes) && disk.bytes >= 0;
 }
 function renderServiceMeters(cpu: HTMLProgressElement, memory: HTMLProgressElement, service: ServicePresentation) {
-  const r = service?.resources;
-  const running = service?.status === 'running';
+  const r = service.resources;
+  const running = service.status === 'running';
   setMeter(cpu, running && isFiniteNumber(r?.cpu_percent) ? r.cpu_percent : null);
   setMeter(memory, running && isFiniteNumber(r?.memory_bytes) && isFiniteNumber(r?.memory_percent) ? r.memory_percent : null);
-  memory.title = r?.memory_limit_bytes! > 0 ? 'Limite : ' + memorySize(r!.memory_limit_bytes!) : '';
+  const memoryLimit = r?.memory_limit_bytes ?? 0;
+  memory.title = memoryLimit > 0 ? 'Limite : ' + memorySize(memoryLimit) : '';
 }
-const lastServiceObservations = new Map();
+const lastServiceObservations = new Map<string, API.DeployServiceStatus>();
 function retainServiceSnapshots(s: API.WebStatus) {
-  const seen = new Set();
+  const seen = new Set<string>();
   const services = (s.services || []).map(service => {
     const id = service.id || s.service_catalog?.find(item => item.name === service.name)?.id || service.name;
     seen.add(id);
@@ -1271,15 +1273,15 @@ function renderExternalServices(s: API.WebStatus) {
     renderServiceFrame(card,{...c,observation_busy:externalReport.busy});
     setText(card.origin,c.project ? 'Compose · ' + c.project + (c.service ? ' / ' + c.service : '') : '');card.origin.hidden = !c.project;
     setText(card.reason,c.reason || ''); card.reason.hidden = !c.reason;
-    for (const button of card.controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('button[data-action]')) {
-      const action = button.dataset.action;
-      button.disabled = blocked || !(c.actions || []).includes(action!);
-      button.hidden = action === 'start' ? c.status === 'running' : ['stop','restart'].includes(action!) ? !['running','restarting'].includes(c.status) : false;
-      button.title = ['recreate','update'].includes(action!) && button.disabled ? c.reason || '' : '';
+    for (const button of card.controls.querySelectorAll<FormControl>('button[data-action]')) {
+      const action = button.dataset.action || '';
+      button.disabled = blocked || !(c.actions || []).includes(action);
+      button.hidden = action === 'start' ? c.status === 'running' : ['stop','restart'].includes(action) ? !['running','restarting'].includes(c.status) : false;
+      button.title = ['recreate','update'].includes(action) && button.disabled ? c.reason || '' : '';
     }
     (card.controls.querySelector<HTMLButtonElement>('[data-logs]'))!.disabled = !!externalReport.error || !!externalReport.busy || c.status === 'interrupted';
   }
-  const nodes = [], grouped = new Set();
+  const nodes = [], grouped = new Set<string>();
   for (const project of projects) {
     const members = containers.filter(c => c.project_id === project.id);
     if (members.length < 2) continue;
@@ -1297,10 +1299,10 @@ function renderExternalServices(s: API.WebStatus) {
     setText(group.reason,project.reason || '');group.reason.hidden = !project.reason;
     const anyRunning = members.some(c => ['running','restarting'].includes(c.status));
     const allRunning = members.every(c => c.status === 'running');
-    for (const button of group.controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('button[data-action]')) {
-      const action = button.dataset.action;
-      button.disabled = blocked || !(project.actions || []).includes(action!);
-      button.hidden = action === 'start' ? allRunning : ['stop','restart'].includes(action!) ? !anyRunning : false;
+    for (const button of group.controls.querySelectorAll<FormControl>('button[data-action]')) {
+      const action = button.dataset.action || '';
+      button.disabled = blocked || !(project.actions || []).includes(action);
+      button.hidden = action === 'start' ? allRunning : ['stop','restart'].includes(action) ? !anyRunning : false;
     }
     setChildren(group.list,members.map(c => externalCard(c.id).node));
     members.forEach(c => grouped.add(c.id)); nodes.push(group.node);
@@ -1318,11 +1320,11 @@ el('docker-services').addEventListener('click',async event => {
   }
   if (actionPending()) return;
   const target = [...(externalReport.containers || []),...(externalReport.projects || [])].find(item => item.id === button.dataset.target);
-  const action = button.dataset.action; if (!target || !(target.actions || []).includes(action!)) return;
+  const action = button.dataset.action || ''; if (!target || !(target.actions || []).includes(action)) return;
   const project = target.id.startsWith('project-');
   const name = project ? 'le projet « ' + target.name + ' » et tous ses conteneurs' : 'le conteneur « ' + target.name + ' »';
-  if (['remove','recreate','update'].includes(action!) && !await confirmAction(externalLabels[action!] + ' : ' + name + ' ?\nLes services concernés seront interrompus. Les volumes sont conservés.')) return;
-  await runAction('/api/v1/docker-services/' + action,{target:target.id,revision:target.revision,confirm:['remove','recreate','update'].includes(action!)},'docker-services-error');
+  if (['remove','recreate','update'].includes(action) && !await confirmAction(externalLabels[action] + ' : ' + name + ' ?\nLes services concernés seront interrompus. Les volumes sont conservés.')) return;
+  await runAction('/api/v1/docker-services/' + action,{target:target.id,revision:target.revision,confirm:['remove','recreate','update'].includes(action)},'docker-services-error');
 });
 
 Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-setup':'Activation de Chrony','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
@@ -1363,7 +1365,7 @@ function renderHostControls(s: API.WebStatus) {
     setText(el('hostname-message'), hostnameTask.status === 'failed' ? '' : hostnameTask.step);
     if (hostnameTask.status === 'failed') { setText(el('hostname-error'), hostnameTask.error); el('hostname-error').hidden = false; }
   }
-  for (const id of ['host-reboot','host-poweroff']) el<Control>(id).disabled = disabled;
+  for (const id of ['host-reboot','host-poweroff']) el<FormControl>(id).disabled = disabled;
   el('power-message').hidden = !s.power && !hostPowerPending;
   const report = hostTimeReport;
   const needsSetup = !!report?.needs_setup;
@@ -1374,7 +1376,7 @@ function renderHostControls(s: API.WebStatus) {
   el('time-setup-hint').hidden = !report || !needsSetup;
   setText(el('time-setup-hint'), report?.chrony_installed ? 'Active Chrony et désactive les autres services de synchronisation.' : 'Installe Chrony et remplace si nécessaire les anciens paquets de synchronisation.');
   el('time-form').hidden = needsSetup;
-  for (const input of el('time-form').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input,select,button')) input.disabled = disabled || !report || needsSetup || !!report.error;
+  for (const input of el('time-form').querySelectorAll<FormControl>('input,select,button')) input.disabled = disabled || !report || needsSetup || !!report.error;
   el('time-sync').disabled ||= !report?.enabled;
   const task = (s.tasks || []).find(t => ['host-time-setup','host-time-configure','host-time-sync'].includes(t.kind));
   if (task) {
@@ -1410,9 +1412,9 @@ async function refreshHostTime() {
       el('time-servers').value = (r.servers || []).join(', ');
       el('time-servers').placeholder = '0.fr.pool.ntp.org, 192.168.1.1';
     }
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     hostTimeReport = null; clockSample = null; setText(el('host-clock'), 'Heure indisponible');
-    setText(el('time-error'), error.message); el('time-error').hidden = false;
+    setText(el('time-error'), errorMessage(error)); el('time-error').hidden = false;
   } finally { hostTimeLoading = false; if (hostStatus) renderHostControls(hostStatus); }
 }
 el('hostname-input').addEventListener('input', () => {
@@ -1474,10 +1476,10 @@ async function refreshStorage() {
     }
     setChildren(el('storage-list'), rows);
     el('storage-candidates').hidden = !report.candidates.length;
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     for (const id of ['storage-images','storage-volumes','storage-unused','storage-reclaimable']) setText(el(id), 'Non disponible');
     setChildren(el('storage-list')); el('storage-candidates').hidden = true;
-    setText(el('storage-error'), error.message); el('storage-error').hidden = false;
+    setText(el('storage-error'), errorMessage(error)); el('storage-error').hidden = false;
   } finally {
     storageLoading = false;
     if (storageStatus) renderStorage(storageStatus);
@@ -1566,7 +1568,7 @@ function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefine
     const section = dockerElement('fieldset','service-port-editor');section.dataset.container = c.id;
     section.append(dockerElement('legend','',d!.containers.length > 1 ? c.id + ' · Ports' : 'Ports'));
     const list = dockerElement('div','service-port-list'),add = dockerElement('button','secondary service-port-add','Ajouter un port','plus');add.type = 'button';
-    const group = {container:c,list,add,rows:new Map()};groups.set(c.id,group);
+    const group = {container:c,list,add,rows:new Map<HTMLElement, PortControls>()};groups.set(c.id,group);
     add.addEventListener('click',() => {dirty = true;addRow(group);});section.append(list,add);
     if (c.local_ports?.length) section.append(dockerElement('p','hint','Accès locaux conservés : ' + c.local_ports.map(p => p.host + ' → ' + p.container).join(', ') + '.'));
     node.append(section);
@@ -1598,7 +1600,7 @@ function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefine
       }
       return ports;
     },
-    setDisabled(value: boolean) {disabled = value;for (const input of node.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input,select,button')) input.disabled = value;for (const group of groups.values()) group.add.disabled = value || group.rows.size >= 64;}
+    setDisabled(value: boolean) {disabled = value;for (const input of node.querySelectorAll<FormControl>('input,select,button')) input.disabled = value;for (const group of groups.values()) group.add.disabled = value || group.rows.size >= 64;}
   };
   editor.load();return editor;
 }
@@ -1633,7 +1635,7 @@ function updateServiceInstallControls() {
   const status = serviceUIState?.services?.find(item => item.id === selected?.id);
   renderServiceSetup(selected,status);
   const busy = !serviceUIState || serviceUIState.observation || !serviceUIState.installation?.enabled || operationBusy(serviceUIState);
-  const blocked = busy || !selected || !!status?.observation_busy || ['conflict','unavailable','busy'].includes(status?.status!) || (!!selected?.setup_hint && !status?.config_ready);
+  const blocked = busy || !selected || !!status?.observation_busy || ['conflict','unavailable','busy'].includes(status?.status || '') || (!!selected?.setup_hint && !status?.config_ready);
   el('service-type').disabled = busy;
   el('service-version').disabled = blocked;
   for (const input of [...installFields.values(),...installVersions.values()]) input.disabled = blocked;
@@ -1717,7 +1719,7 @@ function serviceWebURL(web: API.DeployServiceWeb | null | undefined, member: API
   url.protocol = web.scheme === 'https' ? 'https:' : 'http:';
   let port: string | number = web.port;
   if (member.network !== 'host') {
-    const binding = (member.ports || []).find(p => p.container === web.port && (!p.protocol || p.protocol === 'tcp') && (['0.0.0.0','::'].includes(p.address!) || p.address === url.hostname.replace(/^\[|\]$/g,'') || ((!p.address || p.address === '127.0.0.1' || p.address === '::1') && ['localhost','127.0.0.1','[::1]'].includes(url.hostname))));
+    const binding = (member.ports || []).find(p => p.container === web.port && (!p.protocol || p.protocol === 'tcp') && (['0.0.0.0','::'].includes(p.address || '') || p.address === url.hostname.replace(/^\[|\]$/g,'') || ((!p.address || p.address === '127.0.0.1' || p.address === '::1') && ['localhost','127.0.0.1','[::1]'].includes(url.hostname))));
     if (!binding) return '';
     port = binding.host;
   }
@@ -1820,7 +1822,7 @@ function renderCatalogServices(s: API.WebStatus) {
         if (!historyNodes.length) historyNodes.push(dockerElement('li','hint','Aucune image précédente.'));
         setChildren(row!.history,historyNodes);row!.history.dataset.signature = signature;
       }
-      for (const button of row!.history.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('button')) button.disabled = blocked || pending || !(definition.actions || []).includes('revert');
+      for (const button of row!.history.querySelectorAll<FormControl>('button')) button.disabled = blocked || pending || !(definition.actions || []).includes('revert');
     }
   }
   setChildren(el('catalog-services'),nodes);
@@ -1858,9 +1860,9 @@ async function toggleContainerEnvironment(field: EnvironmentField) {
     field.input.value = result.value;field.input.rows = Math.min(4,Math.max(1,result.value.split('\n').length));field.input.placeholder = 'Valeur vide';field.revealed = true;
     field.button.textContent = 'Masquer';field.button.setAttribute('aria-pressed','true');
     field.button.setAttribute('aria-label','Masquer la valeur de '+field.name);
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (!controller.signal.aborted && generation === containerInfoGeneration && containerInfoDialog.open) {
-      maskContainerEnvironment(field);field.error.textContent = error.message;field.error.hidden = false;
+      maskContainerEnvironment(field);field.error.textContent = errorMessage(error);field.error.hidden = false;
     }
   } finally {
     if (containerEnvironmentRequests.get(field) === controller) {containerEnvironmentRequests.delete(field);field.button.disabled = false;}
@@ -1968,9 +1970,9 @@ async function refreshContainerInfo() {
     const details = await request<API.DockerContainerDetails>('/api/v1/containers/'+encodeURIComponent(id)+'/info',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
     if (controller.signal.aborted || !containerInfoDialog.open || generation !== session.generation || containerInfoID !== id) return;
     renderContainerInfo(details);setText(el('container-info-message'),'Configuration relevée le '+date(new Date().toISOString()));
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (!controller.signal.aborted && containerInfoDialog.open && generation === session.generation) {
-      setText(el('container-info-message'),'');setText(el('container-info-error'),error.message);el('container-info-error').hidden = false;
+      setText(el('container-info-message'),'');setText(el('container-info-error'),errorMessage(error));el('container-info-error').hidden = false;
     }
   } finally {if (containerInfoRequest === controller) {containerInfoRequest = null;el('container-info-refresh').disabled = false;}}
 }
@@ -1990,7 +1992,7 @@ containerInfoDialog.addEventListener('close',()=>{
 window.addEventListener('jeego-auth',()=>{
   clearContainerEnvironment();
   containerInfoDialog.close();
-  for (const button of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('button[data-container-info]')) {button.hidden = true;button.dataset.containerInfo = '';}
+  for (const button of document.querySelectorAll<FormControl>('button[data-container-info]')) {button.hidden = true;button.dataset.containerInfo = '';}
 });
 document.addEventListener('visibilitychange',()=>{if (document.hidden) {clearContainerEnvironment();containerInfoDialog.close();}});
 
@@ -2056,9 +2058,9 @@ async function refreshHardware() {
     const report = await request<API.HostHardware>('/api/v1/host/hardware',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});
     if (!hardwareDialog.open || generation !== session.generation || controller.signal.aborted) return;
     renderHardware(report);
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  } catch (error) {
     if (!controller.signal.aborted && hardwareDialog.open && generation === session.generation) {
-      setText(el('hardware-message'),''); setText(el('hardware-error'),error.message); el('hardware-error').hidden = false;
+      setText(el('hardware-message'),''); setText(el('hardware-error'),errorMessage(error)); el('hardware-error').hidden = false;
     }
   } finally { if (hardwareRequest === controller) { hardwareRequest = null; el('hardware-refresh').disabled = false; } }
 }
@@ -2067,184 +2069,6 @@ el('hardware-refresh').addEventListener('click',refreshHardware);
 el('hardware-close').addEventListener('click',() => hardwareDialog.close());
 hardwareDialog.addEventListener('close',() => { hardwareRequest?.abort(); hardwareRequest = null; el('hardware-content').replaceChildren(); });
 
-
-// History is fetched only in its visible tab, at most once a minute. Charts use
-// native canvas: no CDN, chart dependency, streaming endpoint or browser archive.
-const metricTimeFormat = new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
-const metricSpecs: (MetricSeries & {key: keyof API.MetricsValues; id: string; format: (value: number) => string})[] = [
-  {key:'cpu_percent',id:'cpu',color:'--chart-blue',format:v => numberFormatters[1].format(v)+' %'},
-  {key:'memory_bytes',id:'memory',color:'--chart-purple',format:memorySize},
-  {key:'disk_bytes',id:'disk',color:'--chart-green',format:memorySize}
-];
-const trafficSpecs: (MetricSeries & {key: keyof API.MetricsTrafficValues; label: string})[] = [
-  {key:'receive_bytes_per_second',label:'↓ Entrant',color:'--chart-blue'},
-  {key:'transmit_bytes_per_second',label:'↑ Sortant',color:'--chart-orange',dashed:true}
-];
-let networkMetricCharts: {canvas: HTMLCanvasElement; outputs: HTMLElement[]; points: API.MetricsTrafficPoint[]}[] = [];
-function clearNetworkCharts() {
-  networkMetricCharts=[];
-  el('metrics-network').replaceChildren();el('metrics-network-section').hidden=true;
-}
-function buildNetworkCharts() {
-  clearNetworkCharts();
-  for (const iface of metricData!.network || []) {
-    const card=document.createElement('article');card.className='metric-chart';
-    const title=document.createElement('h3');title.textContent=iface.name;
-    const legend=document.createElement('div');legend.className='metric-legend';
-    const outputs=trafficSpecs.map(spec=>{
-      const item=document.createElement('p');item.className=spec.dashed?'traffic-out':'traffic-in';
-      const label=document.createElement('span');label.textContent=spec.label;
-      const output=document.createElement('strong');output.textContent='—';
-      item.append(label,output);legend.append(item);return output;
-    });
-    const canvas=document.createElement('canvas');canvas.tabIndex=0;canvas.setAttribute('role','img');
-    canvas.setAttribute('aria-label','Débits entrant et sortant de '+iface.name+' sur 24 heures');
-    canvas.textContent='Graphique des débits entrant et sortant';
-    card.append(title,legend,canvas);el('metrics-network').append(card);
-    networkMetricCharts.push({canvas,outputs,points:iface.points});
-  }
-  el('metrics-network-section').hidden=networkMetricCharts.length===0;
-}
-function cancelMetrics() {
-  metricRequest?.abort(); metricRequest=null;
-  el('metrics-refresh').disabled=false;
-}
-function clearMetrics() {
-  cancelMetrics();metricData=null;metricCheckedAt=0;metricIndex=-1;
-  clearNetworkCharts();
-  for (const spec of metricSpecs) {
-    const canvas=el<HTMLCanvasElement>('metrics-'+spec.id);canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
-    setText(el('metrics-'+spec.id+'-value'),'—');
-  }
-  setText(el('metrics-time'),'—');setText(el('metrics-detail'),'');
-  el('metrics-empty').hidden=true;el('metrics-error').hidden=true;
-  el('metrics-target').replaceChildren(new Option('Hôte','host'));
-}
-function metricsTabChanged() {
-  if (activeTab!=='historique' || document.hidden || !session.authenticated) {cancelMetrics();return;}
-  refreshMetrics();
-}
-async function refreshMetrics(force=false) {
-  if (activeTab!=='historique' || document.hidden || !session.authenticated || metricRequest) return;
-  if (!force && Date.now()-metricCheckedAt<60000) return;
-  const controller=new AbortController();metricRequest=controller;
-  el('metrics-refresh').disabled=true;
-  const target=el('metrics-target').value;
-  try {
-    const data=await request<API.MetricsHistory>('/api/v1/metrics?target='+encodeURIComponent(target),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
-    if (metricRequest!==controller || controller.signal.aborted || activeTab!=='historique' || document.hidden || !session.authenticated) return;
-    metricData=data;metricCheckedAt=Date.now();metricIndex=data.points.length-1;
-    setChildren(el('metrics-target'),data.entities.map(e=>new Option(e.name,e.id)));
-    if (data.entities.some(e=>e.id===target)) el('metrics-target').value=target;
-    else {el('metrics-target').value='host';metricCheckedAt=0;metricData=null;queueMicrotask(()=>refreshMetrics(true));return;}
-    el('metrics-error').hidden=true;
-    buildNetworkCharts();
-    el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>isFiniteNumber(p[spec.key]))) || (data.network || []).some(iface=>iface.points.some(p=>trafficSpecs.some(spec=>isFiniteNumber(p[spec.key]))));
-    setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego. Réseau : débits moyens mesurés par interface.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
-    renderMetricCharts();
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-    if (metricRequest===controller && !controller.signal.aborted) {
-      clearMetrics();el('metrics-target').value='host';
-      setText(el('metrics-error'),error.message);el('metrics-error').hidden=false;
-      metricCheckedAt=Date.now()-45000;
-    }
-  } finally {
-    if (metricRequest===controller) {metricRequest=null;el('metrics-refresh').disabled=false;}
-  }
-}
-function selectMetricPoint(index: number) {
-  if (!metricData?.points.length) return;
-  metricIndex=Math.max(0,Math.min(metricData.points.length-1,index));
-  renderMetricCharts();
-}
-function renderMetricCharts() {
-  if (!metricData || activeTab!=='historique' || document.hidden) return;
-  const points=metricData.points,selected=points[metricIndex];
-  setText(el('metrics-time'),selected?date(selected.at):'—');
-  for (const spec of metricSpecs) {
-    const current=selected?.[spec.key];
-    setText(el('metrics-'+spec.id+'-value'),isFiniteNumber(current)?spec.format(current):'—');
-    drawMetricChart(el<HTMLCanvasElement>('metrics-'+spec.id),points,[spec],spec.id==='cpu'?'cpu':'bytes');
-  }
-  for (const chart of networkMetricCharts) {
-    trafficSpecs.forEach((spec,i)=>setText(chart.outputs[i],trafficRate(chart.points[metricIndex]?.[spec.key])));
-    drawMetricChart(chart.canvas,chart.points,trafficSpecs,'traffic');
-  }
-}
-function drawMetricChart(canvas: HTMLCanvasElement, points: MetricPoint[], series: MetricSeries[], unit: 'cpu' | 'bytes' | 'traffic') {
-  const width=canvas.clientWidth,height=220,dpr=window.devicePixelRatio||1;
-  if (!width) return;
-  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-  const ctx=canvas.getContext('2d');if (!ctx || !metricData) return;ctx.scale(dpr,dpr);ctx.font='11px system-ui';
-  const palette=getComputedStyle(document.documentElement);
-  const color=(token: string)=>palette.getPropertyValue(token).trim();
-  const from=Date.parse(metricData.from),to=Date.parse(metricData.to);
-  const selected=points[metricIndex];
-  const values=points.flatMap(p=>series.map(spec=>p[spec.key])).filter(isFiniteNumber);
-  const max=unit==='cpu'?100:Math.max(1,...values)*1.15;
-  const axisFormat=unit==='cpu'?series[0].format:unit==='traffic'?trafficRate:((value: number)=>numberFormatters[1].format(value/(max>=1024**3?1024**3:1024**2))+(max>=1024**3?' Gio':' Mio'));
-  const ticks=Array.from({length:5},(_,n)=>axisFormat!(max*(1-n/4)));
-  const left=Math.ceil(Math.max(44,...ticks.map(text=>ctx.measureText(text).width+10))),right=12,top=16,bottom=32,w=width-left-right,h=height-top-bottom;
-  canvas.dataset.plotLeft=String(left);
-  const x=(at: string)=>left+(Date.parse(at)-from)/(to-from)*w;
-  const y=(value: number)=>top+h-Math.min(max,Math.max(0,value))/max*h;
-  ctx.lineWidth=1;
-  for (let n=0;n<=4;n++) {
-    const yy=top+h*n/4;ctx.strokeStyle=color('--line');ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(width-right,yy);ctx.stroke();
-    ctx.fillStyle=color('--muted');ctx.textAlign='right';ctx.fillText(ticks[n],left-6,yy+4);
-  }
-  const timeTicks=w<230?2:4;
-  for (let n=0;n<=timeTicks;n++) {
-    const xx=left+w*n/timeTicks;ctx.textAlign=n===0?'left':n===timeTicks?'right':'center';
-    ctx.fillText(metricTimeFormat.format(new Date(from+(to-from)*n/timeTicks)),xx,height-8);
-  }
-  for (const spec of series) {
-    const current=selected?.[spec.key];
-    ctx.strokeStyle=color(spec.color);ctx.lineWidth=2;ctx.setLineDash(spec.dashed?[6,3]:[]);ctx.beginPath();let previous: number | null = null;
-    for (const point of points) {
-      const v=point[spec.key],at=Date.parse(point.at);
-      if (!isFiniteNumber(v) || at<from || at>to) {previous=null;continue;}
-      if (previous===null || at-previous>metricData.interval_seconds*1800) ctx.moveTo(x(point.at),y(v));
-      else ctx.lineTo(x(point.at),y(v));
-      previous=at;
-    }
-    ctx.stroke();ctx.setLineDash([]);
-    // Small dots also show isolated samples and explicitly measured zeroes.
-    ctx.fillStyle=color(spec.color);
-    for (let i=0;i<points.length;i++) {
-      const p=points[i];if (!isFiniteNumber(p[spec.key])) continue;
-      const adjacent=[points[i-1],points[i+1]].some(other=>other && isFiniteNumber(other[spec.key]) && Math.abs(Date.parse(other.at)-Date.parse(p.at))<=metricData!.interval_seconds*1800);
-      if (!spec.dashed || !adjacent) {ctx.beginPath();ctx.arc(x(p.at),y((p[spec.key])!),1.6,0,2*Math.PI);ctx.fill();}
-    }
-    if (selected) {
-      const xx=x(selected.at);ctx.strokeStyle=color('--chart-cursor');ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,top+h);ctx.stroke();ctx.setLineDash([]);
-      if (isFiniteNumber(current)) {ctx.fillStyle=color(spec.color);ctx.beginPath();ctx.arc(xx,y(current),4,0,2*Math.PI);ctx.fill();}
-    }
-  }
-  if (!values.length) {ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText('Aucune mesure disponible',left+w/2,top+h/2);}
-}
-window.addEventListener('jeego-theme',renderMetricCharts);
-el('metrics-refresh').addEventListener('click',()=>refreshMetrics(true));
-el('metrics-target').addEventListener('change',()=>{cancelMetrics();metricCheckedAt=0;refreshMetrics(true);});
-function inspectMetricPoint(event: PointerEvent) {
-  if (!metricData?.points.length) return;
-  const canvas=(event.target as Element).closest<HTMLCanvasElement>('canvas');if (!canvas) return;
-  const rect=canvas.getBoundingClientRect();
-  const left=Number(canvas.dataset.plotLeft)||54;
-  const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left-left)/(rect.width-left-12)));
-  const at=Date.parse(metricData.from)+(Date.parse(metricData.to)-Date.parse(metricData.from))*ratio;
-  const index=metricData.points.reduce((best,p,i)=>Math.abs(Date.parse(p.at)-at)<Math.abs(Date.parse(metricData!.points[best].at)-at)?i:best,0);
-  selectMetricPoint(index);
-}
-el('panel-historique').addEventListener('pointermove',inspectMetricPoint);
-el('panel-historique').addEventListener('pointerdown',inspectMetricPoint);
-el('panel-historique').addEventListener('keydown',event=>{
-  if ((event.target as Element).tagName!=='CANVAS' || !metricData?.points.length) return;
-  const positions: Record<string, number> = {ArrowLeft:metricIndex-1,ArrowRight:metricIndex+1,Home:0,End:metricData.points.length-1};
-  if (!Object.hasOwn(positions,event.key)) return;
-  event.preventDefault();selectMetricPoint(positions[event.key]);
-});
-new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));
 
 Object.assign(kinds, {'network-manager-install':'Préparation de NetworkManager','network-manager-cancel':'Annulation de la préparation réseau','network-manager-recovery':'Vérification de NetworkManager','cellular-install':'Installation de la prise en charge 4G','cellular-configure':'Configuration du secours 4G','cellular-disable':'Désactivation du secours 4G','cellular-power':'Alimentation du modem Luna','cellular-reconcile':'Secours Internet 4G'});
 let cellularPageStatus: Partial<API.WebStatus> = {};
@@ -2255,11 +2079,12 @@ function cellularOptions(id: string, options: string[][], preferred = '') {
   if (options.some(([value])=>value===selected)) select.value=selected;
 }
 function renderCellular(s: Partial<API.WebStatus>) {
-  if (s.cellular == null) {el('cellular-panel').hidden=true;return;}
+  const incoming = s.cellular;
+  if (!incoming) {el('cellular-panel').hidden=true;return;}
   cellularPageStatus=s;
-  if (Date.parse(s.cellular.checked_at!) < Date.parse(cellularReport?.checked_at!)) s={...s,cellular:cellularReport};
-  cellularReport=s.cellular!;
-  const r=cellularReport!,settings=r.settings;
+  const r = cellularReport && Date.parse(incoming.checked_at || '') < Date.parse(cellularReport.checked_at || '') ? cellularReport : incoming;
+  cellularReport=r;
+  const settings=r.settings;
   el('cellular-panel').hidden=false;
   const states: Record<string, string>={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',connecting:'Connexion 4G en cours',standby:'4G prête en secours',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
   setText(el('cellular-state'),states[r.phase] || 'État indisponible');
@@ -2279,13 +2104,13 @@ function renderCellular(s: Partial<API.WebStatus>) {
   el('cellular-power').hidden=!r.luna_power||modems.length>0;
   el('cellular-form').hidden=!r.installed||!modems.length;
   const busy=cellularBusy||operationBusy(s)||s.observation||!!networkPending||(networkReport?.setup&&!networkReport.setup.ready);
-  for (const input of el('cellular-panel').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input,select,button')) input.disabled=!!busy;
+  for (const input of el('cellular-panel').querySelectorAll<FormControl>('input,select,button')) input.disabled=!!busy;
   el('cellular-refresh').disabled=cellularBusy;
   el('cellular-install').disabled=busy||!r.available;
   el('cellular-save').disabled=busy||!r.available;
   el('cellular-disable').disabled=busy||!settings;
   const latest=taskNotice(s.tasks || [],t=>t.kind.startsWith('cellular-'),'cellular-message',cellularBusy);
-  const error=cellularActionError || (!cellularBusy && ['failed','interrupted'].includes(latest?.status!)?latest!.error || 'Opération 4G en échec.':'');
+  const error=cellularActionError || (!cellularBusy && taskFailed(latest)?latest.error || 'Opération 4G en échec.':'');
   setText(el('cellular-error'),error);el('cellular-error').hidden=!error;
 
 }
@@ -2296,7 +2121,7 @@ async function cellularPost(action: string, body: object = {}) {
   try {
     const task=await post('/api/v1/cellular/'+action,body);
     if(generation===session.generation&&task.id&&task.kind)cellularPageStatus.tasks=[task,...(cellularPageStatus.tasks || []).filter(t=>t.id!==task.id)];
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};if(generation===session.generation)cellularActionError=error.message;}
+  } catch (error) {if(generation===session.generation)cellularActionError=errorMessage(error);}
   finally {if(generation===session.generation){cellularBusy=false;clearCellularSecrets();if(session.authenticated){renderCellular(cellularPageStatus);await refresh();}}}
 
 }
@@ -2305,7 +2130,7 @@ el('cellular-refresh').addEventListener('click',async()=>{
   cellularBusy=true;el('cellular-refresh').disabled=true;
   const generation=session.generation;
   try {const r=await request<API.CellularReport>('/api/v1/cellular/status');if (generation===session.generation&&session.authenticated) renderCellular({...cellularPageStatus,cellular:r});}
-  catch (caught) { const error = caught as Error & {status?: number; code?: string};if(generation===session.generation)cellularActionError=error.message;}
+  catch (error) {if(generation===session.generation)cellularActionError=errorMessage(error);}
   finally {if(generation===session.generation){cellularBusy=false;if(session.authenticated&&cellularReport)renderCellular({...cellularPageStatus,cellular:cellularReport});}}
 });
 el('cellular-install').addEventListener('click',()=>cellularPost('install'));
@@ -2377,7 +2202,7 @@ function renderHotspot(s: Partial<API.WebStatus>) {
   el('hotspot-cancel-edit').hidden=!h.enabled||!editing;
   setText(el('hotspot-start'),h.enabled?'Appliquer les modifications':'Activer le hotspot');
   el('hotspot-start').dataset.icon=h.enabled?'check':'wifi';
-  for (const input of el('hotspot-panel').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input,select,button')) input.disabled=!!busy;
+  for (const input of el('hotspot-panel').querySelectorAll<FormControl>('input,select,button')) input.disabled=!!busy;
   el('hotspot-edit').disabled=busy||!canConfigure;
   el('hotspot-ssid').disabled=busy||!editing;
   el('hotspot-password').disabled=busy||!editing;
@@ -2408,8 +2233,8 @@ async function toggleSavedHotspotPassword() {
     if(controller.signal.aborted||generation!==hotspotPasswordGeneration||authGeneration!==session.generation||!session.authenticated||activeTab!=='reseau'||document.hidden||networkReport?.hotspot?.profile!==profile)return;
     el('hotspot-saved-password').value=result.password;el('hotspot-saved-password').type='text';
     setText(el('hotspot-saved-password-toggle'),'Masquer');el('hotspot-saved-password-toggle').setAttribute('aria-pressed','true');
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-    if(!controller.signal.aborted&&generation===hotspotPasswordGeneration){setText(el('hotspot-password-error'),error.message);el('hotspot-password-error').hidden=false;setText(el('hotspot-saved-password-toggle'),'Afficher');}
+  } catch (error) {
+    if(!controller.signal.aborted&&generation===hotspotPasswordGeneration){setText(el('hotspot-password-error'),errorMessage(error));el('hotspot-password-error').hidden=false;setText(el('hotspot-saved-password-toggle'),'Afficher');}
   } finally {
     if(hotspotPasswordRequest===controller){hotspotPasswordRequest=null;renderHotspot(networkPageStatus);}
   }
@@ -2579,7 +2404,7 @@ function renderContainerImageUpdates(s: API.WebStatus) {
 el('images-check').addEventListener('click',()=>runAction('/api/v1/images/check',{},'images-check-error'));
 window.addEventListener('jeego-auth',()=>{
   el('image-policy-dialog').close();imagePolicyEditing = null;imagePolicyStatus = null;
-  for (const button of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('.image-auto-summary button')) button.disabled = true;
+  for (const button of document.querySelectorAll<FormControl>('.image-auto-summary button')) button.disabled = true;
   el('images-check').disabled = true;
 });
 

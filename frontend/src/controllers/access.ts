@@ -1,4 +1,6 @@
+import {errorMessage} from '../composables/http';
 import {element as node} from './dom';
+import type {FormControl} from './dom';
 import type {AuthRecoveryStatus, SSHKey} from '../types/api';
 import {session} from '../composables/session';
 import {confirmAction} from '../composables/feedback';
@@ -34,8 +36,8 @@ export function mountAccess() {
         node('root-recovery-close').dataset.icon = 'check';
         node('root-recovery-password').focus(); node('root-recovery-password').select();
       } else timer = setTimeout(() => pollRecovery(generation),1000);
-    } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-      if (generation === recoveryGeneration && recovery.open) message('root-recovery-error',error.message + (finishing ? ' Fermez puis relancez la récupération si nécessaire.' : ''));
+    } catch (error) {
+      if (generation === recoveryGeneration && recovery.open) message('root-recovery-error',errorMessage(error) + (finishing ? ' Fermez puis relancez la récupération si nécessaire.' : ''));
     } finally { finishing = false; node('root-recovery-close').disabled = false; }
   }
   node('login-forgot').addEventListener('click',async () => {
@@ -47,7 +49,7 @@ export function mountAccess() {
       node('root-recovery-password').value = ''; node('root-recovery-copy').textContent = 'Copier';
       node('root-recovery-close').textContent = 'Annuler'; node('root-recovery-close').dataset.icon = 'close'; message('root-recovery-error','');
       recovery.showModal(); pollRecovery(recoveryGeneration);
-    } catch (caught) { const error = caught as Error & {status?: number; code?: string}; message('login-error',error.message); }
+    } catch (error) { message('login-error',errorMessage(error)); }
     finally { node('login-forgot').disabled = false; }
   });
   node('root-recovery-close').addEventListener('click',() => { if (!finishing) { node('root-recovery-password').value = ''; recovery.close(); } });
@@ -72,8 +74,8 @@ export function mountAccess() {
   }
   function busy(value: boolean) {
     keysBusy = value;
-    for (const button of keysDialog.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('button')) button.disabled = value;
-    for (const field of keysDialog.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input, select, textarea')) field.disabled = value;
+    for (const button of keysDialog.querySelectorAll<FormControl>('button')) button.disabled = value;
+    for (const field of keysDialog.querySelectorAll<FormControl>('input, select, textarea')) field.disabled = value;
     if (!value) keyMode();
   }
   async function loadKeys() {
@@ -97,7 +99,7 @@ export function mountAccess() {
           try {
             await api('/api/v1/ssh/keys/delete',{current:node('ssh-key-current').value,fingerprint:key.fingerprint});
             if (generation === keysGeneration && keysDialog.open) { await loadKeys(); message('ssh-keys-message','Clé supprimée.'); }
-          } catch (caught) { const error = caught as Error & {status?: number; code?: string}; if (generation === keysGeneration && keysDialog.open) message('ssh-keys-error',error.message); }
+          } catch (error) { if (generation === keysGeneration && keysDialog.open) message('ssh-keys-error',errorMessage(error)); }
           finally { node('ssh-key-current').value = ''; busy(false); }
         });
         remove.disabled = keysBusy; row.append(remove);
@@ -112,7 +114,7 @@ export function mountAccess() {
     keysGeneration++; node('ssh-keys-form').reset(); keyMode();
     message('ssh-keys-error',''); message('ssh-keys-message',''); node('ssh-keys-list').replaceChildren();
     keysDialog.showModal();
-    try { await loadKeys(); } catch (caught) { const error = caught as Error & {status?: number; code?: string}; if (keysDialog.open) message('ssh-keys-error',error.message); }
+    try { await loadKeys(); } catch (error) { if (keysDialog.open) message('ssh-keys-error',errorMessage(error)); }
   });
   node('ssh-keys-close').addEventListener('click',() => { if (!keysBusy) keysDialog.close(); });
   keysDialog.addEventListener('cancel',event => { if (keysBusy) event.preventDefault(); });
@@ -135,7 +137,7 @@ export function mountAccess() {
       }
       await loadKeys(); message('ssh-keys-message',generate ? 'Clé ajoutée. Conservez le fichier privé téléchargé.' : 'Clé publique ajoutée.');
       node('ssh-key-public').value = ''; node('ssh-key-name').value = '';
-    } catch (caught) { const error = caught as Error & {status?: number; code?: string}; if (generation === keysGeneration && keysDialog.open) message('ssh-keys-error',error.message); }
+    } catch (error) { if (generation === keysGeneration && keysDialog.open) message('ssh-keys-error',errorMessage(error)); }
     finally { body.current = ''; body.passphrase = ''; node('ssh-key-current').value = ''; node('ssh-key-passphrase').value = ''; busy(false); }
   });
   function clearSecrets() {

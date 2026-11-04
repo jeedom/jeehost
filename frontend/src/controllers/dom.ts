@@ -1,3 +1,5 @@
+export type FormControl = HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement;
+
 // Static IDs are owned by the Vue templates; controllers mount after onMounted.
 interface Elements {
   'action-confirm-cancel': HTMLElementTagNameMap['button'];

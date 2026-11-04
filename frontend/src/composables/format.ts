@@ -14,3 +14,5 @@ export function trafficRate(bytesPerSecond: number | null | undefined) {
   if (bits >= 1e3) return number(bits / 1e3) + ' kbit/s';
   return number(bits,0) + ' bit/s';
 }
+
+export const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);

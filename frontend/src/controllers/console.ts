@@ -1,8 +1,8 @@
+import {errorMessage} from '../composables/http';
 import {element as node} from './dom';
 import {session} from '../composables/session';
 import {post} from '../composables/api';
 import {navigation} from '../composables/navigation';
-import {confirmAction} from '../composables/feedback';
 
 export function mountConsole() {
 'use strict';
@@ -52,8 +52,8 @@ window.JeegoConsole = (() => {
       };
       connection.onclose=()=>{ if(current!==generation)return;socket=null;opening=false;node('console-disconnect').disabled=true;node('console-connect').disabled=false;status('Déconnectée'); };
       connection.onerror=()=>{ if(current===generation)error('Connexion au terminal impossible. Cliquez sur Connecter pour réessayer.'); };
-    } catch (caught) { const failure = caught as Error & {status?: number; code?: string};
-      if(current!==generation)return;opening=false;node('console-connect').disabled=false;status('Déconnectée');error(failure.message);
+    } catch (failure) {
+      if(current!==generation)return;opening=false;node('console-connect').disabled=false;status('Déconnectée');error(errorMessage(failure));
     }
   }
   function activate(tab: string,focus = true) {

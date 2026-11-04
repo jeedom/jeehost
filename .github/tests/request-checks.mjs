@@ -4,7 +4,8 @@ import {setImmediate} from 'node:timers/promises';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 
-const source = stripTypeScriptTypes(await readFile('frontend/src/composables/api.ts', 'utf8'));
+const sources = await Promise.all(['http', 'api'].map(name => readFile(`frontend/src/composables/${name}.ts`, 'utf8')));
+const source = sources.map(source => stripTypeScriptTypes(source)).join('\n');
 // Exercise the actual HTTP helpers without loading the page or a browser.
 const helpers = source.replace(/^import .*;\n/gm, '').replaceAll('export ', '');
 const busy = {status:409, body:{error:'une autre opération Jeego est déjà en cours', code:'operation_busy'}};

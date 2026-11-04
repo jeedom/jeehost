@@ -136,6 +136,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/App.vue`, `views/*.vue`, `components/*.vue` | Structure Vue des huit vues et composants partagés : navigation, connexion, mot de passe, confirmations et notifications. |
 | `frontend/src/composables/api.ts`, `navigation.ts`, `feedback.ts` | Requêtes HTTP et répétitions bornées, navigation réactive par hash/clavier, confirmations annulées au changement de session et notifications éphémères. |
 | `frontend/src/controllers/operations.ts`, `access.ts`, `console.ts` | Contrôleurs des parcours existants, conservés pour les formulaires, les listes dynamiques et les API natives. Montage unique après les composants Vue ; pas de remontage au changement d’onglet. |
+| `frontend/src/composables/http.ts` | Transport JSON et erreur HTTP typée communs à la session et aux opérations ; affichage partagé des erreurs sans conversion de type dans les contrôleurs. |
+| `frontend/src/controllers/metrics.ts` | Historique, requêtes annulables, cadence de lecture et canvas des métriques ; le contrôleur principal pilote rafraîchissement, visibilité et fin de session. |
 | `frontend/src/controllers/content.ts`, `frontend/src/composables/format.ts` | Mises à jour natives qui préservent les sélections et formateurs partagés sans recréer les `Intl`. |
 | `frontend/src/styles/{tokens,components,modern,pro}.css` | Valeurs de base et rôles sémantiques des templates Moderne/Pro (clair/sombre), composants partagés, mises en page mobile et menu latéral Pro sur grand écran. |
 | `frontend/index.html`, `frontend/vite.config.ts` | Entrée web et build IIFE/runtime-only : aucun CDN, `eval`, compilation de template à la volée ou assouplissement CSP. |
@@ -617,7 +619,7 @@ Git. Ne pas les ajouter au dépôt.
 
 `npm --prefix frontend ci --ignore-scripts --no-audit --no-fund`, puis
 `npm --prefix frontend run build` vérifie les types avec `vue-tsc --noEmit` puis reconstruit les quatre ressources embarquées.
-`npm --prefix frontend run typecheck` lance uniquement la vérification stricte des
+`npm --prefix frontend run typecheck` lance uniquement la vérification stricte (y compris les imports et paramètres inutilisés) des
 sources `.ts`, des composants Vue et de la configuration Vite. Les contrats JSON
 partagés sont dans `frontend/src/types/api.ts`, les identifiants DOM des vues dans
 `frontend/src/controllers/dom.ts` et les API navigateur/terminal dans `frontend/src/globals.d.ts`.
@@ -851,7 +853,7 @@ après rechargement du navigateur.
   aussi les relevés expirés et ceux devenus futurs après un recul d’horloge.
 - `internal/web/metrics.go` expose `GET /api/v1/metrics?target=…` sur le web privé,
   sans renouveler l’activité de collecte, sans extension de l’API machine.
-- `frontend/src/controllers/operations.ts` dessine trois canvas de ressources, un sélecteur de cible
+- `frontend/src/controllers/metrics.ts` dessine trois canvas de ressources, un sélecteur de cible
   et un canvas à deux courbes RX/TX par interface pour la cible Hôte.
   Les séries réseau sont alignées sur les points de ressources, y compris les
   anciens relevés sans réseau et les interfaces disparues. Le repère temporel est

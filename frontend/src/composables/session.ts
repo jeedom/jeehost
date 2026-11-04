@@ -1,4 +1,5 @@
 import {nextTick, reactive} from 'vue';
+import {fetchJSON, errorMessage} from './http';
 import {element} from '../controllers/dom';
 import type {SessionInfo, TLSInfo} from '../types/api';
 
@@ -43,14 +44,11 @@ async function accept(data: SessionInfo) {
   if (session.authenticated) certificateInfo();
 }
 export async function call<T = unknown>(path: string, body?: object, headers: Record<string, string> = {}): Promise<T> {
-  const response = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST', cache: 'no-store', signal: AbortSignal.timeout(20000),
+  return fetchJSON<T>(path, {
+    method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(20000),
     headers: {...(body === undefined ? {} : {'Content-Type': 'application/json', 'X-Jeego-CSRF': session.csrf}), ...headers},
     body: body === undefined ? undefined : JSON.stringify(body)
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Requête impossible');
-  return data;
 }
 export async function initializeSession() {
   if (initialized) return;
@@ -63,16 +61,16 @@ export async function login() {
   if (session.loggingIn) return;
   session.loggingIn = true; session.error = '';
   try { await accept(await call<SessionInfo>('/api/v1/auth/login', {username: 'root', password: session.password})); }
-  catch (caught) { const error = caught as Error & {status?: number; code?: string}; session.error = error.message; }
+  catch (error) { session.error = errorMessage(error); }
   finally { session.password = ''; session.loggingIn = false; }
 }
 export async function logout() {
   if (session.loggingOut) return;
   session.loggingOut = true;
   try { await call('/api/v1/auth/logout', {}); lock('Vous êtes déconnecté.'); }
-  catch (caught) { const error = caught as Error & {status?: number; code?: string};
+  catch (error) {
     const node = element('error');
-    node.textContent = 'Déconnexion impossible : ' + error.message; node.hidden = false;
+    node.textContent = 'Déconnexion impossible : ' + errorMessage(error); node.hidden = false;
   } finally { session.loggingOut = false; }
 }
 export function clearPasswordForm() {
@@ -96,8 +94,8 @@ export async function changePassword() {
   try {
     await call('/api/v1/auth/password', {current: passwordState.current, password: passwordState.password, confirmation: passwordState.confirmation});
     lock('Mot de passe root modifié. Reconnectez-vous avec le nouveau mot de passe.');
-  } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-    passwordState.error = error.message;
+  } catch (error) {
+    passwordState.error = errorMessage(error);
   } finally {
     passwordState.current = ''; passwordState.password = ''; passwordState.confirmation = ''; passwordState.busy = false;
   }

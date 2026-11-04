@@ -1,11 +1,14 @@
 import {session} from './session';
+import {fetchJSON, HTTPError} from './http';
+import type {TasksTask} from '../types/api';
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
-  const body = await response.json();
-  if (response.status === 401) session.lock('Session expirée. Reconnectez-vous.');
-  if (!response.ok) throw Object.assign(new Error(body.error || 'Requête impossible'), {status:response.status, code:body.code});
-  return body;
+  try {
+    return await fetchJSON<T>(path, {signal: AbortSignal.timeout(8000), ...options});
+  } catch (error) {
+    if (error instanceof HTTPError && error.status === 401) session.lock('Session expirée. Reconnectez-vous.');
+    throw error;
+  }
 }
 function waitForActionRetry(signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -16,7 +19,7 @@ function waitForActionRetry(signal: AbortSignal) {
     if (signal.aborted) abort();
   });
 }
-export async function post<T = import('../types/api').TasksTask>(path: string, body: object = {}, options: RequestInit = {}): Promise<T> {
+export async function post<T = TasksTask>(path: string, body: object = {}, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const sessionChanged = () => controller.abort(new DOMException('Session modifiée ; action annulée.', 'AbortError'));
@@ -32,8 +35,8 @@ export async function post<T = import('../types/api').TasksTask>(path: string, b
       try {
         return await request<T>(path, {method:'POST', headers:{'Content-Type':'application/json','X-Jeego-CSRF':csrf}, body:payload, ...options,
           signal:options.signal ? signal : AbortSignal.any([signal, AbortSignal.timeout(8000)])});
-      } catch (caught) { const error = caught as Error & {status?: number; code?: string};
-        if (error.status !== 409 || error.code !== 'operation_busy' || attempt >= 2) throw error;
+      } catch (error) {
+        if (!(error instanceof HTTPError) || error.status !== 409 || error.code !== 'operation_busy' || attempt >= 2) throw error;
         await waitForActionRetry(signal);
       }
     }
