@@ -117,6 +117,7 @@ type Client struct {
 	HTTP            *http.Client
 	Base, API, Auth string
 	StatsHistory    *StatsHistory
+	dockerConfig    string
 }
 
 func New(socket string) *Client {
@@ -215,10 +216,11 @@ func (c *Client) Info(ctx context.Context) (Info, error) {
 }
 func (c *Client) Resolve(ctx context.Context, ref string) (Distribution, error) {
 	var d Distribution
-	if e := c.registry(ref); e != nil {
+	c, e := c.withRegistryAuth(ctx, ref)
+	if e != nil {
 		return d, e
 	}
-	e := c.json(ctx, "GET", c.API+"/distribution/"+url.PathEscape(ref)+"/json", nil, &d)
+	e = c.json(ctx, "GET", c.API+"/distribution/"+url.PathEscape(ref)+"/json", nil, &d)
 	return d, e
 }
 func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
@@ -227,7 +229,8 @@ func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
 	return d, e
 }
 func (c *Client) Pull(ctx context.Context, ref, arch string, report func(string) error) error {
-	if e := c.registry(ref); e != nil {
+	c, e := c.withRegistryAuth(ctx, ref)
+	if e != nil {
 		return e
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)

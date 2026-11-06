@@ -326,6 +326,14 @@ func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 	return r
 }
 
+func (m *Manager) externalImageEngine(ctx context.Context) (Engine, error) {
+	e, err := m.serviceEngine(ctx)
+	if client, ok := e.(*docker.Client); ok {
+		client.UseDockerLogin()
+	}
+	return e, err
+}
+
 func (m *Manager) ExternalWork(action string, request ExternalRequest) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
 		if m.Reason != "" {
@@ -336,7 +344,7 @@ func (m *Manager) ExternalWork(action string, request ExternalRequest) tasks.Wor
 		}
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 		defer cancel()
-		e, err := m.serviceEngine(ctx)
+		e, err := m.externalImageEngine(ctx)
 		if err != nil {
 			return err
 		}

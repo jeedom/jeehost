@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -69,6 +71,59 @@ func TestRegistryCredentialsAreBoundToTheirRegistry(t *testing.T) {
 	}
 	if _, e := c.Resolve(context.Background(), "ghcr.io/jeedom/core:4.6.2"); e != nil || calls != 1 {
 		t.Fatal(e)
+	}
+}
+
+func TestPullUsesDockerLoginOnlyForItsRegistry(t *testing.T) {
+	const privateImage = "ghcr.io/jeedom/core-ui:latest"
+	for _, name := range []string{"auths", "helper"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			config := `{"auths":{"ghcr.io":{"auth":"` + base64.StdEncoding.EncodeToString([]byte("user:token")) + `"}}}`
+			if name == "helper" {
+				t.Setenv("PATH", dir)
+				helper := `#!/bin/sh
+if [ "$1" = get ] && [ "$(/bin/cat)" = ghcr.io ]; then
+    printf '%s\n' '{"Username":"user","Secret":"token"}'
+else
+    exit 1
+fi
+`
+				if err := os.WriteFile(filepath.Join(dir, "docker-credential-test"), []byte(helper), 0700); err != nil {
+					t.Fatal(err)
+				}
+				config = `{"credHelpers":{"ghcr.io":"test"}}`
+			}
+			configPath := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				header := r.Header.Get("X-Registry-Auth")
+				if r.URL.Query().Get("fromImage") != privateImage {
+					if header != "" {
+						t.Error("registry credentials escaped the target registry request")
+					}
+					w.Write([]byte(`{}`))
+					return
+				}
+				raw, err := base64.URLEncoding.DecodeString(header)
+				var auth registryCredentials
+				if err != nil || json.Unmarshal(raw, &auth) != nil || auth.Username != "user" || auth.Password != "token" || auth.ServerAddress != "ghcr.io" {
+					t.Error("missing GHCR credentials")
+				}
+				w.Write([]byte(`{"status":"Already exists"}`))
+			})
+			c.dockerConfig = configPath
+			for _, ref := range []string{privateImage, "redis:7", "other.example/core-ui:latest"} {
+				if err := c.Pull(context.Background(), ref, "amd64", nil); err != nil {
+					t.Fatal(ref, err)
+				}
+			}
+			if _, err := c.InspectImage(context.Background(), privateImage); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

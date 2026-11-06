@@ -36,10 +36,12 @@ var challengeField = regexp.MustCompile(`([a-z]+)="([^"]*)"`)
 type registryReader struct {
 	client                                      *http.Client
 	host, repository, username, password, token string
+	identityToken                               string
 }
 
 func (c *Client) ResolvePlatform(ctx context.Context, ref, arch string) (Manifest, error) {
-	if err := c.registry(ref); err != nil {
+	c, err := c.withRegistryAuth(ctx, ref)
+	if err != nil {
 		return Manifest{}, err
 	}
 	host, path, ok := strings.Cut(ref, "/")
@@ -60,11 +62,12 @@ func (c *Client) ResolvePlatform(ctx context.Context, ref, arch string) (Manifes
 	r := registryReader{client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, host: host, repository: repository}
 	if c.Auth != "" {
 		b, _ := base64.URLEncoding.DecodeString(c.Auth)
-		var auth struct{ Username, Password string }
+		var auth registryCredentials
 		if json.Unmarshal(b, &auth) != nil {
 			return Manifest{}, errors.New("identifiants de registre invalides")
 		}
 		r.username, r.password = auth.Username, auth.Password
+		r.identityToken = auth.IdentityToken
 	}
 	return r.resolve(ctx, selector, arch, 0)
 }
@@ -143,9 +146,21 @@ func (r *registryReader) authorize(ctx context.Context, challenge string) error 
 	q := u.Query()
 	q.Set("service", fields["service"])
 	q.Set("scope", "repository:"+r.repository+":pull")
-	u.RawQuery = q.Encode()
-	req, _ := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
-	if r.username != "" {
+	method := http.MethodGet
+	var bodyReader io.Reader
+	if r.identityToken != "" {
+		form := url.Values{
+			"client_id": {"docker"}, "grant_type": {"refresh_token"},
+			"refresh_token": {r.identityToken}, "scope": {q.Get("scope")}, "service": {q.Get("service")},
+		}
+		method, bodyReader = http.MethodPost, strings.NewReader(form.Encode())
+	} else {
+		u.RawQuery = q.Encode()
+	}
+	req, _ := http.NewRequestWithContext(ctx, method, u.String(), bodyReader)
+	if bodyReader != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else if r.username != "" {
 		req.SetBasicAuth(r.username, r.password)
 	}
 	res, err := r.client.Do(req)
