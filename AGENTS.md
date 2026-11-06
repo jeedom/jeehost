@@ -428,6 +428,9 @@ ou le frontend.
   local explicite, sans build, suppression d’orphelins ni suppression de volumes.
   Une recréation indépendante conserve une copie privée de la configuration,
   réutilise les volumes anonymes et garde l’ancien conteneur jusqu’à réussite.
+  Les vérifications et téléchargements d’images externes utilisent le login
+  Docker du compte du service, limité au registre de l’image. Les identifiants
+  dédiés au Core restent séparés de ceux des conteneurs externes.
 - Conserver les confirmations des opérations destructives et les verrous pendant
   les téléchargements. Un reset efface aussi les sauvegardes locales du volume.
 - Les changements d’image web/CLI proposent `direct`, `backup` (défaut) et

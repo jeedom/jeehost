@@ -226,6 +226,8 @@ func (m *Manager) checkImageTarget(ctx context.Context, key string, target image
 	var err error
 	if key == "jeedom" {
 		e, _, err = m.connectEngine(ctx)
+	} else if strings.HasPrefix(key, "docker:") || strings.HasPrefix(key, "compose:") {
+		e, err = m.externalImageEngine(ctx)
 	} else {
 		e, err = m.serviceEngine(ctx)
 	}

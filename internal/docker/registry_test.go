@@ -153,6 +153,26 @@ func TestRegistryBearerAndSignedBlobDoNotLeakCredentials(t *testing.T) {
 	}
 }
 
+func TestRegistryExchangesDockerLoginIdentityToken(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/token" || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" {
+			t.Error("identity token request used the wrong transport")
+		}
+		if err := r.ParseForm(); err != nil || r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "private-token" || r.PostForm.Get("scope") != "repository:jeedom/core-ui:pull" {
+			t.Error("identity token exchange used the wrong credentials or scope")
+		}
+		fmt.Fprint(w, `{"token":"pull-token"}`)
+	}))
+	defer srv.Close()
+	r := registryReader{
+		client: srv.Client(), host: strings.TrimPrefix(srv.URL, "https://"),
+		repository: "jeedom/core-ui", identityToken: "private-token",
+	}
+	if err := r.authorize(context.Background(), `Bearer realm="`+srv.URL+`/token",service="registry"`); err != nil || r.token != "pull-token" {
+		t.Fatal("identity token exchange failed", err)
+	}
+}
+
 func TestRemoveContainerNeverForcesOrRemovesVolumes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "DELETE" || r.URL.Path != "/v1.47/containers/id" || r.URL.Query().Get("force") != "false" || r.URL.Query().Get("v") != "false" {
