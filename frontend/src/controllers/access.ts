@@ -33,7 +33,7 @@ export function mountAccess() {
         node('root-recovery-wait').hidden = true; node('root-recovery-result').hidden = false;
         node('root-recovery-password').value = result.password; result.password = '';
         node('root-recovery-close').textContent = 'J’ai conservé le mot de passe';
-        node('root-recovery-close').dataset.icon = 'check';
+        node('root-recovery-close').dataset.icon = 'mdiCheck';
         node('root-recovery-password').focus(); node('root-recovery-password').select();
       } else timer = setTimeout(() => pollRecovery(generation),1000);
     } catch (error) {
@@ -47,7 +47,7 @@ export function mountAccess() {
       stopRecovery(); recoveryCSRF = status.csrf_token || '';
       node('root-recovery-wait').hidden = false; node('root-recovery-result').hidden = true;
       node('root-recovery-password').value = ''; node('root-recovery-copy').textContent = 'Copier';
-      node('root-recovery-close').textContent = 'Annuler'; node('root-recovery-close').dataset.icon = 'close'; message('root-recovery-error','');
+      node('root-recovery-close').textContent = 'Annuler'; node('root-recovery-close').dataset.icon = 'mdiClose'; message('root-recovery-error','');
       recovery.showModal(); pollRecovery(recoveryGeneration);
     } catch (error) { message('login-error',errorMessage(error)); }
     finally { node('login-forgot').disabled = false; }
@@ -70,7 +70,7 @@ export function mountAccess() {
     node('ssh-key-import').hidden = generate; node('ssh-key-generate').hidden = !generate;
     node('ssh-key-public').required = !generate; node('ssh-key-passphrase').disabled = !generate;
     node('ssh-key-submit').textContent = generate ? 'Générer et télécharger' : 'Ajouter la clé publique';
-    node('ssh-key-submit').dataset.icon = generate ? 'download' : 'plus';
+    node('ssh-key-submit').dataset.icon = generate ? 'mdiDownload' : 'mdiPlus';
   }
   function busy(value: boolean) {
     keysBusy = value;
@@ -90,7 +90,7 @@ export function mountAccess() {
       const type = document.createElement('span'); type.className = 'hint'; type.textContent = key.type + (key.managed ? '' : ' · Gérée hors Jeego');
       row.append(title,fingerprint,type);
       if (key.managed) {
-        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary'; remove.dataset.icon = 'remove'; remove.textContent = 'Supprimer';
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary'; remove.dataset.icon = 'mdiTrashCanOutline'; remove.textContent = 'Supprimer';
         remove.addEventListener('click',async () => {
           if (keysBusy) return;
           if (!node('ssh-key-current').value) { message('ssh-keys-error','Saisissez le mot de passe root actuel pour supprimer cette clé.'); node('ssh-key-current').focus(); return; }

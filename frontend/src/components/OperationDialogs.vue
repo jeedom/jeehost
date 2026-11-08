@@ -1,25 +1,25 @@
 <template>
   <dialog id="hotspot-clients-dialog" aria-labelledby="hotspot-clients-title">
-    <div class="section-head"><h2 id="hotspot-clients-title">Clients du hotspot</h2><button id="hotspot-clients-close" data-icon="close" class="secondary" type="button">Fermer</button></div>
+    <div class="section-head"><h2 id="hotspot-clients-title">Clients du hotspot</h2><button id="hotspot-clients-close" data-icon="mdiClose" class="secondary" type="button">Fermer</button></div>
     <p id="hotspot-clients-message" class="hint" role="status"></p>
     <div class="hotspot-clients-table-wrap" tabindex="0" role="region" aria-label="Liste des clients connectés" hidden>
       <table class="hotspot-clients-table"><thead><tr><th scope="col">Nom du client</th><th scope="col">Adresse MAC</th><th scope="col">Adresse IP</th></tr></thead><tbody id="hotspot-clients-rows"></tbody></table>
     </div>
   </dialog>
   <dialog id="container-info-dialog" aria-labelledby="container-info-title">
-    <div class="section-head"><h2 id="container-info-title">Configuration du conteneur</h2><button id="container-info-close" data-icon="close" class="secondary" type="button">Fermer</button></div>
+    <div class="section-head"><h2 id="container-info-title">Configuration du conteneur</h2><button id="container-info-close" data-icon="mdiClose" class="secondary" type="button">Fermer</button></div>
     <p id="container-info-message" class="hint" role="status"></p>
     <div id="container-info-error" class="notice error" role="alert" hidden></div>
     <div id="container-info-content"></div>
     <p class="hint">Les valeurs des variables sont masquées par défaut. Cliquez sur les astérisques ou sur Afficher pour révéler une valeur. Les commandes et labels sont omis.</p>
-    <div class="update-actions"><button id="container-info-refresh" data-icon="refresh" class="secondary" type="button">Actualiser</button></div>
+    <div class="update-actions"><button id="container-info-refresh" data-icon="mdiRefresh" class="secondary" type="button">Actualiser</button></div>
   </dialog>
   <dialog id="hardware-dialog" aria-labelledby="hardware-title">
-    <div class="section-head"><h2 id="hardware-title">Informations machine</h2><button id="hardware-close" data-icon="close" class="secondary" type="button">Fermer</button></div>
+    <div class="section-head"><h2 id="hardware-title">Informations machine</h2><button id="hardware-close" data-icon="mdiClose" class="secondary" type="button">Fermer</button></div>
     <p id="hardware-message" class="hint" role="status">Lecture du matériel…</p>
     <div id="hardware-error" class="notice error" role="alert" hidden></div>
     <div id="hardware-content"></div>
-    <div class="update-actions"><button id="hardware-refresh" data-icon="refresh" class="secondary" type="button">Actualiser</button></div>
+    <div class="update-actions"><button id="hardware-refresh" data-icon="mdiRefresh" class="secondary" type="button">Actualiser</button></div>
   </dialog>
   <dialog id="service-dialog" aria-labelledby="service-dialog-title">
     <h2 id="service-dialog-title">Ajouter un service</h2>
@@ -30,7 +30,7 @@
     <label for="service-version">Version de l’image</label>
     <input id="service-version" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Version par défaut, tag ou sha256:…">
     <div id="service-error" class="notice error" role="alert" hidden></div>
-    <div class="update-actions"><button id="service-close" data-icon="close" type="button" class="secondary">Annuler</button><button id="service-install" data-icon="download" type="button" disabled>Installer</button></div>
+    <div class="update-actions"><button id="service-close" data-icon="mdiClose" type="button" class="secondary">Annuler</button><button id="service-install" data-icon="mdiDownload" type="button" disabled>Installer</button></div>
   </dialog>
   <dialog id="password-dialog" aria-labelledby="password-dialog-title">
     <h2 id="password-dialog-title">Réinitialiser un mot de passe Jeedom</h2>
@@ -40,16 +40,16 @@
       <label for="password-user">Compte Jeedom</label>
       <select id="password-user" required></select>
       <label class="password-confirm-label" for="password-confirm"><input id="password-confirm" type="checkbox" required> Je confirme le remplacement du mot de passe de ce compte.</label>
-      <div class="update-actions"><button id="password-submit" data-icon="key" type="submit" disabled>Générer un nouveau mot de passe</button></div>
+      <div class="update-actions"><button id="password-submit" data-icon="mdiKeyOutline" type="submit" disabled>Générer un nouveau mot de passe</button></div>
     </form>
     <div id="password-result" hidden>
       <p>Mot de passe régénéré pour <strong id="password-login"></strong>. Copiez-le avant de fermer : il ne sera plus affiché ensuite.</p>
       <label for="password-value">Nouveau mot de passe</label>
       <input id="password-value" type="text" readonly autocomplete="off" spellcheck="false">
       <p class="hint">La double authentification et l’activation du compte restent inchangées.</p>
-      <div class="update-actions"><button id="password-copy" data-icon="copy" type="button" class="secondary">Copier</button></div>
+      <div class="update-actions"><button id="password-copy" data-icon="mdiContentCopy" type="button" class="secondary">Copier</button></div>
     </div>
-    <div class="update-actions"><button id="password-close" data-icon="close" type="button" class="secondary">Fermer</button></div>
+    <div class="update-actions"><button id="password-close" data-icon="mdiClose" type="button" class="secondary">Fermer</button></div>
   </dialog>
   <dialog id="root-recovery-dialog" aria-labelledby="root-recovery-title">
     <h2 id="root-recovery-title">Récupérer l’accès à la Luna</h2>
@@ -62,10 +62,10 @@
       <p>Conservez ce nouveau mot de passe root. Il ne sera plus affiché après la fermeture.</p>
       <label for="root-recovery-password">Nouveau mot de passe</label>
       <input id="root-recovery-password" type="text" readonly autocomplete="off" spellcheck="false">
-      <button id="root-recovery-copy" data-icon="copy" type="button" class="secondary">Copier</button>
+      <button id="root-recovery-copy" data-icon="mdiContentCopy" type="button" class="secondary">Copier</button>
     </div>
     <p id="root-recovery-error" class="notice error" role="alert" hidden></p>
-    <div class="update-actions"><button id="root-recovery-close" data-icon="close" type="button" class="secondary">Annuler</button></div>
+    <div class="update-actions"><button id="root-recovery-close" data-icon="mdiClose" type="button" class="secondary">Annuler</button></div>
   </dialog>
   <dialog id="ssh-keys-dialog" aria-labelledby="ssh-keys-title">
     <h2 id="ssh-keys-title">Clés SSH de root</h2>
@@ -78,11 +78,11 @@
       <div><label for="ssh-key-name">Nom de la clé</label><input id="ssh-key-name" type="text" maxlength="64" placeholder="Mon ordinateur" required></div>
       <div id="ssh-key-import"><label for="ssh-key-public">Clé publique OpenSSH</label><textarea id="ssh-key-public" rows="3" maxlength="16384" spellcheck="false" placeholder="ssh-ed25519 AAAA…" required></textarea></div>
       <div id="ssh-key-generate" hidden><label for="ssh-key-passphrase">Phrase secrète de la clé (facultative)</label><input id="ssh-key-passphrase" type="password" autocomplete="new-password" minlength="8" maxlength="1024"><p class="hint">La clé privée est téléchargée une seule fois. Si le téléchargement échoue, supprimez la clé de la liste puis générez-en une nouvelle.</p></div>
-      <button id="ssh-key-submit" data-icon="download" type="submit">Ajouter la clé publique</button>
+      <button id="ssh-key-submit" data-icon="mdiDownload" type="submit">Ajouter la clé publique</button>
     </form>
     <p id="ssh-keys-error" class="notice error" role="alert" hidden></p>
     <p id="ssh-keys-message" class="hint" role="status" hidden></p>
-    <div class="update-actions"><button id="ssh-keys-close" data-icon="close" type="button" class="secondary">Fermer</button></div>
+    <div class="update-actions"><button id="ssh-keys-close" data-icon="mdiClose" type="button" class="secondary">Fermer</button></div>
   </dialog>
 
   <dialog id="image-policy-dialog" aria-labelledby="image-policy-title" aria-describedby="image-policy-target">
@@ -98,7 +98,7 @@
       <p class="hint">Le délai commence à la première détection de la même image.</p>
       <p id="image-policy-hint" class="hint"></p>
       <p id="image-policy-error" class="notice error" role="alert" hidden></p>
-      <div class="update-actions"><button id="image-policy-cancel" data-icon="close" class="secondary" type="button">Annuler</button><button id="image-policy-save" data-icon="save" type="submit">Enregistrer</button></div>
+      <div class="update-actions"><button id="image-policy-cancel" data-icon="mdiClose" class="secondary" type="button">Annuler</button><button id="image-policy-save" data-icon="mdiCheck" type="submit">Enregistrer</button></div>
     </form>
   </dialog>
   <dialog id="image-transition-dialog" aria-labelledby="image-transition-title" aria-describedby="image-transition-target">
@@ -123,7 +123,7 @@
       <p>L’image Docker, Jeego, les réglages de l’hôte et le mode de supervision sont conservés.</p>
       <label for="reset-confirm">Saisissez RESET pour confirmer</label>
       <input id="reset-confirm" autocomplete="off" spellcheck="false" required pattern="RESET" autofocus>
-      <div class="update-actions"><button id="reset-cancel" data-icon="close" type="button" class="secondary">Annuler</button><button id="reset-submit" data-icon="remove" type="submit" class="danger" disabled>Effacer et réinitialiser</button></div>
+      <div class="update-actions"><button id="reset-cancel" data-icon="mdiClose" type="button" class="secondary">Annuler</button><button id="reset-submit" data-icon="mdiTrashCanOutline" type="submit" class="danger" disabled>Effacer et réinitialiser</button></div>
     </form>
   </dialog>
 

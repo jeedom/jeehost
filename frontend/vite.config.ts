@@ -4,6 +4,7 @@ import ts from 'typescript';
 import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
 import type {ClientRequest, IncomingMessage} from 'node:http';
+import {iconStyles} from './icons.ts';
 
 const devTarget = new URL(process.env.JEEGO_DEV_URL || 'https://localhost:81');
 
@@ -15,6 +16,21 @@ const compileTheme = () => ts.transpileModule(readFileSync(new URL('./src/theme.
 export default defineConfig(({command}) => ({
   plugins: [
     vue({template: {transformAssetUrls: {includeAbsolute: false}}}),
+    {
+      name: 'jeego-mdi-icons',
+      resolveId(id) { if (id === 'virtual:mdi-icons.css') return '\0mdi-icons.css'; },
+      load(id) {
+        if (id !== '\0mdi-icons.css') return;
+        return iconStyles();
+      },
+      // Preserve the licence after CSS minification, which removes source comments.
+      generateBundle: {order: 'post', handler(_options, bundle) {
+        const css = bundle['style.css'];
+        if (!css || css.type !== 'asset') this.error('Missing embedded icon stylesheet');
+        const license = readFileSync(new URL('./third-party/mdi-LICENSE.txt', import.meta.url), 'utf8');
+        css.source = '/*! Material Design Icons 7.4.47\n' + license + '\n*/\n' + css.source;
+      }}
+    },
     {
       name: 'jeego-embedded-index',
       configureServer(server) {

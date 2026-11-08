@@ -11,7 +11,7 @@ import {session, passwordState, clearPasswordForm, changePassword, closePassword
       <div><label for="root-password-new">Nouveau mot de passe</label><input id="root-password-new" v-model="passwordState.password" :disabled="passwordState.busy" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></div>
       <div><label for="root-password-confirm">Confirmer le nouveau mot de passe</label><input id="root-password-confirm" v-model="passwordState.confirmation" :disabled="passwordState.busy" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></div>
       <p id="root-password-error" :hidden="!passwordState.error" class="notice error" role="alert">{{ passwordState.error }}</p>
-      <div class="update-actions"><button id="root-password-cancel" :disabled="passwordState.busy" @click="closePassword" data-icon="close" class="secondary" type="button">Annuler</button><button id="root-password-submit" :disabled="passwordState.busy" data-icon="save" type="submit">Modifier le mot de passe</button></div>
+      <div class="update-actions"><button id="root-password-cancel" :disabled="passwordState.busy" @click="closePassword" data-icon="mdiClose" class="secondary" type="button">Annuler</button><button id="root-password-submit" :disabled="passwordState.busy" data-icon="mdiCheck" type="submit">Modifier le mot de passe</button></div>
     </form>
   </dialog>
 </template>

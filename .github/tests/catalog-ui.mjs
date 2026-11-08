@@ -137,7 +137,7 @@ try {
  assert.equal(await lnsLink.getAttribute('href'),'http://127.0.0.1:8080/');
  assert.equal(await lnsLink.getAttribute('target'),'_blank');assert.match(await lnsLink.getAttribute('rel'),/noopener/);
  assert.equal(await lnsLink.textContent(),'','web access uses an icon without visible text');
- assert.equal(await lnsLink.locator('svg[aria-hidden="true"]').count(),1);
+ assert.match(await lnsLink.evaluate(n=>getComputedStyle(n,'::before').maskImage),/data:image\/svg\+xml/,'web access renders its decorative MDI icon');
  assert.match(await lnsLink.getAttribute('aria-label'),/LNS.*nouvel onglet/);
  assert.equal(await lnsLink.evaluate(n=>n.closest('.service-state').querySelector('.pill').id),'lns-state','link stays beside the group status while members are folded');
  assert.deepEqual(await lnsLink.evaluate(n=>{const s=getComputedStyle(n);return [s.backgroundColor,s.borderTopWidth,s.borderBottomWidth,s.cursor];}),['rgba(0, 0, 0, 0)','0px','0px','pointer']);

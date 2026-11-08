@@ -28,6 +28,7 @@ const server = createServer(async (req, res) => {
   const files = new Set(['app.js', 'style.css', 'theme.js', 'xterm.js', 'xterm-fit.js', 'xterm.css', 'jeedom-symbol.png', 'jeedom-logo.png']);
   const file = req.url === '/' ? 'index.html' : req.url.slice(1);
   if (file !== 'index.html' && !files.has(file)) {res.writeHead(404); res.end(); return;}
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:");
   res.writeHead(200, {'Content-Type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.png') ? 'image/png' : 'text/html'});
   res.end(await readFile('internal/web/static/' + file));
 });
@@ -42,6 +43,12 @@ try {
   assert.equal(await page.locator('#app[data-v-app]').count(), 1);
   assert.equal(await page.locator('script[src="/app.js"]').count(), 1);
   assert.equal(await page.locator('script[src="/auth.js"], script[src="/access.js"], script[src="/console.js"]').count(), 0);
+  const missingIcons = await page.locator('[data-icon]').evaluateAll(nodes => nodes
+    .filter(node => !getComputedStyle(node, '::before').maskImage.includes('data:image/svg+xml'))
+    .map(node => node.id || node.dataset.icon));
+  assert.deepEqual(missingIcons, [], 'all initial icons render under the production CSP');
+  assert.equal(await page.locator('#time-setup').textContent(), 'Installer Chrony', 'dynamic labels remain plain text');
+  assert.match(await page.locator('#time-setup').evaluate(node => getComputedStyle(node, '::before').maskImage), /data:image\/svg\+xml/, 'text updates preserve the icon');
 
   await page.click('#host-reboot');
   await page.waitForSelector('#action-confirm-dialog[open]');
@@ -104,6 +111,7 @@ try {
       await page.keyboard.press('Home');
       await page.waitForFunction(() => !document.getElementById('panel-accueil').hidden);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, template + ' layout fits ' + width);
+      assert.notEqual(await page.locator('#tab-accueil').evaluate(node => getComputedStyle(node, '::before').display), 'none', 'navigation icon stays visible at ' + width);
       const orientation = template === 'pro' && width > 860 ? 'vertical' : 'horizontal';
       await page.waitForFunction(value => document.querySelector('[role="tablist"]').getAttribute('aria-orientation') === value, orientation);
       if (orientation === 'vertical') {

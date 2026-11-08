@@ -190,13 +190,30 @@ relancer leur lecture. Le script externe précoce reste dans la liste des ressou
 publiques, sans assouplir la CSP. `theme-checks.mjs` est un contrôle Node léger ;
 les vérifications visuelles dans `host-ui.mjs` et `metrics-ui.mjs` restent manuelles.
 
-Les icônes des actions utilisent `data-icon` et des masques SVG décoratifs dans
-`style.css`, sans DOM ajouté : `setText` ne peut pas les effacer. Les onglets et
-les trois boutons Jeedom gardent leur SVG existant. Les actions des services
-passent toutes par `appendServiceAction` ; les autres boutons dynamiques doivent
-renseigner leur icône explicitement. Garder les libellés et noms accessibles, les
-dimensions communes et les couleurs existantes ; ne pas ajouter de bibliothèque
-ni de surveillance du DOM pour cela.
+Les icônes utilisent **Material Design Icons** (`@mdi/js`, version exacte dans
+`frontend/package.json` et son lock), comme Market UI et Core UI. Les imports
+nommés et la sélection explicite sont dans `frontend/icons.ts` ; les clés gardent
+les noms natifs MDI, sans alias. Pour ajouter une icône, importer son tracé et
+l’ajouter à l’objet `icons`, puis utiliser `data-icon="mdiPencilOutline"` dans
+un template ou `node.dataset.icon = 'mdiPencilOutline'` dans un contrôleur.
+Les actions des services passent par `appendServiceAction`.
+
+Le plugin `jeego-mdi-icons` de `frontend/vite.config.ts` génère la feuille
+virtuelle `virtual:mdi-icons.css`, importée par `frontend/src/main.ts`. Les seuls
+tracés sélectionnés deviennent des masques SVG remplis, intégrés une seule fois
+dans `style.css`. Pas de catalogue complet, police, CDN, requête par icône ni
+code MDI dans le JavaScript distribué. Ce rendu décoratif sans DOM supplémentaire
+préserve les mises à jour `setText` et `textContent` ; ne pas ajouter de
+surveillance du DOM ni de style inline (CSP). La licence de
+`frontend/third-party/mdi-LICENSE.txt` est incluse dans la feuille distribuée.
+
+Employer les mêmes actions que Market UI/Core UI : `mdiPencilOutline`,
+`mdiTrashCanOutline`, `mdiPlus`, `mdiCheck`, `mdiClose`, `mdiRefresh`.
+Garder les libellés et noms accessibles (un bouton sans texte doit avoir
+`aria-label`), les dimensions et les couleurs existantes (`currentColor`). Un
+pictogramme isolé non interactif porte `aria-hidden="true"`. Les onglets, les
+contrôles Jeedom, les connexions réseau et les liens des services utilisent ce
+même rendu. Les logos Jeedom restent des images de marque.
 
 Les rendus périodiques utilisent `setText` et `setChildren` pour conserver les
 nœuds inchangés et différer les seuls contenus sélectionnés. Les mises à jour

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
+import {createRequire, stripTypeScriptTypes} from 'node:module';
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors = [];
 let reads = 0, logReads = 0, hostname = 'jeedom-luna', cpu = 12.5, signal = 50, observation = false, log = 'Diagnostic terminé';
@@ -32,9 +32,9 @@ const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,he
 try {
   const page = await browser.newPage({viewport:{width:1280,height:1000}});
   page.on('pageerror', error => errors.push(error.message));
-  for (const source of ['controllers/content.js','composables/format.js']) {
+  for (const source of ['controllers/content.ts','composables/format.ts']) {
     const expose = source.includes('content') ? 'Object.assign(window,{setText});' : 'Object.assign(window,{number,date});';
-    await page.addInitScript({content:(await readFile('frontend/src/'+source,'utf8')).replaceAll('export ', '') + '\n' + expose});
+    await page.addInitScript({content:stripTypeScriptTypes(await readFile('frontend/src/'+source,'utf8')).replaceAll('export ', '') + '\n' + expose});
   }
   const selected = () => page.evaluate(() => getSelection().toString());
   const clear = () => page.evaluate(() => getSelection().removeAllRanges());

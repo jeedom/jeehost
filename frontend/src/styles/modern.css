@@ -65,7 +65,7 @@ dialog .update-actions { margin-top: var(--space-5); }
   .session-actions button { padding: 7px 10px; }
   .tabs { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); top: auto; z-index: 20; margin: 0; width: auto; max-width: none; border-radius: 22px; padding: 6px; overflow-x: auto; justify-content: flex-start; }
   .tabs button { flex: 1 0 64px; flex-direction: column; gap: 3px; font-size: 11px; padding: 7px 10px; min-height: 54px; border-radius: 16px; }
-  .tabs svg { display: block; }
+  .tabs [data-icon]::before { display: block; }
   .intro { padding: 12px 0 20px; }
   .intro h1 { font-size: 1.75em; }
   .activity, article, .service-card { padding: 20px; }

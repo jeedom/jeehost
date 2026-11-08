@@ -376,7 +376,7 @@ function renderImageHistory(id: string, history: API.DeployPreviousImage[] | und
     const digest = document.createElement('span'); digest.className = 'image-reference hint'; digest.textContent = image.pinned_image;
     identity.append(reference, digest);
     const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary';
-    button.textContent = 'Revenir à cette image'; button.dataset.icon = 'undo'; button.dataset.image = image.pinned_image; button.disabled = disabled;
+    button.textContent = 'Revenir à cette image'; button.dataset.icon = 'mdiUndo'; button.dataset.image = image.pinned_image; button.disabled = disabled;
     button.setAttribute('aria-label', 'Revenir à ' + image.reference + ' · ' + image.pinned_image);
     row.append(identity, button); return row;
   });
@@ -762,7 +762,7 @@ async function refreshBackups() {
       const meta = document.createElement('p'); meta.className = 'hint'; meta.textContent = date(item.modified_at) + ' · ' + memorySize(item.size);
       const link = document.createElement('a'); link.className = 'button-link secondary';
       link.href = '/api/v1/backups/' + encodeURIComponent(item.name) + '?revision=' + encodeURIComponent(item.revision);
-      link.download = item.name; link.dataset.icon = 'download'; link.textContent = 'Télécharger'; link.setAttribute('aria-label', 'Télécharger ' + item.name);
+      link.download = item.name; link.dataset.icon = 'mdiDownload'; link.textContent = 'Télécharger'; link.setAttribute('aria-label', 'Télécharger ' + item.name);
       details.append(name, meta); row.append(details, link); rows.push(row);
     }
     setChildren(el('backups-list'), rows);
@@ -1064,7 +1064,7 @@ function renderNetwork(s: Partial<API.WebStatus>) {
   for (const input of el('wifi-panel').querySelectorAll<FormControl>('input, select, button')) input.disabled = disabled || i?.manager !== 'NetworkManager' || !!networkReport.hotspot?.enabled;
   const wifiButtons = [];
   for (const ap of networkReport.scans?.[i?.name!] || []) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.dataset.icon = 'wifi'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'secondary'; b.dataset.icon = 'mdiWifi'; b.textContent = ap.ssid + ' · ' + ap.signal + ' % · ' + (ap.security || 'Ouvert');
     b.disabled = disabled || !!networkReport.hotspot?.enabled || /802\.1X|EAP/.test(ap.security);
     b.addEventListener('click', async () => { el('wifi-ssid').value = ap.ssid; el('wifi-security').value = !ap.security || ap.security === '--' ? 'open' : /WPA3/.test(ap.security) && !/WPA2/.test(ap.security) ? 'sae' : 'wpa-psk'; wifiSecurity(); el('wifi-password').focus(); });
     wifiButtons.push(b);
@@ -1162,8 +1162,7 @@ function renderConnections(report: API.NetworkReport) {
   for (const i of connected) {
     const card = document.createElement('article'); card.className = 'connection-card';
     const head = document.createElement('div'); head.className = 'connection-head';
-    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg'); icon.setAttribute('viewBox','0 0 24 24'); icon.setAttribute('aria-hidden','true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg','path'); path.setAttribute('d',i.wireless ? 'M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 3h.01' : 'M7 3h10v10H7zM10 3v4m4-4v4M12 13v7m-5 0h10'); icon.append(path);
+    const icon = document.createElement('span'); icon.dataset.icon = i.mobile ? 'mdiSignalCellular3' : i.wireless ? 'mdiWifi' : 'mdiEthernet'; icon.setAttribute('aria-hidden','true');
     const title = document.createElement('h3'); title.textContent = i.hotspot ? 'Hotspot' + (i.ssid ? ' · ' + i.ssid : '') : i.mobile ? 'Réseau mobile' : i.wireless ? i.ssid || 'Wi-Fi' : 'Ethernet';
     const badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = i.hotspot ? 'Actif' : 'Connecté'; head.append(icon,title,badge);
     const name = document.createElement('p'); name.className = 'connection-interface'; name.textContent = i.name + (i.wireless && i.radio ? ' · ' + i.radio : '');
@@ -1185,7 +1184,7 @@ function renderConnections(report: API.NetworkReport) {
     if (i.wireless && !i.hotspot && rx) row('Lien Wi-Fi ↓',rx);
     if (i.hotspot && report.hotspot?.interface === i.name) {
       row('Clients connectés','');
-      const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.icon='users';button.dataset.hotspotClients='';button.setAttribute('aria-haspopup','dialog');button.textContent=hotspotClientCount(report.hotspot);
+      const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.icon='mdiAccountGroupOutline';button.dataset.hotspotClients='';button.setAttribute('aria-haspopup','dialog');button.textContent=hotspotClientCount(report.hotspot);
       details.lastElementChild!.querySelector('dd')!.append(button);
     }
     card.append(head,name,details); cards.push(card);
@@ -1372,7 +1371,7 @@ function renderHostControls(s: API.WebStatus) {
   el('time-setup').hidden = !report || !needsSetup;
   el('time-setup').disabled = disabled || !report || !!report.error;
   setText(el('time-setup'), report?.chrony_installed ? 'Configurer Chrony' : 'Installer Chrony');
-  el('time-setup').dataset.icon = report?.chrony_installed ? 'start' : 'download';
+  el('time-setup').dataset.icon = report?.chrony_installed ? 'mdiPlay' : 'mdiDownload';
   el('time-setup-hint').hidden = !report || !needsSetup;
   setText(el('time-setup-hint'), report?.chrony_installed ? 'Active Chrony et désactive les autres services de synchronisation.' : 'Installe Chrony et remplace si nécessaire les anciens paquets de synchronisation.');
   el('time-form').hidden = needsSetup;
@@ -1559,7 +1558,7 @@ function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefine
       input.addEventListener('input',() => {dirty = true;});input.addEventListener('change',() => {dirty = true;});
       fields[key] = input;cell.append(caption,input);row.append(cell);
     }
-    const remove = dockerElement('button','secondary service-port-remove','Supprimer','remove');remove.type = 'button';remove.disabled = disabled;remove.setAttribute('aria-label','Supprimer cette correspondance');
+    const remove = dockerElement('button','secondary service-port-remove','Supprimer','mdiTrashCanOutline');remove.type = 'button';remove.disabled = disabled;remove.setAttribute('aria-label','Supprimer cette correspondance');
     remove.addEventListener('click',() => {group.rows.delete(row);row.remove();dirty = true;group.add.disabled = disabled || group.rows.size >= 64;});row.append(remove);
     group.rows.set(row,fields);group.list.append(row);group.add.disabled = disabled || group.rows.size >= 64;
   }
@@ -1567,7 +1566,7 @@ function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefine
     if (c.network === 'host') continue;
     const section = dockerElement('fieldset','service-port-editor');section.dataset.container = c.id;
     section.append(dockerElement('legend','',d!.containers.length > 1 ? c.id + ' · Ports' : 'Ports'));
-    const list = dockerElement('div','service-port-list'),add = dockerElement('button','secondary service-port-add','Ajouter un port','plus');add.type = 'button';
+    const list = dockerElement('div','service-port-list'),add = dockerElement('button','secondary service-port-add','Ajouter un port','mdiPlus');add.type = 'button';
     const group = {container:c,list,add,rows:new Map<HTMLElement, PortControls>()};groups.set(c.id,group);
     add.addEventListener('click',() => {dirty = true;addRow(group);});section.append(list,add);
     if (c.local_ports?.length) section.append(dockerElement('p','hint','Accès locaux conservés : ' + c.local_ports.map(p => p.host + ' → ' + p.container).join(', ') + '.'));
@@ -1673,7 +1672,7 @@ function serviceCardFrame(key: string, heading: 'h2' | 'h3' = 'h2') {
 }
 // Keep DOM, visual and keyboard order identical, regardless of creation order or member count.
 const serviceActionOrder = ['web','info','start','stop','restart','logs','members','recreate','update','remove'];
-const serviceActionIcons: Record<string, string> = {start:'start',stop:'stop',restart:'restart',logs:'logs',members:'members',recreate:'recreate',update:'download',remove:'remove'};
+const serviceActionIcons: Record<string, string> = {web:'mdiLinkVariant',start:'mdiPlay',stop:'mdiStop',restart:'mdiRestart',logs:'mdiTextBoxOutline',members:'mdiViewGridOutline',recreate:'mdiCubeOutline',update:'mdiDownload',remove:'mdiTrashCanOutline'};
 function appendServiceAction(card: ServiceCard, action: string, node: HTMLElement) {
   const target = ['web','info'].includes(action) ? card.links : ['recreate','update','remove'].includes(action) ? card.advanced : card.lifecycle;
   const rank = serviceActionOrder.indexOf(action);
@@ -1748,13 +1747,12 @@ function catalogCard(definition: API.DeployServiceDefinition) {
     config.append(label,input,history);card.details.insertBefore(config,card.advanced);versionInputs.set(c.id,input);
     const web = dockerElement('a','service-web-link');web.id = d.id + '-web-' + c.id;web.target = '_blank';web.rel = 'noopener noreferrer';web.hidden = true;
     web.title = 'Ouvrir l’interface de ' + d.name + (multiple ? ' (' + c.id + ')' : '') + ' dans un nouvel onglet';web.setAttribute('aria-label',web.title);
-    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2');icon.append(path);web.append(icon);appendServiceAction(card,'web',web);
+    appendServiceAction(card,'web',web);
     members.set(c.id,{...member,row,logs,history,web});
   }
   const form = dockerElement('form','network-form'),fields = parameterFields(form,serviceParameters(d),{},'config-' + d.id);
   const ports = portFields(form,d,'config-ports-' + d.id);
-  const save = dockerElement('button','secondary','Appliquer la configuration','save');save.type = 'submit';form.append(save);form.hidden = (!fields.size && !ports.groups.size) || !(definition.actions || []).includes('configure');card.details.insertBefore(form,card.advanced);
+  const save = dockerElement('button','secondary','Appliquer la configuration','mdiCheck');save.type = 'submit';form.append(save);form.hidden = (!fields.size && !ports.groups.size) || !(definition.actions || []).includes('configure');card.details.insertBefore(form,card.advanced);
   const buttons = new Map<string, HTMLButtonElement>();
   for (const action of ['start','stop','restart','recreate','update','remove']) {
     if (!(definition.actions || []).includes(action)) continue;
@@ -1818,7 +1816,7 @@ function renderCatalogServices(s: API.WebStatus) {
       const images = member?.image_history || (!multiple ? status?.image_history : []) || [];
       const signature = JSON.stringify(images);
       if (row!.history.dataset.signature !== signature) {
-        const historyNodes = images.map(image => {const li = dockerElement('li'),identity = dockerElement('div'),reference = dockerElement('strong','',image.reference),digest = dockerElement('span','image-reference',image.pinned_image),button = dockerElement('button','secondary','Revenir à cette image','undo');identity.append(reference,digest);button.addEventListener('click',() => catalogServiceAction(d!.id,'revert',{container:c.id,image:image.pinned_image}));li.append(identity,button);return li;});
+        const historyNodes = images.map(image => {const li = dockerElement('li'),identity = dockerElement('div'),reference = dockerElement('strong','',image.reference),digest = dockerElement('span','image-reference',image.pinned_image),button = dockerElement('button','secondary','Revenir à cette image','mdiUndo');identity.append(reference,digest);button.addEventListener('click',() => catalogServiceAction(d!.id,'revert',{container:c.id,image:image.pinned_image}));li.append(identity,button);return li;});
         if (!historyNodes.length) historyNodes.push(dockerElement('li','hint','Aucune image précédente.'));
         setChildren(row!.history,historyNodes);row!.history.dataset.signature = signature;
       }
@@ -1877,7 +1875,7 @@ function containerEnvironmentSection(environment: {index: number; name: string; 
       const wrapper = dockerElement('div','network-secret-field'), input = document.createElement('textarea');
       input.id = 'container-env-'+entry.index;input.readOnly = true;input.autocomplete = 'off';input.spellcheck = false;input.dataset.secret = 'true';
       input.setAttribute('aria-label','Valeur de '+entry.name);
-      const button = dockerElement('button','secondary',undefined,'eye');button.type = 'button';button.setAttribute('aria-controls',input.id);
+      const button = dockerElement('button','secondary',undefined,'mdiEyeOutline');button.type = 'button';button.setAttribute('aria-controls',input.id);
       const error = dockerElement('p','notice error');error.hidden = true;error.setAttribute('role','alert');
       const field: EnvironmentField = {input,button,error,index:entry.index,name:entry.name};maskContainerEnvironment(field);containerEnvironmentFields.add(field);
       button.addEventListener('click',()=>toggleContainerEnvironment(field));
@@ -1897,7 +1895,7 @@ function updateContainerInfoButton(button: HTMLButtonElement, id: string | undef
 function renderContainerInfoButton(card: ServiceCard, service: ServicePresentation) {
   const id = service.container_id || (card.node.dataset.container ? service.id : '');
   if (!card.info && /^[a-f0-9]{64}$/.test(id || '')) {
-    card.info = dockerElement('button','container-info-button',undefined,'info');card.info.type = 'button';
+    card.info = dockerElement('button','container-info-button',undefined,'mdiInformationOutline');card.info.type = 'button';
     appendServiceAction(card,'info',card.info);
   }
   if (card.info) updateContainerInfoButton(card.info,id,service.name);
@@ -2201,7 +2199,7 @@ function renderHotspot(s: Partial<API.WebStatus>) {
   el('hotspot-password').placeholder=h.enabled?'Conserver le mot de passe actuel':'';
   el('hotspot-cancel-edit').hidden=!h.enabled||!editing;
   setText(el('hotspot-start'),h.enabled?'Appliquer les modifications':'Activer le hotspot');
-  el('hotspot-start').dataset.icon=h.enabled?'check':'wifi';
+  el('hotspot-start').dataset.icon=h.enabled?'mdiCheck':'mdiWifi';
   for (const input of el('hotspot-panel').querySelectorAll<FormControl>('input,select,button')) input.disabled=!!busy;
   el('hotspot-edit').disabled=busy||!canConfigure;
   el('hotspot-ssid').disabled=busy||!editing;
@@ -2320,7 +2318,7 @@ function renderImagePolicy(holder: HTMLElement, key: string, s: API.WebStatus, b
   if (!model) {
     const node = dockerElement('div','image-auto-summary');node.dataset.imagePolicy = key;
     const info = dockerElement('div'),title = dockerElement('strong','','Mise à jour automatique'),detail = dockerElement('p','hint');info.append(title,detail);
-    const button = dockerElement('button','secondary','Configurer','edit');button.type = 'button';button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','image-policy-dialog');
+    const button = dockerElement('button','secondary','Configurer','mdiPencilOutline');button.type = 'button';button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','image-policy-dialog');
     node.append(info,button);holder.append(node);model = {node,detail,button,key,name};
     button.addEventListener('click',()=>openImagePolicy(model!));imagePolicySummaries.set(holder,model);
   }

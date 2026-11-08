@@ -5,7 +5,7 @@ defineProps({active: String});
 <template>
 <div id="panel-historique" role="tabpanel" aria-labelledby="tab-historique" tabindex="0" :hidden="active !== 'historique'">
       <section class="activity metrics-panel" aria-labelledby="metrics-title">
-        <div class="section-head"><h2 id="metrics-title">Dernières 24 heures</h2><button id="metrics-refresh" data-icon="refresh" class="secondary" type="button">Actualiser</button></div>
+        <div class="section-head"><h2 id="metrics-title">Dernières 24 heures</h2><button id="metrics-refresh" data-icon="mdiRefresh" class="secondary" type="button">Actualiser</button></div>
         <div class="metrics-toolbar"><div><label for="metrics-target">Machine ou service</label><select id="metrics-target"><option value="host">Hôte</option></select></div><p class="muted metrics-caption">Un relevé toutes les 5 min · conservation 24 h<span id="metrics-time">—</span></p></div>
         <p id="metrics-error" class="notice error" role="alert" hidden></p>
         <p id="metrics-empty" class="notice" role="status" hidden>L’historique se remplit au fil des relevés.</p>
