@@ -86,7 +86,7 @@ func Open(dir, certPath, keyPath, identity string, additionalNames ...string) (*
 			return nil, err
 		}
 	}
-	if err = p.refresh(); err != nil {
+	if err = p.refresh(""); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -136,7 +136,7 @@ func localNames() []string {
 	slices.Sort(names)
 	return slices.Compact(names)
 }
-func (p *Provider) refresh() error {
+func (p *Provider) refresh(name string) error {
 	if p.certPath != "" {
 		return nil
 	}
@@ -163,27 +163,28 @@ func (p *Provider) refresh() error {
 	if !time.Now().Before(ca.NotAfter.Add(-24 * time.Hour)) {
 		return errors.New("autorité HTTPS expirée ; renouvellement explicite nécessaire")
 	}
-	names := p.names()
 	existing, err := tls.X509KeyPair(p.data.Certificate, p.data.Key)
 	valid := err == nil && len(existing.Certificate) > 0
+	var names []string
 	if valid {
 		existing.Leaf, err = x509.ParseCertificate(existing.Certificate[0])
 		valid = err == nil
 		if valid {
 			valid = time.Now().After(existing.Leaf.NotBefore) && time.Now().Add(14*24*time.Hour).Before(existing.Leaf.NotAfter) && existing.Leaf.CheckSignatureFrom(ca) == nil
 		}
-		if valid {
-			for _, name := range names {
-				if existing.Leaf.VerifyHostname(name) != nil {
-					valid = false
-					break
-				}
-			}
+		// A new address elsewhere on the host (for example a Docker interface)
+		// should not replace the certificate used by existing clients.
+		if valid && name != "" && existing.Leaf.VerifyHostname(name) != nil {
+			names = p.names()
+			valid = !slices.Contains(names, name)
 		}
 	}
 	if valid {
 		p.cert = existing
 		return nil
+	}
+	if names == nil {
+		names = p.names()
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -221,17 +222,26 @@ func (p *Provider) refresh() error {
 	return err
 }
 func mustPublicKey(key any) []byte { v, _ := x509.MarshalPKIXPublicKey(key); return v }
-func (p *Provider) Certificate() (*tls.Certificate, error) {
+func (p *Provider) certificate(name string) (*tls.Certificate, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.refresh(); err != nil {
+	if err := p.refresh(name); err != nil {
 		return nil, err
 	}
 	c := p.cert
 	return &c, nil
 }
 func (p *Provider) Config() *tls.Config {
-	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return p.Certificate() }}
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		name := strings.ToLower(strings.TrimSuffix(hello.ServerName, "."))
+		if name == "" {
+			// Browsers connecting by IP omit SNI. Use the accepted socket's IP.
+			if addr, ok := hello.Conn.LocalAddr().(*net.TCPAddr); ok {
+				name = addr.IP.String()
+			}
+		}
+		return p.certificate(name)
+	}}
 }
 func fingerprint(der []byte) string {
 	hash := sha256.Sum256(der)
@@ -267,7 +277,7 @@ func (p *Provider) Public() []byte {
 // whose DNS name is not localhost. No certificate is accepted without this check.
 func (p *Provider) ProbeConfig() *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
-		cert, err := p.Certificate()
+		cert, err := p.certificate("")
 		if err != nil {
 			return err
 		}
