@@ -10,9 +10,9 @@ defineProps({active: String});
         <p id="metrics-error" class="notice error" role="alert" hidden></p>
         <p id="metrics-empty" class="notice" role="status" hidden>L’historique se remplit au fil des relevés.</p>
         <div class="metrics-charts">
-          <article class="metric-chart"><h3>CPU</h3><p id="metrics-cpu-value" class="big">—</p><canvas tabindex="0" id="metrics-cpu" role="img" aria-label="Utilisation CPU sur 24 heures">Graphique CPU</canvas></article>
-          <article class="metric-chart"><h3>RAM</h3><p id="metrics-memory-value" class="big">—</p><canvas tabindex="0" id="metrics-memory" role="img" aria-label="Mémoire utilisée sur 24 heures">Graphique RAM</canvas></article>
-          <article class="metric-chart"><h3>Disque</h3><p id="metrics-disk-value" class="big">—</p><canvas tabindex="0" id="metrics-disk" role="img" aria-label="Espace disque utilisé sur 24 heures">Graphique disque</canvas></article>
+          <article class="metric-chart"><h3>CPU</h3><p id="metrics-cpu-value" class="big">—</p><div class="metric-plot" tabindex="0" id="metrics-cpu" role="img" aria-label="Utilisation CPU sur 24 heures"></div></article>
+          <article class="metric-chart"><h3>RAM</h3><p id="metrics-memory-value" class="big">—</p><div class="metric-plot" tabindex="0" id="metrics-memory" role="img" aria-label="Mémoire utilisée sur 24 heures"></div></article>
+          <article class="metric-chart"><h3>Disque</h3><p id="metrics-disk-value" class="big">—</p><div class="metric-plot" tabindex="0" id="metrics-disk" role="img" aria-label="Espace disque utilisé sur 24 heures"></div></article>
         </div>
         <section id="metrics-network-section" class="metrics-network" aria-labelledby="metrics-network-title" hidden><h3 id="metrics-network-title">Débits réseau</h3><div id="metrics-network" class="metrics-charts"></div></section>
         <p id="metrics-detail" class="muted"></p>

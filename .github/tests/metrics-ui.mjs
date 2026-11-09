@@ -27,19 +27,19 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
  await mkdir('/tmp/jeego-ui',{recursive:true});
- const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width:1280,height:1000},locale:'fr-FR'});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
  await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
  await page.click('#tab-historique');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
  assert.equal(await page.locator('#panel-historique canvas').count(),5);
  assert.equal(await page.locator('#metrics-position').count(),0,'Relevé bar removed');
  const inspect=async(selector,index,pointerType='mouse')=>{
-  const canvas=page.locator(selector).first();await canvas.scrollIntoViewIfNeeded();
-  const position=await canvas.evaluate((node,index)=>{
-   const rect=node.getBoundingClientRect(),left=Number(node.dataset.plotLeft);
-   return {clientX:rect.left+left+(rect.width-left-12)*(index+1)/288,clientY:rect.top+100};
+  const plot=page.locator(selector).first().locator('.u-over');await plot.scrollIntoViewIfNeeded();
+  const position=await plot.evaluate((node,index)=>{
+   const rect=node.getBoundingClientRect();
+   return {clientX:rect.left+rect.width*(index+1)/288,clientY:rect.top+100};
   },index);
-  await canvas.dispatchEvent('pointerdown',{...position,pointerType});
+  await plot.dispatchEvent('pointerdown',{...position,pointerType});
  };
  assert.deepEqual(await page.locator('#metrics-network h3').allTextContents(),['eth0','wlan0']);
  assert.match(await page.locator('#metrics-network .traffic-in strong').first().textContent(),/10 Mbit\/s/);
@@ -68,20 +68,26 @@ try{
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.match(await page.textContent('#metrics-memory-value'),/Gio/);assert.equal(calls.length,1);
  await new Promise(r=>setTimeout(r,3000));assert.equal(calls.length,1,'status polling does not refetch a whole history');
- await inspect('#metrics-network canvas',100);
+ await inspect('#metrics-network .metric-plot',100);
+ const cursors=await page.locator('#panel-historique .u-cursor-x').evaluateAll(nodes=>nodes.map(node=>{
+  const plot=node.parentElement.getBoundingClientRect();
+  return (node.getBoundingClientRect().left-plot.left)/plot.width;
+ }));
+ assert.equal(cursors.length,5);
+ assert(cursors.every(position=>Math.abs(position-101/288)<0.01),'all cursors follow the selected sample');
  assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'Indisponible');
- await page.locator('#metrics-network canvas').first().focus();await page.keyboard.press('ArrowRight');
+ await page.locator('#metrics-network .metric-plot').first().focus();await page.keyboard.press('ArrowRight');
  assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s');
  assert.equal(await page.locator('#metrics-network .traffic-out strong').first().textContent(),'0 bit/s');
- await page.locator('#metrics-network canvas').first().hover({position:{x:100,y:100}});
+ await page.locator('#metrics-network .u-over').first().hover({position:{x:100,y:100}});
  assert.notEqual(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s','traffic chart supports pointer inspection');
  await mkdir('/tmp/jeego-ui',{recursive:true});
  await page.screenshot({path:'/tmp/jeego-ui/history-network-desktop.png',fullPage:true});
  for(const width of [375,320]){
   await page.setViewportSize({width,height:900});
-  await inspect('#metrics-network canvas',100,'touch');
+  await inspect('#metrics-network .metric-plot',100,'touch');
   assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'Indisponible','touch selects a gap');
-  await inspect('#metrics-network canvas',101,'touch');
+  await inspect('#metrics-network .metric-plot',101,'touch');
   assert.equal(await page.locator('#metrics-network .traffic-out strong').first().textContent(),'0 bit/s','touch selects a measured zero');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'network fits '+width);
   assert((await page.locator('#metrics-network canvas').evaluateAll(nodes=>nodes.map(n=>n.clientWidth))).every(w=>w>150));

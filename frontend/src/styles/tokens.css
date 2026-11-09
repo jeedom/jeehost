@@ -26,7 +26,7 @@
   --chart-blue: #3979ae; --chart-purple: #8861ae; --chart-green: #65892b; --chart-orange: #b85e2d;
   --category-system: 60, 115, 165; --category-services: 58, 120, 85; --category-security: 175, 60, 60;
   color-scheme: light;
-  /* Shared role aliases used by the native canvas and operation presenters. */
+  /* Shared role aliases used by charts and operation presenters. */
   --bg: var(--color-bg); --paper: var(--color-surface); --surface: var(--color-surface-2);
   --ink: var(--color-text); --muted: var(--color-text-muted); --brand: var(--color-primary);
   --green: var(--color-link); --line: var(--color-border); --soft: var(--color-success-soft);

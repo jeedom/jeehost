@@ -48,9 +48,12 @@ export default defineConfig(({command}) => ({
         // Theme preferences still run before CSS, independently of Vue/session.
         const theme = compileTheme();
         this.emitFile({type: 'asset', fileName: 'theme.js', source: theme});
-        const license = readFileSync(new URL('./node_modules/vue/LICENSE', import.meta.url), 'utf8');
+        const licenses = [['Vue 3.5.44', 'vue'], ['uPlot 1.6.32', 'uplot']].map(([label, pkg]) => {
+          const license = readFileSync(new URL('./node_modules/' + pkg + '/LICENSE', import.meta.url), 'utf8');
+          return '/*! ' + label + '\n' + license + '\n*/\n';
+        }).join('');
         for (const output of Object.values(bundle)) {
-          if (output.type === 'chunk' && output.isEntry) output.code = '/*! Vue 3.5.44\n' + license + '\n*/\n' + output.code;
+          if (output.type === 'chunk' && output.isEntry) output.code = licenses + output.code;
         }
       }
     }

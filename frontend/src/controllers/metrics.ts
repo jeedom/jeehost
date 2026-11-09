@@ -1,3 +1,5 @@
+import uPlot from 'uplot';
+import 'uplot/dist/uPlot.min.css';
 import type * as API from '../types/api';
 import {element as el} from './dom';
 import {setText, setChildren} from './content';
@@ -16,10 +18,10 @@ export function mountMetrics() {
   let metricRequest: AbortController | null = null;
   let metricCheckedAt = 0;
   let metricIndex = -1;
+  let metricTimes: number[] = [];
   const isVisible = () => navigation.active.value === 'historique' && !document.hidden && session.authenticated;
 
-  // History is fetched only in its visible tab, at most once a minute. Charts use
-  // native canvas: no CDN, chart dependency, streaming endpoint or browser archive.
+  // History is fetched only in its visible tab, at most once a minute.
   const metricTimeFormat = new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
   const metricSpecs: (MetricSeries<keyof API.MetricsValues> & {id: string})[] = [
     {key:'cpu_percent',id:'cpu',color:'--chart-blue',format:v => numberFormatters[1].format(v)+' %'},
@@ -30,7 +32,24 @@ export function mountMetrics() {
     {key:'receive_bytes_per_second',label:'↓ Entrant',color:'--chart-blue',format:trafficRate},
     {key:'transmit_bytes_per_second',label:'↑ Sortant',color:'--chart-orange',dashed:true,format:trafficRate}
   ];
-  let networkMetricCharts: {canvas: HTMLCanvasElement; outputs: HTMLElement[]; points: API.MetricsTrafficPoint[]}[] = [];
+  let networkMetricCharts: {host: HTMLElement; outputs: HTMLElement[]; points: API.MetricsTrafficPoint[]}[] = [];
+  const plots = new Map<HTMLElement, uPlot>();
+  const resizePlots = new ResizeObserver(entries => {
+    for (const {target, contentRect} of entries) {
+      const plot = plots.get(target as HTMLElement);
+      const width = Math.floor(contentRect.width);
+      if (plot && width > 0 && width !== plot.width) plot.setSize({width, height: plot.height});
+    }
+  });
+
+  function destroyPlots() {
+    resizePlots.disconnect();
+    for (const [host, plot] of plots) {
+      plot.destroy();
+      host.classList.remove('metric-plot-empty');
+    }
+    plots.clear();
+  }
   function clearNetworkCharts() {
     networkMetricCharts=[];
     el('metrics-network').replaceChildren();el('metrics-network-section').hidden=true;
@@ -47,11 +66,13 @@ export function mountMetrics() {
         const output=document.createElement('strong');output.textContent='—';
         item.append(label,output);legend.append(item);return output;
       });
-      const canvas=document.createElement('canvas');canvas.tabIndex=0;canvas.setAttribute('role','img');
-      canvas.setAttribute('aria-label','Débits entrant et sortant de '+iface.name+' sur 24 heures');
-      canvas.textContent='Graphique des débits entrant et sortant';
-      card.append(title,legend,canvas);el('metrics-network').append(card);
-      networkMetricCharts.push({canvas,outputs,points:iface.points});
+      const host = document.createElement('div');
+      host.className = 'metric-plot';
+      host.tabIndex = 0;
+      host.setAttribute('role', 'img');
+      host.setAttribute('aria-label', 'Débits entrant et sortant de ' + iface.name + ' sur 24 heures');
+      card.append(title, legend, host);el('metrics-network').append(card);
+      networkMetricCharts.push({host, outputs, points: iface.points});
     }
     el('metrics-network-section').hidden=networkMetricCharts.length===0;
   }
@@ -60,18 +81,17 @@ export function mountMetrics() {
     el('metrics-refresh').disabled=false;
   }
   function clearMetrics() {
-    cancelMetrics();metricData=null;metricCheckedAt=0;metricIndex=-1;
+    cancelMetrics();metricData=null;metricCheckedAt=0;metricIndex=-1;metricTimes=[];
+    destroyPlots();
     clearNetworkCharts();
-    for (const spec of metricSpecs) {
-      const canvas=el<HTMLCanvasElement>('metrics-'+spec.id);canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
-      setText(el('metrics-'+spec.id+'-value'),'—');
-    }
+    for (const spec of metricSpecs) setText(el('metrics-'+spec.id+'-value'),'—');
     setText(el('metrics-time'),'—');setText(el('metrics-detail'),'');
     el('metrics-empty').hidden=true;el('metrics-error').hidden=true;
     el('metrics-target').replaceChildren(new Option('Hôte','host'));
   }
   function update() {
     if (!isVisible()) {cancelMetrics();return;}
+    if (!plots.size) renderMetricCharts();
     refreshMetrics();
   }
   async function refreshMetrics(force=false) {
@@ -84,13 +104,16 @@ export function mountMetrics() {
       const data=await request<API.MetricsHistory>('/api/v1/metrics?target='+encodeURIComponent(target),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
       if (metricRequest!==controller || controller.signal.aborted || !isVisible()) return;
       metricData=data;metricCheckedAt=Date.now();metricIndex=data.points.length-1;
+      metricTimes = data.points.map(point => Date.parse(point.at) / 1000);
       setChildren(el('metrics-target'),data.entities.map(e=>new Option(e.name,e.id)));
       if (data.entities.some(e=>e.id===target)) el('metrics-target').value=target;
       else {el('metrics-target').value='host';metricCheckedAt=0;metricData=null;queueMicrotask(()=>refreshMetrics(true));return;}
       el('metrics-error').hidden=true;
+      destroyPlots();
       buildNetworkCharts(data);
       el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>isFiniteNumber(p[spec.key]))) || (data.network || []).some(iface=>iface.points.some(p=>trafficSpecs.some(spec=>isFiniteNumber(p[spec.key]))));
       setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego. Réseau : débits moyens mesurés par interface.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
+      renderMetricValues(data);
       renderMetricCharts();
     } catch (error) {
       if (metricRequest===controller && !controller.signal.aborted) {
@@ -104,99 +127,135 @@ export function mountMetrics() {
   }
   function selectMetricPoint(index: number) {
     if (!metricData?.points.length) return;
-    metricIndex=Math.max(0,Math.min(metricData.points.length-1,index));
-    renderMetricCharts();
+    const next = Math.max(0, Math.min(metricData.points.length - 1, index));
+    if (next === metricIndex) return;
+    metricIndex = next;
+    renderMetricValues(metricData);
+    for (const plot of plots.values()) positionCursor(plot);
   }
+
+  function renderMetricValues(data: API.MetricsHistory) {
+    const selected = data.points[metricIndex];
+    setText(el('metrics-time'), selected ? date(selected.at) : '—');
+    for (const spec of metricSpecs) {
+      const value = selected?.[spec.key];
+      setText(el('metrics-' + spec.id + '-value'), isFiniteNumber(value) ? spec.format(value) : '—');
+    }
+    for (const chart of networkMetricCharts) {
+      trafficSpecs.forEach((spec, index) => setText(chart.outputs[index], trafficRate(chart.points[metricIndex]?.[spec.key])));
+    }
+  }
+
+  function positionCursor(plot: uPlot) {
+    const time = metricTimes[metricIndex];
+    if (time !== undefined) plot.setCursor({left: plot.valToPos(time, 'x'), top: 0}, false);
+  }
+
   function renderMetricCharts() {
     const data = metricData;
     if (!data || !isVisible()) return;
-    const points=data.points,selected=points[metricIndex];
-    setText(el('metrics-time'),selected?date(selected.at):'—');
+
+    const range: [number, number] = [Date.parse(data.from) / 1000, Date.parse(data.to) / 1000];
+    const times: number[] = [];
+    const indices: number[] = [];
+    metricTimes.forEach((time, index) => {
+      const previous = metricTimes[index - 1];
+      // A missing frame creates an explicit break in every aligned series.
+      if (index > 0 && time - previous > data.interval_seconds * 1.5) {
+        times.push((previous + time) / 2);
+        indices.push(-1);
+      }
+      times.push(time);
+      indices.push(index);
+    });
+    if (!times.length) {
+      times.push(...range);
+      indices.push(-1, -1);
+    }
+
+    const palette = getComputedStyle(document.documentElement);
+    const color = (token: string) => palette.getPropertyValue(token).trim();
+    const axis = {font: '11px system-ui', stroke: color('--muted')};
+    const noMouseBinding = () => null;
+
+    function mountPlot(host: HTMLElement, points: MetricPoint[], specs: MetricSeries[], unit: 'cpu' | 'bytes' | 'traffic') {
+      const values = specs.map(spec => indices.map(index => {
+        const value = points[index]?.[spec.key];
+        return isFiniteNumber(value) ? value : null;
+      }));
+      const measurements = values.flat().filter(isFiniteNumber);
+      const max = unit === 'cpu' ? 100 : Math.max(1, ...measurements) * 1.15;
+      const divisor = max >= 1024 ** 3 ? 1024 ** 3 : 1024 ** 2;
+      const axisFormat = unit !== 'bytes' ? specs[0].format :
+        (value: number) => numberFormatters[1].format(value / divisor) + (divisor === 1024 ** 3 ? ' Gio' : ' Mio');
+
+      host.classList.toggle('metric-plot-empty', !measurements.length);
+      const plot = new uPlot({
+        width: host.clientWidth,
+        height: host.clientHeight,
+        legend: {show: false, live: false},
+        cursor: {
+          y: false,
+          points: {size: 8},
+          // The shared pointer and keyboard handlers keep all charts on the same sample.
+          bind: {
+            mousedown: noMouseBinding, mousemove: noMouseBinding, mouseenter: noMouseBinding,
+            mouseleave: noMouseBinding, dblclick: noMouseBinding,
+          },
+        },
+        scales: {x: {range}, y: {range: [0, max]}},
+        axes: [
+          {...axis, space: 42, size: 30, grid: {show: false}, values: (_plot, ticks) => ticks.map(tick => metricTimeFormat.format(tick * 1000))},
+          {...axis, size: unit === 'traffic' ? 76 : 60, grid: {stroke: color('--line'), width: 1}, values: (_plot, ticks) => ticks.map(axisFormat)},
+        ],
+        series: [{}, ...specs.map((spec, index) => {
+          const stroke = color(spec.color);
+          const seriesValues = values[index];
+          return {
+            stroke, width: 2, dash: spec.dashed ? [6, 3] : [], spanGaps: false,
+            points: {
+              show: true, size: 3, width: 0, fill: stroke,
+              filter: spec.dashed ? seriesValues.flatMap((value, i) =>
+                value !== null && seriesValues[i - 1] == null && seriesValues[i + 1] == null ? [i] : []) : null,
+            },
+          };
+        })],
+        hooks: {setSize: [positionCursor]},
+      }, [times, ...values], host);
+      plots.set(host, plot);
+      resizePlots.observe(host);
+    }
+
     for (const spec of metricSpecs) {
-      const current=selected?.[spec.key];
-      setText(el('metrics-'+spec.id+'-value'),isFiniteNumber(current)?spec.format(current):'—');
-      drawMetricChart(el<HTMLCanvasElement>('metrics-'+spec.id),points,[spec],spec.id==='cpu'?'cpu':'bytes');
+      mountPlot(el('metrics-' + spec.id), data.points, [spec], spec.id === 'cpu' ? 'cpu' : 'bytes');
     }
-    for (const chart of networkMetricCharts) {
-      trafficSpecs.forEach((spec,i)=>setText(chart.outputs[i],trafficRate(chart.points[metricIndex]?.[spec.key])));
-      drawMetricChart(chart.canvas,chart.points,trafficSpecs,'traffic');
-    }
+    for (const chart of networkMetricCharts) mountPlot(chart.host, chart.points, trafficSpecs, 'traffic');
   }
-  function drawMetricChart(canvas: HTMLCanvasElement, points: MetricPoint[], series: MetricSeries[], unit: 'cpu' | 'bytes' | 'traffic') {
-    const width=canvas.clientWidth,height=220,dpr=window.devicePixelRatio||1;
-    if (!width) return;
-    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-    const ctx=canvas.getContext('2d'), data=metricData;if (!ctx || !data) return;ctx.scale(dpr,dpr);ctx.font='11px system-ui';
-    const palette=getComputedStyle(document.documentElement);
-    const color=(token: string)=>palette.getPropertyValue(token).trim();
-    const from=Date.parse(data.from),to=Date.parse(data.to);
-    const selected=points[metricIndex];
-    const values=points.flatMap(p=>series.map(spec=>p[spec.key])).filter(isFiniteNumber);
-    const max=unit==='cpu'?100:Math.max(1,...values)*1.15;
-    const axisFormat=unit==='cpu'?series[0].format:unit==='traffic'?trafficRate:((value: number)=>numberFormatters[1].format(value/(max>=1024**3?1024**3:1024**2))+(max>=1024**3?' Gio':' Mio'));
-    const ticks=Array.from({length:5},(_,n)=>axisFormat(max*(1-n/4)));
-    const left=Math.ceil(Math.max(44,...ticks.map(text=>ctx.measureText(text).width+10))),right=12,top=16,bottom=32,w=width-left-right,h=height-top-bottom;
-    canvas.dataset.plotLeft=String(left);
-    const x=(at: string)=>left+(Date.parse(at)-from)/(to-from)*w;
-    const y=(value: number)=>top+h-Math.min(max,Math.max(0,value))/max*h;
-    ctx.lineWidth=1;
-    for (let n=0;n<=4;n++) {
-      const yy=top+h*n/4;ctx.strokeStyle=color('--line');ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(width-right,yy);ctx.stroke();
-      ctx.fillStyle=color('--muted');ctx.textAlign='right';ctx.fillText(ticks[n],left-6,yy+4);
-    }
-    const timeTicks=w<230?2:4;
-    for (let n=0;n<=timeTicks;n++) {
-      const xx=left+w*n/timeTicks;ctx.textAlign=n===0?'left':n===timeTicks?'right':'center';
-      ctx.fillText(metricTimeFormat.format(new Date(from+(to-from)*n/timeTicks)),xx,height-8);
-    }
-    for (const spec of series) {
-      const current=selected?.[spec.key];
-      ctx.strokeStyle=color(spec.color);ctx.lineWidth=2;ctx.setLineDash(spec.dashed?[6,3]:[]);ctx.beginPath();let previous: number | null = null;
-      for (const point of points) {
-        const v=point[spec.key],at=Date.parse(point.at);
-        if (!isFiniteNumber(v) || at<from || at>to) {previous=null;continue;}
-        if (previous===null || at-previous>data.interval_seconds*1800) ctx.moveTo(x(point.at),y(v));
-        else ctx.lineTo(x(point.at),y(v));
-        previous=at;
-      }
-      ctx.stroke();ctx.setLineDash([]);
-      // Small dots also show isolated samples and explicitly measured zeroes.
-      ctx.fillStyle=color(spec.color);
-      for (let i=0;i<points.length;i++) {
-        const p=points[i],value=p[spec.key];if (!isFiniteNumber(value)) continue;
-        const adjacent=[points[i-1],points[i+1]].some(other=>other && isFiniteNumber(other[spec.key]) && Math.abs(Date.parse(other.at)-Date.parse(p.at))<=data.interval_seconds*1800);
-        if (!spec.dashed || !adjacent) {ctx.beginPath();ctx.arc(x(p.at),y(value),1.6,0,2*Math.PI);ctx.fill();}
-      }
-      if (selected) {
-        const xx=x(selected.at);ctx.strokeStyle=color('--chart-cursor');ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,top+h);ctx.stroke();ctx.setLineDash([]);
-        if (isFiniteNumber(current)) {ctx.fillStyle=color(spec.color);ctx.beginPath();ctx.arc(xx,y(current),4,0,2*Math.PI);ctx.fill();}
-      }
-    }
-    if (!values.length) {ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText('Aucune mesure disponible',left+w/2,top+h/2);}
-  }
-  window.addEventListener('jeego-theme',renderMetricCharts);
+
+  window.addEventListener('jeego-theme', () => {
+    destroyPlots();
+    renderMetricCharts();
+  });
   el('metrics-refresh').addEventListener('click',()=>refreshMetrics(true));
   el('metrics-target').addEventListener('change',()=>{cancelMetrics();metricCheckedAt=0;refreshMetrics(true);});
   function inspectMetricPoint(event: PointerEvent) {
-    const data=metricData;
-    if (!data?.points.length) return;
-    const canvas=(event.target as Element).closest<HTMLCanvasElement>('canvas');if (!canvas) return;
-    const rect=canvas.getBoundingClientRect();
-    const left=Number(canvas.dataset.plotLeft)||54;
-    const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left-left)/(rect.width-left-12)));
-    const at=Date.parse(data.from)+(Date.parse(data.to)-Date.parse(data.from))*ratio;
-    const index=data.points.reduce((best,p,i)=>Math.abs(Date.parse(p.at)-at)<Math.abs(Date.parse(data.points[best].at)-at)?i:best,0);
+    if (!metricTimes.length) return;
+    const host = (event.target as Element).closest<HTMLElement>('.metric-plot');
+    const plot = host && plots.get(host);
+    if (!plot) return;
+    const at = plot.posToVal(event.clientX - plot.over.getBoundingClientRect().left, 'x');
+    const index = metricTimes.reduce((best, time, i) =>
+      Math.abs(time - at) < Math.abs(metricTimes[best] - at) ? i : best, 0);
     selectMetricPoint(index);
   }
   el('panel-historique').addEventListener('pointermove',inspectMetricPoint);
   el('panel-historique').addEventListener('pointerdown',inspectMetricPoint);
   el('panel-historique').addEventListener('keydown',event=>{
-    if ((event.target as Element).tagName!=='CANVAS' || !metricData?.points.length) return;
+    if (!(event.target as Element).classList.contains('metric-plot') || !metricData?.points.length) return;
     const positions: Record<string, number> = {ArrowLeft:metricIndex-1,ArrowRight:metricIndex+1,Home:0,End:metricData.points.length-1};
     if (!Object.hasOwn(positions,event.key)) return;
     event.preventDefault();selectMetricPoint(positions[event.key]);
   });
-  new ResizeObserver(()=>renderMetricCharts()).observe(el('metrics-cpu'));
 
   return {refresh: refreshMetrics, update, clear: clearMetrics};
 }

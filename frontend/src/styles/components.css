@@ -60,7 +60,7 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .activity button.secondary:hover:not(:disabled),#docker-start.secondary:hover:not(:disabled),.session-actions button.secondary:hover:not(:disabled),.machine-cards button.secondary:hover:not(:disabled) { background: var(--soft); border-color: var(--soft-hover-line); }
 .activity button span { margin-left: 14px; }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,canvas:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,.metric-plot:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
 [role="tabpanel"]:focus { outline: none; }
 .update-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .automatic-update { margin: 14px 0; }
@@ -450,7 +450,9 @@ dialog button { border: 1px solid var(--line); background: var(--paper); color: 
 .metric-chart { padding:16px 12px; overflow:hidden; }
 .metric-chart h3 { margin:0 8px 4px; font-size:13px; color:var(--muted); }
 .metric-chart .big { margin-left:8px; font-variant-numeric:tabular-nums; }
-.metric-chart canvas { display:block; width:100%; height:220px; }
+.metric-plot { position:relative; width:100%; height:220px; }
+.metric-plot .u-hz .u-cursor-x { border-color:var(--chart-cursor); }
+.metric-plot-empty::after { content:"Aucune mesure disponible"; position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); font-size:11px; pointer-events:none; }
 .metrics-caption span { display:block; font-variant-numeric:tabular-nums; }
 .metrics-network { margin-top:28px; }
 .metrics-network>h3 { margin-bottom:0; }
