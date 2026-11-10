@@ -8,7 +8,6 @@ import (
 
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func (a *API) networkAvailable(w http.ResponseWriter, mutate bool) bool {
@@ -151,14 +150,7 @@ func (a *API) wifiScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Scan is asynchronous under the common lock. Results are kept in memory only.
-	a.startTask(w, "network-scan", func(ctx context.Context, p *tasks.Progress) error {
-		aps, err := a.options.Network.Scan(ctx, body.Interface)
-		if err != nil {
-			return err
-		}
-		a.options.Network.SaveScan(body.Interface, aps)
-		return p.Step("Recherche des réseaux Wi-Fi terminée")
-	})
+	a.startTask(w, "network-scan", a.options.Network.ScanWork(body.Interface))
 }
 
 func (a *API) hotspotInstall(w http.ResponseWriter, r *http.Request) {

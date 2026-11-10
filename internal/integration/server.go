@@ -31,6 +31,8 @@ type Snapshot struct {
 }
 
 type Options struct {
+	Settings SettingsOptions
+
 	Context      context.Context
 	Authenticate func(string) bool
 	Snapshot     func() Snapshot
@@ -70,6 +72,7 @@ func New(options Options) http.Handler {
 	route("/services/{service}/logs", map[string]http.HandlerFunc{"GET": a.logs})
 	route("/tasks", map[string]http.HandlerFunc{"GET": a.taskList})
 	route("/tasks/{id}", map[string]http.HandlerFunc{"GET": a.task})
+	a.settingsRoutes(route)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "Route inconnue") })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -208,7 +211,11 @@ func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, act
 		fail(w, 400, "invalid_request", err.Error())
 		return
 	}
-	task, err := a.options.Tasks.Start(a.options.Context, service.ID+"-"+action, work)
+	a.startTask(w, service.ID+"-"+action, work)
+}
+
+func (a *API) startTask(w http.ResponseWriter, kind string, work tasks.Work) {
+	task, err := a.options.Tasks.Start(a.options.Context, kind, work)
 	if err != nil {
 		code := "operation_conflict"
 		if errors.Is(err, lock.ErrBusy) {

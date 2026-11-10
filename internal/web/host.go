@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func (a *API) hostHardware(w http.ResponseWriter, r *http.Request) {
@@ -71,17 +70,7 @@ func (a *API) hostHostnameConfigure(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	a.startTask(w, "host-hostname-configure", func(ctx context.Context, p *tasks.Progress) error {
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		if err := p.Step("Configuration du nom d’hôte : " + body.Hostname); err != nil {
-			return err
-		}
-		if err := a.options.Host.ConfigureHostname(ctx, body); err != nil {
-			return err
-		}
-		return p.Step("Nom d’hôte enregistré et appliqué : " + body.Hostname)
-	})
+	a.startTask(w, "host-hostname-configure", a.options.Host.ConfigureHostnameWork(body))
 }
 func (a *API) hostTime(w http.ResponseWriter, r *http.Request) {
 	if !a.hostAllowed(w, false) {
@@ -108,20 +97,7 @@ func (a *API) hostTimeSetup(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &body) {
 		return
 	}
-	a.startTask(w, "host-time-setup", func(ctx context.Context, p *tasks.Progress) error {
-		ctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
-		defer cancel()
-		if err := a.options.InstallChrony(ctx, p.Step); err != nil {
-			return err
-		}
-		if err := p.Step("Activation de Chrony et désactivation des autres services de temps"); err != nil {
-			return err
-		}
-		if err := a.options.Host.SetupChrony(ctx); err != nil {
-			return err
-		}
-		return p.Step("Chrony activé ; synchronisation automatique en cours")
-	})
+	a.startTask(w, "host-time-setup", a.options.Host.SetupTimeWork(a.options.InstallChrony))
 }
 
 func (a *API) hostTimeConfigure(w http.ResponseWriter, r *http.Request) {
@@ -136,17 +112,7 @@ func (a *API) hostTimeConfigure(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	a.startTask(w, "host-time-configure", func(ctx context.Context, p *tasks.Progress) error {
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		defer cancel()
-		if err := p.Step("Configuration des serveurs NTP et du fuseau horaire"); err != nil {
-			return err
-		}
-		if err := a.options.Host.ConfigureTime(ctx, body); err != nil {
-			return err
-		}
-		return p.Step("Configuration enregistrée ; synchronisation automatique activée")
-	})
+	a.startTask(w, "host-time-configure", a.options.Host.ConfigureTimeWork(body))
 }
 func (a *API) hostTimeSync(w http.ResponseWriter, r *http.Request) {
 	if !a.hostAllowed(w, true) {
@@ -156,15 +122,5 @@ func (a *API) hostTimeSync(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &body) {
 		return
 	}
-	a.startTask(w, "host-time-sync", func(ctx context.Context, p *tasks.Progress) error {
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		defer cancel()
-		if err := p.Step("Synchronisation NTP demandée ; attente d’une réponse du serveur"); err != nil {
-			return err
-		}
-		if err := a.options.Host.SyncTime(ctx); err != nil {
-			return err
-		}
-		return p.Step("Synchronisation NTP confirmée")
-	})
+	a.startTask(w, "host-time-sync", a.options.Host.SyncTimeWork())
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/jeedom/jeego/internal/luna"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/sshkeys"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -206,7 +207,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		state, err := deploy.LoadState(installation.StatePath)
 		return !errors.Is(err, os.ErrNotExist) && (err != nil || state.Phase != "ready" || state.ImageChange != nil || state.HostChange != nil || state.Reset != nil)
 	}
-	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: host.NewController()})
+	hostController := host.NewController()
+	installChrony := provision.DefaultMaintainer().EnsureChrony
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, InstallChrony: installChrony})
 	if err != nil {
 		return err
 	}
@@ -216,8 +219,18 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return web.AllowedHost(value, strings.ToLower(startupHostname), loaded.Config.TLS.Hostname)
 	})
 	defer webListener.Close()
+	updateWriteAllowed := func() error {
+		if u := updates.Status(); u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+			return lock.ErrBusy
+		}
+		return nil
+	}
 	apiHandler := integration.New(integration.Options{
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services,
+		Settings: integration.SettingsOptions{
+			Host: hostController, Network: networkManager, Cellular: cellularManager,
+			InstallChrony: installChrony, WriteAllowed: updateWriteAllowed, WebAddress: loaded.Config.Web.Address,
+		},
 		Snapshot: func() integration.Snapshot {
 			s := snapshot()
 			return integration.Snapshot{Version: s.Version, Commit: s.Commit, StartedAt: s.StartedAt, Observation: s.Observation, Host: s.Host, Jeedom: s.Installation, Services: s.Services}
@@ -226,10 +239,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			if report := snapshot().Installation; !report.Enabled {
 				return errors.New("Gestion des services indisponible : " + report.Reason)
 			}
-			if u := updates.Status(); u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
-				return lock.ErrBusy
-			}
-			return nil
+			return updateWriteAllowed()
 		},
 	})
 	apiServer := &http.Server{Handler: apiHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}

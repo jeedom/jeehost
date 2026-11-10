@@ -398,3 +398,14 @@ func (m *Manager) Scans() map[string][]AccessPoint {
 	}
 	return r
 }
+
+func (m *Manager) ScanWork(name string) tasks.Work {
+	return func(ctx context.Context, p *tasks.Progress) error {
+		aps, err := m.Scan(ctx, name)
+		if err != nil {
+			return err
+		}
+		m.SaveScan(name, aps)
+		return p.Step("Recherche des réseaux Wi-Fi terminée")
+	}
+}

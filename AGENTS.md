@@ -145,6 +145,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/theme.ts` → `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
+| `internal/integration/settings.go` | Réglages hôte, heure, réseau et 4G sur l’API machine locale. |
+| `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |
 
 Les actions web refusées avec HTTP 409 et `code: operation_busy` sont renvoyées
 au plus deux fois, à trois secondes d’intervalle, avec les mêmes entrées confirmées
@@ -162,6 +164,28 @@ le compte root Debian ; les sessions web expirent au bout de 24 h sans renouvell
 par le polling. Host/Origin/CSRF restent des protections complémentaires. L’API
 machine écoute par défaut sur `127.0.0.1:82`, avec une clé distincte. Le réseau
 hôte du conteneur Jeedom lui permet de joindre cette boucle locale.
+
+L’API machine expose les opérations de réglage existantes sous `/api/v1` :
+
+| Routes | Contrat |
+| --- | --- |
+| `GET/POST /host/hostname` | Lecture actuelle et réglage avec `{"hostname":"jeedom-maison"}`. |
+| `GET/POST /host/time` | État de l’heure, `?zones=1` pour la liste des fuseaux ; réglage avec `timezone` et `servers`. |
+| `POST /host/time/setup`, `POST /host/time/sync` | Préparation explicite de Chrony et synchronisation forcée, corps `{}`. |
+| `GET /network/status`, `GET /network/pending` | Relevé réseau ou seule transaction publique courante (`pending` vaut `null` au repos). |
+| `POST /network/apply` | Requête réseau existante : IPv4/DNS, Wi-Fi client et actions hotspot. |
+| `POST /network/confirm`, `POST /network/cancel` | Corps `{"id":"…","local_ip":"…"}` pour confirmer, `{"id":"…"}` pour rétablir. |
+| `POST /network/setup`, `POST /network/setup/cancel`, `POST /hotspot/install` | Préparations explicites et annulation de la préparation réseau, corps `{}`. |
+| `POST /wifi/scan` | Corps `{"interface":"wlan0"}`. Résultats dans le relevé réseau. |
+| `GET /cellular/status`, `POST /cellular/{action}` | État 4G et actions `install`, `power`, `configure`, `disable` ; corps `{}` sauf pour `configure`. |
+
+Les actions asynchrones renvoient HTTP 202 et l’URL de tâche dans `Location`.
+Pour la confirmation réseau, le serveur appelant renseigne `local_ip` depuis
+l’adresse locale de sa connexion entrante. Ne jamais la prendre dans un corps
+navigateur, dans `Host` ou dans des en-têtes de proxy. Elle doit être assignée à
+la machine et correspondre à la vérification habituelle de la transaction.
+La confirmation et l’annulation utilisent le même retour arrière que l’interface
+web. La lecture de la clé hotspot reste réservée au web root.
 
 Pour une modification d’interface, suivre ensemble le handler Go, les composants
 Vue identifiés par leurs `id` et leur utilisation dans `frontend/src/controllers/`.
