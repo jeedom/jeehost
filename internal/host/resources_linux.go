@@ -25,6 +25,7 @@ type cpuSample struct{ total, idle uint64 }
 // never sleeps and is shared by all browser sessions, independently of Docker.
 type Inspector struct {
 	machineType  string
+	machineModel string
 	previous     cpuSample
 	havePrevious bool
 }

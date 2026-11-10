@@ -91,16 +91,15 @@ func TestMachineTypesUseFirmwareMarkers(t *testing.T) {
 			if tc.marker != "" {
 				hardwareFixture(t, root, tc.marker, "")
 			}
-			if got := machineType(root); got != tc.want {
+			if tc.want == "Smart" {
+				hardwareFixture(t, root, "sys/firmware/devicetree/base/model", "Hardkernel ODROID-C2\x00")
+			}
+			if got, _ := detectMachine(root); got != tc.want {
 				t.Fatal(got)
 			}
 		})
 	}
 	root := t.TempDir()
-	hardwareFixture(t, root, "sys/firmware/devicetree/base/model", "Raspberry Pi 5 Model B\x00")
-	if got := machineType(root); got != "Raspberry Pi" {
-		t.Fatal(got)
-	}
 	// Same confirmed Luna identity used by physical recovery, with its real hook.
 	hardwareFixture(t, root, "etc/jeego/hardware", "luna")
 	hardwareFixture(t, root, "etc/rc.button/battery_power_switch", "#!/bin/sh\nexit 0\n")
@@ -114,10 +113,52 @@ func TestMachineTypesUseFirmwareMarkers(t *testing.T) {
 	if err := b.Ensure(); err != nil {
 		t.Fatal(err)
 	}
-	if got := machineType(root); got != "Luna" {
+	if got, _ := detectMachine(root); got != "Luna" {
 		t.Fatal(got)
 	}
 }
+
+func TestHardwareBoardIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, model string
+		files             map[string]string
+	}{
+		{"Pi 5", "Raspberry Pi", "Raspberry Pi 5 Model B Rev 1.0", map[string]string{
+			"sys/firmware/devicetree/base/model": "Raspberry Pi 5 Model B Rev 1.0\x00",
+		}},
+		{"Compute Module 4 via procfs", "Raspberry Pi", "Raspberry Pi Compute Module 4", map[string]string{
+			"proc/device-tree/model": "Raspberry Pi Compute Module 4\x00",
+		}},
+		{"Pi via compatible", "Raspberry Pi", "", map[string]string{
+			"proc/device-tree/compatible": "raspberrypi,4-model-b\x00brcm,bcm2711\x00",
+		}},
+		{"Odroid via model", "Odroid", "Hardkernel ODROID-C2", map[string]string{
+			"sys/firmware/devicetree/base/model": "Hardkernel ODROID-C2\x00",
+		}},
+		{"Odroid via compatible", "Odroid", "", map[string]string{
+			"sys/firmware/devicetree/base/compatible": "hardkernel,odroid-m1\x00rockchip,rk3568\x00",
+		}},
+		{"Odroid via DMI", "Odroid", "HARDKERNEL ODROID-H2", map[string]string{
+			"sys/class/dmi/id/sys_vendor":   "HARDKERNEL\n",
+			"sys/class/dmi/id/product_name": "ODROID-H2\n",
+		}},
+		{"SoC only", "DIY", "", map[string]string{
+			"sys/firmware/devicetree/base/compatible": "rockchip,rk3568\x00",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for path, value := range tc.files {
+				hardwareFixture(t, root, path, value)
+			}
+			got := (&Controller{Root: root}).Hardware()
+			if got.MachineType != tc.kind || got.Model != tc.model {
+				t.Fatalf("got type %q and model %q, want %q and %q", got.MachineType, got.Model, tc.kind, tc.model)
+			}
+		})
+	}
+}
+
 func TestHardwareX86AndPartialInventory(t *testing.T) {
 	root := t.TempDir()
 	hardwareFixture(t, root, "proc/cpuinfo", "processor : 0\nmodel name : Intel fixture\ncpu MHz : 1000\nprocessor : 1\ncpu MHz : 2000\n")

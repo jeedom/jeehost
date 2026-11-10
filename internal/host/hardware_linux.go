@@ -77,13 +77,24 @@ func hardwareNumber(path string) float64 {
 	}
 	return n
 }
-func machineType(root string) string {
+func detectMachine(root string) (kind, model string) {
 	path := func(p string) string { return filepath.Join(root, p) }
+	deviceTree := func(name string) string {
+		value := hardwareText(path("sys/firmware/devicetree/base/" + name))
+		if value == "" {
+			value = hardwareText(path("proc/device-tree/" + name))
+		}
+		return value
+	}
+	model = deviceTree("model")
+	if model == "" {
+		model = strings.TrimSpace(hardwareText(path("sys/class/dmi/id/sys_vendor")) + " " + hardwareText(path("sys/class/dmi/id/product_name")))
+	}
 	b := luna.DefaultButton()
 	b.HandlerPath, b.ProfilePath = path(b.HandlerPath), path(b.ProfilePath)
 	b.ModelPath, b.CompatiblePath = path(b.ModelPath), path(b.CompatiblePath)
 	if b.Available() {
-		return "Luna"
+		return "Luna", model
 	}
 	// Same firmware markers as Jeedom Core's getHardwareName. A generic Odroid
 	// board alone is not enough to assert that a machine is a Jeedom Smart.
@@ -92,23 +103,31 @@ func machineType(root string) string {
 		{"etc/update-motd.d/10-armbian-header-jeedomatlas", "Atlas"},
 	} {
 		if info, err := os.Stat(path(marker.path)); err == nil && info.Mode().IsRegular() {
-			return marker.name
+			return marker.name, model
 		}
 	}
-	model := strings.ToLower(hardwareText(path("sys/firmware/devicetree/base/model")))
-	if strings.HasPrefix(model, "raspberry pi") {
-		return "Raspberry Pi"
+	name := strings.ToLower(model)
+	switch {
+	case name == "raspberry pi", strings.HasPrefix(name, "raspberry pi "):
+		return "Raspberry Pi", model
+	case strings.HasPrefix(name, "hardkernel odroid-"):
+		return "Odroid", model
 	}
-	return "DIY"
+	for _, compatible := range strings.Fields(deviceTree("compatible")) {
+		switch {
+		case strings.HasPrefix(compatible, "raspberrypi,"):
+			return "Raspberry Pi", model
+		case strings.HasPrefix(compatible, "hardkernel,odroid-"):
+			return "Odroid", model
+		}
+	}
+	return "DIY", model
 }
 
 func (c *Controller) Hardware() Hardware {
 	path := func(p string) string { return filepath.Join(c.Root, p) }
-	h := Hardware{MachineType: machineType(c.Root), Architecture: runtime.GOARCH, CheckedAt: time.Now().UTC(), Disks: []HardwareDisk{}, USB: []USBDevice{}}
-	h.Model = hardwareText(path("sys/firmware/devicetree/base/model"))
-	if h.Model == "" {
-		h.Model = strings.TrimSpace(hardwareText(path("sys/class/dmi/id/sys_vendor")) + " " + hardwareText(path("sys/class/dmi/id/product_name")))
-	}
+	kind, model := detectMachine(c.Root)
+	h := Hardware{MachineType: kind, Model: model, Architecture: runtime.GOARCH, CheckedAt: time.Now().UTC(), Disks: []HardwareDisk{}, USB: []USBDevice{}}
 	h.Kernel = hardwareText(path("proc/sys/kernel/osrelease"))
 	if fields := strings.Fields(hardwareText(path("proc/uptime"))); len(fields) > 0 {
 		h.UptimeSeconds, _ = strconv.ParseFloat(fields[0], 64)
