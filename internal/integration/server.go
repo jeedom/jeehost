@@ -39,6 +39,7 @@ type Options struct {
 	Tasks        *tasks.Manager
 	Services     func() []deploy.ServiceDefinition
 	WriteAllowed func() error
+	Updates      SelfUpdater
 }
 
 type API struct{ options Options }
@@ -72,6 +73,9 @@ func New(options Options) http.Handler {
 	route("/services/{service}/logs", map[string]http.HandlerFunc{"GET": a.logs})
 	route("/tasks", map[string]http.HandlerFunc{"GET": a.taskList})
 	route("/tasks/{id}", map[string]http.HandlerFunc{"GET": a.task})
+	route("/update/status", map[string]http.HandlerFunc{"GET": a.updateStatus})
+	route("/update/check", map[string]http.HandlerFunc{"POST": a.checkUpdate})
+	route("/update", map[string]http.HandlerFunc{"POST": a.startUpdate})
 	a.settingsRoutes(route)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "Route inconnue") })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
