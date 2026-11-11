@@ -6,6 +6,36 @@ import (
 	"testing"
 )
 
+func TestLunaBatteryPercent(t *testing.T) {
+	for _, tc := range []struct {
+		name, machine, content string
+		want                   int
+	}{
+		{"empty battery", "Luna", "0\n", 0},
+		{"full battery", "Luna", "100\n", 100},
+		{"missing sensor", "Luna", "", -1},
+		{"invalid reading", "Luna", "unknown\n", -1},
+		{"out of range", "Luna", "101\n", -1},
+		{"other machine", "Raspberry Pi", "75\n", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.content != "" {
+				hardwareFixture(t, root, "sys/class/power_supply/bq27546-0/capacity", tc.content)
+			}
+			inspector := Inspector{machineType: tc.machine}
+			got := inspector.batteryPercent(root)
+			if tc.want < 0 {
+				if got != nil {
+					t.Fatalf("unavailable capacity, got %d", *got)
+				}
+			} else if got == nil || *got != tc.want {
+				t.Fatalf("expected capacity %d, got %v", tc.want, got)
+			}
+		})
+	}
+}
+
 func TestHostResourcesUseDeltasAvailableMemoryAndRecoverFromMissingSamples(t *testing.T) {
 	root := t.TempDir()
 	var inspector Inspector

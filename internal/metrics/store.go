@@ -29,9 +29,10 @@ const (
 // occupy at most 73,984,000 bytes. No journal, database or sidecar grows outside
 // this bound. Oversized records are rejected before any temporary is written.
 type Values struct {
-	CPU    *float64 `json:"cpu_percent"`
-	Memory *uint64  `json:"memory_bytes"`
-	Disk   *uint64  `json:"disk_bytes"`
+	CPU            *float64 `json:"cpu_percent"`
+	Memory         *uint64  `json:"memory_bytes"`
+	Disk           *uint64  `json:"disk_bytes"`
+	BatteryPercent *int     `json:"battery_percent,omitempty"`
 }
 type Entity struct {
 	ID   string `json:"id"`

@@ -105,9 +105,11 @@ func (i *Inspector) Inspect(ctx context.Context, stateDir string) Info {
 	if i.machineType == "" {
 		i.machineType, i.machineModel = detectMachine("/")
 	}
+	resources := i.sample("/proc")
+	resources.BatteryPercent = i.batteryPercent("/")
 	return Info{Name: name, Distribution: v["PRETTY_NAME"], Release: v["VERSION_ID"], Architecture: runtime.GOARCH,
 		MachineType: i.machineType, Model: i.machineModel,
 		Supported: Supported(v["ID"], v["VERSION_ID"], runtime.GOARCH), Systemd: systemdErr == nil, FreeBytes: stat.Bavail * uint64(stat.Bsize),
-		TotalBytes: stat.Blocks * uint64(stat.Bsize), UsedBytes: (stat.Blocks - stat.Bfree) * uint64(stat.Bsize), StoragePath: stateDir, Resources: i.sample("/proc"),
+		TotalBytes: stat.Blocks * uint64(stat.Bsize), UsedBytes: (stat.Blocks - stat.Bfree) * uint64(stat.Bsize), StoragePath: stateDir, Resources: resources,
 		RebootRequired: rebootErr == nil, Docker: ProbeDocker(ctx, "/var/run/docker.sock"), CheckedAt: time.Now().UTC()}
 }

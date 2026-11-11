@@ -16,11 +16,20 @@ func TestMetricFrameAggregatesServicesAndPreservesGaps(t *testing.T) {
 	resources := &docker.Resources{CPUPercent: &cpu, MemoryBytes: &ram, SampledAt: now}
 	service := deploy.ServiceStatus{ID: "lns", Name: "LNS", Installed: true, Disk: &deploy.DiskResources{Bytes: 50, SampledAt: now}, Containers: []deploy.ServiceContainerStatus{{Status: "running", Resources: resources}, {Status: "running", Resources: resources}}}
 	external := deploy.ExternalReport{Containers: []deploy.ExternalContainer{{Name: "db", ProjectID: "p1", Project: "Cloud", Status: "running", Resources: resources}, {Name: "web", ProjectID: "p1", Project: "Cloud", Status: "running", Resources: resources}}}
-	frame := metricFrame(now, host.Info{}, deploy.Report{State: &deploy.State{}, Resources: resources}, []deploy.ServiceStatus{service}, external, network.Report{})
+	battery := 0
+	h := host.Info{Resources: host.Resources{BatteryPercent: &battery, SampledAt: now}}
+	frame := metricFrame(now, h, deploy.Report{State: &deploy.State{}, Resources: resources}, []deploy.ServiceStatus{service}, external, network.Report{})
 	if len(frame.Measurements) != 4 {
 		t.Fatalf("per-container histories leaked: %+v", frame)
 	}
 	for _, m := range frame.Measurements {
+		if m.ID == "host" {
+			if m.BatteryPercent == nil || *m.BatteryPercent != battery {
+				t.Fatal("battery must be recorded for the host", m)
+			}
+		} else if m.BatteryPercent != nil {
+			t.Fatal("battery must be absent from service metrics", m)
+		}
 		if m.ID == "service:lns" && (m.CPU == nil || *m.CPU != 40 || m.Memory == nil || *m.Memory != 200 || m.Disk == nil || *m.Disk != 50) {
 			t.Fatal(m)
 		}

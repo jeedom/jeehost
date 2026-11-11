@@ -4,11 +4,11 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors=[],calls=[];
-let failed=false,empty=false,delayed=false,legacy=false,oneInterface=false;
+let failed=false,empty=false,delayed=false,legacy=false,oneInterface=false,batteryAvailable=true;
 const server=createServer(async(req,res)=>{
  const json=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
- if(req.url==='/api/v1/status'){json({version:'0.19.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:'Luna',docker:{state:'available'},resources:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/status'){json({version:'0.19.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:'Luna',docker:{state:'available'},resources:batteryAvailable?{battery_percent:0}:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url.startsWith('/api/v1/metrics?')){
@@ -17,6 +17,9 @@ const server=createServer(async(req,res)=>{
   if(failed){json({error:'Historique indisponible'},503);return;}
   const to=Date.now(),from=to-86400000;
   const points=empty?[]:Array.from({length:288},(_,i)=>({at:new Date(from+(i+1)*300000).toISOString(),cpu_percent:i===100?null:target==='service:lns'?30:10+Math.sin(i/10)*6,memory_bytes:i===100?null:1024**3+i*100000,disk_bytes:target==='compose:cloud'?null:12*1024**3+i*200000}));
+  if(target==='host'&&!legacy) points.forEach((point,i)=>{
+   if(i!==100) point.battery_percent=i===101?0:Math.round(70+Math.sin(i/10)*25);
+  });
   const network=target==='host'&&!legacy&&!empty?['eth0','wlan0'].slice(0,oneInterface?1:2).map((name,n)=>({name,points:points.map((p,i)=>({at:p.at,receive_bytes_per_second:i===100?null:i===101?0:1250000+n*125000,transmit_bytes_per_second:i===100?null:i===101?0:250000+Math.cos(i/12)*100000}))})):[];
   json({target,network,from:new Date(from).toISOString(),to:new Date(to).toISOString(),interval_seconds:300,entities:[{id:'host',name:'Hôte',kind:'host'},{id:'jeedom',name:'Jeedom',kind:'jeedom'},{id:'service:lns',name:'LNS <script>alert(1)</script>',kind:'service'},{id:'compose:cloud',name:'Cloud',kind:'service'}],points});return;
  }
@@ -30,8 +33,12 @@ try{
  const page=await browser.newPage({viewport:{width:1280,height:1000},locale:'fr-FR'});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
  await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
+ await page.click('#tab-accueil');await page.waitForSelector('#host-battery:visible');
+ assert.equal(await page.textContent('#host-battery'),'Batterie · 0 %');
+ batteryAvailable=false;await page.waitForSelector('#host-battery',{state:'hidden'});
  await page.click('#tab-historique');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
- assert.equal(await page.locator('#panel-historique canvas').count(),5);
+ assert.equal(await page.locator('#panel-historique canvas').count(),6);
+ assert.equal(await page.locator('#host-battery').isVisible(),false);
  assert.equal(await page.locator('#metrics-position').count(),0,'Relevé bar removed');
  const inspect=async(selector,index,pointerType='mouse')=>{
   const plot=page.locator(selector).first().locator('.u-over');await plot.scrollIntoViewIfNeeded();
@@ -73,12 +80,14 @@ try{
   const plot=node.parentElement.getBoundingClientRect();
   return (node.getBoundingClientRect().left-plot.left)/plot.width;
  }));
- assert.equal(cursors.length,5);
+ assert.equal(cursors.length,6);
  assert(cursors.every(position=>Math.abs(position-101/288)<0.01),'all cursors follow the selected sample');
  assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'Indisponible');
+ assert.equal(await page.textContent('#metrics-battery-value'),'—','missing battery sample remains a gap');
  await page.locator('#metrics-network .metric-plot').first().focus();await page.keyboard.press('ArrowRight');
  assert.equal(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s');
  assert.equal(await page.locator('#metrics-network .traffic-out strong').first().textContent(),'0 bit/s');
+ assert.equal(await page.textContent('#metrics-battery-value'),'0 %','the battery chart preserves a measured zero');
  await page.locator('#metrics-network .u-over').first().hover({position:{x:100,y:100}});
  assert.notEqual(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s','traffic chart supports pointer inspection');
  await mkdir('/tmp/jeego-ui',{recursive:true});
@@ -95,11 +104,13 @@ try{
  await page.screenshot({path:'/tmp/jeego-ui/history-network-mobile.png',fullPage:true});
  await page.setViewportSize({width:1280,height:1000});
  legacy=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-network-section',{state:'hidden'});
+ assert.equal(await page.locator('#metrics-battery-card').isVisible(),false,'old records have no battery chart');
  assert.notEqual(await page.textContent('#metrics-cpu-value'),'—','old records retain resource charts');
  legacy=false;oneInterface=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-network-section:visible');
  assert.equal(await page.locator('#metrics-network canvas').count(),1,'removed interface charts are cleared');
  oneInterface=false;
  await page.selectOption('#metrics-target','service:lns');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent==='30 %');
+ assert.equal(await page.locator('#metrics-battery-card').isVisible(),false,'battery history belongs to the host');
  assert.deepEqual(calls,['host','host','host','service:lns']);assert.equal(await page.locator('#metrics-network-section').isVisible(),false,'host traffic is not attached to a service');assert.equal(await page.locator('#metrics-target script').count(),0);
  await inspect('#metrics-cpu',100);
  assert.equal(await page.textContent('#metrics-cpu-value'),'—','missing sample is not zero');

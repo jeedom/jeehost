@@ -63,6 +63,7 @@ func metricFrame(now time.Time, h host.Info, j deploy.Report, services []deploy.
 	if freshMetric(h.Resources.SampledAt, now) {
 		hv.CPU = h.Resources.CPUPercent
 		hv.Memory = h.Resources.MemoryBytes
+		hv.BatteryPercent = h.Resources.BatteryPercent
 	}
 	if h.TotalBytes > 0 {
 		used := h.UsedBytes

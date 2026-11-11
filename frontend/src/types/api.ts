@@ -579,6 +579,7 @@ export interface HostResources {
   memory_bytes: number | null;
   memory_total_bytes: number;
   memory_percent: number | null;
+  battery_percent?: number;
   sampled_at: string;
 }
 
@@ -785,6 +786,7 @@ export interface MetricsValues {
   cpu_percent: number | null;
   memory_bytes: number | null;
   disk_bytes: number | null;
+  battery_percent?: number;
 }
 
 export interface MetricsTrafficPoint extends MetricsTrafficValues {

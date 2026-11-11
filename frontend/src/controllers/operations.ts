@@ -506,6 +506,9 @@ function renderHost(h: API.HostInfo) {
   pill('disk-percent', diskPercent !== null ? number(diskPercent, 0) + ' % utilisés' : 'Indisponible', diskPercent !== null && diskPercent > 90 ? 'warn' : '');
   meter('disk-meter', diskPercent);
   const r = h.resources;
+  const battery = r?.battery_percent;
+  el('host-battery').hidden = !isFiniteNumber(battery);
+  setText(el('host-battery'), isFiniteNumber(battery) ? 'Batterie · ' + number(battery, 0) + ' %' : '');
   const cpuPercent = r?.cpu_percent, memoryBytes = r?.memory_bytes, memoryPercent = r?.memory_percent;
   const cpu = isFiniteNumber(cpuPercent), memory = isFiniteNumber(memoryBytes);
   setText(el('host-cpu'), cpu ? number(cpuPercent) + ' %' : '—');
@@ -906,7 +909,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
- else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
 });
 session.ready.then(authenticated => { if (authenticated) {csrf=session.csrf;updatePolling();logsTabChanged();} });
 
