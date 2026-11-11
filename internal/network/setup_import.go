@@ -253,7 +253,7 @@ func parseNetworkdImport(text, name string) (importedProfile, error) {
 		switch section {
 		case "[Match]":
 			if k != "Name" {
-				return p, errors.New("sélection networkd complexe")
+				return p, fmt.Errorf("critère %q non pris en charge dans [Match], seul Name= est accepté", k+"=")
 			}
 			for _, pattern := range strings.Fields(v) {
 				if strings.HasPrefix(pattern, "!") {

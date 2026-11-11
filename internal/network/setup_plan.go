@@ -151,7 +151,7 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 				}
 				p, e := parseNetworkdImport(data, name)
 				if e != nil {
-					return nil, e
+					return nil, fmt.Errorf("Jeego ne peut pas migrer automatiquement %s vers NetworkManager avec le fichier %s (%w). La configuration réseau actuelle est conservée.", name, path, e)
 				}
 				profiles[name] = &p
 				s.Sources = append(s.Sources, sourceRevision{Path: path, Hash: digest([]byte(data))})

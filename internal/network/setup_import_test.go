@@ -46,6 +46,29 @@ func TestImportNetworkdPreservesDHCPStaticIPv6AndDNSPolicy(t *testing.T) {
 		}
 	}
 }
+func TestNetworkSetupReportsUnsupportedNetworkdMatch(t *testing.T) {
+	m, _ := setupFixture(t, false)
+	if err := os.Remove(m.path("/etc/network/interfaces")); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/etc/systemd/network/10-eth.network"
+	writeFixture(t, m, "/sys/class/net/eth0/ifindex", "2")
+	writeFixture(t, m, "/run/systemd/netif/links/2", "NETWORK_FILE="+path+"\nSETUP_STATE=configured\n")
+	writeFixture(t, m, path, "[Match]\nMACAddress=02:11:22:33:44:55\n[Network]\nDHCP=yes\n")
+
+	report := m.SetupStatus(context.Background())
+	if report.Ready || report.CanInstall {
+		t.Fatalf("unsafe networkd migration allowed: %+v", report)
+	}
+	for _, want := range []string{"eth0", path, "MACAddress=", "[Match]", "Name=", "La configuration réseau actuelle est conservée."} {
+		if !strings.Contains(report.Reason, want) {
+			t.Errorf("migration message missing %q: %q", want, report.Reason)
+		}
+	}
+	if strings.Contains(report.Reason, "02:11:22:33:44:55") {
+		t.Errorf("migration message contains the match value: %q", report.Reason)
+	}
+}
 func TestNetworkSetupImportsNetworkdStaticAddressesAndRefusesChangedSource(t *testing.T) {
 	m, f := setupFixture(t, false)
 	_ = os.Remove(m.path("/etc/network/interfaces"))
