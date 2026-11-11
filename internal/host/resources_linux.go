@@ -16,6 +16,7 @@ type Resources struct {
 	MemoryBytes      *uint64   `json:"memory_bytes"`
 	MemoryTotalBytes uint64    `json:"memory_total_bytes"`
 	MemoryPercent    *float64  `json:"memory_percent"`
+	BatteryPercent   *int      `json:"battery_percent,omitempty"`
 	SampledAt        time.Time `json:"sampled_at"`
 }
 
@@ -28,6 +29,21 @@ type Inspector struct {
 	machineModel string
 	previous     cpuSample
 	havePrevious bool
+}
+
+func (i *Inspector) batteryPercent(root string) *int {
+	if i.machineType != "Luna" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(root, "sys/class/power_supply/bq27546-0/capacity"))
+	if err != nil {
+		return nil
+	}
+	percent, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || percent < 0 || percent > 100 {
+		return nil
+	}
+	return &percent
 }
 
 func (i *Inspector) sample(root string) Resources {

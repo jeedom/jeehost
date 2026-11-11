@@ -12,6 +12,7 @@ import {navigation} from '../composables/navigation';
 type MetricPoint = {at: string} & Partial<API.MetricsValues & API.MetricsTrafficValues>;
 type MetricKey = keyof API.MetricsValues | keyof API.MetricsTrafficValues;
 type MetricSeries<Key extends MetricKey = MetricKey> = {key: Key; color: string; dashed?: boolean; format: (value: number) => string};
+type MetricUnit = 'percent' | 'bytes' | 'traffic';
 
 export function mountMetrics() {
   let metricData: API.MetricsHistory | null = null;
@@ -23,10 +24,11 @@ export function mountMetrics() {
 
   // History is fetched only in its visible tab, at most once a minute.
   const metricTimeFormat = new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
-  const metricSpecs: (MetricSeries<keyof API.MetricsValues> & {id: string})[] = [
-    {key:'cpu_percent',id:'cpu',color:'--chart-blue',format:v => numberFormatters[1].format(v)+' %'},
-    {key:'memory_bytes',id:'memory',color:'--chart-purple',format:memorySize},
-    {key:'disk_bytes',id:'disk',color:'--chart-green',format:memorySize}
+  const metricSpecs: (MetricSeries<keyof API.MetricsValues> & {id: string; unit: MetricUnit})[] = [
+    {key:'cpu_percent',id:'cpu',unit:'percent',color:'--chart-blue',format:v => numberFormatters[1].format(v)+' %'},
+    {key:'memory_bytes',id:'memory',unit:'bytes',color:'--chart-purple',format:memorySize},
+    {key:'disk_bytes',id:'disk',unit:'bytes',color:'--chart-green',format:memorySize},
+    {key:'battery_percent',id:'battery',unit:'percent',color:'--chart-green',format:v => numberFormatters[0].format(v)+' %'}
   ];
   const trafficSpecs: (MetricSeries<keyof API.MetricsTrafficValues> & {label: string})[] = [
     {key:'receive_bytes_per_second',label:'↓ Entrant',color:'--chart-blue',format:trafficRate},
@@ -84,6 +86,7 @@ export function mountMetrics() {
     cancelMetrics();metricData=null;metricCheckedAt=0;metricIndex=-1;metricTimes=[];
     destroyPlots();
     clearNetworkCharts();
+    el('metrics-battery-card').hidden = true;
     for (const spec of metricSpecs) setText(el('metrics-'+spec.id+'-value'),'—');
     setText(el('metrics-time'),'—');setText(el('metrics-detail'),'');
     el('metrics-empty').hidden=true;el('metrics-error').hidden=true;
@@ -111,6 +114,7 @@ export function mountMetrics() {
       el('metrics-error').hidden=true;
       destroyPlots();
       buildNetworkCharts(data);
+      el('metrics-battery-card').hidden = target !== 'host' || !data.points.some(point => isFiniteNumber(point.battery_percent));
       el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>isFiniteNumber(p[spec.key]))) || (data.network || []).some(iface=>iface.points.some(p=>trafficSpecs.some(spec=>isFiniteNumber(p[spec.key]))));
       setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego. Réseau : débits moyens mesurés par interface.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
       renderMetricValues(data);
@@ -178,13 +182,13 @@ export function mountMetrics() {
     const axis = {font: '11px system-ui', stroke: color('--muted')};
     const noMouseBinding = () => null;
 
-    function mountPlot(host: HTMLElement, points: MetricPoint[], specs: MetricSeries[], unit: 'cpu' | 'bytes' | 'traffic') {
+    function mountPlot(host: HTMLElement, points: MetricPoint[], specs: MetricSeries[], unit: MetricUnit) {
       const values = specs.map(spec => indices.map(index => {
         const value = points[index]?.[spec.key];
         return isFiniteNumber(value) ? value : null;
       }));
       const measurements = values.flat().filter(isFiniteNumber);
-      const max = unit === 'cpu' ? 100 : Math.max(1, ...measurements) * 1.15;
+      const max = unit === 'percent' ? 100 : Math.max(1, ...measurements) * 1.15;
       const divisor = max >= 1024 ** 3 ? 1024 ** 3 : 1024 ** 2;
       const axisFormat = unit !== 'bytes' ? specs[0].format :
         (value: number) => numberFormatters[1].format(value / divisor) + (divisor === 1024 ** 3 ? ' Gio' : ' Mio');
@@ -227,7 +231,8 @@ export function mountMetrics() {
     }
 
     for (const spec of metricSpecs) {
-      mountPlot(el('metrics-' + spec.id), data.points, [spec], spec.id === 'cpu' ? 'cpu' : 'bytes');
+      if (spec.key === 'battery_percent' && el('metrics-battery-card').hidden) continue;
+      mountPlot(el('metrics-' + spec.id), data.points, [spec], spec.unit);
     }
     for (const chart of networkMetricCharts) mountPlot(chart.host, chart.points, trafficSpecs, 'traffic');
   }

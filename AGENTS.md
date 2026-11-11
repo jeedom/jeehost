@@ -892,6 +892,8 @@ après rechargement du navigateur.
   Les débits RX/TX des interfaces du rapport réseau sont ajoutés
   au même relevé borné, sans sondage supplémentaire. Un débit ancien, futur,
   absent ou une interface déconnectée donne une lacune ; zéro reste une mesure.
+  L’observation de l’hôte lit aussi la capacité sysfs de la batterie Luna et
+  conserve les valeurs valides dans le même relevé.
 - La purge tourne au démarrage et aux échéances via la boucle existante, même
   sans navigateur ou pendant un défaut Docker. Chaque lecture/écriture purge
   aussi les relevés expirés et ceux devenus futurs après un recul d’horloge.

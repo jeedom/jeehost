@@ -26,7 +26,9 @@ func TestRetentionReopenAndMissingSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	*now = now.Add(Interval)
-	if err := s.Append(Frame{At: *now}); err != nil {
+	zero := 0
+	batteryOnly := Measurement{Entity: Entity{ID: "host", Name: "Hôte", Kind: "host"}, Values: Values{BatteryPercent: &zero}}
+	if err := s.Append(Frame{At: *now, Measurements: []Measurement{batteryOnly}}); err != nil {
 		t.Fatal(err)
 	}
 	reopened := New(filepath.Dir(s.dir))
@@ -34,6 +36,13 @@ func TestRetentionReopenAndMissingSamples(t *testing.T) {
 	h, err := reopened.Read("host")
 	if err != nil || len(h.Points) != 2 || h.Points[0].CPU == nil || h.Points[1].CPU != nil {
 		t.Fatalf("%+v %v", h, err)
+	}
+	if h.Points[0].BatteryPercent != nil || h.Points[1].BatteryPercent == nil || *h.Points[1].BatteryPercent != 0 {
+		t.Fatal("old samples remain gaps and measured zero survives reopening", h.Points)
+	}
+	service, err := reopened.Read("jeedom")
+	if err != nil || len(service.Points) != 2 || service.Points[1].BatteryPercent != nil {
+		t.Fatal("battery is an exclusive host measurement", service, err)
 	}
 	*now = now.Add(Retention - Interval)
 	if err := reopened.Prune(); err != nil {
