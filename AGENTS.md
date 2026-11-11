@@ -146,6 +146,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 | `internal/integration/settings.go` | Réglages hôte, heure, réseau et 4G sur l’API machine locale. |
+| `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeego sur le canal configuré, via le contrôleur partagé avec le web. |
 | `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |
 
 Les actions web refusées avec HTTP 409 et `code: operation_busy` sont renvoyées
@@ -186,6 +187,11 @@ navigateur, dans `Host` ou dans des en-têtes de proxy. Elle doit être assigné
 la machine et correspondre à la vérification habituelle de la transaction.
 La confirmation et l’annulation utilisent le même retour arrière que l’interface
 web. La lecture de la clé hotspot reste réservée au web root.
+
+Pour la mise à jour de Jeego, `GET /api/v1/update/status` lit la version et
+l’état courant, `POST /api/v1/update/check` reçoit `{}` et
+`POST /api/v1/update` reçoit `{"version":"…"}`. Le suivi se fait via le statut
+et le reçu persistant du processus de mise à jour après redémarrage du service.
 
 Pour une modification d’interface, suivre ensemble le handler Go, les composants
 Vue identifiés par leurs `id` et leur utilisation dans `frontend/src/controllers/`.

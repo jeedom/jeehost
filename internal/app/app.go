@@ -226,7 +226,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return nil
 	}
 	apiHandler := integration.New(integration.Options{
-		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services,
+		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services, Updates: updates,
 		Settings: integration.SettingsOptions{
 			Host: hostController, Network: networkManager, Cellular: cellularManager,
 			InstallChrony: installChrony, WriteAllowed: updateWriteAllowed, WebAddress: loaded.Config.Web.Address,
