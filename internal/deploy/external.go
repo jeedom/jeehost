@@ -189,8 +189,8 @@ func composeFor(items []docker.Container) (composeSource, error) {
 	return source, nil
 }
 
-// Discovery is confined to the human interface. The Jeedom machine API keeps
-// its fixed service catalogue and never gains arbitrary Docker operations.
+// Discovery supplies the human interface and the Core UI inventory. Changes
+// to external Docker deployments still go through the human interface.
 func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 	r := ExternalReport{Containers: []ExternalContainer{}, Projects: []ExternalProject{}}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

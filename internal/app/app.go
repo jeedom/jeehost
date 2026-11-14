@@ -234,7 +234,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		},
 		Snapshot: func() integration.Snapshot {
 			s := snapshot()
-			return integration.Snapshot{Version: s.Version, Commit: s.Commit, StartedAt: s.StartedAt, Observation: s.Observation, Host: s.Host, Jeedom: s.Installation, Services: s.Services}
+			return integration.Snapshot{Version: s.Version, Commit: s.Commit, StartedAt: s.StartedAt, Observation: s.Observation, Host: s.Host, Jeedom: s.Installation, Services: s.Services, Docker: s.DockerServices}
 		},
 		WriteAllowed: func() error {
 			if report := snapshot().Installation; !report.Enabled {

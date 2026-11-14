@@ -28,6 +28,7 @@ type Snapshot struct {
 	Host        host.Info              `json:"host"`
 	Jeedom      deploy.Report          `json:"jeedom"`
 	Services    []deploy.ServiceStatus `json:"services"`
+	Docker      deploy.ExternalReport  `json:"-"`
 }
 
 type Options struct {

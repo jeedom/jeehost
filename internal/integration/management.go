@@ -8,6 +8,7 @@ import (
 )
 
 func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) {
+	route("/management/docker/{id}/logs", map[string]http.HandlerFunc{"GET": a.managementDockerLogs})
 	route("/management", map[string]http.HandlerFunc{"GET": a.management})
 	route("/management/image/{action}", map[string]http.HandlerFunc{"POST": a.imageAction})
 	route("/management/services/{service}/{action}", map[string]http.HandlerFunc{"POST": a.manageService})
@@ -25,6 +26,58 @@ type managedService struct {
 	Pending     bool                      `json:"pending"`
 	Policy      *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
 	Error       string                    `json:"error,omitempty"`
+}
+
+type managedDockerContainer struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Image     string `json:"image"`
+	Status    string `json:"status"`
+	ProjectID string `json:"project_id,omitempty"`
+}
+
+type managedDockerProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type managedDocker struct {
+	Containers []managedDockerContainer `json:"containers"`
+	Projects   []managedDockerProject   `json:"projects"`
+	Error      string                   `json:"error,omitempty"`
+	Busy       bool                     `json:"busy,omitempty"`
+}
+
+func projectDocker(report deploy.ExternalReport) managedDocker {
+	result := managedDocker{
+		Containers: make([]managedDockerContainer, 0, len(report.Containers)),
+		Projects:   make([]managedDockerProject, 0, len(report.Projects)),
+		Error:      report.Error, Busy: report.Busy,
+	}
+	for _, c := range report.Containers {
+		result.Containers = append(result.Containers, managedDockerContainer{c.ID, c.Name, c.Image, c.Status, c.ProjectID})
+	}
+	for _, project := range report.Projects {
+		result.Projects = append(result.Projects, managedDockerProject{project.ID, project.Name})
+	}
+	return result
+}
+
+func (a *API) managementDockerLogs(w http.ResponseWriter, r *http.Request) {
+	if !available(w, a.options.Installation != nil, "Journaux Docker indisponibles") {
+		return
+	}
+	id := r.PathValue("id")
+	if !slices.ContainsFunc(a.options.Snapshot().Docker.Containers, func(c deploy.ExternalContainer) bool { return c.ID == id }) {
+		fail(w, 404, "unknown_service", "Conteneur Docker inconnu")
+		return
+	}
+	snapshot, err := a.options.Installation.ExternalLogs(r.Context(), id)
+	if err != nil {
+		fail(w, 409, "service_unavailable", err.Error())
+		return
+	}
+	reply(w, 200, map[string]string{"logs": snapshot.Logs})
 }
 
 type managedPreviousImage struct {
@@ -94,13 +147,14 @@ func (a *API) management(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, struct {
 		Writable      bool             `json:"writable"`
 		Image         managedImage     `json:"image"`
+		Docker        managedDocker    `json:"docker"`
 		Services      []managedService `json:"services"`
 		CheckInterval int              `json:"check_interval_hours"`
 		Timezone      string           `json:"timezone"`
 		WebPort       int              `json:"web_port,omitempty"`
 		PolicyError   string           `json:"policy_error,omitempty"`
 	}{
-		Writable: !snapshot.Observation && snapshot.Jeedom.Enabled, Image: image, Services: services,
+		Writable: !snapshot.Observation && snapshot.Jeedom.Enabled, Image: image, Services: services, Docker: projectDocker(snapshot.Docker),
 		CheckInterval: images.CheckIntervalHours, Timezone: images.Timezone, WebPort: a.options.ManagementWebPort, PolicyError: images.Error,
 	})
 }

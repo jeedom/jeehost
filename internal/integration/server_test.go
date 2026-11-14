@@ -385,3 +385,31 @@ func TestManagementProjectsOnlyImageAndServiceSettings(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 }
+
+func TestManagementDockerInventoryExposesOnlyObservedContainers(t *testing.T) {
+	o, _ := fixture(t, nil)
+	o.Installation = &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json")}
+	id := strings.Repeat("a", 64)
+	o.Snapshot = func() Snapshot {
+		return Snapshot{Docker: deploy.ExternalReport{
+			Containers: []deploy.ExternalContainer{{ID: id, Name: "zigbee", ProjectID: "project", Revision: "private-revision", Actions: []string{"remove"}}},
+			Projects:   []deploy.ExternalProject{{ID: "project", Name: "maison"}},
+		}}
+	}
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	w := request(h, "GET", "/api/v1/management", "", headers)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"project_id":"project"`) || strings.Contains(w.Body.String(), "private-revision") || strings.Contains(w.Body.String(), "remove") {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, path := range []string{"/api/v1/info", "/api/v1/management/docker/" + strings.Repeat("b", 64) + "/logs"} {
+		w = request(h, "GET", path, "", headers)
+		if strings.Contains(w.Body.String(), id) || (strings.HasSuffix(path, "/logs") && w.Code != 404) {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	w = request(h, "GET", "/api/v1/management/docker/"+id+"/logs", "", nil)
+	if w.Code != 401 {
+		t.Fatal(w.Code, w.Body)
+	}
+}
