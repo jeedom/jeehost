@@ -6,6 +6,10 @@ Téléchargez une [sauvegarde Jeedom](backups.md) avant une intervention importa
 
 Mettez à jour Jeedom et ses plugins depuis l’interface Jeedom.
 
+L’API machine `GET /api/v1/info` fournit `jeedom.image_version` pour une image
+versionnée au format `AAAA.MM.N`, y compris via le tag `latest`. Le champ
+`jeedom.core_version` indique la version du Core présent dans le volume Jeedom.
+
 Dans **Accueil → Images et maintenance**, chaque changement d’image propose :
 
 - **Changer sans sauvegarder** : conserver les fichiers et la base de données actuels.

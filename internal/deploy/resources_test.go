@@ -49,6 +49,29 @@ func TestResourcesAreOnlyReadForTheRecognizedRunningContainer(t *testing.T) {
 	}
 }
 
+func TestObserveReportsCalendarVersionFromJeedomContainer(t *testing.T) {
+	m, f, _ := supervised(t)
+	labels := f.container.Config.Labels
+	const versionLabel = "org.opencontainers.image.version"
+	for _, tc := range []struct{ label, want string }{
+		{"", ""},
+		{"4.6.2", ""},
+		{"2026.13.1", ""},
+		{"2026.11.2", "2026.11.2"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			labels[versionLabel] = tc.label
+			if r := m.Observe(context.Background()); r.ImageVersion != tc.want || !r.Enabled {
+				t.Fatalf("image version = %q (want %q), enabled = %t", r.ImageVersion, tc.want, r.Enabled)
+			}
+		})
+	}
+	f.container.Config.Labels = map[string]string{versionLabel: "2026.11.3"}
+	if r := m.Observe(context.Background()); r.ImageVersion != "" || r.ContainerStatus != "conflict" {
+		t.Fatal(r)
+	}
+}
+
 func TestServiceResourcesOnlyReadRecognizedRunningContainer(t *testing.T) {
 	for _, scenario := range []string{"running", "stopped", "paused", "restarting", "foreign", "missing", "stats-error"} {
 		t.Run(scenario, func(t *testing.T) {

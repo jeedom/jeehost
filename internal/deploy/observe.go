@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ type Report struct {
 	SupervisionError string               `json:"supervision_error,omitempty"`
 	CoreVersion      string               `json:"core_version,omitempty"`
 	CoreVersionError string               `json:"core_version_error,omitempty"`
+	ImageVersion     string               `json:"image_version,omitempty"`
 	Enabled          bool                 `json:"enabled"`
 	Reason           string               `json:"reason,omitempty"`
 	Settings         Settings             `json:"settings"`
@@ -34,6 +36,8 @@ type Report struct {
 	Resources        *docker.Resources    `json:"resources,omitempty"`
 	ResourcesError   string               `json:"resources_error,omitempty"`
 }
+
+var imageVersionPattern = regexp.MustCompile(`^[0-9]{4}\.(0[1-9]|1[0-2])\.[1-9][0-9]*$`)
 
 func (m *Manager) Observe(ctx context.Context) (r Report) {
 	r = Report{SupervisionError: m.SupervisionError(), Enabled: m.Reason == "", Reason: m.Reason, ContainerStatus: "not-installed", CheckedAt: m.Now()}
@@ -99,6 +103,10 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		r.Enabled = false
 		r.Error = e.Error()
 		return r
+	}
+	// Docker carries image labels onto the container, even when it was installed via latest.
+	if version := container.Config.Labels["org.opencontainers.image.version"]; imageVersionPattern.MatchString(version) {
+		r.ImageVersion = version
 	}
 	r.ContainerStatus = container.State.Status
 	r.Health = container.State.Health.Status
