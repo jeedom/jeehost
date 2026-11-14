@@ -23,27 +23,6 @@ func resourceValues(r *docker.Resources, status string, now time.Time) metrics.V
 	}
 	return metrics.Values{CPU: r.CPUPercent, Memory: r.MemoryBytes}
 }
-func sumValues(values []metrics.Values) metrics.Values {
-	if len(values) == 0 {
-		return metrics.Values{}
-	}
-	cpu, memory := 0.0, uint64(0)
-	result := metrics.Values{CPU: &cpu, Memory: &memory}
-	for _, v := range values {
-		if v.CPU == nil {
-			result.CPU = nil
-		} else {
-			cpu += *v.CPU
-		}
-		if v.Memory == nil || ^uint64(0)-memory < *v.Memory {
-			result.Memory = nil
-		} else {
-			memory += *v.Memory
-		}
-	}
-	cpu = min(cpu, 100)
-	return result
-}
 func diskValue(d *deploy.DiskResources, now time.Time) *uint64 {
 	if d == nil || !freshMetric(d.SampledAt, now) {
 		return nil
@@ -94,7 +73,7 @@ func metricFrame(now time.Time, h host.Info, j deploy.Report, services []deploy.
 				for _, c := range s.Containers {
 					members = append(members, resourceValues(c.Resources, c.Status, now))
 				}
-				v = sumValues(members)
+				v = metrics.SumResources(members)
 			} else {
 				v = resourceValues(s.Resources, s.Status, now)
 			}
@@ -116,7 +95,7 @@ func metricFrame(now time.Time, h host.Info, j deploy.Report, services []deploy.
 		}
 	}
 	for id, values := range groups {
-		add(id, names[id], "service", sumValues(values))
+		add(id, names[id], "service", metrics.SumResources(values))
 	}
 	return frame
 }

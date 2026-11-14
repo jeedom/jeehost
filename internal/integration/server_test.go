@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -342,29 +343,58 @@ func TestManagementProjectsOnlyImageAndServiceSettings(t *testing.T) {
 	o, _ := fixture(t, nil)
 	o.Installation = &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json")}
 	o.ManagementWebPort = 81
+	cpu, idleCPU, memory := 8.2, 0.0, uint64(42)
+	resources := &docker.Resources{CPUPercent: &cpu, MemoryBytes: &memory, MemoryLimitBytes: 12345}
+	idleResources := &docker.Resources{CPUPercent: &idleCPU, MemoryBytes: &memory}
 	o.Snapshot = func() Snapshot {
 		return Snapshot{Jeedom: deploy.Report{Enabled: true, InstanceStatus: "healthy", ContainerStatus: "running",
 			CoreVersion: "private-core-version", ImageVersion: "2026.11.3",
+			Resources: resources, Disk: &deploy.DiskResources{Bytes: 256},
 			State: &deploy.State{Phase: "ready", Settings: deploy.Settings{Image: "ghcr.io/jeedom/core:latest"},
 				PinnedImage: "ghcr.io/jeedom/core@sha256:current"}},
-			Services: []deploy.ServiceStatus{{ID: "redis", Installed: true, Status: "running", Parameters: map[string]string{"password": "private-secret"}}}}
+			Services: []deploy.ServiceStatus{
+				{ID: "redis", Installed: true, Status: "exited", Parameters: map[string]string{"password": "private-secret"}, Resources: resources, Disk: &deploy.DiskResources{}},
+				{ID: "lns", Installed: true, Status: "running", Containers: []deploy.ServiceContainerStatus{
+					{Status: "running", Resources: resources}, {Status: "running", Resources: idleResources},
+				}},
+			}}
 	}
 	o.Services = func() []deploy.ServiceDefinition {
-		return []deploy.ServiceDefinition{{ID: "redis", Name: "Redis", Definition: &deploy.ServiceManifest{
-			Parameters: []deploy.ServiceParameter{{ID: "private-parameter", Hidden: true}},
-			Containers: []deploy.ServiceContainer{{Environment: map[string]string{"PASSWORD": "private-secret"}}},
-		}, Actions: []string{"restart"}}}
+		return []deploy.ServiceDefinition{
+			{ID: "redis", Name: "Redis", Definition: &deploy.ServiceManifest{
+				Parameters: []deploy.ServiceParameter{{ID: "private-parameter", Hidden: true}},
+				Containers: []deploy.ServiceContainer{{Environment: map[string]string{"PASSWORD": "private-secret"}}},
+			}, Actions: []string{"restart"}},
+			{ID: "lns", Name: "LNS", Definition: &deploy.ServiceManifest{}, Actions: []string{"restart"}},
+		}
 	}
 	h := New(o)
 	headers := map[string]string{"Authorization": "Bearer " + testKey}
 	w := request(h, "GET", "/api/v1/management", "", headers)
-	if w.Code != 200 || strings.Contains(w.Body.String(), "private-") {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "private-") || strings.Contains(w.Body.String(), "memory_limit_bytes") {
 		t.Fatal(w.Code, w.Body)
 	}
 	for _, want := range []string{`"version":"2026.11.3"`, `"can_restart":true`, `"check_interval_hours":6`, `"stable_hours":48`, `"web_port":81`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Fatal(want, w.Body)
 		}
+	}
+	var response struct {
+		Image    managedImage     `json:"image"`
+		Services []managedService `json:"services"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	image, stopped, stack := response.Image.Resources, response.Services[0].Resources, response.Services[1].Resources
+	if image.CPU == nil || *image.CPU != cpu || image.Memory == nil || *image.Memory != memory || image.Disk == nil || *image.Disk != 256 {
+		t.Fatalf("Jeedom measures: %s", w.Body)
+	}
+	if stopped == nil || stopped.CPU != nil || stopped.Memory != nil || stopped.Disk == nil || *stopped.Disk != 0 {
+		t.Fatalf("stopped service measures: %s", w.Body)
+	}
+	if stack == nil || stack.CPU == nil || *stack.CPU != cpu || stack.Memory == nil || *stack.Memory != 2*memory || stack.Disk != nil {
+		t.Fatalf("multi-container service measures: %s", w.Body)
 	}
 	for _, tc := range []struct {
 		path string
