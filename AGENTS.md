@@ -147,6 +147,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 | `internal/integration/management.go` | Gestion Core UI de l’image Jeedom et des services du catalogue. Projette les champs utiles, réutilise les tâches de déploiement et exclut l’arrêt de Jeedom. Les conteneurs Docker existants et projets Compose exposent leurs journaux par conteneur et, selon leurs capacités, la mise à jour d’image et le redémarrage avec une révision vérifiée. Les réglages automatiques s’appliquent par conteneur indépendant ou par projet Compose. |
 | `internal/integration/settings.go` | Réglages hôte, heure, réseau et 4G sur l’API machine locale. |
+| `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeego et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. |
 | `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeego sur le canal configuré, via le contrôleur partagé avec le web. |
 | `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |
 

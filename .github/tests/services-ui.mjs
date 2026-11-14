@@ -19,7 +19,11 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{disk:jeedomDisk,enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:external,service_catalog:catalog,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk,error:status==='busy'?'Une opération est en cours':status==='conflict'?'Configuration Docker modifiée':undefined}]});return;
+  json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{disk:jeedomDisk,enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:external,log_sources:[
+    {id:'system',label:'Système · toutes les unités'},
+    ...(installed?[{id:'service:mosquitto:broker',label:'Mosquitto',group:'Services Jeego'}]:[]),
+    ...external.containers.map(c=>({id:'container:'+c.id,label:c.project?c.project+' / '+c.name:c.name,group:'Autres conteneurs'})),
+  ],service_catalog:catalog,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk,error:status==='busy'?'Une opération est en cours':status==='conflict'?'Configuration Docker modifiée':undefined}]});return;
  }
  if(req.url.startsWith('/api/v1/docker-services/')&&req.url.endsWith('/logs')){
   const id=req.url.split('/')[4];logReads.push(id);const wait=logDelay;
@@ -182,7 +186,7 @@ try{
  await single.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>document.querySelector('[data-container="'+'b'.repeat(64)+'"] .pill').textContent==='Actif');
  assert.equal(await projectToggle.isEnabled(),true,'Compose disclosure remains available after a Docker action');
- assert.equal(await page.locator('#logs-containers option').count(),4);
+ assert.equal(await page.locator('optgroup[label="Autres conteneurs"] option').count(),4);
  assert.equal(await page.locator('.compose-project>.service-bottom details[open]').count(),0,'advanced project actions are collapsed');
  const advanced=page.locator('.compose-project>.service-bottom details');
  await advanced.locator('summary').click();
@@ -235,7 +239,7 @@ try{
  await page.waitForFunction(()=>!document.getElementById('logs-error').hidden);
  assert.match(await page.textContent('#logs-error'),/absent/);
  await page.selectOption('#logs-source','service:mosquitto:broker');
- await page.waitForFunction(()=>!document.querySelector('#logs-containers option[value="container:'+ 'b'.repeat(64)+'"]'));
+ await page.waitForFunction(()=>!document.querySelector('optgroup[label="Autres conteneurs"] option[value="container:'+ 'b'.repeat(64)+'"]'));
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));
  assert.deepEqual(externalCalls.map(c=>c.action),['start','recreate','stop','remove']);
  assert.equal(externalCalls[2].target,projectID);

@@ -24,6 +24,13 @@ export interface WebStatus {
   service_catalog?: DeployServiceDefinition[];
   services?: DeployServiceStatus[];
   docker_services: DeployExternalReport;
+  log_sources?: LogSource[];
+}
+
+export interface LogSource {
+  id: string;
+  label: string;
+  group?: string;
 }
 
 export interface TasksTask {
