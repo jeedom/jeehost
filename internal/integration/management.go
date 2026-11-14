@@ -8,6 +8,8 @@ import (
 )
 
 func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) {
+	route("/management/storage", map[string]http.HandlerFunc{"GET": a.managementStorage})
+	route("/management/storage/clean-images", map[string]http.HandlerFunc{"POST": a.managementCleanImages})
 	route("/management/docker/{id}/{action}", map[string]http.HandlerFunc{"POST": a.manageDocker})
 	route("/management/docker/{id}/logs", map[string]http.HandlerFunc{"GET": a.managementDockerLogs})
 	route("/management", map[string]http.HandlerFunc{"GET": a.management})
