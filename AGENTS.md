@@ -120,7 +120,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/tasks.go` | Démarrage commun des tâches HTTP ; les tâches utilisent le contexte du service. |
 | `internal/web/storage.go` | Analyse du stockage à la demande et nettoyage confirmé lié à la révision de l’aperçu. |
 | `internal/web/maintenance.go` | Routes de maintenance de l’image et des paquets hôte. |
-| `internal/web/image_updates.go` | Contrôle global des images et réglages automatiques par cible, réservés au web root et protégés par les tâches/verrous communs. |
+| `internal/web/image_updates.go` | Contrôle global des images et réglages automatiques par cible depuis le web root, protégés par les tâches/verrous communs. |
 | `internal/host/hardware_linux.go` | Type de machine, inventaire matériel à la demande via procfs/sysfs : CPU/fréquences, RAM/swap, disques et USB avec ports et nœuds Linux ; aucun processus ni sondage actif. |
 | `internal/web/host.go` | Inventaire matériel privé et routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
@@ -145,6 +145,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/theme.ts` → `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
+| `internal/integration/management.go` | Gestion Core UI de l’image Jeedom et des services du catalogue. Projette les champs utiles, réutilise les tâches de déploiement et exclut l’arrêt de Jeedom. |
 | `internal/integration/settings.go` | Réglages hôte, heure, réseau et 4G sur l’API machine locale. |
 | `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeego sur le canal configuré, via le contrôleur partagé avec le web. |
 | `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |

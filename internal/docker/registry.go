@@ -20,6 +20,7 @@ type Manifest struct {
 	Digest       string `json:"digest"`
 	IndexDigest  string `json:"index_digest,omitempty"`
 	ConfigDigest string `json:"config_digest"`
+	Version      string `json:"version,omitempty"`
 }
 
 // MatchesImageID recognizes both Docker image stores. The classic store uses
@@ -236,9 +237,23 @@ func (r *registryReader) resolve(ctx context.Context, selector, arch string, dep
 	if err != nil {
 		return Manifest{}, err
 	}
-	var platform Platform
+	var platform struct {
+		Platform
+		Config struct{ Labels map[string]string }
+	}
 	if json.Unmarshal(config, &platform) != nil || platform.OS != "linux" || platform.Architecture != arch {
 		return Manifest{}, fmt.Errorf("manifeste incompatible avec linux/%s", arch)
 	}
-	return Manifest{Digest: digest, ConfigDigest: doc.Config.Digest}, nil
+	return Manifest{Digest: digest, ConfigDigest: doc.Config.Digest, Version: ImageVersion(platform.Config.Labels)}, nil
 }
+
+// ImageVersion reads only the OCI version label, never passes arbitrary labels to callers.
+func ImageVersion(labels map[string]string) string {
+	version := labels["org.opencontainers.image.version"]
+	if imageVersionLabel.MatchString(version) {
+		return version
+	}
+	return ""
+}
+
+var imageVersionLabel = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,127}$`)

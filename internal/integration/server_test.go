@@ -336,3 +336,52 @@ func TestServiceStatusPreservesRequestCancellation(t *testing.T) {
 		t.Fatal("live observer not called")
 	}
 }
+
+func TestManagementProjectsOnlyImageAndServiceSettings(t *testing.T) {
+	o, _ := fixture(t, nil)
+	o.Installation = &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json")}
+	o.ManagementWebPort = 81
+	o.Snapshot = func() Snapshot {
+		return Snapshot{Jeedom: deploy.Report{Enabled: true, InstanceStatus: "healthy", ContainerStatus: "running",
+			CoreVersion: "private-core-version", ImageVersion: "2026.11.3",
+			State: &deploy.State{Phase: "ready", Settings: deploy.Settings{Image: "ghcr.io/jeedom/core:latest"},
+				PinnedImage: "ghcr.io/jeedom/core@sha256:current"}},
+			Services: []deploy.ServiceStatus{{ID: "redis", Installed: true, Status: "running", Parameters: map[string]string{"password": "private-secret"}}}}
+	}
+	o.Services = func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{ID: "redis", Name: "Redis", Definition: &deploy.ServiceManifest{
+			Parameters: []deploy.ServiceParameter{{ID: "private-parameter", Hidden: true}},
+			Containers: []deploy.ServiceContainer{{Environment: map[string]string{"PASSWORD": "private-secret"}}},
+		}, Actions: []string{"restart"}}}
+	}
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	w := request(h, "GET", "/api/v1/management", "", headers)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "private-") {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, want := range []string{`"version":"2026.11.3"`, `"can_restart":true`, `"check_interval_hours":6`, `"stable_hours":48`, `"web_port":81`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatal(want, w.Body)
+		}
+	}
+	for _, tc := range []struct {
+		path string
+		body string
+		want int
+	}{
+		{"/image/stop", "{}", 404},
+		{"/image/revert", `{"confirm":true}`, 400},
+		{"/image/update", `{"strategy":"restore","confirm":true}`, 400},
+		{"/services/redis/policy", `{"enabled":true,"time":"03:00"}`, 400},
+		{"/services/redis/policy", `{"enabled":true,"time":"03:00","stable_hours":-1}`, 400},
+	} {
+		w := request(h, "POST", "/api/v1/management"+tc.path, tc.body, headers)
+		if w.Code != tc.want {
+			t.Fatal(tc.path, w.Code, w.Body)
+		}
+	}
+	if w := request(h, "GET", "/api/v1/management", "", nil); w.Code != 401 {
+		t.Fatal(w.Code, w.Body)
+	}
+}

@@ -66,11 +66,12 @@ type imageUpdateChecks struct {
 }
 
 type ImageUpdatesStatus struct {
-	Policies    map[string]ImageUpdatePolicy `json:"policies"`
-	Targets     map[string]ImageUpdateCheck  `json:"targets"`
-	NextCheckAt time.Time                    `json:"next_check_at"`
-	Timezone    string                       `json:"timezone"`
-	Error       string                       `json:"error,omitempty"`
+	CheckIntervalHours int                          `json:"check_interval_hours"`
+	Policies           map[string]ImageUpdatePolicy `json:"policies"`
+	Targets            map[string]ImageUpdateCheck  `json:"targets"`
+	NextCheckAt        time.Time                    `json:"next_check_at"`
+	Timezone           string                       `json:"timezone"`
+	Error              string                       `json:"error,omitempty"`
 }
 
 func (m *Manager) imageUpdatesPath(name string) string {
@@ -142,7 +143,7 @@ func imageUpdateLocation() *time.Location {
 func (m *Manager) ImageUpdatesStatus() ImageUpdatesStatus {
 	p, pe := m.loadImagePolicies()
 	c, ce := m.loadImageChecks()
-	r := ImageUpdatesStatus{Policies: p.Targets, Targets: c.Targets, NextCheckAt: c.NextCheckAt, Timezone: imageUpdateLocation().String()}
+	r := ImageUpdatesStatus{CheckIntervalHours: int(imageCheckInterval / time.Hour), Policies: p.Targets, Targets: c.Targets, NextCheckAt: c.NextCheckAt, Timezone: imageUpdateLocation().String()}
 	for key, check := range r.Targets {
 		if key == "jeedom" || strings.HasPrefix(key, "service:") {
 			target, complete := m.managedImageState(key)

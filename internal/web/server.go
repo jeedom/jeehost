@@ -331,19 +331,9 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.options.Installation != nil {
 		s.Installation.SupervisionError = a.options.Installation.SupervisionError()
-		s.ImageUpdate = a.options.Installation.ImageStatus()
 		images := a.options.Installation.ImageUpdatesStatus()
 		s.ContainerImages = &images
-		if check, ok := images.Targets["jeedom"]; ok && (s.ImageUpdate == nil || !check.CheckedAt.Before(s.ImageUpdate.CheckedAt)) {
-			image := &deploy.ImageStatus{Status: check.Status, Platform: "linux/" + a.options.Installation.Arch, CheckedAt: check.CheckedAt, Error: check.Error}
-			if state := s.Installation.State; state != nil {
-				image.Reference, image.Active = state.Settings.Image, state.PinnedImage
-				if manifest, ok := check.Images[state.Settings.Image]; ok {
-					image.Available = deploy.Repository(state.Settings.Image) + "@" + manifest.Digest
-				}
-			}
-			s.ImageUpdate = image
-		}
+		s.ImageUpdate = a.options.Installation.LatestImageStatus(s.Installation.State, images)
 		s.HostUpdate = a.options.Installation.HostStatus()
 	}
 	if a.options.Network != nil {

@@ -105,7 +105,7 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		return r
 	}
 	// Docker carries image labels onto the container, even when it was installed via latest.
-	if version := container.Config.Labels["org.opencontainers.image.version"]; imageVersionPattern.MatchString(version) {
+	if version := container.Config.Labels["org.opencontainers.image.version"]; observed.PinnedImage == state.PinnedImage && imageVersionPattern.MatchString(version) {
 		r.ImageVersion = version
 	}
 	r.ContainerStatus = container.State.Status

@@ -31,7 +31,10 @@ type Snapshot struct {
 }
 
 type Options struct {
-	Settings SettingsOptions
+	Settings           SettingsOptions
+	Installation       *deploy.Manager
+	ManagementActivity func()
+	ManagementWebPort  int
 
 	Context      context.Context
 	Authenticate func(string) bool
@@ -77,6 +80,7 @@ func New(options Options) http.Handler {
 	route("/update/check", map[string]http.HandlerFunc{"POST": a.checkUpdate})
 	route("/update", map[string]http.HandlerFunc{"POST": a.startUpdate})
 	a.settingsRoutes(route)
+	a.managementRoutes(route)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "Route inconnue") })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

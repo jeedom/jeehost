@@ -34,7 +34,7 @@ func TestManifestMatchesOnlyVerifiedDockerImageIdentities(t *testing.T) {
 	}
 }
 func TestRegistryResolvesPlatformManifestAndVerifiesContent(t *testing.T) {
-	amd := []byte(`{"os":"linux","architecture":"amd64"}`)
+	amd := []byte(`{"os":"linux","architecture":"amd64","config":{"Labels":{"org.opencontainers.image.version":"2026.11.3","private":"example"}}}`)
 	arm := []byte(`{"os":"linux","architecture":"arm64","variant":"v8"}`)
 	manifest := func(config []byte) []byte {
 		b, _ := json.Marshal(map[string]any{"schemaVersion": 2, "config": map[string]string{"digest": blobDigest(config)}})
@@ -79,6 +79,9 @@ func TestRegistryResolvesPlatformManifestAndVerifiesContent(t *testing.T) {
 		want := amdManifest
 		if arch == "arm64" {
 			want = armManifest
+		}
+		if (arch == "amd64" && m.Version != "2026.11.3") || (arch == "arm64" && m.Version != "") {
+			t.Fatal("unexpected OCI image version", m.Version)
 		}
 		if m.Digest != blobDigest(want) || m.IndexDigest != blobDigest(current) || m.Digest == m.ConfigDigest {
 			t.Fatal("mixed digest kinds", m)

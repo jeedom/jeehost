@@ -14,14 +14,15 @@ import (
 )
 
 type ImageStatus struct {
-	Status      string    `json:"status"`
-	Reference   string    `json:"reference"`
-	Platform    string    `json:"platform"`
-	Active      string    `json:"active"`
-	Available   string    `json:"available,omitempty"`
-	IndexDigest string    `json:"index_digest,omitempty"`
-	CheckedAt   time.Time `json:"checked_at"`
-	Error       string    `json:"error,omitempty"`
+	Status           string    `json:"status"`
+	Reference        string    `json:"reference"`
+	Platform         string    `json:"platform"`
+	Active           string    `json:"active"`
+	Available        string    `json:"available,omitempty"`
+	AvailableVersion string    `json:"available_version,omitempty"`
+	IndexDigest      string    `json:"index_digest,omitempty"`
+	CheckedAt        time.Time `json:"checked_at"`
+	Error            string    `json:"error,omitempty"`
 }
 
 func (m *Manager) imageStatusPath() string {
@@ -87,6 +88,9 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 		r.Active = Repository(s.Settings.Image) + "@" + active.Digest
 		r.Available = Repository(s.Settings.Image) + "@" + remote.Digest
 		r.IndexDigest = remote.IndexDigest
+		if imageVersionPattern.MatchString(remote.Version) {
+			r.AvailableVersion = remote.Version
+		}
 		r.Status = "current"
 		if active.Digest != remote.Digest {
 			r.Status = "available"
@@ -542,4 +546,26 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		return p.Step(candidate.Recovery.LastResult)
 	}
+}
+
+// LatestImageStatus merges the dedicated and periodic checks for the active installation.
+func (m *Manager) LatestImageStatus(state *State, images ImageUpdatesStatus) *ImageStatus {
+	var result *ImageStatus
+	if state == nil {
+		return nil
+	}
+	if check := m.ImageStatus(); check != nil && check.Reference == state.Settings.Image && check.Active == state.PinnedImage {
+		result = check
+	}
+	if check, ok := images.Targets["jeedom"]; ok && (result == nil || !check.CheckedAt.Before(result.CheckedAt)) {
+		result = &ImageStatus{Status: check.Status, Platform: "linux/" + m.Arch, CheckedAt: check.CheckedAt, Error: check.Error,
+			Reference: state.Settings.Image, Active: state.PinnedImage}
+		if manifest, ok := check.Images[state.Settings.Image]; ok {
+			result.Available = Repository(state.Settings.Image) + "@" + manifest.Digest
+			if imageVersionPattern.MatchString(manifest.Version) {
+				result.AvailableVersion = manifest.Version
+			}
+		}
+	}
+	return result
 }
