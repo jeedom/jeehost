@@ -413,3 +413,69 @@ func TestManagementDockerInventoryExposesOnlyObservedContainers(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 }
+
+func TestManagementServiceImageUpdateRequiresConfirmation(t *testing.T) {
+	o, m := fixture(t, nil)
+	o.Installation = &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json")}
+	o.Snapshot = func() Snapshot { return Snapshot{Jeedom: deploy.Report{Enabled: true}} }
+	o.Services = func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{
+			ID: "mosquitto", Actions: []string{"update"}, Definition: &deploy.ServiceManifest{},
+			Prepare: func(action string, payload deploy.ServiceRequest) (tasks.Work, error) {
+				if action != "update" || !payload.Confirm {
+					t.Fatal(action, payload)
+				}
+				return func(context.Context, *tasks.Progress) error { return nil }, nil
+			},
+		}}
+	}
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	path := "/api/v1/management/services/mosquitto/update"
+	if w := request(h, "POST", path, "{}", headers); w.Code != 400 {
+		t.Fatal(w.Code, w.Body)
+	}
+	w := request(h, "POST", path, `{"confirm":true}`, headers)
+	m.Wait()
+	if w.Code != 202 || !strings.Contains(w.Body.String(), "managed-service:mosquitto:update") {
+		t.Fatal(w.Code, w.Body)
+	}
+}
+
+func TestManagementDockerActionsRequireCurrentObservedCapability(t *testing.T) {
+	o, m := fixture(t, nil)
+	o.Installation = &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json"), Reason: "fixture: no Docker mutations"}
+	id, revision := strings.Repeat("a", 64), strings.Repeat("c", 64)
+	project := "project-" + strings.Repeat("b", 64)
+	o.Snapshot = func() Snapshot {
+		return Snapshot{Jeedom: deploy.Report{Enabled: true}, Docker: deploy.ExternalReport{
+			Containers: []deploy.ExternalContainer{{ID: id, Name: "zigbee", Revision: revision, Actions: []string{"restart", "remove"}}},
+			Projects:   []deploy.ExternalProject{{ID: project, Name: "maison", Revision: revision, Actions: []string{"update"}}},
+		}}
+	}
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	payload := `{"revision":"` + revision + `","confirm":true}`
+	for _, tc := range []struct {
+		path string
+		body string
+		code int
+	}{
+		{id + "/update", payload, 409},
+		{id + "/remove", payload, 404},
+		{id + "/restart", `{"revision":"` + strings.Repeat("d", 64) + `"}`, 409},
+		{project + "/update", `{"revision":"` + revision + `"}`, 400},
+		{strings.Repeat("e", 64) + "/restart", payload, 404},
+		{id + "/restart", payload, 202},
+		{project + "/update", payload, 202},
+	} {
+		w := request(h, "POST", "/api/v1/management/docker/"+tc.path, tc.body, headers)
+		m.Wait()
+		if w.Code != tc.code {
+			t.Fatalf("%s: got %d, want %d: %s", tc.path, w.Code, tc.code, w.Body)
+		}
+		if tc.code == 202 && !strings.Contains(w.Body.String(), "managed-docker:"+strings.Split(tc.path, "/")[1]) {
+			t.Fatal(w.Body)
+		}
+	}
+}

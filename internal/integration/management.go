@@ -8,6 +8,7 @@ import (
 )
 
 func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) {
+	route("/management/docker/{id}/{action}", map[string]http.HandlerFunc{"POST": a.manageDocker})
 	route("/management/docker/{id}/logs", map[string]http.HandlerFunc{"GET": a.managementDockerLogs})
 	route("/management", map[string]http.HandlerFunc{"GET": a.management})
 	route("/management/image/{action}", map[string]http.HandlerFunc{"POST": a.imageAction})
@@ -15,17 +16,18 @@ func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) 
 }
 
 type managedService struct {
-	ID          string                    `json:"id"`
-	Name        string                    `json:"name"`
-	Description string                    `json:"description,omitempty"`
-	SetupHint   string                    `json:"setup_hint,omitempty"`
-	Parameters  []deploy.ServiceParameter `json:"parameters,omitempty"`
-	Actions     []string                  `json:"actions"`
-	Status      string                    `json:"status,omitempty"`
-	Installed   bool                      `json:"installed"`
-	Pending     bool                      `json:"pending"`
-	Policy      *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
-	Error       string                    `json:"error,omitempty"`
+	ID             string                    `json:"id"`
+	Name           string                    `json:"name"`
+	Description    string                    `json:"description,omitempty"`
+	SetupHint      string                    `json:"setup_hint,omitempty"`
+	Parameters     []deploy.ServiceParameter `json:"parameters,omitempty"`
+	Actions        []string                  `json:"actions"`
+	Status         string                    `json:"status,omitempty"`
+	Installed      bool                      `json:"installed"`
+	Pending        bool                      `json:"pending"`
+	CanUpdateImage bool                      `json:"can_update_image,omitempty"`
+	Policy         *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
+	Error          string                    `json:"error,omitempty"`
 }
 
 type managedDockerContainer struct {
@@ -34,11 +36,31 @@ type managedDockerContainer struct {
 	Image     string `json:"image"`
 	Status    string `json:"status"`
 	ProjectID string `json:"project_id,omitempty"`
+	managedDockerActions
 }
 
 type managedDockerProject struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	managedDockerActions
+}
+
+type managedDockerActions struct {
+	Actions  []string `json:"actions,omitempty"`
+	Revision string   `json:"revision,omitempty"`
+}
+
+func dockerActions(actions []string, revision string) managedDockerActions {
+	var result managedDockerActions
+	for _, action := range actions {
+		if action == "restart" || action == "update" {
+			result.Actions = append(result.Actions, action)
+		}
+	}
+	if len(result.Actions) > 0 {
+		result.Revision = revision
+	}
+	return result
 }
 
 type managedDocker struct {
@@ -55,12 +77,60 @@ func projectDocker(report deploy.ExternalReport) managedDocker {
 		Error:      report.Error, Busy: report.Busy,
 	}
 	for _, c := range report.Containers {
-		result.Containers = append(result.Containers, managedDockerContainer{c.ID, c.Name, c.Image, c.Status, c.ProjectID})
+		result.Containers = append(result.Containers, managedDockerContainer{c.ID, c.Name, c.Image, c.Status, c.ProjectID, dockerActions(c.Actions, c.Revision)})
 	}
 	for _, project := range report.Projects {
-		result.Projects = append(result.Projects, managedDockerProject{project.ID, project.Name})
+		result.Projects = append(result.Projects, managedDockerProject{project.ID, project.Name, dockerActions(project.Actions, project.Revision)})
 	}
 	return result
+}
+
+func dockerTarget(report deploy.ExternalReport, id string) (managedDockerActions, bool) {
+	for _, c := range report.Containers {
+		if c.ID == id {
+			return dockerActions(c.Actions, c.Revision), true
+		}
+	}
+	for _, project := range report.Projects {
+		if project.ID == id {
+			return dockerActions(project.Actions, project.Revision), true
+		}
+	}
+	return managedDockerActions{}, false
+}
+
+func (a *API) manageDocker(w http.ResponseWriter, r *http.Request) {
+	if !a.managementWritable(w) {
+		return
+	}
+	action, id := r.PathValue("action"), r.PathValue("id")
+	if action != "restart" && action != "update" {
+		fail(w, 404, "unknown_action", "Action Docker inconnue")
+		return
+	}
+	var input struct {
+		Revision string `json:"revision"`
+		Confirm  bool   `json:"confirm"`
+	}
+	if !body(w, r, &input) {
+		return
+	}
+	request := deploy.ExternalRequest{Target: id, Revision: input.Revision, Confirm: input.Confirm}
+	if err := deploy.ValidateExternalRequest(action, request); err != nil {
+		fail(w, 400, "invalid_request", err.Error())
+		return
+	}
+	report := a.options.Snapshot().Docker
+	target, found := dockerTarget(report, id)
+	if !found {
+		fail(w, 404, "unknown_service", "Déploiement Docker inconnu")
+		return
+	}
+	if report.Busy || report.Error != "" || !slices.Contains(target.Actions, action) || target.Revision != input.Revision {
+		fail(w, 409, "operation_conflict", "Déploiement Docker modifié ou indisponible ; actualisez Services")
+		return
+	}
+	a.startTask(w, "managed-docker:"+action, a.options.Installation.ExternalWork(action, request))
 }
 
 func (a *API) managementDockerLogs(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +205,7 @@ func (a *API) management(w http.ResponseWriter, r *http.Request) {
 				item.Error = state.Error
 			}
 		}
+		item.CanUpdateImage = (item.Installed || item.Pending) && slices.Contains(item.Actions, "update")
 		if item.Installed && images.Error == "" {
 			policy, ok := images.Policies["service:"+entry.ID]
 			if !ok {
@@ -282,7 +353,7 @@ func (a *API) manageService(w http.ResponseWriter, r *http.Request) {
 		a.startTask(w, "managed-service:"+id+":policy", a.options.Installation.ImageUpdatePolicyWork("service:"+id, policy))
 		return
 	}
-	if !slices.Contains([]string{"install", "start", "restart", "stop"}, action) || !slices.Contains(service.Actions, action) {
+	if !slices.Contains([]string{"install", "start", "restart", "stop", "update"}, action) || !slices.Contains(service.Actions, action) {
 		fail(w, 404, "unknown_action", "Action de service inconnue")
 		return
 	}
@@ -293,8 +364,12 @@ func (a *API) manageService(w http.ResponseWriter, r *http.Request) {
 	if !body(w, r, &input) {
 		return
 	}
-	if action == "stop" && !input.Confirm || action != "install" && len(input.Parameters) > 0 {
-		fail(w, 400, "invalid_request", "Confirmez l’arrêt ou réservez les paramètres à l’installation")
+	if (action == "stop" || action == "update") && !input.Confirm {
+		fail(w, 400, "invalid_request", "Confirmez l’interruption du service")
+		return
+	}
+	if action != "install" && len(input.Parameters) > 0 {
+		fail(w, 400, "invalid_request", "Les paramètres sont réservés à l’installation")
 		return
 	}
 	for key := range input.Parameters {

@@ -189,8 +189,8 @@ func composeFor(items []docker.Container) (composeSource, error) {
 	return source, nil
 }
 
-// Discovery supplies the human interface and the Core UI inventory. Changes
-// to external Docker deployments still go through the human interface.
+// Discovery supplies the human interface and the Core UI inventory. Both
+// use ExternalWork to revalidate the revision before changing a deployment.
 func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 	r := ExternalReport{Containers: []ExternalContainer{}, Projects: []ExternalProject{}}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
