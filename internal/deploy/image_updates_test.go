@@ -239,6 +239,25 @@ func TestContainerImagePoliciesFailClosedAndRemainIndependent(t *testing.T) {
 		t.Fatal("policy failure invisible")
 	}
 }
+func TestExternalImagePolicyChecksDeploymentRevisionBeforeSaving(t *testing.T) {
+	c := existingContainer("a", "redis")
+	m, _ := externalManager(t, c)
+	key := "docker:redis"
+	policy := ImageUpdatePolicy{Enabled: true, Time: "04:30", StableHours: 72}
+	if _, err := m.Tasks.Run(context.Background(), "images-settings", m.ExternalImageUpdatePolicyWork(key, strings.Repeat("b", 64), policy)); err == nil {
+		t.Fatal("stale Docker revision accepted")
+	}
+	if _, ok := m.ImageUpdatesStatus().Policies[key]; ok {
+		t.Fatal("stale Docker policy saved")
+	}
+	if _, err := m.Tasks.Run(context.Background(), "images-settings", m.ExternalImageUpdatePolicyWork(key, externalRevision([]docker.Container{c}), policy)); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.ImageUpdatesStatus().Policies[key]; got != policy {
+		t.Fatal(got)
+	}
+}
+
 func TestContainerImageComposeOverrideStaysReusable(t *testing.T) {
 	c := existingContainer("a", "redis")
 	markCompose(t, &c, "test", "redis")

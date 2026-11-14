@@ -46,8 +46,9 @@ type managedDockerProject struct {
 }
 
 type managedDockerActions struct {
-	Actions  []string `json:"actions,omitempty"`
-	Revision string   `json:"revision,omitempty"`
+	Actions  []string                  `json:"actions,omitempty"`
+	Revision string                    `json:"revision,omitempty"`
+	Policy   *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
 }
 
 func dockerActions(actions []string, revision string) managedDockerActions {
@@ -70,33 +71,58 @@ type managedDocker struct {
 	Busy       bool                     `json:"busy,omitempty"`
 }
 
-func projectDocker(report deploy.ExternalReport) managedDocker {
+func dockerPolicyKey(c deploy.ExternalContainer) string {
+	if c.ProjectID != "" || c.Project != "" {
+		return ""
+	}
+	return "docker:" + c.Name
+}
+
+func (d *managedDockerActions) setPolicy(key string, images deploy.ImageUpdatesStatus) {
+	if key != "" && images.Error == "" && d.Revision != "" && slices.Contains(d.Actions, "update") {
+		policy := imagePolicy(images, key)
+		d.Policy = &policy
+	}
+}
+
+func imagePolicy(images deploy.ImageUpdatesStatus, key string) deploy.ImageUpdatePolicy {
+	if policy, ok := images.Policies[key]; ok {
+		return policy
+	}
+	return deploy.DefaultImageUpdatePolicy()
+}
+
+func projectDocker(report deploy.ExternalReport, images deploy.ImageUpdatesStatus) managedDocker {
 	result := managedDocker{
 		Containers: make([]managedDockerContainer, 0, len(report.Containers)),
 		Projects:   make([]managedDockerProject, 0, len(report.Projects)),
 		Error:      report.Error, Busy: report.Busy,
 	}
 	for _, c := range report.Containers {
-		result.Containers = append(result.Containers, managedDockerContainer{c.ID, c.Name, c.Image, c.Status, c.ProjectID, dockerActions(c.Actions, c.Revision)})
+		actions := dockerActions(c.Actions, c.Revision)
+		actions.setPolicy(dockerPolicyKey(c), images)
+		result.Containers = append(result.Containers, managedDockerContainer{c.ID, c.Name, c.Image, c.Status, c.ProjectID, actions})
 	}
 	for _, project := range report.Projects {
-		result.Projects = append(result.Projects, managedDockerProject{project.ID, project.Name, dockerActions(project.Actions, project.Revision)})
+		actions := dockerActions(project.Actions, project.Revision)
+		actions.setPolicy("compose:"+project.Name, images)
+		result.Projects = append(result.Projects, managedDockerProject{project.ID, project.Name, actions})
 	}
 	return result
 }
 
-func dockerTarget(report deploy.ExternalReport, id string) (managedDockerActions, bool) {
+func dockerTarget(report deploy.ExternalReport, id string) (managedDockerActions, string, bool) {
 	for _, c := range report.Containers {
 		if c.ID == id {
-			return dockerActions(c.Actions, c.Revision), true
+			return dockerActions(c.Actions, c.Revision), dockerPolicyKey(c), true
 		}
 	}
 	for _, project := range report.Projects {
 		if project.ID == id {
-			return dockerActions(project.Actions, project.Revision), true
+			return dockerActions(project.Actions, project.Revision), "compose:" + project.Name, true
 		}
 	}
-	return managedDockerActions{}, false
+	return managedDockerActions{}, "", false
 }
 
 func (a *API) manageDocker(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +130,10 @@ func (a *API) manageDocker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action, id := r.PathValue("action"), r.PathValue("id")
+	if action == "policy" {
+		a.manageDockerPolicy(w, r, id)
+		return
+	}
 	if action != "restart" && action != "update" {
 		fail(w, 404, "unknown_action", "Action Docker inconnue")
 		return
@@ -121,7 +151,7 @@ func (a *API) manageDocker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report := a.options.Snapshot().Docker
-	target, found := dockerTarget(report, id)
+	target, _, found := dockerTarget(report, id)
 	if !found {
 		fail(w, 404, "unknown_service", "Déploiement Docker inconnu")
 		return
@@ -131,6 +161,37 @@ func (a *API) manageDocker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.startTask(w, "managed-docker:"+action, a.options.Installation.ExternalWork(action, request))
+}
+
+func (a *API) manageDockerPolicy(w http.ResponseWriter, r *http.Request, id string) {
+	var input struct {
+		Revision string `json:"revision"`
+		managedPolicyInput
+	}
+	if !body(w, r, &input) {
+		return
+	}
+	if input.Revision == "" {
+		fail(w, 400, "invalid_request", "Révision Docker requise")
+		return
+	}
+	policy, ok := input.policy(w)
+	if !ok {
+		return
+	}
+	m := a.options.Installation
+	report := a.options.Snapshot().Docker
+	target, key, found := dockerTarget(report, id)
+	if !found {
+		fail(w, 404, "unknown_service", "Déploiement Docker inconnu")
+		return
+	}
+	target.setPolicy(key, m.ImageUpdatesStatus())
+	if report.Busy || report.Error != "" || target.Policy == nil || target.Revision != input.Revision {
+		fail(w, 409, "operation_conflict", "Déploiement Docker modifié ou indisponible ; actualisez Services")
+		return
+	}
+	a.startTask(w, "managed-docker:policy", m.ExternalImageUpdatePolicyWork(key, input.Revision, policy))
 }
 
 func (a *API) managementDockerLogs(w http.ResponseWriter, r *http.Request) {
@@ -207,10 +268,7 @@ func (a *API) management(w http.ResponseWriter, r *http.Request) {
 		}
 		item.CanUpdateImage = (item.Installed || item.Pending) && slices.Contains(item.Actions, "update")
 		if item.Installed && images.Error == "" {
-			policy, ok := images.Policies["service:"+entry.ID]
-			if !ok {
-				policy = deploy.DefaultImageUpdatePolicy()
-			}
+			policy := imagePolicy(images, "service:"+entry.ID)
 			item.Policy = &policy
 		}
 		services = append(services, item)
@@ -225,7 +283,7 @@ func (a *API) management(w http.ResponseWriter, r *http.Request) {
 		WebPort       int              `json:"web_port,omitempty"`
 		PolicyError   string           `json:"policy_error,omitempty"`
 	}{
-		Writable: !snapshot.Observation && snapshot.Jeedom.Enabled, Image: image, Services: services, Docker: projectDocker(snapshot.Docker),
+		Writable: !snapshot.Observation && snapshot.Jeedom.Enabled, Image: image, Services: services, Docker: projectDocker(snapshot.Docker, images),
 		CheckInterval: images.CheckIntervalHours, Timezone: images.Timezone, WebPort: a.options.ManagementWebPort, PolicyError: images.Error,
 	})
 }
@@ -319,6 +377,25 @@ func (a *API) imageAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type managedPolicyInput struct {
+	Enabled     *bool  `json:"enabled"`
+	Time        string `json:"time"`
+	StableHours *int   `json:"stable_hours"`
+}
+
+func (input managedPolicyInput) policy(w http.ResponseWriter) (deploy.ImageUpdatePolicy, bool) {
+	if input.Enabled == nil || input.StableHours == nil {
+		fail(w, 400, "invalid_request", "Indiquez l’activation, l’heure et le délai de mise à jour.")
+		return deploy.ImageUpdatePolicy{}, false
+	}
+	policy := deploy.ImageUpdatePolicy{Enabled: *input.Enabled, Time: input.Time, StableHours: *input.StableHours}
+	if err := policy.Validate(); err != nil {
+		fail(w, 400, "invalid_request", err.Error())
+		return deploy.ImageUpdatePolicy{}, false
+	}
+	return policy, true
+}
+
 func (a *API) manageService(w http.ResponseWriter, r *http.Request) {
 	if !a.managementWritable(w) {
 		return
@@ -333,21 +410,12 @@ func (a *API) manageService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "policy" {
-		var input struct {
-			Enabled     *bool  `json:"enabled"`
-			Time        string `json:"time"`
-			StableHours *int   `json:"stable_hours"`
-		}
+		var input managedPolicyInput
 		if !body(w, r, &input) {
 			return
 		}
-		if input.Enabled == nil || input.StableHours == nil {
-			fail(w, 400, "invalid_request", "Indiquez l’activation, l’heure et le délai de mise à jour.")
-			return
-		}
-		policy := deploy.ImageUpdatePolicy{Enabled: *input.Enabled, Time: input.Time, StableHours: *input.StableHours}
-		if err := policy.Validate(); err != nil {
-			fail(w, 400, "invalid_request", err.Error())
+		policy, ok := input.policy(w)
+		if !ok {
 			return
 		}
 		a.startTask(w, "managed-service:"+id+":policy", a.options.Installation.ImageUpdatePolicyWork("service:"+id, policy))

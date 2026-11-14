@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -476,6 +477,61 @@ func TestManagementDockerActionsRequireCurrentObservedCapability(t *testing.T) {
 		}
 		if tc.code == 202 && !strings.Contains(w.Body.String(), "managed-docker:"+strings.Split(tc.path, "/")[1]) {
 			t.Fatal(w.Body)
+		}
+	}
+}
+
+func TestManagementDockerPoliciesUseOnlyEligibleObservedTargets(t *testing.T) {
+	o, m := fixture(t, nil)
+	root := t.TempDir()
+	o.Installation = &deploy.Manager{StatePath: filepath.Join(root, "jeedom.json"), Reason: "fixture: no Docker mutations"}
+	if err := os.WriteFile(filepath.Join(root, "container-image-policies.json"), []byte(`{"schema_version":1,"targets":{"docker:redis":{"enabled":true,"time":"04:30","stable_hours":72}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id, member, readOnly, revision := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
+	project := "project-" + strings.Repeat("e", 64)
+	o.Snapshot = func() Snapshot {
+		return Snapshot{Jeedom: deploy.Report{Enabled: true}, Docker: deploy.ExternalReport{
+			Containers: []deploy.ExternalContainer{
+				{ID: id, Name: "redis", Revision: revision, Actions: []string{"update"}},
+				{ID: member, Name: "zigbee", ProjectID: project, Revision: revision, Actions: []string{"update"}},
+				{ID: readOnly, Name: "readonly", Revision: revision, Actions: []string{"restart"}},
+			},
+			Projects: []deploy.ExternalProject{{ID: project, Name: "maison", Revision: revision, Actions: []string{"update"}}},
+		}}
+	}
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	w := request(h, "GET", "/api/v1/management", "", headers)
+	var result struct{ Docker managedDocker }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Docker.Containers) != 3 || len(result.Docker.Projects) != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	p := result.Docker.Containers[0].Policy
+	if p == nil || *p != (deploy.ImageUpdatePolicy{Enabled: true, Time: "04:30", StableHours: 72}) || result.Docker.Containers[1].Policy != nil || result.Docker.Containers[2].Policy != nil {
+		t.Fatal(w.Body)
+	}
+	p = result.Docker.Projects[0].Policy
+	if p == nil || *p != deploy.DefaultImageUpdatePolicy() {
+		t.Fatal(w.Body)
+	}
+	payload := `{"revision":"` + revision + `","enabled":false,"time":"03:00","stable_hours":0}`
+	for _, tc := range []struct {
+		id, body string
+		code     int
+	}{
+		{id, strings.Replace(payload, revision, strings.Repeat("f", 64), 1), 409},
+		{id, strings.Replace(payload, `,"enabled":false`, "", 1), 400},
+		{id, strings.Replace(payload, `,"stable_hours":0`, `,"stable_hours":8761`, 1), 400},
+		{member, payload, 409},
+		{readOnly, payload, 409},
+		{id, payload, 202},
+		{project, payload, 202},
+	} {
+		w := request(h, "POST", "/api/v1/management/docker/"+tc.id+"/policy", tc.body, headers)
+		m.Wait()
+		if w.Code != tc.code || (tc.code == 202 && !strings.Contains(w.Body.String(), "managed-docker:policy")) {
+			t.Fatalf("%s: got %d, want %d: %s", tc.id, w.Code, tc.code, w.Body)
 		}
 	}
 }

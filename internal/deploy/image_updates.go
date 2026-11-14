@@ -174,8 +174,16 @@ func (m *Manager) ImageUpdatesStatus() ImageUpdatesStatus {
 	return r
 }
 
-// Called only by task work under the common operation lock.
 func (m *Manager) ImageUpdatePolicyWork(key string, policy ImageUpdatePolicy) tasks.Work {
+	return m.imageUpdatePolicyWork(key, "", policy)
+}
+
+func (m *Manager) ExternalImageUpdatePolicyWork(key, revision string, policy ImageUpdatePolicy) tasks.Work {
+	return m.imageUpdatePolicyWork(key, revision, policy)
+}
+
+// Called only by task work under the common operation lock.
+func (m *Manager) imageUpdatePolicyWork(key, revision string, policy ImageUpdatePolicy) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) error {
 		if m.Reason != "" {
 			return errors.New(m.Reason)
@@ -187,8 +195,12 @@ func (m *Manager) ImageUpdatePolicyWork(key string, policy ImageUpdatePolicy) ta
 		if err != nil {
 			return err
 		}
-		if _, ok := targets[key]; !ok {
+		target, ok := targets[key]
+		if !ok {
 			return errors.New("service absent ou image non vérifiable")
+		}
+		if revision != "" && target.Identity != revision {
+			return errors.New("déploiement Docker modifié ; actualisez Services")
 		}
 		s, err := m.loadImagePolicies()
 		if err != nil {
