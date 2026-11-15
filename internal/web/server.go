@@ -278,8 +278,14 @@ func (a *API) guard(next http.Handler) http.Handler {
 			return
 		}
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-			fail(w, 403, "Requête provenant d'un autre site refusée")
-			return
+			// A click from another origin may open the public entry document only.
+			if r.Method != http.MethodGet || r.URL.Path != "/" ||
+				r.Header.Get("Sec-Fetch-Mode") != "navigate" ||
+				r.Header.Get("Sec-Fetch-Dest") != "document" ||
+				r.Header.Get("Sec-Fetch-User") != "?1" {
+				fail(w, 403, "Requête provenant d'un autre site refusée")
+				return
+			}
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			u, err := url.Parse(origin)

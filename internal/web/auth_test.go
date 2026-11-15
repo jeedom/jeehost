@@ -223,6 +223,52 @@ func TestLoginRateLimitResponse(t *testing.T) {
 	}
 }
 
+func TestExternalNavigationOnlyOpensPublicEntryPage(t *testing.T) {
+	sessions, err := auth.New(&passwordBackend{password: "correct-root-password"}, "", "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessions.Close)
+	h, err := New(Options{Auth: sessions, Snapshot: func() Status { return Status{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, method, target, site, mode, dest, user, origin string
+		status                                               int
+	}{
+		{"link", "GET", "https://127.0.0.1:81/", "cross-site", "navigate", "document", "?1", "", 200},
+		{"other port", "GET", "https://127.0.0.1:81/", "same-site", "navigate", "document", "?1", "", 200},
+		{"automatic navigation", "GET", "https://127.0.0.1:81/", "cross-site", "navigate", "document", "", "", 403},
+		{"iframe", "GET", "https://127.0.0.1:81/", "cross-site", "navigate", "iframe", "?1", "", 403},
+		{"fetch", "GET", "https://127.0.0.1:81/", "cross-site", "cors", "empty", "", "", 403},
+		{"api navigation", "GET", "https://127.0.0.1:81/api/v1/status", "cross-site", "navigate", "document", "?1", "", 403},
+		{"script", "GET", "https://127.0.0.1:81/app.js", "cross-site", "no-cors", "script", "", "", 403},
+		{"form", "POST", "https://127.0.0.1:81/", "cross-site", "navigate", "document", "?1", "", 403},
+		{"foreign origin", "GET", "https://127.0.0.1:81/", "cross-site", "navigate", "document", "?1", "https://attacker.example", 403},
+		{"foreign host", "GET", "https://attacker.example/", "cross-site", "navigate", "document", "?1", "", 403},
+		{"plain HTTP", "GET", "http://127.0.0.1:81/", "cross-site", "navigate", "document", "?1", "", 426},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := httptest.NewRequest(test.method, test.target, nil)
+			r.Header.Set("Sec-Fetch-Site", test.site)
+			r.Header.Set("Sec-Fetch-Mode", test.mode)
+			r.Header.Set("Sec-Fetch-Dest", test.dest)
+			r.Header.Set("Sec-Fetch-User", test.user)
+			r.Header.Set("Origin", test.origin)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != test.status {
+				t.Fatalf("got %d want %d: %s", w.Code, test.status, w.Body)
+			}
+			if w.Code == http.StatusOK && (w.Header().Get("X-Frame-Options") != "DENY" ||
+				!strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")) {
+				t.Fatal("entry document lost its frame restrictions")
+			}
+		})
+	}
+}
+
 func TestLoginOriginCookieIsolationAndPageCSP(t *testing.T) {
 	sessions, _ := auth.New(&passwordBackend{password: "correct-root-password"}, "", "box", nil)
 	t.Cleanup(sessions.Close)
