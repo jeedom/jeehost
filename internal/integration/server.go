@@ -17,6 +17,7 @@ import (
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -34,6 +35,7 @@ type Snapshot struct {
 type Options struct {
 	Settings           SettingsOptions
 	Installation       *deploy.Manager
+	Logs               *logaccess.Access
 	ManagementActivity func()
 	ManagementWebPort  int
 
@@ -82,6 +84,7 @@ func New(options Options) http.Handler {
 	route("/update", map[string]http.HandlerFunc{"POST": a.startUpdate})
 	a.settingsRoutes(route)
 	a.managementRoutes(route)
+	a.machineLogRoutes(route)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "not_found", "Route inconnue") })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

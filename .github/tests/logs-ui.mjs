@@ -20,7 +20,14 @@ const server=createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="jeego-logs-20261024-180000.zip"'});res.end(exportZip);return;
  }
  if(url.pathname==='/api/v1/status'){
-  json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},service_catalog:catalog,services:[{id:"mosquitto",name:"Mosquitto",installed:true,status:"running",image:manifest.containers[0].image,config_ready:true}]});return;
+  json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},log_sources:[
+    {id:'system',label:'Système · toutes les unités'},
+    {id:'kernel',label:'Système · noyau'},
+    {id:'network',label:'Réseau et secours 4G'},
+    {id:'docker',label:'Moteur Docker'},
+    {id:'jeedom',label:'Conteneur Jeedom'},
+    {id:'service:mosquitto:broker',label:'Mosquitto',group:'Services Jeego'},
+  ],service_catalog:catalog,services:[{id:"mosquitto",name:"Mosquitto",installed:true,status:"running",image:manifest.containers[0].image,config_ready:true}]});return;
  }
  if(url.pathname==='/api/v1/logs'||url.pathname==='/api/v1/services/mosquitto/logs'){
   const source=url.pathname.includes('/services/')?'mosquitto':url.searchParams.get('source'),id=++sequence;reads.push(source);

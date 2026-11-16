@@ -292,6 +292,9 @@ async function refresh() {
     renderNetwork(s);
     renderCellular(s);
     renderServices(s);
+    const wasSelected = !!el('logs-source').value;
+    renderLogSources(s.log_sources ?? []);
+    if (!wasSelected && el('logs-source').value && activeTab === 'logs') void refreshLogs();
     renderContainerImageUpdates(s);
     renderStorage(s);
     if (activeTab === 'evenements') await refreshHistory(s);
@@ -565,6 +568,7 @@ function logsTabChanged() {
 }
 async function refreshLogs() {
   if (activeTab !== 'logs' || document.hidden || logsRequest || !session.authenticated) return;
+  if (!el('logs-source').value) return;
   const generation = logsGeneration;
   const source = el('logs-source').value;
   const controller = new AbortController();
@@ -623,28 +627,40 @@ function openServiceLogs(source: string) {
   resetLogsSource();
   window.location.hash = 'logs';
 }
-function renderLogSources(containers: API.DeployExternalContainer[]) {
-  const select = el('logs-source'), group = el('logs-containers');
+function renderLogSources(sources: API.LogSource[]) {
+  const select = el<HTMLSelectElement>('logs-source');
   const selected = select.value;
-  const previous = [...group.querySelectorAll('option')].find(option => option.value === selected);
-  const options = containers.map(c => {
-    const option = document.createElement('option');
-    option.value = 'container:' + c.id;
-    option.textContent = c.project ? c.project + ' / ' + c.name : c.name;
-    option.disabled = c.status === 'interrupted';
-    return option;
-  });
-  // Keep a removed container selected until the user chooses another source.
-  // Never silently switch a live journal to another container or to the host.
-  if (previous && !options.some(option => option.value === selected)) {
+  const previous = select.selectedOptions[0];
+  const signature = JSON.stringify(sources);
+  if (select.dataset.sources === signature && !select.querySelector('option[data-absent]:not(:checked)')) return;
+  select.dataset.sources = signature;
+  const groups = new Map<string, HTMLOptGroupElement>();
+  const options: (HTMLOptionElement | HTMLOptGroupElement)[] = [];
+  for (const source of sources) {
+    const option = dockerElement('option', '', source.label);
+    option.value = source.id;
+    if (!source.group) {
+      options.push(option);
+      continue;
+    }
+    let group = groups.get(source.group);
+    if (!group) {
+      group = dockerElement('optgroup');
+      group.label = source.group;
+      groups.set(source.group, group);
+      options.push(group);
+    }
+    group.append(option);
+  }
+  if (previous && !sources.some(source => source.id === selected)) {
     const absent = previous.cloneNode(true) as HTMLOptionElement;
     absent.textContent = previous.textContent.replace(/ · absent$/, '') + ' · absent';
     absent.disabled = true;
+    absent.dataset.absent = '';
     options.push(absent);
   }
-  setChildren(group, options);
-  group.hidden = !options.length;
-  select.value = selected;
+  setChildren(select, options);
+  if (selected) select.value = selected;
 }
 el('logs-source').addEventListener('change', () => {
   resetLogsSource();
@@ -1267,7 +1283,6 @@ function externalCard(id: string) {
 function renderExternalServices(s: API.WebStatus) {
   externalReport = s.docker_services || {containers:[],projects:[]};
   const containers = externalReport.containers || [], projects = externalReport.projects || [];
-  renderLogSources(containers);
   const blocked = s.observation || operationBusy(s) || !s.installation?.enabled || !!externalReport.error || !!externalReport.busy;
   setText(el('docker-services-error'),externalReport.error || ''); el('docker-services-error').hidden = !externalReport.error;
   for (const c of containers) {
@@ -1792,7 +1807,7 @@ function renderCatalogServices(s: API.WebStatus) {
   const catalogError = serviceCatalog.find(item => item.error)?.error || '';
   setText(el('service-catalog-error'),catalogError);el('service-catalog-error').hidden = !catalogError;
   updateServiceInstallControls();
-  const nodes = [],logOptions = [];
+  const nodes = [];
   for (const definition of definitions) {
     const status = s.services?.find(item => item.id === definition.id)!,existingCard = catalogCards.get(definition.id);
     if (!status?.installed && !status?.error && !(status?.observation_busy && existingCard)) continue;
@@ -1815,7 +1830,6 @@ function renderCatalogServices(s: API.WebStatus) {
       renderServiceFrame(row!,{...member,name:multiple ? c.id : d!.name,status:multiple ? member?.status || 'missing' : status?.status,image:multiple ? member?.image || c.image : status?.image || member?.image || c.image,pending_image:status?.pending_image,pinned_image:member?.pinned_image || status?.pinned_image,resources:member?.resources || (!multiple ? status?.resources : null),disk:multiple ? null : status?.disk,ports,observation_busy:status?.observation_busy,error:multiple ? '' : status?.error});
       const webURL = serviceWebURL(c.web,member);row!.web.hidden = !webURL;if (webURL) row!.web.href = webURL;else row!.web.removeAttribute('href');
       row!.logs.disabled = blocked || !member || member.status === 'missing';
-      const option = dockerElement('option','',d!.name + (multiple ? ' / ' + c.id : ''));option.value = 'service:' + d!.id + ':' + c.id;logOptions.push(option);
       const images = member?.image_history || (!multiple ? status?.image_history : []) || [];
       const signature = JSON.stringify(images);
       if (row!.history.dataset.signature !== signature) {
@@ -1827,10 +1841,6 @@ function renderCatalogServices(s: API.WebStatus) {
     }
   }
   setChildren(el('catalog-services'),nodes);
-  const select = el('logs-source'),current = select.value,group = el('logs-services');
-  const prior = [...group.querySelectorAll('option')].find(option => option.value === current);
-  if (prior && !logOptions.some(option => option.value === current)) {const option = prior.cloneNode(true) as HTMLOptionElement;option.disabled = true;logOptions.push(option);}
-  setChildren(group,logOptions);group.hidden = !logOptions.length;select.value = current;
 }
 
 // Explicit reads only. Details are never polled or stored in browser storage.

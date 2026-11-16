@@ -24,6 +24,7 @@ import (
 	"github.com/jeedom/jeego/internal/eeprom"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/provision"
@@ -60,6 +61,7 @@ type Status struct {
 	ServiceCatalog  []deploy.ServiceDefinition `json:"service_catalog,omitempty"`
 	Services        []deploy.ServiceStatus     `json:"services,omitempty"`
 	DockerServices  deploy.ExternalReport      `json:"docker_services"`
+	LogSources      []logaccess.Source         `json:"log_sources"`
 }
 
 type Options struct {
@@ -80,6 +82,7 @@ type Options struct {
 	Network       *network.Manager
 	Cellular      *cellular.Manager
 	Host          *host.Controller
+	Logs          *logaccess.Access
 }
 
 type UpdateActions interface {
@@ -92,7 +95,6 @@ type UpdateActions interface {
 type API struct {
 	consoles   *console.Hub
 	logReaders chan struct{}
-	logExports chan struct{}
 	options    Options
 	token      string
 	hostname   string
@@ -112,8 +114,11 @@ func New(options Options) (http.Handler, error) {
 	if _, err := rand.Read(random); err != nil {
 		return nil, err
 	}
+	if options.Logs == nil {
+		options.Logs = logaccess.New(logaccess.Catalog{Host: options.Host, Installation: options.Installation})
+	}
 	name, _ := os.Hostname()
-	a := &API{consoles: console.New(), options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: make(chan struct{}, 4), logExports: make(chan struct{}, 1)}
+	a := &API{consoles: console.New(), options: options, token: hex.EncodeToString(random), hostname: strings.ToLower(name), logReaders: options.Logs.Readers}
 	if options.Console != nil {
 		a.consoles = options.Console
 	}
@@ -349,6 +354,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		r := a.options.Cellular.Status()
 		s.Cellular = &r
 	}
+	s.LogSources = a.options.Logs.Sources(s.Services, s.DockerServices)
 	reply(w, 200, s)
 }
 

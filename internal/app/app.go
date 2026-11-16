@@ -25,6 +25,7 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/integration"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/luna"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
@@ -208,8 +209,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return !errors.Is(err, os.ErrNotExist) && (err != nil || state.Phase != "ready" || state.ImageChange != nil || state.HostChange != nil || state.Reset != nil)
 	}
 	hostController := host.NewController()
+	logAccess := logaccess.New(logaccess.Catalog{Host: hostController, Installation: installation})
 	installChrony := provision.DefaultMaintainer().EnsureChrony
-	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, InstallChrony: installChrony})
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Logs: logAccess, InstallChrony: installChrony})
 	if err != nil {
 		return err
 	}
@@ -227,7 +229,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 	apiHandler := integration.New(integration.Options{
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services, Updates: updates,
-		Installation: installation, ManagementActivity: viewers.visit, ManagementWebPort: loaded.Config.Web.Port,
+		Installation: installation, Logs: logAccess, ManagementActivity: viewers.visit, ManagementWebPort: loaded.Config.Web.Port,
 		Settings: integration.SettingsOptions{
 			Host: hostController, Network: networkManager, Cellular: cellularManager,
 			InstallChrony: installChrony, WriteAllowed: updateWriteAllowed, WebAddress: loaded.Config.Web.Address,

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/jeedom/jeego/internal/host"
 	"net/http"
 
 	"github.com/jeedom/jeego/internal/logs"
@@ -18,13 +19,14 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	var result logs.Snapshot
 	var err error
-	switch source := r.URL.Query().Get("source"); source {
-	case "system", "kernel", "jeego", "docker", "network":
+	source := r.URL.Query().Get("source")
+	switch {
+	case host.IsJournalSource(source):
 		if !a.hostAllowed(w, false) {
 			return
 		}
 		result, err = a.options.Host.Logs(r.Context(), source)
-	case "jeedom", "mosquitto":
+	case source == "jeedom" || source == "mosquitto":
 		if a.options.Installation == nil {
 			fail(w, 409, "journaux des conteneurs indisponibles")
 			return
