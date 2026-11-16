@@ -523,10 +523,14 @@ func TestWiFiDisconnectOnGenericHost(t *testing.T) {
 
 func TestConfirmationWindowStartsAfterSlowActivation(t *testing.T) {
 	m, f := fixture(t)
-	m.Timeout = 200 * time.Millisecond
+	m.Timeout = 3 * time.Second
+	activationFinished := make(chan time.Time, 1)
 	m.Run = func(ctx context.Context, n string, args ...string) (string, error) {
 		if strings.Contains(strings.Join(args, " "), "connection up id jeego-") {
 			time.Sleep(250 * time.Millisecond)
+			out, err := f.run(ctx, n, args...)
+			activationFinished <- time.Now()
+			return out, err
 		}
 		return f.run(ctx, n, args...)
 	}
@@ -534,8 +538,13 @@ func TestConfirmationWindowStartsAfterSlowActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := waitPending(t, m)
-	if time.Until(pending.Deadline) < 100*time.Millisecond {
-		t.Fatal("activation consumed confirmation window", pending)
+	select {
+	case finishedAt := <-activationFinished:
+		if pending.Deadline.Before(finishedAt.Add(m.Timeout)) {
+			t.Fatalf("confirmation deadline %s does not allow %s after activation finished at %s", pending.Deadline, m.Timeout, finishedAt)
+		}
+	default:
+		t.Fatal("confirmation opened before the activation command finished")
 	}
 	if err := m.Confirm(pending.ID, "192.168.1.20", false); err != nil {
 		t.Fatal(err)
