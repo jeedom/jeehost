@@ -1,6 +1,10 @@
 package web
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/jeedom/jeego/internal/metrics"
+)
 
 func (a *API) metricsHistory(w http.ResponseWriter, r *http.Request) {
 	if a.options.Metrics == nil {
@@ -8,7 +12,7 @@ func (a *API) metricsHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := r.URL.Query().Get("target")
-	if len(target) > 512 {
+	if len(target) > metrics.MaxTargetBytes {
 		fail(w, 400, "Cible invalide")
 		return
 	}

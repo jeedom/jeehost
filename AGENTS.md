@@ -145,6 +145,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/theme.ts` → `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
+| `internal/integration/metrics.go` | Lecture de l’historique des métriques pour Core UI depuis le stockage commun au web et à l’API machine. |
 | `internal/integration/management.go` | Gestion Core UI de l’image Jeedom et des services du catalogue. Projette les champs utiles, réutilise les tâches de déploiement et exclut l’arrêt de Jeedom. Les conteneurs Docker existants et projets Compose exposent leurs journaux par conteneur et, selon leurs capacités, la mise à jour d’image et le redémarrage avec une révision vérifiée. Les réglages automatiques s’appliquent par conteneur indépendant ou par projet Compose. |
 | `internal/integration/settings.go` | Réglages hôte, heure, réseau et 4G sur l’API machine locale. |
 | `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeego et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. |
@@ -906,7 +907,9 @@ après rechargement du navigateur.
   sans navigateur ou pendant un défaut Docker. Chaque lecture/écriture purge
   aussi les relevés expirés et ceux devenus futurs après un recul d’horloge.
 - `internal/web/metrics.go` expose `GET /api/v1/metrics?target=…` sur le web privé,
-  sans renouveler l’activité de collecte, sans extension de l’API machine.
+  et `internal/integration/metrics.go` expose la même lecture sur l’API machine
+  authentifiée pour Core UI. Les deux lisent le même stockage, sans renouveler
+  l’activité de collecte.
 - `frontend/src/controllers/metrics.ts` utilise uPlot embarqué pour les trois
   graphiques de ressources et les courbes RX/TX par interface de la cible Hôte.
   Les séries réseau sont alignées sur les points de ressources, y compris les

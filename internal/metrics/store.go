@@ -21,6 +21,7 @@ const (
 	Retention       = 24 * time.Hour
 	Interval        = 5 * time.Minute
 	MaxSamples      = 288
+	MaxTargetBytes  = 512
 	MaxFrameBytes   = 256000
 	MaxStorageBytes = 100000000
 )

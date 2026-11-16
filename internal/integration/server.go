@@ -18,6 +18,7 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logaccess"
+	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -36,6 +37,7 @@ type Options struct {
 	Settings           SettingsOptions
 	Installation       *deploy.Manager
 	Logs               *logaccess.Access
+	Metrics            *metrics.Store
 	ManagementActivity func()
 	ManagementWebPort  int
 
@@ -72,6 +74,7 @@ func New(options Options) http.Handler {
 		reply(w, 200, map[string]string{"status": "ok", "api_version": "1"})
 	}})
 	route("/info", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Snapshot()) }})
+	route("/metrics", map[string]http.HandlerFunc{"GET": a.metricsHistory})
 	route("/services/catalog", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Services()) }})
 	route("/services", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Snapshot().Services) }, "POST": a.install})
 	route("/services/{service}", map[string]http.HandlerFunc{"GET": a.serviceStatus})
