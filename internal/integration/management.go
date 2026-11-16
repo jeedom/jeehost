@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/metrics"
 )
 
 func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) {
@@ -27,6 +29,7 @@ type managedService struct {
 	Pending        bool                      `json:"pending"`
 	CanUpdateImage bool                      `json:"can_update_image,omitempty"`
 	Policy         *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
+	Resources      *metrics.Values           `json:"resources,omitempty"`
 	Error          string                    `json:"error,omitempty"`
 }
 
@@ -230,6 +233,7 @@ type managedImage struct {
 	Pending          string                 `json:"pending,omitempty"`
 	CanRestart       bool                   `json:"can_restart"`
 	CanChange        bool                   `json:"can_change"`
+	Resources        metrics.Values         `json:"resources"`
 }
 
 func (a *API) management(w http.ResponseWriter, r *http.Request) {
@@ -262,6 +266,10 @@ func (a *API) management(w http.ResponseWriter, r *http.Request) {
 		}
 		if state, ok := states[entry.ID]; ok {
 			item.Status, item.Installed, item.Pending = state.Status, state.Installed && !state.Removed, state.Pending
+			if item.Installed && !state.ObservationBusy {
+				resources := managedServiceResources(state)
+				item.Resources = &resources
+			}
 			if state.Error != "" {
 				item.Error = state.Error
 			}
@@ -294,6 +302,10 @@ func managementImage(report deploy.Report, check *deploy.ImageStatus) managedIma
 	if state == nil {
 		return image
 	}
+	image.Resources = managedRuntimeResources(report.ContainerStatus, report.Resources)
+	if report.Disk != nil {
+		image.Resources.Disk = &report.Disk.Bytes
+	}
 	image.InstanceID, image.Active = state.ID, state.PinnedImage
 	image.Reference, image.Version = state.Settings.Image, report.ImageVersion
 	for _, previous := range state.ImageHistory {
@@ -312,6 +324,28 @@ func managementImage(report deploy.Report, check *deploy.ImageStatus) managedIma
 		image.Pending = state.ImageChange.Target
 	}
 	return image
+}
+
+func managedRuntimeResources(status string, resources *docker.Resources) metrics.Values {
+	if status != "running" || resources == nil {
+		return metrics.Values{}
+	}
+	return metrics.Values{CPU: resources.CPUPercent, Memory: resources.MemoryBytes}
+}
+
+func managedServiceResources(service deploy.ServiceStatus) metrics.Values {
+	values := managedRuntimeResources(service.Status, service.Resources)
+	if len(service.Containers) > 1 && service.Status == "running" {
+		members := make([]metrics.Values, 0, len(service.Containers))
+		for _, member := range service.Containers {
+			members = append(members, managedRuntimeResources(member.Status, member.Resources))
+		}
+		values = metrics.SumResources(members)
+	}
+	if service.Disk != nil {
+		values.Disk = &service.Disk.Bytes
+	}
+	return values
 }
 
 func (a *API) managementWritable(w http.ResponseWriter) bool {

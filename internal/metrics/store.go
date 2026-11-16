@@ -34,6 +34,30 @@ type Values struct {
 	Disk           *uint64  `json:"disk_bytes"`
 	BatteryPercent *int     `json:"battery_percent,omitempty"`
 }
+
+// SumResources aggregates CPU and RAM only when every member was measured.
+func SumResources(values []Values) Values {
+	if len(values) == 0 {
+		return Values{}
+	}
+	cpu, memory := 0.0, uint64(0)
+	result := Values{CPU: &cpu, Memory: &memory}
+	for _, v := range values {
+		if v.CPU == nil {
+			result.CPU = nil
+		} else {
+			cpu += *v.CPU
+		}
+		if v.Memory == nil || ^uint64(0)-memory < *v.Memory {
+			result.Memory = nil
+		} else {
+			memory += *v.Memory
+		}
+	}
+	cpu = min(cpu, 100)
+	return result
+}
+
 type Entity struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
