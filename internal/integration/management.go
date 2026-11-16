@@ -36,11 +36,12 @@ type managedService struct {
 }
 
 type managedDockerContainer struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Image     string `json:"image"`
-	Status    string `json:"status"`
-	ProjectID string `json:"project_id,omitempty"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Image     string         `json:"image"`
+	Status    string         `json:"status"`
+	ProjectID string         `json:"project_id,omitempty"`
+	Resources metrics.Values `json:"resources"`
 	managedDockerActions
 }
 
@@ -106,7 +107,17 @@ func projectDocker(report deploy.ExternalReport, images deploy.ImageUpdatesStatu
 	for _, c := range report.Containers {
 		actions := dockerActions(c.Actions, c.Revision)
 		actions.setPolicy(dockerPolicyKey(c), images)
-		result.Containers = append(result.Containers, managedDockerContainer{c.ID, c.Name, c.Image, c.Status, c.ProjectID, actions})
+		resources := metrics.Values{}
+		if !report.Busy {
+			resources = managedRuntimeResources(c.Status, c.Resources)
+			if c.Disk != nil {
+				resources.Disk = &c.Disk.Bytes
+			}
+		}
+		result.Containers = append(result.Containers, managedDockerContainer{
+			ID: c.ID, Name: c.Name, Image: c.Image, Status: c.Status, ProjectID: c.ProjectID,
+			Resources: resources, managedDockerActions: actions,
+		})
 	}
 	for _, project := range report.Projects {
 		actions := dockerActions(project.Actions, project.Revision)

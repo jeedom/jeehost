@@ -421,10 +421,15 @@ func TestManagementDockerInventoryExposesOnlyObservedContainers(t *testing.T) {
 	o, _ := fixture(t, nil)
 	o.Installation = &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json")}
 	id := strings.Repeat("a", 64)
+	cpu, memory := 0.5, uint64(1024)
 	o.Snapshot = func() Snapshot {
 		return Snapshot{Docker: deploy.ExternalReport{
-			Containers: []deploy.ExternalContainer{{ID: id, Name: "zigbee", ProjectID: "project", Revision: "private-revision", Actions: []string{"remove"}}},
-			Projects:   []deploy.ExternalProject{{ID: "project", Name: "maison"}},
+			Containers: []deploy.ExternalContainer{
+				{ID: id, Name: "zigbee", Status: "running", ProjectID: "project", Revision: "private-revision", Actions: []string{"remove"},
+					Resources: &docker.Resources{CPUPercent: &cpu, MemoryBytes: &memory}, Disk: &deploy.DiskResources{Bytes: 4096}},
+				{ID: strings.Repeat("c", 64), Name: "offline", Status: "exited", Disk: &deploy.DiskResources{}},
+			},
+			Projects: []deploy.ExternalProject{{ID: "project", Name: "maison"}},
 		}}
 	}
 	h := New(o)
@@ -432,6 +437,14 @@ func TestManagementDockerInventoryExposesOnlyObservedContainers(t *testing.T) {
 	w := request(h, "GET", "/api/v1/management", "", headers)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"project_id":"project"`) || strings.Contains(w.Body.String(), "private-revision") || strings.Contains(w.Body.String(), "remove") {
 		t.Fatal(w.Code, w.Body)
+	}
+	for _, want := range []string{
+		`"resources":{"cpu_percent":0.5,"memory_bytes":1024,"disk_bytes":4096}`,
+		`"resources":{"cpu_percent":null,"memory_bytes":null,"disk_bytes":0}`,
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatal(w.Body)
+		}
 	}
 	for _, path := range []string{"/api/v1/info", "/api/v1/management/docker/" + strings.Repeat("b", 64) + "/logs"} {
 		w = request(h, "GET", path, "", headers)

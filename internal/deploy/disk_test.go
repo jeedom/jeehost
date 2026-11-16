@@ -207,3 +207,32 @@ func TestDiskWakeInterruptsIdleTimerAndCancellationStopsIt(t *testing.T) {
 		t.Fatal("disk timer kept the service running")
 	}
 }
+
+func TestExternalVolumeResourcesCountOnlyMountedDockerVolumes(t *testing.T) {
+	now := time.Now()
+	m := &Manager{Now: func() time.Time { return now }, disk: &diskSampler{
+		sampledAt: now,
+		volumes: []docker.DiskVolume{
+			measuredVolume("data", "", "", 100),
+			measuredVolume("shared", "", "", 20),
+			measuredVolume("unmounted", "", "", 1000),
+		},
+	}}
+	mounts := []docker.Mount{
+		{Type: "volume", Name: "data"}, {Type: "volume", Name: "shared"},
+		{Type: "volume", Name: "data"}, {Type: "bind", Source: "/var/example"},
+	}
+	if disk := m.externalVolumeResources(mounts); disk == nil || disk.Bytes != 120 {
+		t.Fatal(disk)
+	}
+	if disk := m.externalVolumeResources(append(mounts, docker.Mount{Type: "volume", Name: "missing"})); disk != nil {
+		t.Fatal(disk)
+	}
+	now = now.Add(3 * time.Minute)
+	if disk := m.externalVolumeResources(mounts); disk != nil {
+		t.Fatal(disk)
+	}
+	if disk := m.externalVolumeResources(mounts[3:]); disk == nil || disk.Bytes != 0 {
+		t.Fatal(disk)
+	}
+}

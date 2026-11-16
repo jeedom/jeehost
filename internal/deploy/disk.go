@@ -96,7 +96,7 @@ func (m *Manager) volumeResources(id string, expected map[string]string) *DiskRe
 	}
 	m.disk.mu.RLock()
 	defer m.disk.mu.RUnlock()
-	if m.disk.sampledAt.IsZero() || m.Now().Sub(m.disk.sampledAt) > max(2*time.Minute, m.disk.validFor) {
+	if !m.disk.freshAt(m.Now()) {
 		return nil
 	}
 	result := &DiskResources{SampledAt: m.disk.sampledAt}
@@ -118,4 +118,50 @@ func (m *Manager) volumeResources(id string, expected map[string]string) *DiskRe
 		}
 	}
 	return result
+}
+
+// externalVolumeResources counts the Docker volumes mounted by this container.
+// Bind mounts are outside the Docker disk sample.
+func (m *Manager) externalVolumeResources(mounts []docker.Mount) *DiskResources {
+	wanted := make(map[string]struct{})
+	for _, mount := range mounts {
+		if mount.Type == "volume" {
+			wanted[mount.Name] = struct{}{}
+		}
+	}
+	if len(wanted) == 0 {
+		return &DiskResources{SampledAt: m.Now()}
+	}
+	if m.disk == nil {
+		return nil
+	}
+	m.disk.mu.RLock()
+	defer m.disk.mu.RUnlock()
+	if !m.disk.freshAt(m.Now()) {
+		return nil
+	}
+	result := &DiskResources{SampledAt: m.disk.sampledAt}
+	for _, volume := range m.disk.volumes {
+		if _, ok := wanted[volume.Name]; !ok {
+			continue
+		}
+		if volume.UsageData == nil || volume.UsageData.Size < 0 {
+			return nil
+		}
+		size := uint64(volume.UsageData.Size)
+		if size > ^uint64(0)-result.Bytes {
+			return nil
+		}
+		result.Bytes += size
+		delete(wanted, volume.Name)
+		if len(wanted) == 0 {
+			return result
+		}
+	}
+	return nil
+}
+
+// Caller holds s.mu for reading.
+func (s *diskSampler) freshAt(now time.Time) bool {
+	return !s.sampledAt.IsZero() && now.Sub(s.sampledAt) <= max(2*time.Minute, s.validFor)
 }
