@@ -43,6 +43,7 @@ type ExternalContainer struct {
 	Actions   []string          `json:"actions"`
 	Reason    string            `json:"reason,omitempty"`
 	Resources *docker.Resources `json:"resources,omitempty"`
+	Disk      *DiskResources    `json:"-"`
 }
 
 type ExternalProject struct {
@@ -230,6 +231,7 @@ func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 			continue
 		}
 		entry := ExternalContainer{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Image: c.Config.Image, Status: c.State.Status, Project: c.Config.Labels[composeProjectLabel], Service: c.Config.Labels[composeServiceLabel], Revision: externalRevision([]docker.Container{c}), Actions: []string{"start", "stop", "restart", "remove", "recreate", "update"}}
+		entry.Disk = m.externalVolumeResources(c.Mounts)
 		if reference := c.Config.Labels["io.jeego.image-reference"]; reference != "" {
 			entry.Image = reference
 		}
