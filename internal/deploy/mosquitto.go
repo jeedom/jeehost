@@ -35,8 +35,8 @@ var mqttServiceManifest = func() ServiceManifest {
 }()
 var MosquittoImage = mqttServiceManifest.Containers[0].Image
 
-const mqttData = "/var/www/html/plugins/mqtt2/data"
-const mqttCertificates = "/var/www/html/plugins/mqtt2/core/config"
+const mqttData = "plugins/mqtt2/data"
+const mqttCertificates = "plugins/mqtt2/core/config"
 const mqttConfigHeader = "# MQTT2 broker managed by Jeego\n"
 
 // The service owns its repository, mounts, command and container name.
@@ -178,7 +178,7 @@ func (m *Manager) mosquittoRoot(ctx context.Context, e Engine, s State) (string,
 		return "", err
 	}
 	for _, part := range []string{mqttData, mqttCertificates} {
-		path := filepath.Join(root, strings.TrimPrefix(part, "/var/www/html/"))
+		path := filepath.Join(root, part)
 		actual, err := filepath.EvalSymlinks(path)
 		if err != nil || actual != path {
 			return "", errors.New("dossiers MQTT2 absents ou liens symboliques ; préparez la configuration dans MQTT2 en mode Jeego")
@@ -192,7 +192,7 @@ func (m *Manager) mosquittoRoot(ctx context.Context, e Engine, s State) (string,
 }
 
 func checkMQTTConfig(root string, requireHeader bool) error {
-	r, err := os.OpenRoot(filepath.Join(root, "plugins/mqtt2/data"))
+	r, err := os.OpenRoot(filepath.Join(root, mqttData))
 	if err != nil {
 		return errors.New("configuration MQTT2 inaccessible")
 	}
@@ -221,6 +221,20 @@ func mosquittoSpec(s MosquittoState) docker.Create {
 
 func validateMosquitto(c docker.Container, s MosquittoState) error {
 	want := mosquittoSpec(s)
+	// Recognize existing containers so the operator can recreate them manually.
+	legacyConfigDir := "/var/www/html/" + mqttData
+	legacyCommand := []string{"/usr/sbin/mosquitto", "-c", legacyConfigDir + "/mosquitto.conf"}
+	if slices.Equal(c.Config.Cmd, legacyCommand) {
+		want.Cmd = legacyCommand
+		for i := range want.HostConfig.Mounts {
+			switch want.HostConfig.Mounts[i].Target {
+			case "/mosquitto/config":
+				want.HostConfig.Mounts[i].Target = legacyConfigDir
+			case "/mosquitto/certs":
+				want.HostConfig.Mounts[i].Target = "/var/www/html/" + mqttCertificates
+			}
+		}
+	}
 	if c.Name != "/"+MosquittoName || !owned(c.Config.Labels, s.ID, "mosquitto") || c.Config.Image != s.PinnedImage || c.Image != s.ImageID || (s.ContainerID != "" && c.ID != s.ContainerID) || c.Config.User != want.User || !reflect.DeepEqual(c.Config.Cmd, want.Cmd) || c.Config.StopTimeout != 30 || c.HostConfig.Privileged || len(c.HostConfig.Binds) != 0 || c.HostConfig.NetworkMode != want.HostConfig.NetworkMode || !equalServicePortBindings(c.HostConfig.PortBindings, want.HostConfig.PortBindings) || c.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || !reflect.DeepEqual(c.HostConfig.LogConfig, want.HostConfig.LogConfig) || len(c.Mounts) != len(want.HostConfig.Mounts) {
 		return conflict("conteneur", MosquittoName)
 	}
