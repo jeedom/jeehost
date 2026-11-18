@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -455,6 +456,61 @@ func TestManagementDockerInventoryExposesOnlyObservedContainers(t *testing.T) {
 	w = request(h, "GET", "/api/v1/management/docker/"+id+"/logs", "", nil)
 	if w.Code != 401 {
 		t.Fatal(w.Code, w.Body)
+	}
+}
+
+func TestManagementReportsAvailableImageUpdates(t *testing.T) {
+	o, _ := fixture(t, nil)
+	root := t.TempDir()
+	o.Installation = &deploy.Manager{StatePath: filepath.Join(root, "jeedom.json")}
+	revision, stale := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	broker := deploy.MosquittoState{
+		SchemaVersion: 1, ID: strings.Repeat("c", 32), JeedomID: strings.Repeat("d", 32),
+		ContainerID: strings.Repeat("e", 64), ImageID: "sha256:" + revision,
+		PinnedImage: deploy.Repository(deploy.MosquittoImage) + "@sha256:" + revision, ConfigRoot: root,
+	}
+	if err := atomicfile.WriteJSON(filepath.Join(root, "mosquitto.json"), broker); err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]any{"schema_version": 1, "targets": map[string]deploy.ImageUpdateCheck{
+		"service:mosquitto": {Identity: broker.ID + ":" + broker.ContainerID, Status: "available"},
+		"docker:standalone": {Identity: revision, Status: "available"},
+		"docker:recreated":  {Identity: stale, Status: "available"},
+		"docker:member":     {Identity: revision, Status: "available"},
+		"compose:maison":    {Identity: revision, Status: "available"},
+	}}
+	if err := atomicfile.WriteJSON(filepath.Join(root, "container-image-checks.json"), checks); err != nil {
+		t.Fatal(err)
+	}
+	o.Services = func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{ID: "mosquitto", Name: "Mosquitto", Definition: &deploy.ServiceManifest{}, Actions: []string{"update"}}}
+	}
+	o.Snapshot = func() Snapshot {
+		return Snapshot{
+			Services: []deploy.ServiceStatus{{ID: "mosquitto", Installed: true}},
+			Docker: deploy.ExternalReport{
+				Containers: []deploy.ExternalContainer{
+					{ID: "standalone", Name: "standalone", Revision: revision},
+					{ID: "recreated", Name: "recreated", Revision: revision, Actions: []string{"update"}},
+					{ID: "member", Name: "member", ProjectID: "project", Revision: revision},
+				},
+				Projects: []deploy.ExternalProject{{ID: "project", Name: "maison", Revision: revision}},
+			},
+		}
+	}
+	w := request(New(o), "GET", "/api/v1/management", "", map[string]string{"Authorization": "Bearer " + testKey})
+	var response struct {
+		Services []managedService `json:"services"`
+		Docker   managedDocker    `json:"docker"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil ||
+		len(response.Services) != 1 || len(response.Docker.Containers) != 3 || len(response.Docker.Projects) != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	containers := response.Docker.Containers
+	if !response.Services[0].ImageUpdateAvailable || !containers[0].ImageUpdateAvailable ||
+		containers[1].ImageUpdateAvailable || containers[2].ImageUpdateAvailable || !response.Docker.Projects[0].ImageUpdateAvailable {
+		t.Fatalf("unexpected image update availability: %s", w.Body)
 	}
 }
 
