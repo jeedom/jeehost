@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "zigbee2mqtt",
+  "name": "Zigbee2MQTT",
+  "jeedom_config": "plugins/z2m/data/configuration.yaml",
+  "description": "Service Zigbee utilisé par le plugin JeeZigbee.",
+  "setup_hint": "Configurez le coordinateur et installez le service depuis le plugin JeeZigbee.",
+  "parameters": [
+    {"id": "serial-device", "label": "Port série du coordinateur (vide pour une passerelle réseau)", "type": "string", "default": ""}
+  ],
+  "containers": [{
+    "id": "bridge",
+    "image": "ghcr.io/koenkk/zigbee2mqtt:latest",
+    "user": "33:33",
+    "network": "host",
+    "devices": [
+      {"PathOnHost": "{{serial-device}}", "PathInContainer": "/dev/zigbee", "CgroupPermissions": "rw"}
+    ],
+    "mounts": [
+      {"type": "bind", "source": "jeedom:plugins/z2m/data", "target": "/app/data"}
+    ]
+  }]
+}

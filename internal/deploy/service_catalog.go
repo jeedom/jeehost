@@ -36,6 +36,7 @@ type ServiceManifest struct {
 	Description   string             `json:"description,omitempty"`
 	SetupHint     string             `json:"setup_hint,omitempty"`
 	Integration   string             `json:"integration,omitempty"`
+	JeedomConfig  string             `json:"jeedom_config,omitempty"`
 	Parameters    []ServiceParameter `json:"parameters,omitempty"`
 	Containers    []ServiceContainer `json:"containers"`
 }
@@ -154,7 +155,7 @@ func loadServiceManifests(dir string) ([]ServiceManifest, error) {
 		if err != nil {
 			return result, fmt.Errorf("description %s : %w", entry.Name(), err)
 		}
-		if seen[d.ID] || d.Integration != "" {
+		if seen[d.ID] || d.Integration != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
 			return result, fmt.Errorf("identifiant réservé, dupliqué ou intégration privée : %s", d.ID)
 		}
 		seen[d.ID] = true
@@ -170,6 +171,10 @@ func (d ServiceManifest) Validate() error {
 	if d.Integration != "" && (d.ID != "mosquitto" || d.Integration != "mqtt2" || len(d.Containers) != 1 || len(d.Parameters) != 0) {
 		return bad()
 	}
+	if d.JeedomConfig != "" && (d.Integration != "" || !jeedomServiceConfig.MatchString(d.JeedomConfig)) {
+		return bad()
+	}
+	hasJeedomMount := false
 	seenParams := map[string]bool{}
 	for _, p := range d.Parameters {
 		if !serviceKey.MatchString(p.ID) || seenParams[p.ID] || p.Label == "" || len(p.Label) > 100 || !slices.Contains([]string{"string", "secret", "integer", "boolean", "port"}, p.Type) || len(p.Choices) > 100 {
@@ -229,6 +234,9 @@ func (d ServiceManifest) Validate() error {
 			}
 		}
 		for _, device := range c.Devices {
+			if seenParams[serialDeviceParameter] && device == serialDeviceTemplate {
+				continue
+			}
 			if device.PathOnHost != "/dev/net/tun" || device.PathInContainer != "/dev/net/tun" || device.CgroupPermissions != "rwm" {
 				return bad()
 			}
@@ -270,6 +278,10 @@ func (d ServiceManifest) Validate() error {
 				}
 			case "bind":
 				if strings.HasPrefix(mount.Source, "jeedom:") {
+					if d.JeedomConfig != "" && mount.Source == "jeedom:"+filepath.Dir(d.JeedomConfig) {
+						hasJeedomMount = true
+						break
+					}
 					if d.Integration != "mqtt2" || !mount.ReadOnly || !slices.Contains([]string{"jeedom:plugins/mqtt2/data", "jeedom:plugins/mqtt2/core/config"}, mount.Source) {
 						return bad()
 					}
@@ -315,6 +327,9 @@ func (d ServiceManifest) Validate() error {
 			}
 		}
 	}
+	if d.JeedomConfig != "" && !hasJeedomMount {
+		return bad()
+	}
 	return d.validatePorts(values)
 }
 func (d ServiceManifest) Values(input map[string]string) (map[string]string, error) {
@@ -351,6 +366,9 @@ func (d ServiceManifest) values(input map[string]string, partial bool) (map[stri
 		if p.Pattern != "" && v != "" {
 			matched, err := regexp.MatchString("^(?:"+p.Pattern+")$", v)
 			invalid = invalid || err != nil || !matched
+		}
+		if p.ID == serialDeviceParameter && v != "" && d.hasSerialDevice() && !validSerialDevicePath(v) {
+			invalid = true
 		}
 		if len(p.Choices) > 0 && !slices.Contains(p.Choices, v) {
 			invalid = true
@@ -432,7 +450,15 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 		spec.Healthcheck = &docker.Healthcheck{Test: []string{"NONE"}}
 	}
 	spec.HostConfig.CapAdd = slices.Clone(c.Capabilities)
-	spec.HostConfig.Devices = slices.Clone(c.Devices)
+	for _, device := range c.Devices {
+		if device == serialDeviceTemplate {
+			device.PathOnHost = values[serialDeviceParameter]
+			if device.PathOnHost == "" {
+				continue
+			}
+		}
+		spec.HostConfig.Devices = append(spec.HostConfig.Devices, device)
+	}
 	spec.Labels = labels(id, serviceRole(d, c))
 	spec.StopTimeout = 30
 	for _, value := range c.Command {

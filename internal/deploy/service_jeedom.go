@@ -1,0 +1,98 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"syscall"
+
+	"github.com/jeedom/jeego/internal/docker"
+)
+
+const serialDeviceParameter = "serial-device"
+
+var jeedomServiceConfig = regexp.MustCompile(`^plugins/[a-z][a-z0-9_-]*/data/[a-zA-Z0-9_-]+\.(yaml|yml|json|conf)$`)
+var serialDeviceTemplate = docker.DeviceMapping{PathOnHost: "{{serial-device}}", PathInContainer: "/dev/zigbee", CgroupPermissions: "rw"}
+var serialTTY = regexp.MustCompile(`^/dev/(tty(USB|ACM|S|AMA|AML|mxc)[0-9]+|ttyLuna-Zigbee|S2)$`)
+var serialLink = regexp.MustCompile(`^/dev/serial/by-(id|path)/[A-Za-z0-9_.:+-]+$`)
+
+func (d ServiceManifest) hasSerialDevice() bool {
+	return slices.ContainsFunc(d.Containers, func(c ServiceContainer) bool {
+		return slices.Contains(c.Devices, serialDeviceTemplate)
+	})
+}
+
+func validSerialDevicePath(path string) bool {
+	return filepath.Clean(path) == path && (serialTTY.MatchString(path) || serialLink.MatchString(path))
+}
+
+func (p ServicePlan) validateHostResources() error {
+	if p.Definition.JeedomConfig != "" {
+		if !filepath.IsAbs(p.JeedomRoot) || filepath.Clean(p.JeedomRoot) != p.JeedomRoot || p.JeedomRoot == "/" {
+			return errors.New("stockage du service invalide")
+		}
+	} else if p.JeedomRoot != "" {
+		return errors.New("stockage Jeedom inattendu")
+	}
+	if !p.Definition.hasSerialDevice() || p.Parameters[serialDeviceParameter] == "" {
+		if p.DeviceGroup != "" {
+			return errors.New("groupe de périphérique inattendu")
+		}
+		return nil
+	}
+	group, err := strconv.ParseUint(p.DeviceGroup, 10, 32)
+	if err != nil || strconv.FormatUint(group, 10) != p.DeviceGroup {
+		return errors.New("groupe du périphérique série invalide")
+	}
+	return nil
+}
+
+func serialDeviceGroup(path string) (string, error) {
+	if !validSerialDevicePath(path) {
+		return "", errors.New("chemin du périphérique série invalide")
+	}
+	device, err := filepath.EvalSymlinks(path)
+	if err != nil || !serialTTY.MatchString(device) {
+		return "", errors.New("périphérique série absent ou non reconnu")
+	}
+	info, err := os.Stat(device)
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return "", errors.New("le périphérique doit être un port série")
+	}
+	return strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Gid), 10), nil
+}
+
+func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, plan *ServicePlan) error {
+	if plan.Definition.JeedomConfig != "" {
+		state, err := LoadState(m.StatePath)
+		if err != nil {
+			return err
+		}
+		root, err := jeedomHTMLRoot(ctx, e, state)
+		if err != nil {
+			return err
+		}
+		config := filepath.Join(root, plan.Definition.JeedomConfig)
+		resolved, err := filepath.EvalSymlinks(config)
+		if err != nil || resolved != config {
+			return errors.New("préparez la configuration du service dans le plugin Jeedom")
+		}
+		info, err := os.Stat(config)
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("configuration du service invalide")
+		}
+		plan.JeedomRoot = root
+	}
+	if device := plan.Parameters[serialDeviceParameter]; plan.Definition.hasSerialDevice() && device != "" {
+		group, err := serialDeviceGroup(device)
+		if err != nil {
+			return err
+		}
+		plan.DeviceGroup = group
+	}
+	return nil
+}

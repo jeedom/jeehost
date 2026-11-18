@@ -52,6 +52,7 @@ type Healthcheck struct {
 }
 type HostConfig struct {
 	CapAdd        []string                 `json:",omitempty"`
+	GroupAdd      []string                 `json:",omitempty"`
 	Devices       []DeviceMapping          `json:",omitempty"`
 	PortBindings  map[string][]PortBinding `json:",omitempty"`
 	NetworkMode   string
