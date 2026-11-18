@@ -39,7 +39,7 @@ func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) 
 	if r.Version != "" && (len(d.Containers) != 1 || len(r.Versions) > 0) {
 		return errors.New("utilisez versions avec un identifiant par conteneur")
 	}
-	if len(r.Parameters) > 0 && action != "install" && action != "configure" {
+	if len(r.Parameters) > 0 && action != "install" && action != "configure" && !(d.hasSerialDevice() && action == "update") {
 		return errors.New("paramètres réservés à l’installation et à la configuration")
 	}
 	if r.Ports != nil && action != "install" && action != "configure" {

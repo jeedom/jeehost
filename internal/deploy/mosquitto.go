@@ -155,7 +155,7 @@ func (m *Manager) serviceEngine(ctx context.Context) (Engine, error) {
 	return e, nil
 }
 
-func (m *Manager) mosquittoRoot(ctx context.Context, e Engine, s State) (string, error) {
+func jeedomHTMLRoot(ctx context.Context, e Engine, s State) (string, error) {
 	if s.Phase != "ready" || s.Reset != nil || s.ImageChange != nil || s.HostChange != nil {
 		return "", errors.New("terminez d’abord l’installation ou la maintenance Jeedom")
 	}
@@ -169,7 +169,14 @@ func (m *Manager) mosquittoRoot(ctx context.Context, e Engine, s State) (string,
 	if !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) == "/" {
 		return "", errors.New("stockage Jeedom inaccessible")
 	}
-	root := filepath.Clean(v.Mountpoint)
+	return filepath.Clean(v.Mountpoint), nil
+}
+
+func (m *Manager) mosquittoRoot(ctx context.Context, e Engine, s State) (string, error) {
+	root, err := jeedomHTMLRoot(ctx, e, s)
+	if err != nil {
+		return "", err
+	}
 	for _, part := range []string{mqttData, mqttCertificates} {
 		path := filepath.Join(root, strings.TrimPrefix(part, "/var/www/html/"))
 		actual, err := filepath.EvalSymlinks(path)

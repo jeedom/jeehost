@@ -17,6 +17,7 @@ renseignez les informations demandées et lancez l’installation.
 | Service | À quoi sert-il ? |
 | --- | --- |
 | Mosquitto | Échanger les messages MQTT utilisés par des équipements et plugins. |
+| Zigbee2MQTT | Gérer le réseau Zigbee utilisé par JeeZigbee. |
 | Redis | Fournir un stockage rapide aux applications qui en ont besoin. |
 | [LNS / ChirpStack](lns.md) | Gérer des équipements LoRaWAN. |
 | ZeroTier | Relier la machine à un réseau privé distant. |
@@ -27,6 +28,16 @@ renseignez les informations demandées et lancez l’installation.
 Installez les services dont vous avez besoin.
 Pour Mosquitto, préparez d’abord le mode **Broker géré par Jeego**
 dans le plugin **MQTT Manager** de Jeedom.
+
+Pour **Zigbee2MQTT**, ouvrez **JeeZigbee** et choisissez l’installation locale
+avec un coordinateur USB ou une passerelle réseau. Lancez les dépendances
+depuis le plugin. Jeego déploie l’image officielle, utilise les fichiers Zigbee
+dans le dossier de données du plugin et rend accessibles les journaux du
+conteneur dans **Services**. Le réseau de l’hôte conserve l’accès au broker
+configuré dans MQTT Manager et le port d’interface choisi dans JeeZigbee.
+Les réglages du coordinateur et la version souhaitée restent dans JeeZigbee. La
+version est mise à jour en relançant les dépendances. Retirer le service dans
+Jeego conserve la base Zigbee et la configuration sur le stockage Jeedom.
 
 Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
 ou les serveurs relais. Séparez-les par des virgules, dans l’ordre de préférence :

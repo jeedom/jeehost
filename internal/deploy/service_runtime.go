@@ -38,6 +38,8 @@ type ServiceMember struct {
 	ImageHistory []PreviousImage `json:"image_history,omitempty"`
 }
 type ServicePlan struct {
+	JeedomRoot  string                   `json:"jeedom_root,omitempty"`
+	DeviceGroup string                   `json:"device_group,omitempty"`
 	Ports       map[string][]ServicePort `json:"ports,omitempty"`
 	Definition  ServiceManifest          `json:"definition"`
 	Parameters  map[string]string        `json:"parameters"`
@@ -78,6 +80,9 @@ func (p ServicePlan) validate(id string) error {
 	}
 	if p.Definition.ID != id || p.Definition.Integration != "" || len(p.Members) != len(p.Definition.Containers) {
 		return errors.New("plan de service invalide")
+	}
+	if err := p.validateHostResources(); err != nil {
+		return err
 	}
 	values, err := p.Definition.Values(p.Parameters)
 	if err != nil || !reflect.DeepEqual(values, p.Parameters) {
@@ -133,7 +138,11 @@ func (m *Manager) loadServiceState(id string) (ServiceState, error) {
 }
 func serviceMemberSpec(s ServiceState, plan ServicePlan, i int) docker.Create {
 	d := plan.portDefinition()
-	return serviceSpec(d, d.Containers[i], s.ID, plan.Members[i].PinnedImage, "", plan.Parameters)
+	spec := serviceSpec(d, d.Containers[i], s.ID, plan.Members[i].PinnedImage, plan.JeedomRoot, plan.Parameters)
+	if plan.DeviceGroup != "" {
+		spec.HostConfig.GroupAdd = []string{plan.DeviceGroup}
+	}
+	return spec
 }
 func validateServiceContainer(actual docker.Container, s ServiceState, plan ServicePlan, i int) error {
 	c, member := plan.Definition.Containers[i], plan.Members[i]
@@ -141,7 +150,7 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 	if actual.Name != "/"+serviceName(plan.Definition, c) || !owned(actual.Config.Labels, s.ID, serviceRole(plan.Definition, c)) || actual.Image != member.ImageID || actual.Config.Image != member.PinnedImage || (member.ContainerID != "" && actual.ID != member.ContainerID) || !containerIDPattern.MatchString(actual.ID) || actual.HostConfig.Privileged || len(actual.HostConfig.Binds) > 0 || actual.HostConfig.NetworkMode != want.HostConfig.NetworkMode || actual.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || actual.Config.StopTimeout != want.StopTimeout || !reflect.DeepEqual(actual.HostConfig.LogConfig, want.HostConfig.LogConfig) || !equalServicePortBindings(actual.HostConfig.PortBindings, want.HostConfig.PortBindings) {
 		return conflict("conteneur de service", serviceName(plan.Definition, c))
 	}
-	if !slices.Equal(actual.HostConfig.CapAdd, want.HostConfig.CapAdd) || !slices.Equal(actual.HostConfig.Devices, want.HostConfig.Devices) {
+	if !slices.Equal(actual.HostConfig.CapAdd, want.HostConfig.CapAdd) || !slices.Equal(actual.HostConfig.Devices, want.HostConfig.Devices) || !slices.Equal(actual.HostConfig.GroupAdd, want.HostConfig.GroupAdd) {
 		return errors.New("permissions du service modifiées")
 	}
 	if len(want.Entrypoint) > 0 && !slices.Equal(actual.Config.Entrypoint, want.Entrypoint) {
@@ -199,6 +208,15 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 }
 func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *ServiceState, plan ServicePlan, create bool) error {
 	d := plan.Definition
+	if d.JeedomConfig != "" || d.hasSerialDevice() {
+		actual := plan
+		if err := m.prepareServiceHostResources(ctx, e, &actual); err != nil {
+			return err
+		}
+		if actual.JeedomRoot != plan.JeedomRoot || actual.DeviceGroup != plan.DeviceGroup {
+			return errors.New("stockage Jeedom ou groupe du périphérique modifié ; reconfigurez le service")
+		}
+	}
 	volumes := map[string]bool{}
 	needNetwork := false
 	for _, c := range d.Containers {
@@ -206,7 +224,7 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 			needNetwork = true
 		}
 		for _, mount := range c.Mounts {
-			if mount.Type == "bind" {
+			if mount.Type == "bind" && !strings.HasPrefix(mount.Source, "jeedom:") {
 				actual, err := filepath.EvalSymlinks(mount.Source)
 				if err != nil || actual != mount.Source {
 					return errors.New("montage hôte absent ou lien symbolique : " + mount.Source)
@@ -470,6 +488,9 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 				return err
 			}
 			target := ServicePlan{Definition: definition, Parameters: values, PreviousIDs: map[string]string{}}
+			if err = m.prepareServiceHostResources(ctx, e, &target); err != nil {
+				return err
+			}
 			target.Ports = map[string][]ServicePort{}
 			if !fresh && !(s.Removed && action == "install") {
 				for key, bindings := range s.Current.Ports {
