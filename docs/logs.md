@@ -3,8 +3,9 @@
 L’onglet **Logs** aide à comprendre un problème.
 Choisissez la source : Jeego, Jeedom, système, service ou **Réseau et secours 4G**.
 
-Les nouvelles lignes apparaissent automatiquement.
-Remonter dans le texte fige la lecture ; **Revenir au direct** la reprend.
+Les nouvelles lignes apparaissent automatiquement. En remontant jusqu’en haut
+du lecteur, Jeego ajoute les entrées précédentes au-dessus sans déplacer la
+position de lecture. **Revenir au direct** affiche les dernières entrées.
 Le bouton de journaux d’un service ouvre directement la bonne source.
 
 ## Télécharger les journaux

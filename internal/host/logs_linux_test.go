@@ -115,3 +115,31 @@ func TestNetworkLogsAndExportSelectTheSameFixedUnits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestJournalPagesUseExclusiveReverseCursor(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0700)
+	entry := func(cursor, message string) string {
+		return "{\"__CURSOR\":\"" + cursor + "\",\"__REALTIME_TIMESTAMP\":\"1763452800000000\",\"MESSAGE\":\"" + message + "\"}\n"
+	}
+	c := &Controller{Root: root, LogRun: func(_ context.Context, args ...string) (logs.Snapshot, error) {
+		if !slices.Contains(args, "--reverse") || !slices.Contains(args, "--lines=301") || !slices.Contains(args, "--unit=jeego.service") {
+			t.Fatal(args)
+		}
+		if slices.Contains(args, "--after-cursor=latest") {
+			return logs.Snapshot{Logs: entry("first", "message ancien")}, nil
+		}
+		return logs.Snapshot{Logs: strings.Repeat(entry("latest", "message récent"), 300) + entry("first", "message ancien")}, nil
+	}}
+	page, err := c.LogPage(context.Background(), "jeego", "")
+	if err != nil || page.PreviousCursor == "" || strings.Contains(page.Logs, "message ancien") {
+		t.Fatal("invalid initial journal page", err)
+	}
+	previous, err := c.LogPage(context.Background(), "jeego", page.PreviousCursor)
+	if err != nil || !strings.HasSuffix(previous.Logs, "message ancien") || previous.PreviousCursor != "" {
+		t.Fatal("invalid previous journal page", previous, err)
+	}
+	if _, err := c.LogPage(context.Background(), "system", page.PreviousCursor); err == nil {
+		t.Fatal("cursor reused for a different source")
+	}
+}

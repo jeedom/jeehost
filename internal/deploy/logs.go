@@ -5,13 +5,14 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logs"
 )
 
 // LogSnapshot only exposes known containers after checking their ownership.
 // The read lock also excludes replacement/removal for the duration of the read.
-func (m *Manager) LogSnapshot(ctx context.Context, source string) (logs.Snapshot, error) {
+func (m *Manager) LogSnapshot(ctx context.Context, source string, before ...string) (logs.Snapshot, error) {
 	if source != "jeedom" && source != "mosquitto" {
 		return logs.Snapshot{}, errors.New("source de journaux Docker inconnue")
 	}
@@ -51,11 +52,20 @@ func (m *Manager) LogSnapshot(ctx context.Context, source string) (logs.Snapshot
 	if err != nil {
 		return logs.Snapshot{}, err
 	}
-	reader, ok := e.(interface {
+	return readDockerLogs(ctx, e, c, before)
+}
+
+func readDockerLogs(ctx context.Context, e Engine, c docker.Container, before []string) (logs.Snapshot, error) {
+	if len(before) > 0 {
+		if reader, ok := e.(interface {
+			LogPage(context.Context, string, bool, string) (logs.Snapshot, error)
+		}); ok {
+			return reader.LogPage(ctx, c.ID, c.Config.Tty, before[0])
+		}
+	} else if reader, ok := e.(interface {
 		LogSnapshot(context.Context, string, bool) (logs.Snapshot, error)
-	})
-	if !ok {
-		return logs.Snapshot{}, errors.New("journaux Docker indisponibles")
+	}); ok {
+		return reader.LogSnapshot(ctx, c.ID, c.Config.Tty)
 	}
-	return reader.LogSnapshot(ctx, c.ID, c.Config.Tty)
+	return logs.Snapshot{}, errors.New("journaux Docker indisponibles")
 }

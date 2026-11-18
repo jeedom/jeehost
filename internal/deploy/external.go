@@ -587,7 +587,7 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 
 // ExternalLogs is an explicit read of a discovered container, with the same
 // bounded reader as the other Docker logs. Configuration and secrets are absent.
-func (m *Manager) ExternalLogs(ctx context.Context, id string) (logs.Snapshot, error) {
+func (m *Manager) ExternalLogs(ctx context.Context, id string, before ...string) (logs.Snapshot, error) {
 	if !containerIDPattern.MatchString(id) {
 		return logs.Snapshot{}, errors.New("identifiant invalide")
 	}
@@ -610,11 +610,5 @@ func (m *Manager) ExternalLogs(ctx context.Context, id string) (logs.Snapshot, e
 	if externalProtected(c) {
 		return logs.Snapshot{}, errors.New("utilisez les journaux du service dédié")
 	}
-	reader, ok := e.(interface {
-		LogSnapshot(context.Context, string, bool) (logs.Snapshot, error)
-	})
-	if !ok {
-		return logs.Snapshot{}, errors.New("journaux indisponibles")
-	}
-	return reader.LogSnapshot(ctx, c.ID, c.Config.Tty)
+	return readDockerLogs(ctx, e, c, before)
 }

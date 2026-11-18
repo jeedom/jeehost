@@ -67,12 +67,16 @@ func (a *API) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("service")
+	before, ok := logPageQuery(w, r)
+	if !ok {
+		return
+	}
 	if id == "mosquitto" {
 		if member := r.URL.Query().Get("container"); member != "" && member != "broker" {
 			fail(w, 400, "conteneur de service inconnu")
 			return
 		}
-		snapshot, err := a.options.Installation.LogSnapshot(r.Context(), id)
+		snapshot, err := a.options.Installation.LogSnapshot(r.Context(), id, before...)
 		if err != nil {
 			fail(w, 409, err.Error())
 			return
@@ -80,7 +84,7 @@ func (a *API) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, snapshot)
 		return
 	}
-	snapshot, err := a.options.Installation.ServiceLogSnapshot(r.Context(), id, r.URL.Query().Get("container"))
+	snapshot, err := a.options.Installation.ServiceLogSnapshot(r.Context(), id, r.URL.Query().Get("container"), before...)
 	if err != nil {
 		fail(w, 409, err.Error())
 		return

@@ -3,7 +3,7 @@ import {errorMessage, HTTPError} from '../composables/http';
 import type * as API from '../types/api';
 import {element as el} from './dom';
 import type {FormControl} from './dom';
-import {setText, setChildren, cancelContentUpdate} from './content';
+import {setText, setChildren, cancelContentUpdate, updateContent} from './content';
 import {date, logTimeFormatter, number, memorySize, trafficRate, isFiniteNumber} from '../composables/format';
 import {session} from '../composables/session';
 import {request, post} from '../composables/api';
@@ -41,6 +41,8 @@ let logsExportRequest: AbortController | null = null;
 let logsGeneration = 0;
 let logsFollow = true;
 let logsLoaded = false;
+let logsBefore: string | undefined;
+let historyScrollTop: number | undefined;
 let historyBusy = false;
 let resetState: API.DeployState | null = null;
 let passwordAccounts: API.Accounts | null = null;
@@ -541,8 +543,7 @@ async function refreshHistory(status?: API.WebStatus) {
     el('history-error').hidden = false;
   } finally { historyBusy = false; el('history-refresh').disabled = false; }
 }
-// Only one bounded snapshot is retained. Freeze the DOM AND polling while
-// reading older lines, so even pruning cannot move the user's reading position.
+// Cancel polling while the reader is navigating older pages.
 function stopLogs() {
   cancelContentUpdate(el('logs-output'));
   clearTimeout(logsTimer ?? undefined);
@@ -550,6 +551,7 @@ function stopLogs() {
   logsGeneration++;
   if (logsRequest) logsRequest.abort();
   logsRequest = null;
+  el('logs-older').disabled = false;
 }
 function logsAtBottom() {
   const view = el('logs-output');
@@ -558,6 +560,7 @@ function logsAtBottom() {
 function renderLogsMode() {
   const live = el('logs-live').checked;
   el('logs-resume').hidden = logsFollow;
+  el('logs-older').hidden = !logsBefore;
   setText(el('logs-mode'), !logsFollow ? 'Lecture figée' : live ? '' : 'Suivi en pause');
   el('logs-mode').hidden = !el('logs-mode').textContent;
 }
@@ -566,7 +569,7 @@ function logsTabChanged() {
   el('logs-refresh').disabled = false;
   if (activeTab === 'logs' && !document.hidden && (!logsLoaded || (logsFollow && el('logs-live').checked))) refreshLogs();
 }
-async function refreshLogs() {
+async function refreshLogs(before?: string) {
   if (activeTab !== 'logs' || document.hidden || logsRequest || !session.authenticated) return;
   if (!el('logs-source').value) return;
   const generation = logsGeneration;
@@ -575,30 +578,50 @@ async function refreshLogs() {
   logsRequest = controller;
   const timeout = setTimeout(() => controller.abort(), 8000);
   el('logs-refresh').disabled = true;
+  el('logs-older').disabled = true;
+  const history = before !== undefined;
   try {
     const parts = source.split(':');
     const path = source.startsWith('service:') ? '/api/v1/services/' + encodeURIComponent(parts[1]) + '/logs?container=' + encodeURIComponent(parts[2]) : source.startsWith('container:') ? '/api/v1/docker-services/' + encodeURIComponent(source.slice(10)) + '/logs' : '/api/v1/logs?source=' + encodeURIComponent(source);
-    const data = await request<API.LogsSnapshot>(path, {signal:controller.signal});
-    if (generation !== logsGeneration || !logsFollow || source !== el('logs-source').value) return;
+    const url = new URL(path, location.origin);
+    url.searchParams.set('paged', '1');
+    if (history) url.searchParams.set('before', before);
+    const data = await request<API.LogsSnapshot>(url.pathname + url.search, {signal:controller.signal});
+    if (generation !== logsGeneration || logsFollow === history || source !== el('logs-source').value) return;
     const text = String(data.logs || '').slice(-256 * 1024);
     const view = el('logs-output');
     // textContent treats journal messages as text, including HTML and escapes.
-    const display = text || 'Aucune entrée disponible pour cette source.';
-    setText(view, display);
-    view.scrollTop = view.scrollHeight;
+    updateContent(view, () => {
+      if (history && logsBefore !== before) return;
+      const top = view.scrollTop;
+      const height = view.scrollHeight;
+      if (history) {
+        if (text) {
+          view.textContent = text.replace(/\n$/, '') + '\n' + view.textContent;
+          view.scrollTop = top + view.scrollHeight - height;
+          historyScrollTop = top !== view.scrollTop ? view.scrollTop : undefined;
+        }
+      } else {
+        view.textContent = text || 'Aucune entrée disponible pour cette source.';
+        view.scrollTop = view.scrollHeight;
+      }
+      logsBefore = data.previous_cursor;
+      el('logs-truncated').hidden = !data.truncated;
+      renderLogsMode();
+    });
     logsLoaded = true;
-    el('logs-truncated').hidden = !data.truncated;
     el('logs-error').hidden = true;
     setText(el('logs-updated'), 'Dernière lecture : ' + logTimeFormatter.format(new Date()));
   } catch (error) {
     if (generation !== logsGeneration) return;
-    setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue. Nouvelle tentative en mode direct.' : errorMessage(error));
+    setText(el('logs-error'), controller.signal.aborted ? 'Lecture interrompue ou trop longue.' : errorMessage(error));
     el('logs-error').hidden = false;
   } finally {
     clearTimeout(timeout);
     if (logsRequest === controller) logsRequest = null;
     if (generation === logsGeneration) {
       el('logs-refresh').disabled = false;
+      el('logs-older').disabled = false;
       if (activeTab === 'logs' && !document.hidden && logsFollow && el('logs-live').checked) logsTimer = setTimeout(refreshLogs, 2000);
     }
   }
@@ -606,6 +629,7 @@ async function refreshLogs() {
 function resumeLogs() {
   stopLogs();
   logsFollow = true;
+  historyScrollTop = undefined;
   el('logs-output').scrollTop = el('logs-output').scrollHeight;
   el('logs-refresh').disabled = false;
   renderLogsMode();
@@ -615,6 +639,8 @@ function resetLogsSource() {
   stopLogs();
   logsLoaded = false;
   logsFollow = true;
+  logsBefore = undefined;
+  historyScrollTop = undefined;
   setText(el('logs-output'), 'Chargement…');
   el('logs-truncated').hidden = true;
   el('logs-error').hidden = true;
@@ -667,6 +693,16 @@ el('logs-source').addEventListener('change', () => {
   resumeLogs();
 });
 el('logs-refresh').addEventListener('click', resumeLogs);
+function loadOlderLogs() {
+  if (!logsBefore) return;
+  if (logsFollow) {
+    logsFollow = false;
+    stopLogs();
+    renderLogsMode();
+  }
+  void refreshLogs(logsBefore);
+}
+el('logs-older').addEventListener('click', loadOlderLogs);
 el('logs-download').addEventListener('click', async () => {
   if (logsExportRequest || !session.authenticated) return;
   const controller = new AbortController(), generation = session.generation;
@@ -710,14 +746,20 @@ el('logs-live').addEventListener('change', () => {
 });
 el('logs-output').addEventListener('scroll', () => {
   if (activeTab !== 'logs' || document.hidden) return;
+  const view = el('logs-output');
+  if (historyScrollTop !== undefined && Math.abs(view.scrollTop - historyScrollTop) < 1) return;
+  historyScrollTop = undefined;
   const follow = logsAtBottom();
-  if (follow === logsFollow) return;
-  logsFollow = follow;
-  stopLogs();
-  el('logs-refresh').disabled = false;
-  renderLogsMode();
-  if (follow && el('logs-live').checked) refreshLogs();
-});
+  if (follow !== logsFollow) {
+    logsFollow = follow;
+    stopLogs();
+    el('logs-refresh').disabled = false;
+    el('logs-older').disabled = false;
+    renderLogsMode();
+    if (follow && el('logs-live').checked) refreshLogs();
+  }
+  if (!follow && view.scrollTop <= 1 && el('logs-error').hidden) loadOlderLogs();
+}, {passive: true});
 document.addEventListener('visibilitychange', logsTabChanged);
 renderLogsMode();
 function selectTab(name: string, focus = false) { navigation.select(name, focus); }

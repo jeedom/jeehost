@@ -328,13 +328,19 @@ pour qu’une réponse tardive ne remplace pas l’état courant.
 
 La source Logs `network` réunit les unités fixes Jeego/NetworkManager/ModemManager/systemd-resolved ; elle figure aussi dans `hote/network.log` du ZIP. Les événements de tâches réseau/4G et Jeedom sont journalisés après persistance, sans entrées privées ni progression transitoire. Les diagnostics du moniteur sont dédupliqués indépendamment du rafraîchissement web.
 
-L’onglet Logs remplace un extrait borné toutes les deux secondes ; il ne conserve
-aucun historique en mémoire et ne lance pas de flux serveur persistant. Remonter
-fige le contenu et arrête les requêtes ; revenir en bas ou au direct les reprend.
+L’onglet Logs ouvre un extrait borné et le renouvelle toutes les deux secondes
+en direct. Remonter arrête le direct. Le haut du lecteur charge et insère la
+page précédente en préservant la position de lecture. Revenir en bas reprend
+la lecture des dernières lignes. Le lecteur ne lance aucun flux serveur
+persistant.
 Les lectures s’arrêtent aussi hors de l’onglet ou quand la page est masquée.
 Ne jamais utiliser `CombinedOutput`, `ReadAll` ou charger un fichier entier pour
 ces lectures : journalctl sélectionne les dernières entrées et les lecteurs
 bornent aussi les octets (y compris les longues lignes), la durée et la concurrence.
+Les routes existantes activent la pagination avec `paged=1` et acceptent le
+`previous_cursor` de la réponse dans `before`. Journald utilise ses curseurs
+natifs. Docker utilise sa borne temporelle inclusive et compte les entrées au
+même instant déjà affichées, avec une lecture en flux bornée.
 
 ## Hôte, NTP, réseau et installation Docker
 

@@ -10,6 +10,7 @@ defineProps({active: String});
           <div><label for="logs-source">Source</label><select id="logs-source"></select></div>
           <label class="logs-toggle" for="logs-live"><input id="logs-live" type="checkbox" checked>Suivi en direct</label>
           <button id="logs-resume" data-icon="mdiPlay" type="button" hidden>Revenir au direct</button>
+          <button id="logs-older" class="secondary" type="button" hidden>Charger les lignes précédentes</button>
         </div>
         <div class="logs-status"><span id="logs-mode" class="muted" role="status"></span><span id="logs-updated" class="muted"></span></div>
         <p id="logs-truncated" class="notice" hidden>Dernières lignes disponibles.</p>

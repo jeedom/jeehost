@@ -780,7 +780,7 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 	}
 	return r
 }
-func (m *Manager) ServiceLogSnapshot(ctx context.Context, id, member string) (logs.Snapshot, error) {
+func (m *Manager) ServiceLogSnapshot(ctx context.Context, id, member string, before ...string) (logs.Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
@@ -807,13 +807,7 @@ func (m *Manager) ServiceLogSnapshot(ctx context.Context, id, member string) (lo
 			if !ok {
 				return logs.Snapshot{}, docker.ErrNotFound
 			}
-			reader, ok := e.(interface {
-				LogSnapshot(context.Context, string, bool) (logs.Snapshot, error)
-			})
-			if !ok {
-				return logs.Snapshot{}, errors.New("journaux Docker indisponibles")
-			}
-			return reader.LogSnapshot(ctx, actual.ID, actual.Config.Tty)
+			return readDockerLogs(ctx, e, actual, before)
 		}
 	}
 	return logs.Snapshot{}, errors.New("conteneur de service inconnu")
