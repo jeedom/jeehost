@@ -20,19 +20,20 @@ func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) 
 }
 
 type managedService struct {
-	ID             string                    `json:"id"`
-	Name           string                    `json:"name"`
-	Description    string                    `json:"description,omitempty"`
-	SetupHint      string                    `json:"setup_hint,omitempty"`
-	Parameters     []deploy.ServiceParameter `json:"parameters,omitempty"`
-	Actions        []string                  `json:"actions"`
-	Status         string                    `json:"status,omitempty"`
-	Installed      bool                      `json:"installed"`
-	Pending        bool                      `json:"pending"`
-	CanUpdateImage bool                      `json:"can_update_image,omitempty"`
-	Policy         *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
-	Resources      *metrics.Values           `json:"resources,omitempty"`
-	Error          string                    `json:"error,omitempty"`
+	ID                   string                    `json:"id"`
+	Name                 string                    `json:"name"`
+	Description          string                    `json:"description,omitempty"`
+	SetupHint            string                    `json:"setup_hint,omitempty"`
+	Parameters           []deploy.ServiceParameter `json:"parameters,omitempty"`
+	Actions              []string                  `json:"actions"`
+	Status               string                    `json:"status,omitempty"`
+	Installed            bool                      `json:"installed"`
+	Pending              bool                      `json:"pending"`
+	CanUpdateImage       bool                      `json:"can_update_image,omitempty"`
+	ImageUpdateAvailable bool                      `json:"image_update_available,omitempty"`
+	Policy               *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
+	Resources            *metrics.Values           `json:"resources,omitempty"`
+	Error                string                    `json:"error,omitempty"`
 }
 
 type managedDockerContainer struct {
@@ -52,9 +53,10 @@ type managedDockerProject struct {
 }
 
 type managedDockerActions struct {
-	Actions  []string                  `json:"actions,omitempty"`
-	Revision string                    `json:"revision,omitempty"`
-	Policy   *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
+	Actions              []string                  `json:"actions,omitempty"`
+	Revision             string                    `json:"revision,omitempty"`
+	ImageUpdateAvailable bool                      `json:"image_update_available,omitempty"`
+	Policy               *deploy.ImageUpdatePolicy `json:"policy,omitempty"`
 }
 
 func dockerActions(actions []string, revision string) managedDockerActions {
@@ -77,11 +79,17 @@ type managedDocker struct {
 	Busy       bool                     `json:"busy,omitempty"`
 }
 
-func dockerPolicyKey(c deploy.ExternalContainer) string {
+func standaloneImageKey(c deploy.ExternalContainer) string {
 	if c.ProjectID != "" || c.Project != "" {
 		return ""
 	}
 	return "docker:" + c.Name
+}
+
+func (d *managedDockerActions) setImageUpdate(key, revision string, images deploy.ImageUpdatesStatus) {
+	check := images.Targets[key]
+	d.ImageUpdateAvailable = key != "" && revision != "" && check.Identity == revision && check.Status == "available"
+	d.setPolicy(key, images)
 }
 
 func (d *managedDockerActions) setPolicy(key string, images deploy.ImageUpdatesStatus) {
@@ -106,7 +114,7 @@ func projectDocker(report deploy.ExternalReport, images deploy.ImageUpdatesStatu
 	}
 	for _, c := range report.Containers {
 		actions := dockerActions(c.Actions, c.Revision)
-		actions.setPolicy(dockerPolicyKey(c), images)
+		actions.setImageUpdate(standaloneImageKey(c), c.Revision, images)
 		resources := metrics.Values{}
 		if !report.Busy {
 			resources = managedRuntimeResources(c.Status, c.Resources)
@@ -121,7 +129,7 @@ func projectDocker(report deploy.ExternalReport, images deploy.ImageUpdatesStatu
 	}
 	for _, project := range report.Projects {
 		actions := dockerActions(project.Actions, project.Revision)
-		actions.setPolicy("compose:"+project.Name, images)
+		actions.setImageUpdate("compose:"+project.Name, project.Revision, images)
 		result.Projects = append(result.Projects, managedDockerProject{project.ID, project.Name, actions})
 	}
 	return result
@@ -130,7 +138,7 @@ func projectDocker(report deploy.ExternalReport, images deploy.ImageUpdatesStatu
 func dockerTarget(report deploy.ExternalReport, id string) (managedDockerActions, string, bool) {
 	for _, c := range report.Containers {
 		if c.ID == id {
-			return dockerActions(c.Actions, c.Revision), dockerPolicyKey(c), true
+			return dockerActions(c.Actions, c.Revision), standaloneImageKey(c), true
 		}
 	}
 	for _, project := range report.Projects {
@@ -302,9 +310,13 @@ func (a *API) management(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		item.CanUpdateImage = (item.Installed || item.Pending) && slices.Contains(item.Actions, "update")
-		if item.Installed && images.Error == "" {
-			policy := imagePolicy(images, "service:"+entry.ID)
-			item.Policy = &policy
+		if item.Installed {
+			key := "service:" + entry.ID
+			item.ImageUpdateAvailable = images.Targets[key].Status == "available"
+			if images.Error == "" {
+				policy := imagePolicy(images, key)
+				item.Policy = &policy
+			}
 		}
 		services = append(services, item)
 	}
