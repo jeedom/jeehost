@@ -39,6 +39,9 @@ func TestNewInstallationRequiresRegistryEvenWithLocalImage(t *testing.T) {
 	if err != nil || s.Phase != "ready" || s.LegacyPreloaded != nil || s.Desired != "running" || s.Mode != "auto" || f.pulls != 1 || f.starts != 1 || !f.container.State.Running {
 		t.Fatal(s, err, f)
 	}
+	if s.Settings.Image != "ghcr.io/jeedom/core:latest" {
+		t.Fatal("unexpected default image:", s.Settings.Image)
+	}
 }
 
 func TestLegacyDeploymentIdentityRemainsUsableAfterUpgrade(t *testing.T) {

@@ -31,7 +31,7 @@ Usage :
   jeego --help
   jeego --version
   jeego install service [--address 0.0.0.0] [--port 81]
-  jeego install full [--image ghcr.io/jeedom/core:4.6.2] [--timezone Europe/Paris]
+  jeego install full [--image ` + deploy.DefaultImage + `] [--timezone Europe/Paris]
   jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
   jeego status [--runtime-dir CHEMIN]
   jeego tls info [--config CHEMIN] [--state-dir CHEMIN]

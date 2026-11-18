@@ -21,7 +21,7 @@ const RegistryAuthPath = "/etc/jeego/registry-auth.json"
 const ContainerName = "jeego-jeedom"
 const HTMLVolume = "jeego-jeedom-html"
 const SQLVolume = "jeego-jeedom-mysql"
-const DefaultImage = "ghcr.io/jeedom/core:4.6.2"
+const DefaultImage = "ghcr.io/jeedom/core:latest"
 
 var containerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
