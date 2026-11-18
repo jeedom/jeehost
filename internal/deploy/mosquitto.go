@@ -191,7 +191,7 @@ func (m *Manager) mosquittoRoot(ctx context.Context, e Engine, s State) (string,
 	return root, nil
 }
 
-func checkMQTTConfig(root string) error {
+func checkMQTTConfig(root string, requireHeader bool) error {
 	r, err := os.OpenRoot(filepath.Join(root, "plugins/mqtt2/data"))
 	if err != nil {
 		return errors.New("configuration MQTT2 inaccessible")
@@ -199,12 +199,15 @@ func checkMQTTConfig(root string) error {
 	defer r.Close()
 	f, _, err := openRegular(r, "mosquitto.conf")
 	if err != nil {
-		return errors.New("préparez la configuration Mosquitto depuis MQTT2 en mode Jeego")
+		return errors.New("fichier mosquitto.conf absent ou inaccessible dans MQTT Manager")
 	}
 	defer f.Close()
+	if !requireHeader {
+		return nil
+	}
 	header := make([]byte, len(mqttConfigHeader))
 	if _, err = io.ReadFull(f, header); err != nil || string(header) != mqttConfigHeader {
-		return errors.New("sélectionnez Jeego dans MQTT2 puis préparez sa configuration")
+		return errors.New("préparez la configuration de Mosquitto depuis MQTT Manager")
 	}
 	return nil
 }
@@ -263,15 +266,16 @@ func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
 		return r
 	}
 	defer e.Close()
-	if deployment, err := LoadState(m.StatePath); err == nil {
-		if root, err := m.mosquittoRoot(ctx, e, deployment); err == nil {
-			r.ConfigReady = checkMQTTConfig(root) == nil
-		}
-	}
 	s, err := m.loadMosquitto()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.Status, r.Error = "conflict", err.Error()
 		return r
+	}
+	needsSetup := errors.Is(err, os.ErrNotExist) || s.isRemoved()
+	if deployment, err := LoadState(m.StatePath); err == nil {
+		if root, err := m.mosquittoRoot(ctx, e, deployment); err == nil {
+			r.ConfigReady = checkMQTTConfig(root, needsSetup) == nil
+		}
 	}
 	c, containerErr := e.Container(ctx, MosquittoName)
 	if errors.Is(err, os.ErrNotExist) {
@@ -462,6 +466,9 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			}
 			return nil
 		}
+		if fresh && action != "install" {
+			return errors.New("installez d’abord Mosquitto depuis Services")
+		}
 		deployment, err := LoadState(m.StatePath)
 		if err != nil {
 			return err
@@ -470,14 +477,12 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if err != nil {
 			return err
 		}
-		if err = checkMQTTConfig(root); err != nil {
+		reinstall := !fresh && s.isRemoved()
+		if err = checkMQTTConfig(root, action == "install" && (fresh || reinstall)); err != nil {
 			return err
 		}
 		if !fresh && lookup == nil && (s.JeedomID != deployment.ID || s.ConfigRoot != root) {
 			return errors.New("retirez l’ancien conteneur Mosquitto avant de le rattacher à cette installation Jeedom")
-		}
-		if fresh && action != "install" {
-			return errors.New("installez d’abord Mosquitto depuis Services")
 		}
 		if !fresh && lookup == nil {
 			// A create response may have been lost after Docker created the exact
@@ -492,7 +497,6 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 				return err
 			}
 		}
-		reinstall := !fresh && s.isRemoved()
 		if fresh {
 			id, err := newID()
 			if err != nil {

@@ -208,6 +208,21 @@ func TestMosquittoUpdateResumesPinnedTargetAndPullFailureKeepsBroker(t *testing.
 	if err := runBroker(m, "install"); err != nil {
 		t.Fatal(err)
 	}
+	configPath := filepath.Join(e.volumes[HTMLVolume].Mountpoint, "plugins/mqtt2/data/mosquitto.conf")
+	if err := os.Remove(configPath); err != nil {
+		t.Fatal(err)
+	}
+	pulls := e.pulls
+	if err := runBroker(m, "update"); err == nil || e.pulls != pulls || e.stops != 0 {
+		t.Fatal("missing configuration did not block the update before changing the service", err)
+	}
+	config := "listener 1883\n"
+	if err := os.WriteFile(configPath, []byte(config), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if r := m.MosquittoStatus(context.Background()); r.Status != "running" || !r.ConfigReady {
+		t.Fatal("installed broker should accept configuration without the setup marker", r)
+	}
 	e.pullErr = errors.New("offline")
 	if err := runBroker(m, "update"); err == nil || !e.broker.State.Running || e.stops != 0 {
 		t.Fatal("failed download stopped broker", err)
@@ -233,6 +248,9 @@ func TestMosquittoUpdateResumesPinnedTargetAndPullFailureKeepsBroker(t *testing.
 	}
 	if !e.broker.State.Running || e.broker.Image != e.nextImageID {
 		t.Fatal("broker did not restart on the saved new image")
+	}
+	if data, err := os.ReadFile(configPath); err != nil || string(data) != config {
+		t.Fatal("image update changed the broker configuration", err)
 	}
 }
 
