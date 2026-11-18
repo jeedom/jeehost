@@ -15,14 +15,18 @@ import (
 
 const serialDeviceParameter = "serial-device"
 
-var jeedomServiceConfig = regexp.MustCompile(`^plugins/[a-z][a-z0-9_-]*/data/[a-zA-Z0-9_-]+\.(yaml|yml|json|conf)$`)
-var serialDeviceTemplate = docker.DeviceMapping{PathOnHost: "{{serial-device}}", PathInContainer: "/dev/zigbee", CgroupPermissions: "rw"}
+var jeedomServiceConfig = regexp.MustCompile(`^plugins/[a-z][a-z0-9_-]*/data/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(yaml|yml|json|conf)$`)
 var serialTTY = regexp.MustCompile(`^/dev/(tty(USB|ACM|S|AMA|AML|mxc)[0-9]+|ttyLuna-Zigbee|S2)$`)
 var serialLink = regexp.MustCompile(`^/dev/serial/by-(id|path)/[A-Za-z0-9_.:+-]+$`)
 
+func isSerialDeviceTemplate(device docker.DeviceMapping) bool {
+	return device.PathOnHost == "{{serial-device}}" && device.CgroupPermissions == "rw" &&
+		(device.PathInContainer == "/dev/zigbee" || device.PathInContainer == "/dev/zwave")
+}
+
 func (d ServiceManifest) hasSerialDevice() bool {
 	return slices.ContainsFunc(d.Containers, func(c ServiceContainer) bool {
-		return slices.Contains(c.Devices, serialDeviceTemplate)
+		return slices.ContainsFunc(c.Devices, isSerialDeviceTemplate)
 	})
 }
 

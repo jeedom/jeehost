@@ -18,6 +18,7 @@ renseignez les informations demandées et lancez l’installation.
 | --- | --- |
 | Mosquitto | Échanger les messages MQTT utilisés par des équipements et plugins. |
 | Zigbee2MQTT | Gérer le réseau Zigbee utilisé par JeeZigbee. |
+| Z-Wave JS UI | Gérer le réseau Z-Wave utilisé par le plugin Z-Wave JS. |
 | Redis | Fournir un stockage rapide aux applications qui en ont besoin. |
 | [LNS / ChirpStack](lns.md) | Gérer des équipements LoRaWAN. |
 | ZeroTier | Relier la machine à un réseau privé distant. |
@@ -28,6 +29,12 @@ renseignez les informations demandées et lancez l’installation.
 Installez les services dont vous avez besoin.
 Pour Mosquitto, préparez d’abord le mode **Broker géré par Jeego**
 dans le plugin **MQTT Manager** de Jeedom.
+
+Pour **Z-Wave JS UI**, sélectionnez le port du contrôleur ou l’adresse de la
+passerelle TCP dans le plugin Z-Wave JS. Le plugin prépare les paramètres MQTT
+et les clés du réseau dans son dossier `data/store` avant l’installation du
+service. Ce même dossier conserve le cache du réseau et les sauvegardes NVM
+lors des mises à jour. Le service utilise le port HTTP 8091.
 
 Pour **Zigbee2MQTT**, ouvrez **JeeZigbee** et choisissez l’installation locale
 avec un coordinateur USB ou une passerelle réseau. Lancez les dépendances

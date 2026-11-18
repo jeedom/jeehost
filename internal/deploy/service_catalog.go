@@ -234,7 +234,7 @@ func (d ServiceManifest) Validate() error {
 			}
 		}
 		for _, device := range c.Devices {
-			if seenParams[serialDeviceParameter] && device == serialDeviceTemplate {
+			if seenParams[serialDeviceParameter] && isSerialDeviceTemplate(device) {
 				continue
 			}
 			if device.PathOnHost != "/dev/net/tun" || device.PathInContainer != "/dev/net/tun" || device.CgroupPermissions != "rwm" {
@@ -280,6 +280,9 @@ func (d ServiceManifest) Validate() error {
 				if strings.HasPrefix(mount.Source, "jeedom:") {
 					if d.JeedomConfig != "" && mount.Source == "jeedom:"+filepath.Dir(d.JeedomConfig) {
 						hasJeedomMount = true
+						break
+					}
+					if d.JeedomConfig == "plugins/zwavejs/data/store/settings.json" && mount.ReadOnly && mount.Source == "jeedom:plugins/zwavejs/core/config/config" {
 						break
 					}
 					if d.Integration != "mqtt2" || !mount.ReadOnly || !slices.Contains([]string{"jeedom:plugins/mqtt2/data", "jeedom:plugins/mqtt2/core/config"}, mount.Source) {
@@ -451,7 +454,7 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 	}
 	spec.HostConfig.CapAdd = slices.Clone(c.Capabilities)
 	for _, device := range c.Devices {
-		if device == serialDeviceTemplate {
+		if isSerialDeviceTemplate(device) {
 			device.PathOnHost = values[serialDeviceParameter]
 			if device.PathOnHost == "" {
 				continue

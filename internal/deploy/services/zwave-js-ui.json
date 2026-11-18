@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "zwave-js-ui",
+  "name": "Z-Wave JS UI",
+  "jeedom_config": "plugins/zwavejs/data/store/settings.json",
+  "description": "Contrôleur Z-Wave du plugin Z-Wave JS.",
+  "setup_hint": "Choisissez le contrôleur dans le plugin Z-Wave JS avant de lancer le service.",
+  "parameters": [
+    {"id": "serial-device", "label": "Port série du contrôleur (vide pour une passerelle TCP)", "type": "string", "default": ""}
+  ],
+  "containers": [{
+    "id": "controller",
+    "image": "ghcr.io/zwave-js/zwave-js-ui:11.23.0",
+    "user": "33:33",
+    "network": "host",
+    "web": {"port": 8091},
+    "devices": [
+      {"PathOnHost": "{{serial-device}}", "PathInContainer": "/dev/zwave", "CgroupPermissions": "rw"}
+    ],
+    "mounts": [
+      {"type": "bind", "source": "jeedom:plugins/zwavejs/data/store", "target": "/usr/src/app/store"},
+      {"type": "bind", "source": "jeedom:plugins/zwavejs/core/config/config", "target": "/jeedom-device-config", "read_only": true}
+    ]
+  }]
+}
