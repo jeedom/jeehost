@@ -244,6 +244,7 @@ interface Elements {
   'logs-error': HTMLElementTagNameMap['p'];
   'logs-live': HTMLElementTagNameMap['input'];
   'logs-mode': HTMLElementTagNameMap['span'];
+  'logs-older': HTMLElementTagNameMap['button'];
   'logs-output': HTMLElementTagNameMap['pre'];
   'logs-refresh': HTMLElementTagNameMap['button'];
   'logs-resume': HTMLElementTagNameMap['button'];

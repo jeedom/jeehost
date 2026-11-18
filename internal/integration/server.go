@@ -252,6 +252,14 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "unsupported_action", "Journaux indisponibles pour ce service")
 		return
 	}
+	before, err := pageQuery(w, r)
+	if err != nil {
+		return
+	}
+	if len(before) > 0 {
+		a.serviceLogPage(w, r, service.ID, before[0])
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if member := r.URL.Query().Get("container"); member != "" {

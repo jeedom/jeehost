@@ -121,3 +121,39 @@ func TestDockerExportKeepsMoreThanLiveViewAndRetriesOversizedResponses(t *testin
 type zeroReader struct{}
 
 func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+func TestDockerLogPagesKeepEntriesAtTheSameTimestamp(t *testing.T) {
+	const boundary = "2026-11-18T08:00:00.000000001Z"
+	const older = "2026-11-18T07:59:59.000000001Z older"
+	const earlier = boundary + " same timestamp, earlier"
+	const first = boundary + " same timestamp, first displayed"
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		query := r.URL.Query()
+		if query.Get("until") == "" {
+			if query.Get("tail") != "301" {
+				t.Error("initial read does not select the tail", query)
+			}
+			io.WriteString(w, earlier+"\n"+first+"\n"+strings.Repeat("2026-11-18T08:00:01Z latest\n", 299))
+			return
+		}
+		if query.Get("tail") != "all" || query.Get("until") != boundary {
+			t.Error("wrong history boundary", query)
+		}
+		io.WriteString(w, older+"\n"+earlier+"\n"+first+"\n")
+	}))
+	defer server.Close()
+	client := &Client{Base: server.URL, API: "/v1.47", HTTP: server.Client()}
+	page, err := client.LogPage(context.Background(), "original", true, "")
+	if err != nil || !strings.HasPrefix(page.Logs, first+"\n") || page.PreviousCursor == "" {
+		t.Fatal("tail page missing the cursor", err)
+	}
+	prev, err := client.LogPage(context.Background(), "original", true, page.PreviousCursor)
+	if err != nil || prev.Logs != older+"\n"+earlier || prev.PreviousCursor != "" {
+		t.Fatal("missing or duplicated history", prev, err)
+	}
+	if _, err := client.LogPage(context.Background(), "replacement", true, page.PreviousCursor); err == nil || calls != 2 {
+		t.Fatal("cursor reused on a replacement container", err)
+	}
+}

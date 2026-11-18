@@ -287,6 +287,7 @@ export interface MetricsHistory {
 export interface LogsSnapshot {
   logs: string;
   truncated: boolean;
+  previous_cursor?: string;
 }
 
 export interface DockerContainerDetails {

@@ -6,7 +6,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:[]}];
 const errors=[],reads=[];
-let sequence=0,failure=false,delay=0,large=false,exportFailure=false,exportDelay=0,exports=0;
+let sequence=0,failure=false,delay=0,large=false,paged=false,exportFailure=false,exportDelay=0,exports=0;
 const exportZip=Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==','base64');
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
@@ -33,8 +33,11 @@ const server=createServer(async(req,res)=>{
   const source=url.pathname.includes('/services/')?'mosquitto':url.searchParams.get('source'),id=++sequence;reads.push(source);
   const wait=delay;await new Promise(r=>setTimeout(r,wait));
   if(failure){json({error:'Journal temporairement indisponible'},409);return;}
+  if(url.searchParams.get('before')==='older'){
+   json({logs:'Ligne précédente\nDébut du journal',truncated:false});return;
+  }
   const logs=large?'x'.repeat(256*1024):Array.from({length:300},(_,i)=>`${source} ${id} line ${i} <script>test</script>`).join('\n');
-  json({logs,truncated:large});return;
+  json({logs,truncated:large,previous_cursor:paged?'older':undefined});return;
  }
  const files={'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[url.pathname]){res.writeHead(404);res.end();return;}
@@ -116,7 +119,12 @@ try{
  assert.equal((await page.textContent('#logs-output')).length,256*1024);
  await page.click('#logs-refresh');await page.waitForFunction(()=>!document.getElementById('logs-refresh').disabled);
  assert.equal((await page.textContent('#logs-output')).length,256*1024,'snapshots replace content without accumulating');
- large=false;await page.selectOption('#logs-source','kernel');await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('kernel '));
+ large=false;paged=true;await page.selectOption('#logs-source','kernel');await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('kernel '));
+ const output=page.locator('#logs-output');
+ await output.evaluate(p=>p.scrollTop=0);
+ await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Ligne précédente\nDébut du journal\n'));
+ assert.match(await output.textContent(),/kernel .* line 299/);
+ assert.ok(await output.evaluate(p=>p.scrollTop)>0,'older entries keep the reading position');
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.isVisible('#logs-download'),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile fits viewport');

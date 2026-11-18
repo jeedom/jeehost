@@ -34,7 +34,11 @@ func (a *API) externalLogs(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "trop de lectures simultanées")
 		return
 	}
-	snapshot, err := a.options.Installation.ExternalLogs(r.Context(), r.PathValue("id"))
+	before, ok := logPageQuery(w, r)
+	if !ok {
+		return
+	}
+	snapshot, err := a.options.Installation.ExternalLogs(r.Context(), r.PathValue("id"), before...)
 	if err != nil {
 		fail(w, 409, err.Error())
 		return

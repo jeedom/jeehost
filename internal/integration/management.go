@@ -219,12 +219,26 @@ func (a *API) managementDockerLogs(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "unknown_service", "Conteneur Docker inconnu")
 		return
 	}
-	snapshot, err := a.options.Installation.ExternalLogs(r.Context(), id)
+	before, err := pageQuery(w, r)
+	if err != nil {
+		return
+	}
+	if len(before) > 0 {
+		if !a.acquireLogReader(w) {
+			return
+		}
+		defer a.releaseLogReader()
+	}
+	snapshot, err := a.options.Installation.ExternalLogs(r.Context(), id, before...)
 	if err != nil {
 		fail(w, 409, "service_unavailable", err.Error())
 		return
 	}
-	reply(w, 200, map[string]string{"logs": snapshot.Logs})
+	if len(before) > 0 {
+		reply(w, 200, snapshot)
+	} else {
+		reply(w, 200, map[string]string{"logs": snapshot.Logs})
+	}
 }
 
 type managedPreviousImage struct {

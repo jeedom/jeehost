@@ -68,23 +68,26 @@ func (c Catalog) Sources(services []deploy.ServiceStatus, external deploy.Extern
 
 // Read resolves only IDs from the current catalogue. Docker readers still
 // recheck each target under the operation lock, since observations can lag.
-func (c Catalog) Read(ctx context.Context, services []deploy.ServiceStatus, external deploy.ExternalReport, id string) (logs.Snapshot, error) {
+func (c Catalog) Read(ctx context.Context, services []deploy.ServiceStatus, external deploy.ExternalReport, id string, before ...string) (logs.Snapshot, error) {
 	for _, source := range c.Sources(services, external) {
 		if source.ID != id {
 			continue
 		}
 		switch prefix, value, _ := strings.Cut(id, ":"); prefix {
 		case "jeedom":
-			return c.Installation.LogSnapshot(ctx, id)
+			return c.Installation.LogSnapshot(ctx, id, before...)
 		case "container":
-			return c.Installation.ExternalLogs(ctx, value)
+			return c.Installation.ExternalLogs(ctx, value, before...)
 		case "service":
 			service, member, _ := strings.Cut(value, ":")
 			if service == "mosquitto" {
-				return c.Installation.LogSnapshot(ctx, service)
+				return c.Installation.LogSnapshot(ctx, service, before...)
 			}
-			return c.Installation.ServiceLogSnapshot(ctx, service, member)
+			return c.Installation.ServiceLogSnapshot(ctx, service, member, before...)
 		default:
+			if len(before) > 0 {
+				return c.Host.LogPage(ctx, id, before[0])
+			}
 			return c.Host.Logs(ctx, id)
 		}
 	}

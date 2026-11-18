@@ -10,8 +10,43 @@ const Lines = 300
 const MaxBytes = 256 << 10
 
 type Snapshot struct {
-	Logs      string `json:"logs"`
-	Truncated bool   `json:"truncated"`
+	Logs           string `json:"logs"`
+	Truncated      bool   `json:"truncated"`
+	PreviousCursor string `json:"previous_cursor,omitempty"`
+}
+
+// PageStart selects the newest complete entries that fit in one response.
+// A single oversized entry can still be represented by a placeholder.
+func PageStart(entries []string) int {
+	start, bytes := len(entries), 0
+	for start > 0 && len(entries)-start < Lines {
+		size := len(entries[start-1]) + 1
+		if size > MaxBytes {
+			size = len(oversizedEntry) + 1
+		}
+		if bytes+size > MaxBytes {
+			break
+		}
+		start--
+		bytes += size
+	}
+	return start
+}
+
+const oversizedEntry = "[Entrée trop longue omise]"
+
+func PageText(entries []string) string {
+	var text strings.Builder
+	for i, entry := range entries {
+		if i != 0 {
+			text.WriteByte('\n')
+		}
+		if len(entry)+1 > MaxBytes {
+			entry = oversizedEntry
+		}
+		text.WriteString(entry)
+	}
+	return text.String()
 }
 
 // Buffer keeps a fixed-size tail, even for a single enormous line. It is used
