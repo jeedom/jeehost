@@ -165,6 +165,9 @@ func TestMosquittoLifecyclePreservesDataAndAllowsSharedStorage(t *testing.T) {
 	if r := m.MosquittoStatus(context.Background()); r.Status != "running" || !r.ConfigReady {
 		t.Fatal(r)
 	}
+	if got := e.broker.Config.Cmd[2]; got != "/mosquitto/config/mosquitto.conf" {
+		t.Fatalf("unexpected Mosquitto configuration path: %s", got)
+	}
 	if err := m.checkStorage(context.Background(), e, jeedom); err != nil {
 		t.Fatal("legitimate read-only sharing rejected", err)
 	}
@@ -200,6 +203,41 @@ func TestMosquittoLifecyclePreservesDataAndAllowsSharedStorage(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(e.dataPath, "mosquitto.db"))
 	if err != nil || string(data) != "retained-data" || len(e.volumeRemoves) != 0 {
 		t.Fatal("data changed", err)
+	}
+}
+
+func TestMosquittoCanRecreateContainerWithLegacyMounts(t *testing.T) {
+	m, e, _ := setupBroker(t)
+	if err := runBroker(m, "install"); err != nil {
+		t.Fatal(err)
+	}
+	oldID := e.broker.ID
+	e.broker.Config.Cmd = []string{"/usr/sbin/mosquitto", "-c", "/var/www/html/plugins/mqtt2/data/mosquitto.conf"}
+	for i := range e.broker.Mounts {
+		switch e.broker.Mounts[i].Destination {
+		case "/mosquitto/config":
+			e.broker.Mounts[i].Destination = "/var/www/html/plugins/mqtt2/data"
+		case "/mosquitto/certs":
+			e.broker.Mounts[i].Destination = "/var/www/html/plugins/mqtt2/core/config"
+		}
+	}
+	if err := runBroker(m, "recreate"); err != nil {
+		t.Fatal(err)
+	}
+	if e.broker.ID == oldID || e.broker.Config.Cmd[2] != "/mosquitto/config/mosquitto.conf" {
+		t.Fatal("recreation did not apply the current configuration path")
+	}
+	for _, mount := range e.broker.Mounts {
+		switch mount.Source {
+		case filepath.Join(e.volumes[HTMLVolume].Mountpoint, "plugins/mqtt2/data"):
+			if mount.Destination != "/mosquitto/config" || mount.RW {
+				t.Fatalf("unexpected configuration mount: %+v", mount)
+			}
+		case filepath.Join(e.volumes[HTMLVolume].Mountpoint, "plugins/mqtt2/core/config"):
+			if mount.Destination != "/mosquitto/certs" || mount.RW {
+				t.Fatalf("unexpected cloud certificate mount: %+v", mount)
+			}
+		}
 	}
 }
 
