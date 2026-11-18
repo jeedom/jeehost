@@ -76,12 +76,17 @@ func (s Snapshot) RecreateSpec() (json.RawMessage, error) {
 		delete(config, "Hostname")
 		delete(config, "Domainname")
 	}
-	// Link names refer to the old container identity and cannot be faithfully
-	// transplanted by a standalone replacement.
+	// Docker inspect returns scoped link aliases, e.g. /db:/app/database.
+	// Container creation expects the alias relative to the new container.
 	var links []string
-	_ = json.Unmarshal(host["Links"], &links)
-	if len(links) > 0 {
-		return nil, errors.New("recréation indisponible avec des liens Docker historiques")
+	if json.Unmarshal(host["Links"], &links) == nil && len(links) > 0 {
+		for i, link := range links {
+			source, alias, ok := strings.Cut(link, ":")
+			if ok {
+				links[i] = strings.TrimPrefix(source, "/") + ":" + strings.TrimPrefix(alias, s.Name+"/")
+			}
+		}
+		host["Links"] = raw(links)
 	}
 	var binds []string
 	_ = json.Unmarshal(host["Binds"], &binds)
@@ -128,11 +133,6 @@ func (s Snapshot) RecreateSpec() (json.RawMessage, error) {
 	host["Binds"], host["Mounts"] = raw(binds), raw(mounts)
 	networks := make(map[string]map[string]json.RawMessage)
 	for name, endpoint := range s.NetworkSettings.Networks {
-		var ipam struct{ IPv4Address, IPv6Address string }
-		_ = json.Unmarshal(endpoint["IPAMConfig"], &ipam)
-		if ipam.IPv4Address != "" || ipam.IPv6Address != "" {
-			return nil, errors.New("recréation indépendante indisponible avec une adresse IP Docker fixe")
-		}
 		clean := map[string]json.RawMessage{}
 		for _, key := range []string{"IPAMConfig", "Links", "DriverOpts", "GwPriority"} {
 			if value, ok := endpoint[key]; ok {

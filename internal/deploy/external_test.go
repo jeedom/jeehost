@@ -174,7 +174,7 @@ func TestDiscoverExternalContainersGroupsAndPrivateConfiguration(t *testing.T) {
 	}
 }
 
-func TestMissingComposeAndReplicasDisableRecreation(t *testing.T) {
+func TestComposeUsesProjectForReplicasAndDelegatesMissingFiles(t *testing.T) {
 	first := existingContainer("a", "web-1")
 	markCompose(t, &first, "example", "web")
 	second := existingContainer("b", "web-2")
@@ -185,7 +185,7 @@ func TestMissingComposeAndReplicasDisableRecreation(t *testing.T) {
 		second.Config.Labels[k] = v
 	}
 	second.Config.Labels["com.docker.compose.container-number"] = "2"
-	m, _ := externalManager(t, first, second)
+	m, e := externalManager(t, first, second)
 	m.ComposeRun = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
 	report := m.ObserveExternal(context.Background())
 	for _, c := range report.Containers {
@@ -196,12 +196,26 @@ func TestMissingComposeAndReplicasDisableRecreation(t *testing.T) {
 	if !slices.Contains(report.Projects[0].Actions, "recreate") {
 		t.Fatal(report)
 	}
-	if err := os.Remove(first.Config.Labels["com.docker.compose.project.config_files"]); err != nil {
+	file := first.Config.Labels["com.docker.compose.project.config_files"]
+	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
 	report = m.ObserveExternal(context.Background())
-	if slices.Contains(report.Projects[0].Actions, "recreate") || report.Projects[0].Reason == "" {
+	project := report.Projects[0]
+	if !slices.Contains(project.Actions, "update") || project.Reason != "" {
 		t.Fatal(report)
+	}
+	missing := errors.New("compose could not read the source file")
+	m.ComposeRun = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if !slices.Contains(args, file) || !slices.Contains(args, "config") {
+			t.Fatal(args)
+		}
+		return nil, missing
+	}
+	request := ExternalRequest{Target: project.ID, Revision: project.Revision, Confirm: true}
+	_, err := m.Tasks.Run(context.Background(), "docker-update", m.ExternalWork("update", request))
+	if !errors.Is(err, missing) || len(e.stopped) != 0 || len(e.removed) != 0 {
+		t.Fatalf("expected Compose to report the missing file before replacing containers: %v", err)
 	}
 }
 

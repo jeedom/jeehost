@@ -28,6 +28,7 @@ type catalogEngine struct {
 	dieAfterCreate bool
 	dieAfterRemove bool
 	next           bool
+	imageVolumes   map[string]struct{}
 }
 
 func (e *catalogEngine) Container(_ context.Context, name string) (docker.Container, error) {
@@ -127,6 +128,11 @@ func (e *catalogEngine) ResolvePlatform(_ context.Context, _ string, _ string) (
 		digest, id = e.nextDigest, e.nextImageID
 	}
 	return docker.Manifest{Digest: digest, ConfigDigest: id}, nil
+}
+func (e *catalogEngine) InspectImage(ctx context.Context, ref string) (docker.Image, error) {
+	image, err := e.fakeEngine.InspectImage(ctx, ref)
+	image.Config.Volumes = e.imageVolumes
+	return image, err
 }
 func (e *catalogEngine) LogSnapshot(_ context.Context, id string, _ bool) (logs.Snapshot, error) {
 	return logs.Snapshot{Logs: id}, nil
@@ -470,16 +476,39 @@ func TestRemovedServiceAcceptsNewManifestWithoutReplacingVolumes(t *testing.T) {
 		t.Fatal(e.members, e.volumes)
 	}
 }
-func TestImageVolumesMustBeExplicitInManifest(t *testing.T) {
-	image := docker.Image{}
-	image.Config.Volumes = map[string]struct{}{"/data": {}}
-	c := ServiceContainer{ID: "redis"}
-	if validateServiceImageVolumes(c, image) == nil {
-		t.Fatal("anonymous image volume allowed")
-	}
-	c.Mounts = []ServiceMount{{Type: "volume", Source: "data", Target: "/data"}}
-	if err := validateServiceImageVolumes(c, image); err != nil {
+func TestServiceUpdatePersistsNewImageVolumes(t *testing.T) {
+	m, e, d := catalogFixture(t)
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
+	}
+	e.next = true
+	e.imageVolumes = map[string]struct{}{"/data": {}, "/cache": {}}
+	if err := runCatalog(m, d, "update", ServiceRequest{Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.loadServiceState(d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounts := serviceMemberSpec(s, s.Current, 0).HostConfig.Mounts
+	if len(mounts) != 2 || mounts[0].Source != "jeego-stack-data" || mounts[1].Target != "/cache" || mounts[1].VolumeOptions != nil {
+		t.Fatalf("expected existing data mount and a new volume populated by the image: %+v", mounts)
+	}
+	volume := e.volumes[mounts[1].Source]
+	if volume.Name == "" {
+		t.Fatal("missing managed volume")
+	}
+	// Even if a later image stops declaring the path, keep the existing data.
+	e.imageVolumes = nil
+	if err := runCatalog(m, d, "update", ServiceRequest{Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	s, err = m.loadServiceState(d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := serviceMemberSpec(s, s.Current, 0).HostConfig.Mounts; !reflect.DeepEqual(got, mounts) || !reflect.DeepEqual(e.volumes[volume.Name], volume) {
+		t.Fatalf("update changed the persistent mounts: %+v", got)
 	}
 }
 

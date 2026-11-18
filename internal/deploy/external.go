@@ -121,9 +121,6 @@ func composeMetadata(c docker.Container) (composeSource, error) {
 	if !projectNamePattern.MatchString(s.Project) || !filepath.IsAbs(s.Directory) {
 		return s, errors.New("métadonnées Compose incomplètes")
 	}
-	if info, err := os.Stat(s.Directory); err != nil || !info.IsDir() {
-		return s, errors.New("dossier Compose d’origine absent de l’hôte")
-	}
 	check := func(value string, required bool) ([]string, error) {
 		if value == "" {
 			if required {
@@ -138,10 +135,6 @@ func composeMetadata(c docker.Container) (composeSource, error) {
 		for _, path := range files {
 			if !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\r\n") {
 				return nil, errors.New("chemin Compose invalide")
-			}
-			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-				return nil, errors.New("fichier Compose ou environnement absent de l’hôte")
 			}
 		}
 		return files, nil

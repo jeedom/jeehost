@@ -66,7 +66,7 @@ func serialDeviceGroup(path string) (string, error) {
 	return strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Gid), 10), nil
 }
 
-func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, plan *ServicePlan) error {
+func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, plan *ServicePlan, previous *ServicePlan) error {
 	if plan.Definition.JeedomConfig != "" {
 		state, err := LoadState(m.StatePath)
 		if err != nil {
@@ -76,18 +76,26 @@ func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, pla
 		if err != nil {
 			return err
 		}
-		config := filepath.Join(root, plan.Definition.JeedomConfig)
-		resolved, err := filepath.EvalSymlinks(config)
-		if err != nil || resolved != config {
-			return errors.New("préparez la configuration du service dans le plugin Jeedom")
-		}
-		info, err := os.Stat(config)
-		if err != nil || !info.Mode().IsRegular() {
-			return errors.New("configuration du service invalide")
+		if previous == nil {
+			config := filepath.Join(root, plan.Definition.JeedomConfig)
+			resolved, err := filepath.EvalSymlinks(config)
+			if err != nil || resolved != config {
+				return errors.New("préparez la configuration du service dans le plugin Jeedom")
+			}
+			info, err := os.Stat(config)
+			if err != nil || !info.Mode().IsRegular() {
+				return errors.New("configuration du service invalide")
+			}
+		} else if root != previous.JeedomRoot {
+			return errors.New("stockage Jeedom modifié ; reconfigurez le service")
 		}
 		plan.JeedomRoot = root
 	}
 	if device := plan.Parameters[serialDeviceParameter]; plan.Definition.hasSerialDevice() && device != "" {
+		if previous != nil && device == previous.Parameters[serialDeviceParameter] {
+			plan.DeviceGroup = previous.DeviceGroup
+			return nil
+		}
 		group, err := serialDeviceGroup(device)
 		if err != nil {
 			return err

@@ -73,6 +73,26 @@ func TestZigbeeServiceUsesJeedomStorage(t *testing.T) {
 	if mount.Source != filepath.Dir(config) || mount.Target != "/app/data" || mount.ReadOnly {
 		t.Fatalf("unexpected data mount: %+v", mount)
 	}
+	settings := config + ".local"
+	if err := os.Rename(config, settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Base(settings), config); err != nil {
+		t.Fatal(err)
+	}
+	e.next = true
+	if err := runCatalog(m, d, "update", ServiceRequest{Confirm: true}); err != nil {
+		t.Fatalf("update with a symlinked configuration: %v", err)
+	}
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCatalog(m, d, "update", ServiceRequest{Confirm: true}); err != nil {
+		t.Fatalf("update without inspecting the plugin configuration: %v", err)
+	}
+	if err := os.Rename(settings, config); err != nil {
+		t.Fatal(err)
+	}
 	for _, action := range []string{"stop", "start", "remove"} {
 		if err := runCatalog(m, d, action, ServiceRequest{Confirm: true}); err != nil {
 			t.Fatalf("%s: %v", action, err)
@@ -112,5 +132,10 @@ func TestServiceSerialMappingNeedsAnAllowedDevice(t *testing.T) {
 	want := docker.DeviceMapping{PathOnHost: devices[3], PathInContainer: "/dev/zigbee", CgroupPermissions: "rw"}
 	if len(spec.HostConfig.Devices) != 1 || spec.HostConfig.Devices[0] != want {
 		t.Fatalf("unexpected serial mapping: %+v", spec.HostConfig.Devices)
+	}
+	previous := ServicePlan{Definition: d, Parameters: params, DeviceGroup: "20"}
+	target := ServicePlan{Definition: d, Parameters: params}
+	if err := (&Manager{}).prepareServiceHostResources(context.Background(), nil, &target, &previous); err != nil || target.DeviceGroup != previous.DeviceGroup {
+		t.Fatalf("update did not reuse the saved group for the same device: %v", err)
 	}
 }

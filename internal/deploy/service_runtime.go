@@ -2,9 +2,11 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -206,11 +208,15 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 	}
 	return nil
 }
-func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *ServiceState, plan ServicePlan, create bool) error {
+func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *ServiceState, plan ServicePlan, create, imageUpdate bool) error {
 	d := plan.Definition
 	if d.JeedomConfig != "" || d.hasSerialDevice() {
 		actual := plan
-		if err := m.prepareServiceHostResources(ctx, e, &actual); err != nil {
+		var previous *ServicePlan
+		if imageUpdate {
+			previous = &plan
+		}
+		if err := m.prepareServiceHostResources(ctx, e, &actual, previous); err != nil {
 			return err
 		}
 		if actual.JeedomRoot != plan.JeedomRoot || actual.DeviceGroup != plan.DeviceGroup {
@@ -224,10 +230,18 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 			needNetwork = true
 		}
 		for _, mount := range c.Mounts {
-			if mount.Type == "bind" && !strings.HasPrefix(mount.Source, "jeedom:") {
-				actual, err := filepath.EvalSymlinks(mount.Source)
-				if err != nil || actual != mount.Source {
-					return errors.New("montage hôte absent ou lien symbolique : " + mount.Source)
+			if mount.Type == "bind" {
+				source := mount.Source
+				if relative, ok := strings.CutPrefix(source, "jeedom:"); ok {
+					source = filepath.Join(plan.JeedomRoot, relative)
+					info, err := os.Stat(source)
+					if err != nil || !info.IsDir() {
+						return errors.New("dossier de données du service inaccessible")
+					}
+				}
+				actual, err := filepath.EvalSymlinks(source)
+				if err != nil || actual != source {
+					return errors.New("montage hôte absent ou lien symbolique : " + source)
 				}
 			}
 			if mount.Type == "volume" {
@@ -446,7 +460,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			if len(existing) != len(definition.Containers) {
 				return errors.New("conteneur absent ; recréez le service")
 			}
-			if err = m.validateServiceResources(ctx, e, &s, s.Current, false); err != nil {
+			if err = m.validateServiceResources(ctx, e, &s, s.Current, false, false); err != nil {
 				return err
 			}
 			// Restart as a group to respect dependency order.
@@ -488,7 +502,12 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 				return err
 			}
 			target := ServicePlan{Definition: definition, Parameters: values, PreviousIDs: map[string]string{}}
-			if err = m.prepareServiceHostResources(ctx, e, &target); err != nil {
+			target.Definition.Containers = slices.Clone(definition.Containers)
+			var previous *ServicePlan
+			if action == "update" {
+				previous = &s.Current
+			}
+			if err = m.prepareServiceHostResources(ctx, e, &target, previous); err != nil {
 				return err
 			}
 			target.Ports = map[string][]ServicePort{}
@@ -506,7 +525,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			for name, c := range existing {
 				target.PreviousIDs[name] = c.ID
 			}
-			for _, c := range definition.Containers {
+			for i, c := range definition.Containers {
 				member := ServiceMember{Key: c.ID, Reference: c.Image}
 				if !fresh {
 					for _, previous := range s.Current.Members {
@@ -556,12 +575,10 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					if err != nil {
 						return err
 					}
-					if err := validateServiceImageVolumes(c, image); err != nil {
-						return err
-					}
 					if image.Os != "linux" || image.Architecture != m.Arch || !manifest.MatchesImageID(image.ID) {
 						return errors.New("image de service incompatible")
 					}
+					target.Definition.Containers[i].Mounts = serviceImageMounts(c, image)
 					if oldMember.PinnedImage != "" {
 						member.ImageHistory = rememberImage(member.ImageHistory, PreviousImage{oldMember.Reference, oldMember.PinnedImage, oldMember.ImageID}, pinned)
 					}
@@ -572,6 +589,9 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					}
 				}
 				target.Members = append(target.Members, member)
+			}
+			if err := target.validate(definition.ID); err != nil {
+				return err
 			}
 			if err := m.checkServicePorts(target, existing); err != nil {
 				return err
@@ -587,7 +607,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			}
 		}
 		target := s.Pending
-		if err = m.validateServiceResources(ctx, e, &s, *target, true); err != nil {
+		if err = m.validateServiceResources(ctx, e, &s, *target, true, action == "update"); err != nil {
 			return err
 		}
 		if err = atomicfile.WriteJSON(m.serviceStatePath(definition.ID), s); err != nil {
@@ -834,13 +854,22 @@ func (m *Manager) ServiceLogSnapshot(ctx context.Context, id, member string, bef
 	return logs.Snapshot{}, errors.New("conteneur de service inconnu")
 }
 
-func validateServiceImageVolumes(c ServiceContainer, image docker.Image) error {
-	for target := range image.Config.Volumes {
-		if !slices.ContainsFunc(c.Mounts, func(m ServiceMount) bool { return m.Target == target }) {
-			return fmt.Errorf("volume de l’image %s non décrit : %s", c.ID, target)
+func serviceImageMounts(c ServiceContainer, image docker.Image) []ServiceMount {
+	mounts := slices.Clone(c.Mounts)
+	for _, declared := range slices.Sorted(maps.Keys(image.Config.Volumes)) {
+		target := filepath.Clean(declared)
+		if slices.ContainsFunc(mounts, func(m ServiceMount) bool { return m.Target == target }) {
+			continue
 		}
+		// A stable managed name preserves data across the next replacement.
+		mounts = append(mounts, ServiceMount{Type: "volume", Source: serviceImageVolumeKey(c.ID, target), Target: target})
 	}
-	return nil
+	return mounts
+}
+
+func serviceImageVolumeKey(container, target string) string {
+	sum := sha256.Sum256([]byte(container + "\x00" + target))
+	return "image-" + hex.EncodeToString(sum[:13])
 }
 
 // Probe only newly published ports. Existing recognized bindings belong to the

@@ -508,7 +508,8 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 			source = filepath.Join(configRoot, strings.TrimPrefix(source, "jeedom:"))
 		}
 		m := docker.VolumeMount{Type: mount.Type, Source: source, Target: mount.Target, ReadOnly: mount.ReadOnly}
-		if mount.Type == "volume" {
+		// Image-declared volumes keep Docker's default initial data copy.
+		if mount.Type == "volume" && mount.Source != serviceImageVolumeKey(c.ID, mount.Target) {
 			m.VolumeOptions = &docker.VolumeOptions{NoCopy: true}
 		}
 		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, m)
