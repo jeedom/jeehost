@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"time"
 
 	"github.com/jeedom/jeego/internal/config"
@@ -32,16 +30,14 @@ func (Systemd) Active(ctx context.Context) (bool, error) {
 }
 
 func (Systemd) Restart(ctx context.Context) error {
-	return service.RunCommand(ctx, "systemctl", "restart", "jeego.service")
+	return service.RestartUnit(ctx)
 }
 
 func (Systemd) Version(ctx context.Context) (string, error) {
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(config.DefaultRuntimeDir, "control.sock"))
-	}}
-	defer tr.CloseIdleConnections()
+	client := service.ControlClient(config.DefaultRuntimeDir, 5*time.Second)
+	defer client.CloseIdleConnections()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/status", nil)
-	r, err := (&http.Client{Transport: tr, Timeout: 5 * time.Second}).Do(req)
+	r, err := client.Do(req)
 	if err != nil {
 		return "", errors.New("statut du service Jeego inaccessible")
 	}

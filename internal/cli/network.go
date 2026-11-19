@@ -8,15 +8,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/jeedom/jeego/internal/cellular"
 	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeego/internal/service"
 )
 
 func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -140,11 +139,8 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	default:
 		return errors.New("commande réseau inconnue")
 	}
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(p.RuntimeDir, "control.sock"))
-	}}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+	client := service.ControlClient(p.RuntimeDir, 10*time.Second)
+	defer client.CloseIdleConnections()
 	token := ""
 	if method == http.MethodPost {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/session", nil)

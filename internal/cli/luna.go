@@ -6,14 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/service"
 )
 
 // The manufacturer handler calls this helper. There is no public HTTP fallback:
@@ -32,14 +31,12 @@ func lunaButton(ctx context.Context, args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	transport := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(config.DefaultRuntimeDir, "control.sock"))
-	}}
-	defer transport.CloseIdleConnections()
+	client := service.ControlClient(config.DefaultRuntimeDir, 0)
+	defer client.CloseIdleConnections()
 	data, _ := json.Marshal(map[string]any{"action": args[0], "seen": seen})
 	req, _ := http.NewRequestWithContext(ctx, "POST", "http://localhost/api/v1/auth/recovery/button", bytes.NewReader(data))
 	req.Header.Set("Content-Type", "application/json")
-	response, err := (&http.Client{Transport: transport}).Do(req)
+	response, err := client.Do(req)
 	if err != nil {
 		return errors.New("bouton non pris en charge")
 	}

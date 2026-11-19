@@ -3,13 +3,19 @@ package docker
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
-	"github.com/jeedom/jeego/internal/logs"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jeedom/jeego/internal/logs"
 )
 
 func TestLogsDecodeStreamsAndRejectTruncation(t *testing.T) {
@@ -155,5 +161,121 @@ func TestDockerLogPagesKeepEntriesAtTheSameTimestamp(t *testing.T) {
 	}
 	if _, err := client.LogPage(context.Background(), "replacement", true, page.PreviousCursor); err == nil || calls != 2 {
 		t.Fatal("cursor reused on a replacement container", err)
+	}
+}
+
+// fakeDockerHistory sert des lignes horodatées filtrées par since/until
+// inclusifs, comme le moteur Docker en mode TTY.
+func fakeDockerHistory(t *testing.T, entries []time.Time, reads *[]time.Duration, until time.Time) *Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		since := time.Time{}
+		if value := query.Get("since"); value != "" {
+			parsed, err := time.Parse(time.RFC3339Nano, value)
+			if err != nil {
+				t.Error("since illisible", value)
+			}
+			since = parsed
+			*reads = append(*reads, until.Sub(since))
+		}
+		limit, _ := time.Parse(time.RFC3339Nano, query.Get("until"))
+		for _, at := range entries {
+			if at.Before(since) || at.After(limit) {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "%s %s\n", at.Format(time.RFC3339Nano), strings.Repeat("x", 90)); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return &Client{Base: server.URL, API: "/v1.47", HTTP: server.Client()}
+}
+
+func historyCursor(t *testing.T, id string, until time.Time) string {
+	t.Helper()
+	token, err := json.Marshal(logCursor{Container: id, Until: until, Skip: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(token)
+}
+
+func TestDockerLogHistoryWidensEmptyWindows(t *testing.T) {
+	previous := logPageWireLimit
+	logPageWireLimit = 200_000
+	defer func() { logPageWireLimit = previous }()
+	until := time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC)
+	entries := []time.Time{}
+	// Historique ancien volumineux, puis un bloc lisible trois jours avant le
+	// curseur et aucune entrée dans les dernières 24 h.
+	for i := range 4000 {
+		entries = append(entries, until.Add(-20*24*time.Hour+time.Duration(i)*time.Second))
+	}
+	for i := range 500 {
+		entries = append(entries, until.Add(-3*24*time.Hour+time.Duration(i)*time.Second))
+	}
+	entries = append(entries, until)
+	reads := []time.Duration{}
+	client := fakeDockerHistory(t, entries, &reads, until)
+	page, err := client.LogPage(context.Background(), "c", true, historyCursor(t, "c", until))
+	if err != nil || page.Logs == "" || page.PreviousCursor == "" {
+		t.Fatal("historique ancien inaccessible", err)
+	}
+	if !strings.Contains(page.Logs, until.Add(-3*24*time.Hour+499*time.Second).Format(time.RFC3339Nano)) {
+		t.Fatal("page la plus récente absente")
+	}
+	if len(reads) != 2 || reads[0] != 24*time.Hour || reads[1] != 7*24*time.Hour {
+		t.Fatal("fenêtres inattendues", reads)
+	}
+}
+
+func TestDockerLogHistoryBisectsBetweenFullAndEmptyWindows(t *testing.T) {
+	previous := logPageWireLimit
+	logPageWireLimit = 200_000
+	defer func() { logPageWireLimit = previous }()
+	until := time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC)
+	entries := []time.Time{}
+	for i := range 4000 {
+		entries = append(entries, until.Add(-20*time.Hour+time.Duration(i)*15*time.Second))
+	}
+	entries = append(entries, until)
+	reads := []time.Duration{}
+	client := fakeDockerHistory(t, entries, &reads, until)
+	page, err := client.LogPage(context.Background(), "c", true, historyCursor(t, "c", until))
+	if err != nil || page.Logs == "" || page.PreviousCursor == "" {
+		t.Fatal("historique dense inaccessible", err, reads)
+	}
+	if len(reads) < 3 || reads[0] != 24*time.Hour || reads[1] != time.Hour {
+		t.Fatal("fenêtres inattendues", reads)
+	}
+}
+
+func TestDockerLogHistoryReportsUnreachableEntries(t *testing.T) {
+	previous := logPageWireLimit
+	logPageWireLimit = 200_000
+	defer func() { logPageWireLimit = previous }()
+	until := time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC)
+	entries := []time.Time{}
+	// Horodatages d'avant l'heure réseau (box sans RTC) : hors des fenêtres.
+	for i := range 4000 {
+		entries = append(entries, time.Unix(int64(i), 0).UTC())
+	}
+	entries = append(entries, until)
+	reads := []time.Duration{}
+	client := fakeDockerHistory(t, entries, &reads, until)
+	_, err := client.LogPage(context.Background(), "c", true, historyCursor(t, "c", until))
+	if !errors.Is(err, errLogHistoryNotFound) {
+		t.Fatal(err, reads)
+	}
+	dense := []time.Time{}
+	for range 4000 {
+		dense = append(dense, until)
+	}
+	reads = nil
+	client = fakeDockerHistory(t, dense, &reads, until)
+	if _, err := client.LogPage(context.Background(), "c", true, historyCursor(t, "c", until)); !errors.Is(err, errLogHistoryTooDense) {
+		t.Fatal(err, reads)
 	}
 }

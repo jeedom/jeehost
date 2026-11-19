@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -259,17 +258,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if f.NArg() != 0 {
 			return errors.New("arguments inattendus")
 		}
-		if *p == app.DefaultPaths() {
-			if err := service.CheckInstall(); err != nil {
-				return err
-			}
-		}
-		if config.Load(p.Config).Observation {
-			return errors.New("configuration invalide : observation seule")
-		}
-		manager := deploy.New(tasks.New(p.StateDir, p.RuntimeDir), "")
-		if *p != app.DefaultPaths() {
-			manager.SettingsPath = filepath.Join(filepath.Dir(p.Config), "jeedom.json")
+		manager, _, err := newCLIManager(p, nil, false)
+		if err != nil {
+			return err
 		}
 		t, err := manager.Action(ctx, action, mode)
 		if t.ID != "" {
@@ -358,6 +349,36 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	return nil
 }
 
+// newCLIManager applique le préambule commun des commandes Jeedom : contrôle
+// de l'installation pour les chemins standard, refus d'une configuration en
+// observation seule et réglages Jeedom à côté d'une configuration personnalisée.
+// steps reçoit la progression des tâches ; recover reprend les tâches
+// interrompues avant de lancer la commande.
+func newCLIManager(p *app.Paths, steps io.Writer, recover bool) (*deploy.Manager, config.Loaded, error) {
+	if *p == app.DefaultPaths() {
+		if err := service.CheckInstall(); err != nil {
+			return nil, config.Loaded{}, err
+		}
+	}
+	loaded := config.Load(p.Config)
+	if loaded.Observation {
+		return nil, loaded, errors.New("configuration invalide : observation seule")
+	}
+	m := deploy.New(tasks.New(p.StateDir, p.RuntimeDir), "")
+	if *p != app.DefaultPaths() {
+		m.SettingsPath = filepath.Join(filepath.Dir(p.Config), "jeedom.json")
+	}
+	if steps != nil {
+		m.Tasks.OnStep = func(s string) { fmt.Fprintln(steps, s) }
+	}
+	if recover {
+		if err := m.Tasks.Recover(); err != nil {
+			return nil, loaded, err
+		}
+	}
+	return m, loaded, nil
+}
+
 func selectUpdateChannel(stateDir, runtimeDir, name string) (update.Channel, error) {
 	if name == "" {
 		return update.ReadChannel(stateDir)
@@ -370,11 +391,8 @@ func selectUpdateChannel(stateDir, runtimeDir, name string) (update.Channel, err
 }
 
 func status(ctx context.Context, runtimeDir string, out io.Writer) error {
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(runtimeDir, "control.sock"))
-	}}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+	client := service.ControlClient(runtimeDir, 5*time.Second)
+	defer client.CloseIdleConnections()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/status", nil)
 	r, err := client.Do(req)
 	if err != nil {

@@ -66,10 +66,6 @@ func (c *Client) exec(ctx context.Context, id string, argv []string, maintenance
 	return output, nil
 }
 
-func decodeExec(body io.Reader) ([]byte, error) {
-	return decodeExecOutput(body, false)
-}
-
 func decodeExecOutput(body io.Reader, maintenance bool) ([]byte, error) {
 	reader := &io.LimitedReader{R: body, N: execMaxBytes + 1}
 	var stdout, stderr bytes.Buffer
