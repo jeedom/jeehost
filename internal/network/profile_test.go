@@ -93,12 +93,13 @@ func TestWifiProfileInventorySharesOneCompleteRead(t *testing.T) {
 		return profileReply(args[8], values), nil
 	}
 	profiles, err := m.wifiProfiles(context.Background())
-	if err != nil || len(profiles) != 1 || reads != 1 || !profiles[0].Owned || profiles[0].SSID != values["802-11-wireless.ssid"] || profiles[0].Interface != "wlan0" || profiles[0].Address != "10.42.0.1/24" {
+	// Un profil AP demande aussi sa sécurité, absente des profils clients ouverts.
+	if err != nil || len(profiles) != 1 || reads != 2 || !profiles[0].Owned || profiles[0].SSID != values["802-11-wireless.ssid"] || profiles[0].Interface != "wlan0" || profiles[0].Address != "10.42.0.1/24" {
 		t.Fatal(profiles, err, reads)
 	}
 	values["802-11-wireless.mode"] = "infrastructure"
 	profiles, err = m.wifiProfiles(context.Background())
-	if err != nil || profiles[0].Owned || profiles[0].Mode != "infrastructure" || reads != 2 {
+	if err != nil || profiles[0].Owned || profiles[0].Mode != "infrastructure" || reads != 3 {
 		t.Fatal("profile change hidden by a stale cache", profiles, err)
 	}
 }

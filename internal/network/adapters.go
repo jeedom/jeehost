@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(context.Context) error, error) {
@@ -24,7 +26,7 @@ func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(contex
 	if r.Action != "" && (!i.Wireless || i.Manager != "NetworkManager") {
 		return nil, nil, errors.New("interface Wi-Fi gérée par NetworkManager requise")
 	}
-	id, err := newID()
+	id, err := nmutil.NewUUID()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -147,11 +149,6 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 		return err
 	}, nil
 }
-func keyEscape(s string) string {
-	s = strings.ReplaceAll(s, "\\", "\\\\")
-	s = strings.ReplaceAll(s, " ", "\\s")
-	return s
-}
 func wifiKeyfile(r Request, p *Pending) string {
 	// NM's keyfile byte-array format handles punctuation and leading spaces in SSIDs.
 	var ssid strings.Builder
@@ -160,7 +157,7 @@ func wifiKeyfile(r Request, p *Pending) string {
 	}
 	s := fmt.Sprintf("[connection]\nid=%s\nuuid=%s\ntype=wifi\ninterface-name=%s\nautoconnect=true\nautoconnect-priority=999\n\n[wifi]\nmode=infrastructure\nssid=%s\n", p.Candidate, p.ID, r.Interface, ssid.String())
 	if r.Security != "open" {
-		s += fmt.Sprintf("\n[wifi-security]\nkey-mgmt=%s\npsk=%s\n", r.Security, keyEscape(r.Password))
+		s += fmt.Sprintf("\n[wifi-security]\nkey-mgmt=%s\npsk=%s\n", r.Security, nmutil.KeyfileEscape(r.Password))
 	}
 	return s + "\n[ipv4]\nmethod=auto\nmay-fail=false\n\n[ipv6]\nmethod=auto\n"
 }

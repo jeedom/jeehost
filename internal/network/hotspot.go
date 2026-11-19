@@ -48,6 +48,40 @@ type wifiProfile struct {
 	Security                 string
 }
 
+type profileReader func(context.Context) ([]wifiProfile, error)
+
+// cycleWifiProfiles partage un inventaire réussi entre les contrôles d'un même
+// cycle du moniteur. Une erreur n'est pas mémorisée et le lecteur est recréé à
+// chaque cycle : aucun profil n'est conservé entre deux relevés.
+func (m *Manager) cycleWifiProfiles() profileReader {
+	var profiles []wifiProfile
+	read := false
+	return func(ctx context.Context) ([]wifiProfile, error) {
+		if read {
+			return append([]wifiProfile(nil), profiles...), nil
+		}
+		result, err := m.wifiProfiles(ctx)
+		if err != nil {
+			return nil, err
+		}
+		profiles, read = result, true
+		return append([]wifiProfile(nil), profiles...), nil
+	}
+}
+
+func (m *Manager) hasWirelessInterface() (bool, error) {
+	entries, err := os.ReadDir(m.path("/sys/class/net"))
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if m.wireless(entry.Name()) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Include inactive, autoconnecting profiles: disconnecting a client for the
 // current boot alone is insufficient to prevent client/AP competition later.
 func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
@@ -78,16 +112,26 @@ func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
 			return nil, errors.New("interface Wi-Fi indéterminée")
 		}
 		p := wifiProfile{UUID: f[0], Device: device, File: f[4], Auto: f[2] == "yes"}
-		values, err := m.nmProfile(ctx, p.UUID, "802-11-wireless.mode,connection.id,802-11-wireless.ssid,connection.interface-name,ipv4.addresses,802-11-wireless-security.key-mgmt")
+		// Un profil client ouvert n'a pas de réglage 802-11-wireless-security :
+		// nmcli n'imprime alors aucune ligne pour key-mgmt. Ce champ n'est donc
+		// demandé qu'aux profils AP, pour lesquels son absence reste un refus.
+		values, err := m.nmProfile(ctx, p.UUID, "802-11-wireless.mode,connection.id,802-11-wireless.ssid,connection.interface-name,ipv4.addresses")
 		if err != nil {
 			return nil, err
 		}
 		p.Mode = values["802-11-wireless.mode"]
 		p.Interface, p.Address = values["connection.interface-name"], values["ipv4.addresses"]
 		if p.Mode == "ap" {
+			security, err := m.nmProfile(ctx, p.UUID, "802-11-wireless.mode,802-11-wireless-security.key-mgmt")
+			if err != nil {
+				return nil, err
+			}
+			if security["802-11-wireless.mode"] != "ap" {
+				return nil, errors.New("mode du profil Wi-Fi modifié pendant la lecture")
+			}
 			p.Owned = values["connection.id"] == "jeego-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeego-"+p.UUID+".nmconnection"
 			p.SSID = values["802-11-wireless.ssid"]
-			p.Security = values["802-11-wireless-security.key-mgmt"]
+			p.Security = security["802-11-wireless-security.key-mgmt"]
 		}
 		result = append(result, p)
 		if len(result) > 128 {

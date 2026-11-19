@@ -92,8 +92,12 @@ func (m *Manager) modem(ctx context.Context, path string) (Modem, error) {
 		}
 		return s
 	}
-	d := Modem{Path: path, Identifier: get("modem.generic.device-identifier"), Manufacturer: get("modem.generic.manufacturer"), Model: get("modem.generic.model"), State: get("modem.generic.state"), Unlock: get("modem.generic.unlock-required"), Operator: get("modem.3gpp.operator-name")}
-	d.Unlock = strings.TrimSpace(v["modem.generic.unlock-required"])
+	d := Modem{Path: path, Identifier: get("modem.generic.device-identifier"), Manufacturer: get("modem.generic.manufacturer"), Model: get("modem.generic.model"), State: get("modem.generic.state"), Operator: get("modem.3gpp.operator-name")}
+	// "--" et "unknown" signifient un état SIM pas encore connu, jamais un
+	// verrouillage PUK : ils restent vides après suppression des espaces.
+	if unlock := strings.TrimSpace(v["modem.generic.unlock-required"]); unlock != "--" && unlock != "unknown" {
+		d.Unlock = unlock
+	}
 	if n, err := strconv.Atoi(v["modem.generic.signal-quality.value"]); err == nil && n >= 0 && n <= 100 {
 		d.Signal = &n
 	}

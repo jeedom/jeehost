@@ -354,6 +354,7 @@ même instant déjà affichées, avec une lecture en flux bornée.
 | `internal/host/time_linux.go` | Gestion Chrony uniquement : inventaire passif, activation explicite avec désactivation des concurrents, réglages NTP/fuseau et synchronisation confirmée par une nouvelle référence Chrony puis waitsync. Repli sur les fichiers système pour le fuseau. |
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
 | `internal/network/manager.go` | Transaction réseau persistante, application, confirmation, annulation et retour automatique après interruption ou expiration. |
+| `internal/network/deadline.go` | Échéances de confirmation réseau et de vérification NetworkManager gardées en mémoire avec l’horloge monotone ; la valeur murale persistée sert seulement après redémarrage du processus (saut NTP sans RTC). |
 | `internal/network/inspect.go` | Détection des interfaces, du gestionnaire réseau et de la configuration ; lecture NM groupée état/profil/DNS/passerelle, scan Wi-Fi et vérification de la cible. |
 | `internal/network/nmcli.go` | Commandes NM et décodage multiligne commun aux interfaces, priorités et hotspot ; lectures groupées de profils sans cache, avec rejet des champs attendus manquants. |
 | `internal/network/adapters.go` | Application NetworkManager uniquement ; restauration de compatibilité des anciennes transactions ifupdown/networkd. |
@@ -370,6 +371,7 @@ même instant déjà affichées, avec une lecture en flux bornée.
 | `internal/provision/cellular_linux.go` | Installations opt-in des listes fixes 4G et NetworkManager, sans démarrage NM ici ni suppression de paquet. |
 | `internal/provision/chrony_linux.go` | Installation opt-in de Chrony via le mainteneur APT commun ; seuls les paquets NTP concurrents listés peuvent être remplacés, sans purge ni autoremove. Les autres installations conservent leur interdiction de suppression. |
 | `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |
+| `internal/nmutil/` | Primitives communes réseau/4G : échappement keyfile, UUID v4 et capture bornée des sorties de commandes. |
 | `internal/web/cellular.go`, `internal/cli/cellular_linux.go` | Routes 4G privées et lecture confinée des fichiers secrets de la CLI ; commandes `jeego cellular` via le socket root. |
 
 ## Tâches, verrous et fichiers sur la box

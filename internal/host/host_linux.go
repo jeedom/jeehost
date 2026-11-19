@@ -91,10 +91,6 @@ func ProbeDocker(ctx context.Context, socket string) Docker {
 	return Docker{State: "available", Version: v.Version, APIVersion: v.APIVersion, Detail: "Moteur local accessible ; sa compatibilité est vérifiée lors de l’installation."}
 }
 
-func Inspect(ctx context.Context, stateDir string) Info {
-	return (&Inspector{}).Inspect(ctx, stateDir)
-}
-
 func (i *Inspector) Inspect(ctx context.Context, stateDir string) Info {
 	v, _ := OSRelease("/etc/os-release")
 	name, _ := os.Hostname()

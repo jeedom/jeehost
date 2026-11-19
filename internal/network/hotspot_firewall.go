@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"os"
 	"strings"
 	"time"
 
@@ -124,27 +123,20 @@ func (m *Manager) hotspotForwarding(ctx context.Context, device, address, id str
 // Reinstall only missing owned rules after a host/Docker restart. Read-only
 // checks do not create tasks or journal noise while sharing is healthy.
 func (m *Manager) ReconcileHotspot(ctx context.Context) {
+	m.reconcileHotspot(ctx, m.wifiProfiles)
+}
+
+func (m *Manager) reconcileHotspot(ctx context.Context, wifiProfiles profileReader) {
 	serviceCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	if ctx.Err() != nil || m.Blocked != nil && m.Blocked() {
 		return
 	}
-	entries, err := os.ReadDir(m.path("/sys/class/net"))
-	if err != nil {
+	if wireless, err := m.hasWirelessInterface(); err != nil || !wireless {
 		return
 	}
-	wireless := false
-	for _, entry := range entries {
-		if m.wireless(entry.Name()) {
-			wireless = true
-			break
-		}
-	}
-	if !wireless {
-		return
-	}
-	profiles, err := m.wifiProfiles(ctx)
+	profiles, err := wifiProfiles(ctx)
 	if err != nil {
 		m.hotspotDiagnostic("firewall", err)
 		return

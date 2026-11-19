@@ -13,6 +13,8 @@ import (
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/tasks"
+
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 const oldUUID = "11111111-1111-4111-8111-111111111111"
@@ -270,7 +272,7 @@ func TestRestartRollsBackUnconfirmedAndRetainsConfirmed(t *testing.T) {
 	for _, phase := range []string{"applying", "waiting", "rollback", "confirmed"} {
 		t.Run(phase, func(t *testing.T) {
 			m, f := fixture(t)
-			id, _ := newID()
+			id, _ := nmutil.NewUUID()
 			p := &Pending{ID: id, Interface: "eth0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Hour), Phase: phase, OldProfile: oldUUID, Candidate: "jeego-" + id}
 			f.candidate = true
 			f.calls = append(f.calls, "connection clone uuid "+oldUUID+" "+p.Candidate)
@@ -321,7 +323,7 @@ func TestRollbackFailureBlocksOtherMutationsAndRetries(t *testing.T) {
 }
 func TestFileRollbackDoesNotOverwriteExternalChanges(t *testing.T) {
 	m, _ := fixture(t)
-	id, _ := newID()
+	id, _ := nmutil.NewUUID()
 	p := &Pending{ID: id, Interface: "eth0", Manager: "systemd-networkd", Phase: "waiting", Deadline: time.Now().Add(time.Minute), File: "/etc/systemd/network/10-eth0.network", Before: []byte("before"), AfterHash: digest([]byte("after")), FileMode: 0600}
 	for _, current := range []string{"after", "third-party"} {
 		writeFixture(t, m, p.File, current)
@@ -339,7 +341,7 @@ func TestFileRollbackDoesNotOverwriteExternalChanges(t *testing.T) {
 	}
 }
 func TestWiFiSecrets(t *testing.T) {
-	id, _ := newID()
+	id, _ := nmutil.NewUUID()
 	p := &Pending{ID: id, Interface: "wlan0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Minute), Phase: "applying", Candidate: "jeego-" + id}
 	r := Request{Interface: "wlan0", Action: "connect", SSID: "a:b\\ c", Security: "wpa-psk", Password: "my secret\\word"}
 	if e := r.Validate(); e != nil {

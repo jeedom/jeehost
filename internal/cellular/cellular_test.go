@@ -187,6 +187,22 @@ func TestUnknownSIMAndAmbiguousModemNeverSendPIN(t *testing.T) {
 	}
 }
 
+func TestUnknownUnlockStateIsNotReportedAsLockedSIM(t *testing.T) {
+	for _, unlock := range []string{"--", " -- ", "unknown"} {
+		m, f := setup(t)
+		f.unlock = unlock
+		d, err := m.modem(context.Background(), f.modemPath)
+		if err != nil || d.Unlock != "" {
+			t.Fatalf("%q: %+v %v", unlock, d, err)
+		}
+		r := Request{Modem: f.modemPath, Primary: "eth0", APN: "test", PIN: "9876"}
+		_, err = m.Tasks.Run(context.Background(), "cellular-configure", m.ConfigureWork(r))
+		if err == nil || !strings.Contains(err.Error(), "état de la SIM indisponible") || strings.Contains(err.Error(), "verrouillée") {
+			t.Fatalf("%q: %v", unlock, err)
+		}
+	}
+}
+
 func TestExplicitPINCanUnlockSIMBeforeICCIDIsReadable(t *testing.T) {
 	m, f := setup(t)
 	f.unlock = "sim-pin"

@@ -10,20 +10,9 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
-// Run is independent of web activity. All changes still pass through Tasks,
-// including after a reboot; no shell/network work is performed without opt-in.
-func (m *Manager) RunMonitor(ctx context.Context) {
-	timer := time.NewTicker(20 * time.Second)
-	defer timer.Stop()
-	for {
-		m.Tick(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-	}
-}
+// Tick est appelé par la boucle réseau indépendante du navigateur. Toutes les
+// modifications passent par les tâches, y compris après un redémarrage ; aucune
+// commande shell/réseau n'est lancée sans opt-in.
 func (m *Manager) Tick(ctx context.Context) {
 	if ctx.Err() != nil || (m.Blocked != nil && m.Blocked()) {
 		return
