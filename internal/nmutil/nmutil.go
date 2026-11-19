@@ -1,11 +1,15 @@
 // Package nmutil regroupe les petites primitives communes aux contrôleurs
-// réseau et 4G : échappement des keyfiles NetworkManager, identifiants UUID v4
-// et capture bornée de la sortie des commandes.
+// réseau et 4G : échappement des keyfiles NetworkManager, identifiants UUID v4,
+// capture bornée de la sortie des commandes et contrôle de rp_filter.
 package nmutil
 
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
 	"strings"
 )
 
@@ -44,3 +48,27 @@ func (w *LimitedWriter) Write(p []byte) (int, error) {
 }
 
 func (w *LimitedWriter) String() string { return string(w.data) }
+
+// CheckReversePathFilter vérifie que le filtrage IPv4 de retour (rp_filter)
+// de « all » et de l'interface n'est pas strict (1), car il ferait échouer les
+// tests Internet liés à une interface. Le réseau et la 4G partagent ce contrôle :
+// une valeur absente ou illisible est refusée plutôt que supposée souple.
+// path convertit un chemin système en chemin réel (racine de test).
+func CheckReversePathFilter(path func(string) string, iface string) error {
+	filter := 0
+	for _, name := range []string{"all", iface} {
+		b, err := os.ReadFile(path("/proc/sys/net/ipv4/conf/" + name + "/rp_filter"))
+		if err != nil {
+			return errors.New("contrôle du filtrage réseau indisponible")
+		}
+		v, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			return errors.New("filtrage réseau indéterminé")
+		}
+		filter = max(filter, v)
+	}
+	if filter == 1 {
+		return fmt.Errorf("%s : le filtrage IPv4 strict (rp_filter=1) empêche les tests Internet ; configurez rp_filter=2 pour all ou l’interface", iface)
+	}
+	return nil
+}

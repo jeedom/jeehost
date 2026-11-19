@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"sort"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/nmutil"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -70,24 +70,7 @@ func (m *Manager) priorityFailure(err error) {
 }
 
 func (m *Manager) probeAllowed(name string) error {
-	filter := 0
-	for _, n := range []string{"all", name} {
-		b, err := os.ReadFile(m.path("/proc/sys/net/ipv4/conf/" + n + "/rp_filter"))
-		if err != nil {
-			return errors.New("contrôle du filtrage réseau indisponible")
-		}
-		v, err := strconv.Atoi(strings.TrimSpace(string(b)))
-		if err != nil {
-			return errors.New("filtrage réseau indéterminé")
-		}
-		if v > filter {
-			filter = v
-		}
-	}
-	if filter == 1 {
-		return fmt.Errorf("%s : rp_filter=1 empêche les tests Internet ; utilisez le mode souple 2", name)
-	}
-	return nil
+	return nmutil.CheckReversePathFilter(m.path, name)
 }
 
 func (m *Manager) defaultMetric(ctx context.Context, name string) (int, error) {
