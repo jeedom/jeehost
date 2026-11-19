@@ -18,6 +18,9 @@ import (
 const Lifetime = 24 * time.Hour
 const LoginAttemptWindow = 5 * time.Minute
 
+// maxSessions bounds the persisted file; the oldest session is revoked beyond it.
+const maxSessions = 64
+
 // The classification of factory credentials changed; old sessions must log in
 // again because they may have been unrestricted while using a default password.
 const sessionSchema = 3
@@ -78,7 +81,7 @@ func New(backend Backend, path, identity string, account func() string) (*Manage
 		if err := atomicfile.ReadJSON(path, &data); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		} else if err == nil && data.Schema == sessionSchema && data.Identity == identity && data.Account == m.stamp {
-			if len(data.Sessions) > 64 {
+			if len(data.Sessions) > maxSessions {
 				return nil, ErrUnavailable
 			}
 			for _, s := range data.Sessions {
@@ -178,15 +181,43 @@ func (m *Manager) permit(peer string) bool {
 	defer m.mu.Unlock()
 	return permitAttempt(m.attempts, peer, m.now(), 5, LoginAttemptWindow)
 }
+
+// clearAttempts forgets a peer's failures after a successful PAM check, so
+// legitimate re-authentications never accumulate into a lockout.
+func (m *Manager) clearAttempts(peer string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.attempts, peer)
+}
+
+// acquireWorker counts an attempt only once a PAM worker is available: a
+// saturated server must not consume the peer's quota.
 func (m *Manager) acquireWorker(peer string) (func(), error) {
-	if !m.permit(peer) {
-		return nil, ErrLimited
-	}
 	select {
 	case m.workers <- struct{}{}:
-		return func() { <-m.workers }, nil
 	default:
 		return nil, ErrLimited
+	}
+	if !m.permit(peer) {
+		<-m.workers
+		return nil, ErrLimited
+	}
+	return func() { <-m.workers }, nil
+}
+
+// evictOldest requires m.mu. It revokes the session closest to expiry (the
+// oldest one) exactly like Logout, including its console context, so a new
+// device is never refused for 24 h because of forgotten sessions.
+func (m *Manager) evictOldest() {
+	oldest := ""
+	for id, s := range m.sessions {
+		if oldest == "" || s.Expires.Before(m.sessions[oldest].Expires) {
+			oldest = id
+		}
+	}
+	if s, ok := m.sessions[oldest]; ok {
+		s.cancel()
+		delete(m.sessions, oldest)
 	}
 }
 func (m *Manager) passwordChanged() error {
@@ -223,8 +254,8 @@ func (m *Manager) Login(ctx context.Context, password, peer string) (string, Ses
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.prune()
-	if len(m.sessions) >= 64 {
-		return "", Session{}, ErrLimited
+	for len(m.sessions) >= maxSessions {
+		m.evictOldest()
 	}
 	s := Session{ID: digest(token), CSRF: csrf, Expires: m.now().Add(Lifetime), MustChangePassword: IsFactoryPassword(password)}
 	s.ctx, s.cancel = context.WithDeadline(context.Background(), s.Expires)
@@ -268,6 +299,7 @@ func (m *Manager) ChangePassword(ctx context.Context, session Session, current, 
 	if err := m.backend.ChangePassword(ctx, current, next); err != nil {
 		return err
 	}
+	m.clearAttempts(peer)
 	return m.passwordChanged()
 }
 
@@ -338,6 +370,7 @@ func (m *Manager) Authorize(ctx context.Context, session Session, password, peer
 	if err := m.backend.Authenticate(ctx, password); err != nil {
 		return err
 	}
+	m.clearAttempts(peer)
 	return work()
 }
 

@@ -82,3 +82,77 @@ func TestMachineLogsUseCurrentCatalogAndBoundaries(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 }
+
+type fakeDockerLogs struct{ text string }
+
+func (f fakeDockerLogs) snapshot(before []string) (logs.Snapshot, error) {
+	s := logs.Snapshot{Logs: f.text}
+	if len(before) > 0 {
+		s.PreviousCursor = "older"
+	}
+	return s, nil
+}
+func (f fakeDockerLogs) LogSnapshot(_ context.Context, _ string, before ...string) (logs.Snapshot, error) {
+	return f.snapshot(before)
+}
+func (f fakeDockerLogs) ServiceLogSnapshot(_ context.Context, _, _ string, before ...string) (logs.Snapshot, error) {
+	return f.snapshot(before)
+}
+func (f fakeDockerLogs) ExternalLogs(_ context.Context, _ string, before ...string) (logs.Snapshot, error) {
+	return f.snapshot(before)
+}
+
+// Every machine log route masks what /logs/excerpt masks: any Jeedom plugin
+// can read the API key and call them.
+func TestMachineServiceAndDockerLogsAreRedactedAndBounded(t *testing.T) {
+	const secretLog = "password=private-test\nmessage\n"
+	id := strings.Repeat("c", 64)
+	o, _ := fixture(t, nil)
+	o.dockerLogReader = fakeDockerLogs{secretLog}
+	o.Snapshot = func() Snapshot {
+		return Snapshot{Services: []deploy.ServiceStatus{{ID: "redis", Status: "running"}}, Docker: deploy.ExternalReport{Containers: []deploy.ExternalContainer{{ID: id, Name: "tiers"}}}}
+	}
+	o.Services = func() []deploy.ServiceDefinition {
+		return []deploy.ServiceDefinition{{ID: "redis", Actions: []string{"start"},
+			Logs: func(context.Context) (string, error) { return secretLog, nil },
+			ContainerLogs: func(context.Context, string) (logs.Snapshot, error) {
+				return logs.Snapshot{Logs: secretLog}, nil
+			}}}
+	}
+	o.Logs = logaccess.New(logaccess.Catalog{})
+	h := New(o)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	paths := []string{
+		"/api/v1/services/redis/logs",
+		"/api/v1/services/redis/logs?container=server",
+		"/api/v1/services/redis/logs?paged=1&before=cursor",
+		"/api/v1/management/docker/" + id + "/logs",
+		"/api/v1/management/docker/" + id + "/logs?paged=1&before=cursor",
+	}
+	for _, path := range paths {
+		w := request(h, "GET", path, "", headers)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "message") || strings.Contains(w.Body.String(), "private-test") {
+			t.Fatal(path, w.Code, w.Body)
+		}
+	}
+	// Non-paged reads take one of the shared reader slots as well.
+	for range cap(o.Logs.Readers) {
+		o.Logs.Readers <- struct{}{}
+	}
+	for _, path := range paths {
+		if w := request(h, "GET", path, "", headers); w.Code != 429 {
+			t.Fatal(path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestMachineLogSnapshotBoundsRedactedPages(t *testing.T) {
+	page := machineLogSnapshot(logs.Snapshot{Logs: strings.Repeat("x", logs.MaxBytes+1), PreviousCursor: "c"}, true)
+	if !page.Truncated || page.PreviousCursor != "c" || len(page.Logs) > logs.MaxBytes {
+		t.Fatal(page.Truncated, page.PreviousCursor, len(page.Logs))
+	}
+	tail := machineLogSnapshot(logs.Snapshot{Logs: "assword=private-test\nmessage\n", Truncated: true}, false)
+	if strings.Contains(tail.Logs, "private-test") || !tail.Truncated || !strings.Contains(tail.Logs, "message") {
+		t.Fatal(tail)
+	}
+}

@@ -27,13 +27,11 @@ func (a *API) externalLogs(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "services indisponibles")
 		return
 	}
-	select {
-	case a.logReaders <- struct{}{}:
-		defer func() { <-a.logReaders }()
-	default:
-		fail(w, 429, "trop de lectures simultanées")
+	release, ok := a.acquireLogReader(w)
+	if !ok {
 		return
 	}
+	defer release()
 	before, ok := logPageQuery(w, r)
 	if !ok {
 		return

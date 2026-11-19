@@ -18,6 +18,9 @@ func recoveryFailure(w http.ResponseWriter, err error) {
 		fail(w, 403, err.Error())
 	case errors.Is(err, auth.ErrRecoveryBusy):
 		fail(w, 409, err.Error())
+	case errors.Is(err, auth.ErrRecoveryCooldown):
+		w.Header().Set("Retry-After", "240")
+		fail(w, 429, err.Error())
 	case errors.Is(err, auth.ErrLimited):
 		w.Header().Set("Retry-After", "60")
 		fail(w, 429, err.Error())

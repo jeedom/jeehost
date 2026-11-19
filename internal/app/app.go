@@ -163,7 +163,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			return true
 		}
 		u := updates.Status()
-		return u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running")
+		return u.WorkerActive()
 	}
 	networkManager.Blocked = cellularManager.Blocked
 	updates.Automatic.Ready = func() bool {
@@ -191,6 +191,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		go button.Maintain(serviceCtx, func(err error) { logger.Warn("Intégration du bouton Luna indisponible", "error", err) })
 		recovery = auth.NewRecovery(sessions, button.Available)
+		recovery.Logger = logger
 		root, err := user.LookupId("0")
 		if err == nil {
 			keys = &sshkeys.Manager{Home: root.HomeDir, LockPath: filepath.Join(paths.RuntimeDir, "ssh-keys.lock")}
@@ -222,7 +223,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	})
 	defer webListener.Close()
 	updateWriteAllowed := func() error {
-		if u := updates.Status(); u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+		if u := updates.Status(); u.WorkerActive() {
 			return lock.ErrBusy
 		}
 		return nil

@@ -28,7 +28,7 @@ func (a *API) cellularAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
-		if u.Worker != nil && (u.Worker.Status == "running" || u.Worker.Status == "starting") {
+		if u.WorkerActive() {
 			fail(w, 409, "Mise à jour Jeego en cours")
 			return
 		}
@@ -67,7 +67,10 @@ func (a *API) cellularAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if action := r.PathValue("action"); action == "install" || action == "configure" {
-		if err := a.options.Network.RequireSetup(r.Context()); err != nil {
+		// Same bound as the machine API: NetworkManager may be slow to answer.
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		if err := a.options.Network.RequireSetup(ctx); err != nil {
 			fail(w, 409, err.Error())
 			return
 		}

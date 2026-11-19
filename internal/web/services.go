@@ -43,7 +43,7 @@ func (a *API) serviceAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "objet JSON requis")
 		return
 	}
-	if slices.Contains([]string{"remove", "update", "recreate", "configure", "revert"}, action) && !request.Confirm {
+	if deploy.ServiceActionRequiresConfirmation(action) && !request.Confirm {
 		fail(w, 400, "confirmation de l’interruption du service requise ; données conservées")
 		return
 	}
@@ -59,13 +59,11 @@ func (a *API) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "services indisponibles")
 		return
 	}
-	select {
-	case a.logReaders <- struct{}{}:
-		defer func() { <-a.logReaders }()
-	default:
-		fail(w, 429, "trop de lectures simultanées")
+	release, ok := a.acquireLogReader(w)
+	if !ok {
 		return
 	}
+	defer release()
 	id := r.PathValue("service")
 	before, ok := logPageQuery(w, r)
 	if !ok {

@@ -52,7 +52,7 @@ func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
-		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+		if u.WorkerActive() {
 			fail(w, 409, lock.ErrBusy.Error())
 			return
 		}
@@ -80,7 +80,7 @@ func (a *API) networkSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
-		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+		if u.WorkerActive() {
 			fail(w, 409, lock.ErrBusy.Error())
 			return
 		}

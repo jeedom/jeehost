@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -13,9 +14,19 @@ import (
 var ErrRecovery = errors.New("Récupération absente, expirée ou non autorisée")
 var ErrRecoveryBusy = errors.New("Une récupération est déjà en cours ; attendez son expiration")
 var ErrRecoveryUnavailable = errors.New("Récupération par bouton indisponible sur cette box")
+var ErrRecoveryCooldown = errors.New("Une récupération vient de se terminer sans appui ; réessayez dans quelques minutes")
 
 const RecoveryLifetime = 2 * time.Minute
 const RecoveryGrantLifetime = 30 * time.Second
+
+// After a request ends without being used (expiry, cancellation, unconsumed
+// grant), no other request can start for twice the time it stayed pending,
+// whoever asks. Any LAN host may start a request, and the first short press
+// approves it: this keeps a request pending at most a third of the time, so an
+// unrelated press is unlikely to hand the new password to a waiting attacker.
+// An immediate cancellation (dialog closed by mistake) costs only a few
+// seconds; an expired request blocks a new one for four minutes.
+const recoveryCooldownFactor = 2
 
 type RecoveryStatus struct {
 	CSRF     string    `json:"csrf_token,omitempty"`
@@ -26,6 +37,7 @@ type recoveryRequest struct {
 	ID string
 	RecoveryStatus
 	Account string
+	Started time.Time
 }
 
 // Recovery has no disk representation. Restarts discard all requests and grants.
@@ -34,6 +46,8 @@ type recoveryRequest struct {
 type Recovery struct {
 	Sessions  *Manager
 	Available func() bool
+	// Logger records requests and approvals, never tokens or passwords.
+	Logger    *slog.Logger
 	now       func() time.Time
 	mu        sync.Mutex
 	request   *recoveryRequest
@@ -41,6 +55,7 @@ type Recovery struct {
 	pressed   bool
 	pressTime time.Time
 	busy      bool
+	nextStart time.Time
 }
 
 func NewRecovery(sessions *Manager, available func() bool) *Recovery {
@@ -55,7 +70,20 @@ func (r *Recovery) account() string {
 }
 func (r *Recovery) prune(now time.Time) {
 	if r.request != nil && (!r.request.Expires.After(now) || r.request.Account != r.account()) {
-		r.request = nil
+		r.log("Demande de récupération physique expirée sans être utilisée")
+		r.end(now)
+	}
+}
+
+// end requires r.mu. It discards an unused request and delays the next one.
+func (r *Recovery) end(now time.Time) {
+	pending := min(max(now.Sub(r.request.Started), 0), RecoveryLifetime+RecoveryGrantLifetime)
+	r.nextStart = now.Add(recoveryCooldownFactor * pending)
+	r.request = nil
+}
+func (r *Recovery) log(message string, args ...any) {
+	if r.Logger != nil {
+		r.Logger.Warn(message, append([]any{"subsystem", "auth"}, args...)...)
 	}
 }
 func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
@@ -69,6 +97,9 @@ func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
 	if r.request != nil || r.busy || r.pressed {
 		return "", RecoveryStatus{}, ErrRecoveryBusy
 	}
+	if now.Before(r.nextStart) {
+		return "", RecoveryStatus{}, ErrRecoveryCooldown
+	}
 	if !permitAttempt(r.attempts, peer, now, 3, time.Minute) {
 		return "", RecoveryStatus{}, ErrLimited
 	}
@@ -81,9 +112,10 @@ func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
 		return "", RecoveryStatus{}, ErrUnavailable
 	}
 	s := RecoveryStatus{CSRF: csrf, Expires: now.Add(RecoveryLifetime)}
-	r.request = &recoveryRequest{ID: digest(token), RecoveryStatus: s, Account: r.account()}
-	// An appui started before this request can never approve it.
-	r.pressed = false
+	// A press already in progress was refused above: an appui started before
+	// this request can never approve it.
+	r.request = &recoveryRequest{ID: digest(token), RecoveryStatus: s, Account: r.account(), Started: now}
+	r.log("Demande de récupération physique créée ; en attente d’un appui court", "peer", peer)
 	return token, s, nil
 }
 func (r *Recovery) lookup(token string) bool {
@@ -110,7 +142,7 @@ func (r *Recovery) Cancel(token, csrf string) error {
 	if !r.lookup(token) || !sameRecoveryCSRF(csrf, r.request.CSRF) {
 		return ErrRecovery
 	}
-	r.request = nil
+	r.end(r.now())
 	return nil
 }
 func sameRecoveryCSRF(a, b string) bool {
@@ -131,6 +163,7 @@ func (r *Recovery) Button(action string, seen int) bool {
 		if r.request != nil && !r.request.Approved && seen == 0 && elapsed >= 0 && elapsed < time.Second && r.Enabled() {
 			r.request.Approved = true
 			r.request.Expires = now.Add(RecoveryGrantLifetime)
+			r.log("Demande de récupération physique approuvée par un appui court")
 		}
 		return true
 	}
@@ -171,6 +204,7 @@ func (r *Recovery) Finish(ctx context.Context, token, csrf string) (string, erro
 	if err := r.Sessions.resetPassword(ctx, next, account); err != nil {
 		return "", err
 	}
+	r.log("Mot de passe root remplacé par récupération physique ; sessions révoquées")
 	return next, nil
 }
 

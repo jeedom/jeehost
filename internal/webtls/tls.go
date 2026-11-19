@@ -46,7 +46,20 @@ type Provider struct {
 	data              bundle
 	cert              tls.Certificate
 	names             func() []string
+	// Handshakes reuse the validated certificate until nextCheck. Names absent
+	// from it are looked up against the host's addresses once per period.
+	now       func() time.Time
+	nextCheck time.Time
+	misses    map[string]struct{}
 }
+
+// certificateCheckPeriod bounds how long a handshake reuses the validated
+// certificate before decoding/verifying it again, and how long a new local
+// address can wait before its name triggers a renewal.
+const certificateCheckPeriod = time.Minute
+
+// maxCertificateMisses bounds per-period address lookups for unknown SNI names.
+const maxCertificateMisses = 64
 
 func Open(dir, certPath, keyPath, identity string, additionalNames ...string) (*Provider, error) {
 	p := &Provider{path: filepath.Join(dir, "identity.json"), certPath: certPath, keyPath: keyPath, names: func() []string {
@@ -225,8 +238,35 @@ func mustPublicKey(key any) []byte { v, _ := x509.MarshalPKIXPublicKey(key); ret
 func (p *Provider) certificate(name string) (*tls.Certificate, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	now := time.Now()
+	if p.now != nil {
+		now = p.now()
+	}
+	cached := p.cert.Leaf != nil && now.Before(p.nextCheck)
+	if cached && (name == "" || p.cert.Leaf.VerifyHostname(name) == nil) {
+		c := p.cert
+		return &c, nil
+	}
+	if cached {
+		// Look up the host's names once per period for each unknown name; a
+		// flood of random SNI values falls back to the current certificate.
+		if _, seen := p.misses[name]; seen || len(p.misses) >= maxCertificateMisses {
+			c := p.cert
+			return &c, nil
+		}
+		if !slices.Contains(p.names(), name) {
+			p.misses[name] = struct{}{}
+			c := p.cert
+			return &c, nil
+		}
+		// A new local address or hostname: renew now, as before caching.
+	}
 	if err := p.refresh(name); err != nil {
 		return nil, err
+	}
+	p.nextCheck, p.misses = now.Add(certificateCheckPeriod), map[string]struct{}{}
+	if name != "" && p.cert.Leaf.VerifyHostname(name) != nil {
+		p.misses[name] = struct{}{}
 	}
 	c := p.cert
 	return &c, nil

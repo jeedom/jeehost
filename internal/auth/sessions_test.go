@@ -173,3 +173,91 @@ func TestFactoryPasswordDetectionIsExact(t *testing.T) {
 		}
 	}
 }
+
+func TestSuccessfulReauthenticationDoesNotExhaustLoginQuota(t *testing.T) {
+	backend := &testBackend{password: "initial-root-password"}
+	m, err := New(backend, "", "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	_, s, err := m.Login(context.Background(), backend.password, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		if err := m.Authorize(context.Background(), s, backend.password, "admin", func() error { return nil }); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if _, _, err := m.Login(context.Background(), backend.password, "admin"); err != nil {
+		t.Fatal("login locked out after SSH key operations:", err)
+	}
+	// Failures still count and a wrong password is not reset by anything else.
+	for range 5 {
+		_ = m.Authorize(context.Background(), s, "wrong-password", "attacker", func() error { return nil })
+	}
+	if err := m.Authorize(context.Background(), s, backend.password, "attacker", func() error { return nil }); !errors.Is(err, ErrLimited) {
+		t.Fatal(err)
+	}
+}
+
+func TestSaturatedWorkersDoNotConsumeAttempts(t *testing.T) {
+	backend := &testBackend{password: "initial-root-password"}
+	m, err := New(backend, "", "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for range cap(m.workers) {
+		m.workers <- struct{}{}
+	}
+	for range 10 {
+		if _, _, err := m.Login(context.Background(), backend.password, "admin"); !errors.Is(err, ErrLimited) {
+			t.Fatal(err)
+		}
+	}
+	for range cap(m.workers) {
+		<-m.workers
+	}
+	if len(m.attempts) != 0 {
+		t.Fatal("attempts counted without a worker", m.attempts)
+	}
+	if _, _, err := m.Login(context.Background(), backend.password, "admin"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoginRevokesOldestSessionBeyondLimit(t *testing.T) {
+	backend := &testBackend{password: "initial-root-password"}
+	m, err := New(backend, filepath.Join(t.TempDir(), "sessions.json"), "box", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	var first Session
+	var firstToken string
+	for i := range maxSessions + 1 {
+		now = now.Add(time.Second)
+		token, s, err := m.Login(context.Background(), backend.password, "device")
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		if i == 0 {
+			first, firstToken = s, token
+		}
+	}
+	if len(m.sessions) != maxSessions {
+		t.Fatal(len(m.sessions))
+	}
+	if _, ok := m.Lookup(firstToken); ok {
+		t.Fatal("oldest session kept")
+	}
+	select {
+	case <-first.Context().Done():
+	default:
+		t.Fatal("oldest console context not canceled")
+	}
+}

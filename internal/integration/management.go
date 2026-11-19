@@ -219,7 +219,8 @@ func (a *API) manageDockerPolicy(w http.ResponseWriter, r *http.Request, id stri
 }
 
 func (a *API) managementDockerLogs(w http.ResponseWriter, r *http.Request) {
-	if !available(w, a.options.Installation != nil, "Journaux Docker indisponibles") {
+	source := a.dockerLogs()
+	if !available(w, source != nil, "Journaux Docker indisponibles") {
 		return
 	}
 	id := r.PathValue("id")
@@ -231,17 +232,16 @@ func (a *API) managementDockerLogs(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	if len(before) > 0 {
-		if !a.acquireLogReader(w) {
-			return
-		}
-		defer a.releaseLogReader()
+	if !a.acquireLogReader(w) {
+		return
 	}
-	snapshot, err := a.options.Installation.ExternalLogs(r.Context(), id, before...)
+	defer a.releaseLogReader()
+	snapshot, err := source.ExternalLogs(r.Context(), id, before...)
 	if err != nil {
 		fail(w, 409, "service_unavailable", err.Error())
 		return
 	}
+	snapshot = machineLogSnapshot(snapshot, len(before) > 0)
 	if len(before) > 0 {
 		reply(w, 200, snapshot)
 	} else {

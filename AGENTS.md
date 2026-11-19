@@ -148,7 +148,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/integration/metrics.go` | Lecture de l’historique des métriques pour Core UI depuis le stockage commun au web et à l’API machine. |
 | `internal/integration/management.go` | Gestion Core UI de l’image Jeedom et des services du catalogue. Projette les champs utiles, réutilise les tâches de déploiement et exclut l’arrêt de Jeedom. Les conteneurs Docker existants et projets Compose exposent leurs journaux par conteneur et, selon leurs capacités, la mise à jour d’image et le redémarrage avec une révision vérifiée. Les réglages automatiques s’appliquent par conteneur indépendant ou par projet Compose. |
 | `internal/integration/settings.go` | Réglages hôte, heure, réseau et 4G sur l’API machine locale. |
-| `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeego et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. |
+| `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeego et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. Toutes ses routes de journaux (extraits, services, conteneurs Docker, paginées ou non) passent par `machineLogSnapshot` et prennent un des quatre emplacements de lecture. |
 | `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeego sur le canal configuré, via le contrôleur partagé avec le web. |
 | `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |
 
@@ -859,6 +859,11 @@ après rechargement du navigateur.
   Secure/HttpOnly et leur jeton CSRF. Ne jamais y accepter une session web ou une
   clé machine comme preuve d'appui. La route bouton exige le socket Unix root,
   même lorsqu'une session web valide est fournie. Les demandes ne sont pas persistées.
+  Une demande terminée sans usage (expiration, annulation, autorisation non
+  consommée) bloque toute nouvelle demande, quel que soit le client, pendant le
+  double de sa durée d'attente : un hôte du LAN ne peut pas garder une demande
+  ouverte en permanence. Création, approbation et remplacement sont journalisés
+  sans jeton ni mot de passe.
 - Sans bouton constructeur sûr/exécutable, aucune Luna n'est reconnue. La détection
   automatique exige le modèle RK3328 EVB et les deux valeurs `compatible` relevées,
   plus l'empreinte exacte du script constructeur Luna connu. Les propriétés Rockchip

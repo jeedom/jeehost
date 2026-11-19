@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/logs"
 )
 
@@ -16,16 +17,25 @@ func logPageQuery(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	return before, true
 }
 
-func (a *API) logs(w http.ResponseWriter, r *http.Request) {
-	// Bound concurrent readers across tabs/clients without delaying /status or
-	// the watchdog. A reader never becomes a persistent server-side stream.
+// acquireLogReader bounds concurrent log readers across tabs/clients (shared
+// with the machine API) without delaying /status or the watchdog. A reader
+// never becomes a persistent server-side stream. The caller defers release.
+func (a *API) acquireLogReader(w http.ResponseWriter) (release func(), ok bool) {
 	select {
 	case a.logReaders <- struct{}{}:
-		defer func() { <-a.logReaders }()
+		return func() { <-a.logReaders }, true
 	default:
-		fail(w, 429, "trop de lectures simultanées ; réessayez dans un instant")
+		fail(w, 429, logaccess.ErrBusy.Error())
+		return nil, false
+	}
+}
+
+func (a *API) logs(w http.ResponseWriter, r *http.Request) {
+	release, ok := a.acquireLogReader(w)
+	if !ok {
 		return
 	}
+	defer release()
 	var result logs.Snapshot
 	var err error
 	before, ok := logPageQuery(w, r)

@@ -30,6 +30,11 @@ Sur une Luna compatible, cliquez sur **Mot de passe oublié**, puis suivez
 les instructions. Appuyez brièvement sur **Alimentation**, jamais sur **Reset**.
 Conservez le nouveau mot de passe avant de fermer la fenêtre.
 
+Une seule demande peut être en attente. Si une demande se termine sans appui,
+une nouvelle demande n’est possible qu’après une courte attente, de quelques
+minutes au plus. Un appui court approuve la demande en cours, quel que soit
+l’appareil qui l’a lancée : n’appuyez que pendant votre propre demande.
+
 Si cette récupération n’est pas proposée, utilisez votre accès administrateur
 à la machine ou demandez de l’aide à son installateur.
 
