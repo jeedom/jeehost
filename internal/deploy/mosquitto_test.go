@@ -342,3 +342,57 @@ func TestMQTTIntegrationReportsCommonServiceContainerShape(t *testing.T) {
 		t.Fatal("service renderer needs a special case", status)
 	}
 }
+
+func TestRemovedMosquittoRequiresExplicitReinstall(t *testing.T) {
+	m, e, _ := setupBroker(t)
+	if err := runBroker(m, "install"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runBroker(m, "remove"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(m.mosquittoPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls, creates, platform := e.pulls, e.creates, e.platformCalls
+	for _, action := range []string{"start", "restart", "update", "recreate", "configure"} {
+		if err := runBroker(m, action); err == nil || !strings.Contains(err.Error(), "Mosquitto retiré") {
+			t.Fatal(action, err)
+		}
+	}
+	for _, action := range []string{"stop", "remove"} {
+		if err := runBroker(m, action); err != nil {
+			t.Fatal(action, err)
+		}
+	}
+	after, err := os.ReadFile(m.mosquittoPath())
+	if err != nil || string(after) != string(before) || e.pulls != pulls || e.creates != creates || e.platformCalls != platform || e.broker != nil {
+		t.Fatal("removed broker changed", err)
+	}
+	if err := runBroker(m, "install"); err != nil || e.broker == nil || !e.broker.State.Running {
+		t.Fatal("reinstall failed", err)
+	}
+}
+
+func TestMosquittoRemoveRecordsContainerDeletedOutsideJeego(t *testing.T) {
+	m, e, _ := setupBroker(t)
+	if err := runBroker(m, "install"); err != nil {
+		t.Fatal(err)
+	}
+	e.broker = nil
+	if err := runBroker(m, "stop"); err == nil {
+		t.Fatal("stop of a missing broker accepted")
+	}
+	stops, removes := e.stops, e.removes
+	if err := runBroker(m, "remove"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.loadMosquitto()
+	if err != nil || !s.isRemoved() || s.ContainerID != "" || s.Replacement != nil || e.stops != stops || e.removes != removes {
+		t.Fatal(s, err)
+	}
+	if r := m.MosquittoStatus(context.Background()); !r.Removed || r.Installed {
+		t.Fatal(r)
+	}
+}

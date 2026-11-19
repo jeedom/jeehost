@@ -238,12 +238,8 @@ func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 		} else if entry.Service != "" && !externalControlled(c) && !c.State.Paused {
 			entry.Actions = []string{"start", "stop", "restart", "remove"}
 			entry.Reason = "Métadonnées Compose incomplètes : recréation indisponible"
-		} else if _, ok := e.(snapshotEngine); ok && !externalControlled(c) && !c.State.Paused {
-			s, err := e.(snapshotEngine).Snapshot(ctx, c.ID)
-			if err == nil {
-				_, err = s.RecreateSpec()
-			}
-			if err != nil {
+		} else if engine, ok := e.(snapshotEngine); ok && !externalControlled(c) && !c.State.Paused {
+			if !m.externalRecreatable(ctx, engine, c.ID, entry.Revision) {
 				entry.Actions = []string{"start", "stop", "restart", "remove"}
 				entry.Reason = "Recréation indisponible pour cette configuration"
 			}
@@ -254,9 +250,7 @@ func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 	}
 	var composeUnavailable error
 	if len(groups) > 0 && m.ComposeRun == nil {
-		probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
-		_, composeUnavailable = composeCommand(probeCtx, "/", "--host", "unix:///var/run/docker.sock", "compose", "version", "--short")
-		probeCancel()
+		composeUnavailable = composeAvailable(ctx)
 	}
 	for name, members := range groups {
 		p := ExternalProject{ID: projectID(name), Name: name, Revision: externalRevision(members), Actions: []string{"start", "stop", "restart", "remove", "recreate", "update"}}
@@ -428,6 +422,85 @@ func (m *Manager) ExternalWork(action string, request ExternalRequest) tasks.Wor
 	}
 }
 
+// La disponibilité du plugin Compose est une propriété de l’hôte : le relevé
+// périodique la mémorise quelques minutes au lieu de lancer un processus à
+// chaque observation. L’installation de Docker et un échec Compose l’invalident.
+const composeProbeTTL = 5 * time.Minute
+
+var composeProbe struct {
+	sync.Mutex
+	checked time.Time
+	err     error
+}
+
+var composeVersionCommand = func(ctx context.Context) error {
+	_, err := composeCommand(ctx, "/", "--host", "unix:///var/run/docker.sock", "compose", "version", "--short")
+	return err
+}
+
+func composeAvailable(ctx context.Context) error {
+	composeProbe.Lock()
+	defer composeProbe.Unlock()
+	now := time.Now()
+	if !composeProbe.checked.IsZero() && now.Sub(composeProbe.checked) >= 0 && now.Sub(composeProbe.checked) < composeProbeTTL {
+		return composeProbe.err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	err := composeVersionCommand(probeCtx)
+	if ctx.Err() != nil {
+		// Une observation annulée ne prouve rien sur le plugin.
+		return err
+	}
+	composeProbe.checked, composeProbe.err = now, err
+	return err
+}
+
+func invalidateComposeProbe() {
+	composeProbe.Lock()
+	composeProbe.checked, composeProbe.err = time.Time{}, nil
+	composeProbe.Unlock()
+}
+
+// Le verdict de recréation dépend de la configuration complète, immuable pour
+// une même révision (ID, nom, image, labels). Le relevé périodique le réutilise
+// au lieu d’inspecter chaque conteneur ; recreateExternal revérifie toujours.
+const externalRecreateCacheLimit = 512
+
+type externalRecreateKey struct {
+	manager      *Manager
+	id, revision string
+}
+
+var externalRecreateCache struct {
+	sync.Mutex
+	verdicts map[externalRecreateKey]bool
+}
+
+func (m *Manager) externalRecreatable(ctx context.Context, engine snapshotEngine, id, revision string) bool {
+	key := externalRecreateKey{m, id, revision}
+	externalRecreateCache.Lock()
+	verdict, ok := externalRecreateCache.verdicts[key]
+	externalRecreateCache.Unlock()
+	if ok {
+		return verdict
+	}
+	snapshot, err := engine.Snapshot(ctx, id)
+	if err != nil {
+		// Erreur Docker transitoire : ne pas mémoriser.
+		return false
+	}
+	_, err = snapshot.RecreateSpec()
+	verdict = err == nil
+	externalRecreateCache.Lock()
+	if externalRecreateCache.verdicts == nil || len(externalRecreateCache.verdicts) >= externalRecreateCacheLimit {
+		externalRecreateCache.verdicts = map[externalRecreateKey]bool{}
+	}
+	externalRecreateCache.verdicts[key] = verdict
+	externalRecreateCache.Unlock()
+	return verdict
+}
+
 func composeCommand(ctx context.Context, directory string, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "docker", args...)
 	command.Dir = directory
@@ -465,7 +538,14 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 	}
 	run := m.ComposeRun
 	if run == nil {
-		run = composeCommand
+		run = func(ctx context.Context, directory string, args ...string) ([]byte, error) {
+			output, err := composeCommand(ctx, directory, args...)
+			if err != nil {
+				// Un échec réel peut venir d’un plugin retiré : revérifier au prochain relevé.
+				invalidateComposeProbe()
+			}
+			return output, err
+		}
 	}
 	output, err := run(ctx, source.Directory, append(slices.Clone(base), "config", "--format", "json")...)
 	if err != nil {

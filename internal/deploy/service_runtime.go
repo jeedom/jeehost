@@ -208,6 +208,30 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 	}
 	return nil
 }
+
+// pullPinnedImage résout la référence suivie vers le digest de la plateforme,
+// télécharge exactement ce digest puis vérifie l’image locale obtenue.
+func (m *Manager) pullPinnedImage(ctx context.Context, e Engine, p *tasks.Progress, reference, repository, invalidDigest, incompatible string) (string, docker.Image, error) {
+	manifest, err := m.resolveUpdateImage(ctx, e, reference)
+	if err != nil {
+		return "", docker.Image{}, err
+	}
+	if !digestPattern.MatchString(manifest.Digest) {
+		return "", docker.Image{}, errors.New(invalidDigest)
+	}
+	pinned := repository + "@" + manifest.Digest
+	if err = e.Pull(ctx, pinned, m.Arch, p.Update); err != nil {
+		return "", docker.Image{}, err
+	}
+	image, err := e.InspectImage(ctx, pinned)
+	if err != nil {
+		return "", docker.Image{}, err
+	}
+	if image.Os != "linux" || image.Architecture != m.Arch || !manifest.MatchesImageID(image.ID) {
+		return "", docker.Image{}, errors.New(incompatible)
+	}
+	return pinned, image, nil
+}
 func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *ServiceState, plan ServicePlan, create, imageUpdate bool) error {
 	d := plan.Definition
 	if d.JeedomConfig != "" || d.hasSerialDevice() {
@@ -352,6 +376,12 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 		if fresh && action != "install" {
 			return errors.New("installez d’abord le service")
 		}
+		// Un service retiré ne doit jamais être recréé implicitement depuis son
+		// ancienne description : seuls la réinstallation et les arrêts/retraits
+		// sans effet restent admis, avant tout téléchargement ou écriture.
+		if !fresh && s.Removed && !slices.Contains([]string{"install", "stop", "remove"}, action) {
+			return errors.New("service retiré ; réinstallez-le")
+		}
 		if fresh {
 			id, err := newID()
 			if err != nil {
@@ -410,7 +440,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			}
 		}
 		if s.Pending != nil {
-			if !slices.Contains([]string{"install", "update", "recreate", "configure", "revert", "stop", "remove"}, action) {
+			if !slices.Contains([]string{"install", "update", "recreate", "configure", "stop", "remove"}, action) {
 				return errors.New("remplacement en attente ; reprenez la création ou mise à jour")
 			}
 			if len(request.Parameters) > 0 || len(request.Versions) > 0 || request.Version != "" || request.Image != "" || request.Ports != nil {
@@ -454,9 +484,6 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			return nil
 		}
 		if action == "start" || action == "restart" {
-			if s.Removed {
-				return errors.New("service retiré ; réinstallez-le")
-			}
 			if len(existing) != len(definition.Containers) {
 				return errors.New("conteneur absent ; recréez le service")
 			}
@@ -560,23 +587,9 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					if err = p.Step("Téléchargement de l’image : " + definition.Name + " / " + c.ID); err != nil {
 						return err
 					}
-					manifest, err := m.resolveUpdateImage(ctx, e, member.Reference)
+					pinned, image, err := m.pullPinnedImage(ctx, e, p, member.Reference, Repository(c.Image), "digest du service invalide", "image de service incompatible")
 					if err != nil {
 						return err
-					}
-					if !digestPattern.MatchString(manifest.Digest) {
-						return errors.New("digest du service invalide")
-					}
-					pinned := Repository(c.Image) + "@" + manifest.Digest
-					if err = e.Pull(ctx, pinned, m.Arch, p.Update); err != nil {
-						return err
-					}
-					image, err := e.InspectImage(ctx, pinned)
-					if err != nil {
-						return err
-					}
-					if image.Os != "linux" || image.Architecture != m.Arch || !manifest.MatchesImageID(image.ID) {
-						return errors.New("image de service incompatible")
 					}
 					target.Definition.Containers[i].Mounts = serviceImageMounts(c, image)
 					if oldMember.PinnedImage != "" {
@@ -711,7 +724,26 @@ func (m *Manager) waitServiceContainer(ctx context.Context, e Engine, s ServiceS
 		}
 	}
 }
+
+// containerStatus traduit l’état Docker en libellé commun aux services :
+// redémarrage puis pause l’emportent sur l’exécution.
+func containerStatus(c docker.Container) string {
+	switch {
+	case c.State.Restarting:
+		return "restarting"
+	case c.State.Paused:
+		return "paused"
+	case c.State.Running:
+		return "running"
+	}
+	return c.State.Status
+}
 func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceStatus {
+	return m.serviceStatus(ctx, nil, d)
+}
+
+// serviceStatus utilise le moteur partagé s’il est fourni, sans le fermer.
+func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceManifest) ServiceStatus {
 	r := ServiceStatus{ID: d.ID, Name: d.Name, Status: "not-installed", Image: d.Containers[0].Image, ConfigReady: true}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
@@ -748,45 +780,43 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 	if s.Removed {
 		return r
 	}
-	e, err := m.serviceEngine(ctx)
-	if err != nil {
-		r.Status, r.Error = "unavailable", err.Error()
-		return r
+	e := shared
+	if e == nil {
+		e, err = m.serviceEngine(ctx)
+		if err != nil {
+			r.Status, r.Error = "unavailable", err.Error()
+			return r
+		}
+		defer e.Close()
 	}
-	defer e.Close()
 	all, err := serviceContainers(ctx, e, s)
 	if err != nil {
 		r.Status, r.Error = "conflict", err.Error()
 		return r
 	}
 	r.Status = "running"
+	// Les membres, ports et volumes sont indexés sur la description installée,
+	// relue sous verrou ; la description du catalogue reçue en argument peut
+	// avoir changé entre-temps et ne doit jamais servir d’index.
+	installed := s.Current.Definition
 	volumes := map[string]string{}
-	for _, c := range d.Containers {
+	for _, c := range installed.Containers {
 		for _, v := range c.Mounts {
 			if v.Type == "volume" {
-				volumes[serviceVolume(d, v.Source)] = serviceVolumeRole(d, v.Source)
+				volumes[serviceVolume(installed, v.Source)] = serviceVolumeRole(installed, v.Source)
 			}
 		}
 	}
 	if len(volumes) > 0 {
 		r.Disk = m.volumeResources(s.ID, volumes)
 	}
-	for i, c := range d.Containers {
+	for i, c := range installed.Containers {
 		member := s.Current.Members[i]
 		spec := serviceMemberSpec(s, s.Current, i)
-		cs := ServiceContainerStatus{ID: c.ID, Name: serviceName(d, c), Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory, Network: spec.HostConfig.NetworkMode, Ports: resolvedServicePorts(s.Current.portDefinition().Containers[i], s.Current.Parameters)}
+		cs := ServiceContainerStatus{ID: c.ID, Name: serviceName(installed, c), Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory, Network: spec.HostConfig.NetworkMode, Ports: resolvedServicePorts(s.Current.portDefinition().Containers[i], s.Current.Parameters)}
 		if actual, ok := all[cs.Name]; ok {
 			cs.ContainerID = actual.ID
-			cs.Status = actual.State.Status
-			if actual.State.Running {
-				cs.Status = "running"
-			}
-			if actual.State.Paused {
-				cs.Status = "paused"
-			}
-			if actual.State.Restarting {
-				cs.Status = "restarting"
-			}
+			cs.Status = containerStatus(actual)
 			if s.Pending != nil {
 				for j, target := range s.Pending.Definition.Containers {
 					if target.ID == c.ID && validateServiceContainer(actual, s, *s.Pending, j) == nil {

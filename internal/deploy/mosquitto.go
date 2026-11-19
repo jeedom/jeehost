@@ -260,7 +260,12 @@ func validateMosquitto(c docker.Container, s MosquittoState) error {
 	return nil
 }
 
-func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
+func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
+	return m.mosquittoStatus(ctx, nil)
+}
+
+// mosquittoStatus utilise le moteur partagé s’il est fourni, sans le fermer.
+func (m *Manager) mosquittoStatus(ctx context.Context, shared Engine) (r ServiceStatus) {
 	r = ServiceStatus{Name: "Mosquitto", Status: "not-installed", Image: MosquittoImage}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
@@ -274,12 +279,15 @@ func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
 	defer l.Close()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	e, err := m.serviceEngine(ctx)
-	if err != nil {
-		r.Status, r.Error = "unavailable", err.Error()
-		return r
+	e := shared
+	if e == nil {
+		e, err = m.serviceEngine(ctx)
+		if err != nil {
+			r.Status, r.Error = "unavailable", err.Error()
+			return r
+		}
+		defer e.Close()
 	}
-	defer e.Close()
 	s, err := m.loadMosquitto()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.Status, r.Error = "conflict", err.Error()
@@ -334,16 +342,7 @@ func (m *Manager) MosquittoStatus(ctx context.Context) (r ServiceStatus) {
 		r.Status, r.Error = "conflict", err.Error()
 		return r
 	}
-	r.Status = c.State.Status
-	if c.State.Running {
-		r.Status = "running"
-	}
-	if c.State.Paused {
-		r.Status = "paused"
-	}
-	if c.State.Restarting {
-		r.Status = "restarting"
-	}
+	r.Status = containerStatus(c)
 	if c.State.Running && !c.State.Paused && !c.State.Restarting {
 		resources, err := e.Stats(ctx, c.ID)
 		if err != nil {
@@ -458,9 +457,29 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if lookup == nil && (fresh || validateMosquitto(c, s) != nil) {
 			return conflict("conteneur", MosquittoName)
 		}
+		if !fresh && s.isRemoved() && errors.Is(lookup, docker.ErrNotFound) && action != "install" {
+			// Un broker retiré n’est recréé que par une installation explicite :
+			// aucune image n’est téléchargée et aucun état n’est réécrit ici.
+			if action == "stop" || action == "remove" {
+				return nil
+			}
+			return errors.New("Mosquitto retiré ; réinstallez-le")
+		}
 		if action == "stop" || action == "remove" {
-			if fresh || errors.Is(lookup, docker.ErrNotFound) {
+			if fresh {
 				return errors.New("conteneur Mosquitto absent")
+			}
+			if errors.Is(lookup, docker.ErrNotFound) {
+				if action == "stop" {
+					return errors.New("conteneur Mosquitto absent")
+				}
+				// Conteneur supprimé hors Jeego : enregistrer le retrait pour que
+				// la carte puisse être retirée sans action Docker supplémentaire.
+				s.ContainerID = ""
+				s.Replacement = nil
+				removed := true
+				s.Removed = &removed
+				return atomicfile.WriteJSON(m.mosquittoPath(), s)
 			}
 			if err = p.Step("Arrêt de Mosquitto ; Jeedom et les données sont conservés"); err != nil {
 				return err
@@ -534,23 +553,9 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if err = p.Step("Téléchargement de l’image Mosquitto pour linux/" + m.Arch); err != nil {
 				return err
 			}
-			manifest, err := m.resolveUpdateImage(ctx, e, reference)
+			target, image, err := m.pullPinnedImage(ctx, e, p, reference, Repository(MosquittoImage), "digest Mosquitto invalide", "image Mosquitto incompatible")
 			if err != nil {
 				return err
-			}
-			if !digestPattern.MatchString(manifest.Digest) {
-				return errors.New("digest Mosquitto invalide")
-			}
-			target := Repository(MosquittoImage) + "@" + manifest.Digest
-			if err = e.Pull(ctx, target, m.Arch, p.Update); err != nil {
-				return err
-			}
-			image, err := e.InspectImage(ctx, target)
-			if err != nil {
-				return err
-			}
-			if image.Os != "linux" || image.Architecture != m.Arch || !manifest.MatchesImageID(image.ID) {
-				return errors.New("image Mosquitto incompatible")
 			}
 			if fresh {
 				s.PinnedImage, s.ImageID = target, image.ID

@@ -16,6 +16,8 @@ func (m *Manager) InstallDockerWork() tasks.Work {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
 		defer cancel()
+		// Le moteur et ses plugins peuvent changer : revérifier Compose ensuite.
+		defer invalidateComposeProbe()
 		if err := m.EnsureDocker(ctx, p.Step); err != nil {
 			return err
 		}

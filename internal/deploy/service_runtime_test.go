@@ -569,3 +569,68 @@ func TestServiceLockContentionIsNotAServiceError(t *testing.T) {
 		t.Fatal(broker)
 	}
 }
+func TestRemovedServiceRefusesImplicitRecreation(t *testing.T) {
+	m, e, d := catalogFixture(t)
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCatalog(m, d, "remove", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(m.serviceStatePath(d.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls, creates, platform := e.pulls, e.creates, e.platformCalls
+	requests := map[string]ServiceRequest{
+		"update": {}, "recreate": {}, "configure": {Parameters: map[string]string{"port": "8090"}},
+		"start": {}, "restart": {}, "revert": {Container: "app", Image: "docker.io/library/nginx@sha256:" + strings.Repeat("a", 64)},
+	}
+	for action, request := range requests {
+		if err := runCatalog(m, d, action, request); err == nil || !strings.Contains(err.Error(), "service retiré") {
+			t.Fatal(action, err)
+		}
+	}
+	after, err := os.ReadFile(m.serviceStatePath(d.ID))
+	if err != nil || string(after) != string(before) || e.pulls != pulls || e.creates != creates || e.platformCalls != platform || len(e.members) != 0 {
+		t.Fatal("removed service changed", err, e.pulls, e.creates, len(e.members))
+	}
+	for _, action := range []string{"stop", "remove"} {
+		if err := runCatalog(m, d, action, ServiceRequest{}); err != nil {
+			t.Fatal(action, err)
+		}
+	}
+	if s, err := m.loadServiceState(d.ID); err != nil || !s.Removed {
+		t.Fatal(s, err)
+	}
+}
+func TestServiceStatusUsesInstalledDefinitionWhenCatalogChanges(t *testing.T) {
+	m, _, d := catalogFixture(t)
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	changed := d
+	changed.Containers = append([]ServiceContainer{{ID: "extra", Image: "docker.io/library/redis:7-alpine"}}, d.Containers...)
+	status := m.ServiceStatus(context.Background(), changed)
+	if status.Status != "running" || len(status.Containers) != 2 || status.Containers[0].ID != "db" || status.Containers[1].ID != "app" {
+		t.Fatal(status)
+	}
+}
+func TestServiceCatalogObservationSharesOneEngine(t *testing.T) {
+	m, e, d := catalogFixture(t)
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	opened := 0
+	m.Engine = func() (Engine, error) { opened++; return e, nil }
+	_, statuses := m.ObserveServiceCatalog(context.Background())
+	found := false
+	for _, status := range statuses {
+		if status.ID == d.ID {
+			found = status.Status == "running" && len(status.Containers) == 2
+		}
+	}
+	if !found || opened != 1 {
+		t.Fatal("engine opened per service", opened, statuses)
+	}
+}

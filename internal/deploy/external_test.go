@@ -24,6 +24,7 @@ type externalEngine struct {
 	createErr, externalStartErr error
 	created                     json.RawMessage
 	removed, started, stopped   []string
+	snapshotCalls               int
 }
 
 func (e *externalEngine) Containers(context.Context) ([]docker.Container, error) {
@@ -42,6 +43,7 @@ func (e *externalEngine) Container(_ context.Context, id string) (docker.Contain
 	return docker.Container{}, docker.ErrNotFound
 }
 func (e *externalEngine) Snapshot(_ context.Context, id string) (docker.Snapshot, error) {
+	e.snapshotCalls++
 	s, ok := e.snapshots[id]
 	if !ok {
 		return s, docker.ErrNotFound
@@ -367,5 +369,106 @@ func TestExternalDiscoveryDoesNotInterfereWithActiveTask(t *testing.T) {
 	defer l.Close()
 	if !m.ObserveExternal(context.Background()).Busy {
 		t.Fatal("task lock ignored")
+	}
+}
+
+func TestExternalResumeWithoutOriginalKeepsReplacementAndUnblocks(t *testing.T) {
+	for _, scenario := range []string{"start failure", "both missing", "no replacement"} {
+		t.Run(scenario, func(t *testing.T) {
+			c := existingContainer("a", "test")
+			m, e := externalManager(t, c)
+			s := privateSnapshot(c)
+			spec, err := s.RecreateSpec()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			_ = json.Unmarshal(spec, &fields)
+			fields["Labels"] = json.RawMessage(`{"io.jeego.replacement":"` + c.ID + `"}`)
+			spec, _ = json.Marshal(fields)
+			plan := externalPlan{Original: s, Spec: spec}
+			if scenario != "no replacement" {
+				if _, err = e.CreateSnapshot(context.Background(), "test", spec); err != nil {
+					t.Fatal(err)
+				}
+				plan.NewID = e.newID
+			}
+			if err = atomicfile.WriteJSON(m.externalPlanPath(), plan); err != nil {
+				t.Fatal(err)
+			}
+			// L’ancien conteneur a disparu hors de Jeego.
+			delete(e.containers, c.ID)
+			if scenario == "both missing" {
+				delete(e.containers, e.newID)
+			}
+			e.externalStartErr = errors.New("start failed")
+			r := ExternalRequest{Target: c.ID, Revision: plan.revision(), Confirm: true}
+			if _, err = m.Tasks.Run(context.Background(), "docker-recreate", m.ExternalWork("recreate", r)); err == nil {
+				t.Fatal("failure not reported")
+			}
+			if scenario == "start failure" {
+				if _, ok := e.containers[e.newID]; !ok || len(e.removed) != 0 {
+					t.Fatal("replacement deleted", e.containers, e.removed)
+				}
+			}
+			if _, err = os.Stat(m.externalPlanPath()); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("plan still blocks external operations", err)
+			}
+		})
+	}
+}
+
+func TestComposeProbeIsCachedAndInvalidated(t *testing.T) {
+	calls := 0
+	failure := error(nil)
+	original := composeVersionCommand
+	composeVersionCommand = func(context.Context) error { calls++; return failure }
+	t.Cleanup(func() { composeVersionCommand = original; invalidateComposeProbe() })
+	invalidateComposeProbe()
+	for range 3 {
+		if err := composeAvailable(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatal("probe repeated", calls)
+	}
+	invalidateComposeProbe()
+	failure = errors.New("plugin absent")
+	if err := composeAvailable(context.Background()); err == nil || calls != 2 {
+		t.Fatal("invalidation ignored", err, calls)
+	}
+	invalidateComposeProbe()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = composeAvailable(cancelled)
+	failure = nil
+	if err := composeAvailable(context.Background()); err != nil || calls != 4 {
+		t.Fatal("cancelled probe cached", err, calls)
+	}
+}
+
+func TestExternalRecreateVerdictIsCachedPerRevision(t *testing.T) {
+	c := existingContainer("a", "test")
+	m, e := externalManager(t, c)
+	for range 3 {
+		r := m.ObserveExternal(context.Background())
+		if len(r.Containers) != 1 || !slices.Contains(r.Containers[0].Actions, "recreate") {
+			t.Fatal(r)
+		}
+	}
+	if e.snapshotCalls != 1 {
+		t.Fatal("snapshot repeated", e.snapshotCalls)
+	}
+	c.Config.Labels["changed"] = "1"
+	e.containers[c.ID] = c
+	m.ObserveExternal(context.Background())
+	if e.snapshotCalls != 2 {
+		t.Fatal("new revision reused old verdict", e.snapshotCalls)
+	}
+	// Une recréation revérifie toujours la configuration complète.
+	r := ExternalRequest{Target: c.ID, Revision: externalRevision([]docker.Container{c}), Confirm: true}
+	if _, err := m.Tasks.Run(context.Background(), "docker-recreate", m.ExternalWork("recreate", r)); err != nil || e.snapshotCalls != 3 {
+		t.Fatal(err, e.snapshotCalls)
 	}
 }
