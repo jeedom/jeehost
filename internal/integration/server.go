@@ -18,6 +18,7 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logaccess"
+	"github.com/jeedom/jeego/internal/logs"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -48,12 +49,22 @@ type Options struct {
 	Services     func() []deploy.ServiceDefinition
 	WriteAllowed func() error
 	Updates      SelfUpdater
+
+	dockerLogReader dockerLogReader
 }
 
-type API struct{ options Options }
+type API struct {
+	options Options
+	readers chan struct{}
+}
 
 func New(options Options) http.Handler {
 	a := &API{options: options}
+	if options.Logs != nil {
+		a.readers = options.Logs.Readers
+	} else {
+		a.readers = make(chan struct{}, 4)
+	}
 	mux := http.NewServeMux()
 	route := func(path string, methods map[string]http.HandlerFunc) {
 		mux.HandleFunc("/api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +210,7 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 	if !body(w, r, &request) {
 		return
 	}
-	if (action == "remove" || action == "update" || action == "recreate" || action == "configure" || action == "revert") && !request.Confirm {
+	if deploy.ServiceActionRequiresConfirmation(action) && !request.Confirm {
 		fail(w, 400, "confirmation_required", "Confirmez l'interruption du service avec confirm:true")
 		return
 	}
@@ -260,6 +271,10 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 		a.serviceLogPage(w, r, service.ID, before[0])
 		return
 	}
+	if !a.acquireLogReader(w) {
+		return
+	}
+	defer a.releaseLogReader()
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if member := r.URL.Query().Get("container"); member != "" {
@@ -272,15 +287,15 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "service_unavailable", err.Error())
 			return
 		}
-		reply(w, 200, snapshot)
+		reply(w, 200, machineLogSnapshot(snapshot, false))
 		return
 	}
-	logs, err := service.Logs(ctx)
+	text, err := service.Logs(ctx)
 	if err != nil {
 		fail(w, 409, "service_unavailable", err.Error())
 		return
 	}
-	reply(w, 200, map[string]string{"logs": logs})
+	reply(w, 200, map[string]string{"logs": machineLogSnapshot(logs.Snapshot{Logs: text}, false).Logs})
 }
 
 func (a *API) taskList(w http.ResponseWriter, r *http.Request) {

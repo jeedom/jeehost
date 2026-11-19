@@ -87,7 +87,7 @@ func (a *API) updateAllowed(w http.ResponseWriter) bool {
 		fail(w, 409, "operation_unavailable", status.Reason)
 		return false
 	}
-	if status.Worker != nil && (status.Worker.Status == "starting" || status.Worker.Status == "running") {
+	if status.WorkerActive() {
 		updateError(w, lock.ErrBusy)
 		return false
 	}

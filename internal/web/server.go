@@ -510,7 +510,7 @@ func (a *API) installationAllowed(w http.ResponseWriter) bool {
 	// A detached updater may be starting before it obtains the shared task lock.
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
-		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+		if u.WorkerActive() {
 			fail(w, 409, lock.ErrBusy.Error())
 			return false
 		}

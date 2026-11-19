@@ -29,7 +29,7 @@ func (a *API) hostAllowed(w http.ResponseWriter, mutate bool) bool {
 	}
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
-		if u.Worker != nil && (u.Worker.Status == "starting" || u.Worker.Status == "running") {
+		if u.WorkerActive() {
 			fail(w, 409, "Mise à jour Jeego en cours")
 			return false
 		}

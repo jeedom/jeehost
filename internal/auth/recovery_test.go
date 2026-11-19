@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -213,6 +214,10 @@ func TestRecoveryExpiryCancellationAndUnavailableHardware(t *testing.T) {
 	if _, err := r.Finish(context.Background(), token, status.CSRF); !errors.Is(err, ErrRecovery) {
 		t.Fatal("expired reset grant")
 	}
+	if _, _, err := r.Start("other"); !errors.Is(err, ErrRecoveryCooldown) {
+		t.Fatal("expired request restarted without cooldown", err)
+	}
+	now = now.Add(recoveryCooldownFactor * (RecoveryLifetime + time.Second))
 	token, status, _ = r.Start("peer")
 	r.Button("pressed", 0)
 	now = now.Add(100 * time.Millisecond)
@@ -337,5 +342,68 @@ func TestRecoveryKeepsFullGrantForLatePressAndRateLimitsRestarts(t *testing.T) {
 	now = now.Add(time.Minute)
 	if _, _, err := r.Start("peer"); err != nil {
 		t.Fatal("expired quota was not cleared", err)
+	}
+}
+
+// A LAN host cannot keep a request pending continuously while waiting for an
+// unrelated press: each unused request delays the next one for twice its age.
+func TestRecoveryCooldownBoundsPendingTimeAndLogsWithoutSecrets(t *testing.T) {
+	m, _ := New(&recoveryBackend{password: "personal-password"}, "", "box", nil)
+	defer m.Close()
+	r := NewRecovery(m, func() bool { return true })
+	var output strings.Builder
+	r.Logger = slog.New(slog.NewTextHandler(&output, nil))
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	token, status, err := r.Start("attacker-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(RecoveryLifetime - time.Second)
+	if err := r.Cancel(token, status.CSRF); err != nil {
+		t.Fatal(err)
+	}
+	// The cooldown is global: another address does not bypass it.
+	if _, _, err := r.Start("attacker-2"); !errors.Is(err, ErrRecoveryCooldown) {
+		t.Fatal("cancelled request restarted immediately", err)
+	}
+	now = now.Add(recoveryCooldownFactor*(RecoveryLifetime-time.Second) - time.Second)
+	if _, _, err := r.Start("attacker-2"); !errors.Is(err, ErrRecoveryCooldown) {
+		t.Fatal("cooldown shorter than expected", err)
+	}
+	now = now.Add(time.Second)
+	token, status, err = r.Start("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A quick close by mistake only costs a proportionally short wait.
+	now = now.Add(2 * time.Second)
+	if err := r.Cancel(token, status.CSRF); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(recoveryCooldownFactor * 2 * time.Second)
+	token, status, err = r.Start("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Button("pressed", 0)
+	now = now.Add(100 * time.Millisecond)
+	r.Button("released", 0)
+	password, err := r.Finish(context.Background(), token, status.CSRF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A completed recovery does not delay the next one.
+	if _, _, err := r.Start("owner"); err != nil {
+		t.Fatal(err)
+	}
+	logs := output.String()
+	for _, want := range []string{"créée", "approuvée", "remplacé", "attacker-1"} {
+		if !strings.Contains(logs, want) {
+			t.Fatal("missing log", want, logs)
+		}
+	}
+	if strings.Contains(logs, token) || strings.Contains(logs, status.CSRF) || strings.Contains(logs, password) {
+		t.Fatal("secret logged", logs)
 	}
 }

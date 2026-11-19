@@ -45,30 +45,37 @@ func (a *API) logExcerpt(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, 409, "logs_unavailable", "Lecture de cette source indisponible.")
 	default:
-		if len(before) == 0 {
-			excerpt = logs.CompleteTail(excerpt)
-			var output logs.Buffer
-			_, _ = output.Write([]byte(logs.Redact(excerpt.Logs)))
-			result := output.Snapshot()
-			result.Truncated = result.Truncated || excerpt.Truncated
-			reply(w, 200, result)
-			return
-		}
-		// Apply the machine API's masking to whole lines, then bound the
-		// response again in case redaction enlarged it.
-		excerpt.Logs = logs.Redact(excerpt.Logs)
-		if len(excerpt.Logs) > logs.MaxBytes {
-			// Keep the cursor for the earliest displayed entry by omitting
-			// this unusually large result as a whole.
-			excerpt.Logs = "[Extrait trop volumineux après masquage]"
-			excerpt.Truncated = true
-		}
-		reply(w, 200, excerpt)
+		reply(w, 200, machineLogSnapshot(excerpt, len(before) > 0))
 	}
 }
 
+// machineLogSnapshot applies the machine API's masking to every log excerpt it
+// returns: the API key lives in the Jeedom container, so any plugin can call
+// these routes. Paged results keep their cursor and drop an oversized page as
+// a whole; tails drop their first partial line before masking and are bounded
+// again because redaction can enlarge them.
+func machineLogSnapshot(excerpt logs.Snapshot, paged bool) logs.Snapshot {
+	if !paged {
+		excerpt = logs.CompleteTail(excerpt)
+		var output logs.Buffer
+		_, _ = output.Write([]byte(logs.Redact(excerpt.Logs)))
+		result := output.Snapshot()
+		result.Truncated = result.Truncated || excerpt.Truncated
+		return result
+	}
+	excerpt.Logs = logs.Redact(excerpt.Logs)
+	if len(excerpt.Logs) > logs.MaxBytes {
+		// Keep the cursor for the earliest displayed entry by omitting
+		// this unusually large result as a whole.
+		excerpt.Logs = "[Extrait trop volumineux après masquage]"
+		excerpt.Truncated = true
+	}
+	return excerpt
+}
+
 func (a *API) serviceLogPage(w http.ResponseWriter, r *http.Request, id, before string) {
-	if !available(w, a.options.Installation != nil, "Journaux de service indisponibles") || !a.acquireLogReader(w) {
+	source := a.dockerLogs()
+	if !available(w, source != nil, "Journaux de service indisponibles") || !a.acquireLogReader(w) {
 		return
 	}
 	defer a.releaseLogReader()
@@ -80,15 +87,33 @@ func (a *API) serviceLogPage(w http.ResponseWriter, r *http.Request, id, before 
 			fail(w, 400, "unknown_service", "Conteneur de service inconnu")
 			return
 		}
-		page, err = a.options.Installation.LogSnapshot(r.Context(), id, before)
+		page, err = source.LogSnapshot(r.Context(), id, before)
 	} else {
-		page, err = a.options.Installation.ServiceLogSnapshot(r.Context(), id, member, before)
+		page, err = source.ServiceLogSnapshot(r.Context(), id, member, before)
 	}
 	if err != nil {
 		fail(w, 409, "service_unavailable", err.Error())
 		return
 	}
-	reply(w, 200, page)
+	reply(w, 200, machineLogSnapshot(page, true))
+}
+
+// dockerLogReader is the subset of deploy.Manager read by the machine log
+// routes; tests substitute it through Options.dockerLogReader.
+type dockerLogReader interface {
+	LogSnapshot(ctx context.Context, source string, before ...string) (logs.Snapshot, error)
+	ServiceLogSnapshot(ctx context.Context, id, member string, before ...string) (logs.Snapshot, error)
+	ExternalLogs(ctx context.Context, id string, before ...string) (logs.Snapshot, error)
+}
+
+func (a *API) dockerLogs() dockerLogReader {
+	if a.options.dockerLogReader != nil {
+		return a.options.dockerLogReader
+	}
+	if a.options.Installation != nil {
+		return a.options.Installation
+	}
+	return nil
 }
 
 func pageQuery(w http.ResponseWriter, r *http.Request) ([]string, error) {
@@ -99,13 +124,11 @@ func pageQuery(w http.ResponseWriter, r *http.Request) ([]string, error) {
 	return before, err
 }
 
+// acquireLogReader shares the web's four concurrent reads (logaccess.Readers)
+// for every machine log route, paged or not.
 func (a *API) acquireLogReader(w http.ResponseWriter) bool {
-	if a.options.Logs == nil {
-		fail(w, 409, "logs_unavailable", "Lecture des journaux indisponible.")
-		return false
-	}
 	select {
-	case a.options.Logs.Readers <- struct{}{}:
+	case a.readers <- struct{}{}:
 		return true
 	default:
 		fail(w, 429, "logs_busy", logaccess.ErrBusy.Error())
@@ -114,7 +137,7 @@ func (a *API) acquireLogReader(w http.ResponseWriter) bool {
 }
 
 func (a *API) releaseLogReader() {
-	<-a.options.Logs.Readers
+	<-a.readers
 }
 
 func (a *API) logArchive(w http.ResponseWriter, r *http.Request) {

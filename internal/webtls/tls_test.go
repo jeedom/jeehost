@@ -5,12 +5,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestPrivateIdentityPersistenceTrustAndClones(t *testing.T) {
@@ -144,5 +146,67 @@ func TestCustomCertificateAndFailClosedOnCorruptIdentity(t *testing.T) {
 	}
 	if _, err := Open(dir, cert, cert, "box"); err == nil {
 		t.Fatal("mismatched private key accepted")
+	}
+}
+
+func TestHandshakesReuseValidatedCertificateAndBoundAddressLookups(t *testing.T) {
+	p, err := Open(t.TempDir(), "", "", "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	p.now = func() time.Time { return now }
+	lookups := 0
+	names := []string{"127.0.0.1", "localhost"}
+	p.names = func() []string { lookups++; return names }
+	getCertificate := p.Config().GetCertificate
+	first, err := getCertificate(&tls.ClientHelloInfo{ServerName: "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Corrupting the stored identity is not noticed until the next check:
+	// handshakes within the period do not decode or verify it again.
+	saved := p.data.CAKey
+	p.data.CAKey = nil
+	for range 10 {
+		cert, err := getCertificate(&tls.ClientHelloInfo{ServerName: "localhost"})
+		if err != nil || !bytes.Equal(cert.Certificate[0], first.Certificate[0]) {
+			t.Fatal("cached certificate not reused", err)
+		}
+		if _, err := getCertificate(&tls.ClientHelloInfo{ServerName: "unknown.test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.data.CAKey = saved
+	if lookups != 1 {
+		t.Fatal("host names looked up on every handshake:", lookups)
+	}
+	for i := range 2 * maxCertificateMisses {
+		if _, err := getCertificate(&tls.ClientHelloInfo{ServerName: fmt.Sprintf("random-%d.test", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lookups > maxCertificateMisses {
+		t.Fatal("unbounded lookups for random SNI:", lookups)
+	}
+	// A new host address is served once the period ends (or at its first
+	// request), keeping the renewal-on-address-change behaviour.
+	names = append(names, "192.0.2.20")
+	if cert, _ := getCertificate(&tls.ClientHelloInfo{ServerName: "unknown.test"}); !bytes.Equal(cert.Certificate[0], first.Certificate[0]) {
+		t.Fatal("renewed for a name outside the host")
+	}
+	now = now.Add(certificateCheckPeriod)
+	cert, err := getCertificate(&tls.ClientHelloInfo{Conn: tlsTestConn{ip: net.ParseIP("192.0.2.20")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cert.Leaf.VerifyHostname("192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	// After the period, the stored identity is validated again.
+	p.data.CAKey = nil
+	now = now.Add(certificateCheckPeriod)
+	if _, err := getCertificate(&tls.ClientHelloInfo{ServerName: "localhost"}); err == nil {
+		t.Fatal("identity not revalidated after the period")
 	}
 }
