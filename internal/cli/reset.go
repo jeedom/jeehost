@@ -5,15 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
-	"path/filepath"
 
-	"github.com/jeedom/jeego/internal/app"
-	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func reset(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -33,19 +27,10 @@ func reset(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if err := request.Validate(); err != nil {
 		return err
 	}
-	if *paths == app.DefaultPaths() {
-		if err := service.CheckInstall(); err != nil {
-			return err
-		}
+	m, _, err := newCLIManager(paths, stderr, false)
+	if err != nil {
+		return err
 	}
-	if config.Load(paths.Config).Observation {
-		return errors.New("configuration invalide : observation seule")
-	}
-	m := deploy.New(tasks.New(paths.StateDir, paths.RuntimeDir), "")
-	if *paths != app.DefaultPaths() {
-		m.SettingsPath = filepath.Join(filepath.Dir(paths.Config), "jeedom.json")
-	}
-	m.Tasks.OnStep = func(s string) { fmt.Fprintln(stderr, s) }
 	t, err := m.ResetRun(ctx, request)
 	if t.ID != "" {
 		_ = json.NewEncoder(out).Encode(t)

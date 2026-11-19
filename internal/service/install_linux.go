@@ -30,15 +30,38 @@ type Installer struct {
 	RuntimeDir string
 	Executable string
 	Command    func(context.Context, string, ...string) error
+	// Restart redémarre jeego.service ; nil passe par Command.
+	Restart func(context.Context) error
+}
+
+// RestartUnit redémarre jeego.service avec un délai supérieur à TimeoutStartSec.
+func RestartUnit(ctx context.Context) error {
+	return RunCommandTimeout(ctx, RestartTimeout, "systemctl", "restart", "jeego.service")
 }
 
 func DefaultInstaller() Installer {
 	return Installer{BinaryPath: "/usr/local/bin/jeego", UnitPath: "/etc/systemd/system/jeego.service", ConfigPath: config.DefaultPath,
-		StateDir: config.DefaultStateDir, RuntimeDir: config.DefaultRuntimeDir, Command: RunCommand}
+		StateDir: config.DefaultStateDir, RuntimeDir: config.DefaultRuntimeDir, Command: RunCommand, Restart: RestartUnit}
 }
 
+// CommandTimeout borne les commandes systemd/APT ordinaires lancées par Jeego.
+const CommandTimeout = 45 * time.Second
+
+// UnitStartTimeout doit rester égal à TimeoutStartSec dans jeego.service :
+// READY n'est notifié qu'après la première observation complète.
+const UnitStartTimeout = 60 * time.Second
+
+// RestartTimeout laisse systemd conclure lui-même un démarrage lent avant que
+// Jeego n'abandonne `systemctl restart` (et ne déclenche un retour arrière).
+const RestartTimeout = UnitStartTimeout + 30*time.Second
+
 func RunCommand(ctx context.Context, name string, args ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	return RunCommandTimeout(ctx, CommandTimeout, name, args...)
+}
+
+// RunCommandTimeout exécute une commande avec un délai propre à l'appel.
+func RunCommandTimeout(ctx context.Context, timeout time.Duration, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -151,7 +174,11 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 		}
 		// Keep the common lock through startup. The new daemon sees it and
 		// leaves this live CLI task alone during its recovery pass.
-		if err := i.Command(ctx, "systemctl", "restart", "jeego.service"); err != nil {
+		restart := i.Restart
+		if restart == nil {
+			restart = func(ctx context.Context) error { return i.Command(ctx, "systemctl", "restart", "jeego.service") }
+		}
+		if err := restart(ctx); err != nil {
 			return err
 		}
 		if err := i.Command(ctx, "systemctl", "is-active", "--quiet", "jeego.service"); err != nil {

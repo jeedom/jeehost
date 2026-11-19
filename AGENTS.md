@@ -38,8 +38,9 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/app/network_logs.go` | Journalisation structurée des tâches réseau/4G et Jeedom, sans leurs entrées privées ; les jalons et résultats sont persistés avant notification. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
-| `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd. |
+| `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd ; `RestartTimeout` dépasse `TimeoutStartSec` (test de cohérence avec l’unité). |
 | `internal/service/jeego.service` | Unité systemd embarquée : utilisateur, répertoires, redémarrage et watchdog. |
+| `internal/service/control_linux.go` | Client HTTP commun du socket root `control.sock` (CLI, bouton Luna, worker de mise à jour). |
 | `internal/service/notify_linux.go` | Notifications systemd et cycle de vie : le watchdog dépend de l’observation et d’un véritable contrôle HTTP. |
 | `internal/buildinfo/buildinfo.go` | Métadonnées version/commit/date injectées à la compilation par le script de build. |
 
@@ -136,6 +137,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/App.vue`, `views/*.vue`, `components/*.vue` | Structure Vue des huit vues et composants partagés : navigation, connexion, mot de passe, confirmations et notifications. |
 | `frontend/src/composables/api.ts`, `navigation.ts`, `feedback.ts` | Requêtes HTTP et répétitions bornées, navigation réactive par hash/clavier, confirmations annulées au changement de session et notifications éphémères. |
 | `frontend/src/controllers/operations.ts`, `access.ts`, `console.ts` | Contrôleurs des parcours existants, conservés pour les formulaires, les listes dynamiques et les API natives. Montage unique après les composants Vue ; pas de remontage au changement d’onglet. |
+| `frontend/src/composables/latest.ts` | Requête annulable « dernière réponse seule » (`LatestRequest`) : annulation à la fermeture/fin de session et réponses tardives ignorées. |
 | `frontend/src/composables/http.ts` | Transport JSON et erreur HTTP typée communs à la session et aux opérations ; affichage partagé des erreurs sans conversion de type dans les contrôleurs. |
 | `frontend/src/controllers/metrics.ts` | Historique, requêtes annulables, cadence de lecture et graphiques uPlot ; le contrôleur principal pilote rafraîchissement, visibilité et fin de session. |
 | `frontend/src/controllers/content.ts`, `frontend/src/composables/format.ts` | Mises à jour natives qui préservent les sélections et formateurs partagés sans recréer les `Intl`. |

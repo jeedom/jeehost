@@ -40,7 +40,7 @@ func TestMaintenanceOnlyAllowsKnownMariaDBAliasWarnings(t *testing.T) {
 	warning := "mysqldump: Deprecated program name. It will be removed in a future release, use '/usr/bin/mariadb-dump' instead\n"
 	for _, extra := range []string{"", "ERROR: import failed\n"} {
 		data := append(execFrame(2, warning+extra), execFrame(1, "result")...)
-		if _, err := decodeExec(bytes.NewReader(data)); err == nil {
+		if _, err := decodeExecOutput(bytes.NewReader(data), false); err == nil {
 			t.Fatal("account exec accepted stderr")
 		}
 		out, err := decodeExecOutput(bytes.NewReader(data), true)
@@ -117,7 +117,7 @@ func TestExecChecksOutputAndExitWithoutLeakingSecrets(t *testing.T) {
 func TestExecBoundsEmptyFramesAndRejectsMalformedStreams(t *testing.T) {
 	for _, data := range [][]byte{bytes.Repeat(execFrame(1, ""), execMaxBytes), {1, 0, 0}, execFrame(3, "invalid"), {1, 0, 0, 0, 255, 255, 255, 255}} {
 		reader := bytes.NewReader(data)
-		if _, err := decodeExec(reader); err == nil {
+		if _, err := decodeExecOutput(reader, false); err == nil {
 			t.Fatal("invalid output accepted")
 		}
 		if len(data)-reader.Len() > execMaxBytes+1 {

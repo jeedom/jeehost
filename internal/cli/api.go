@@ -5,15 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
-	"path/filepath"
-
-	"github.com/jeedom/jeego/internal/app"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func apiCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -34,22 +26,12 @@ func apiCommand(ctx context.Context, args []string, out, stderr io.Writer) error
 	if !*yes {
 		return errors.New("confirmez avec --yes : Jeedom sera recréé sur la même image locale pour injecter la clé API ; données conservées")
 	}
-	if *p == app.DefaultPaths() {
-		if err := service.CheckInstall(); err != nil {
-			return err
-		}
-	}
-	loaded := config.Load(p.Config)
-	if loaded.Observation {
-		return errors.New("configuration invalide : observation seule")
-	}
-	m := deploy.New(tasks.New(p.StateDir, p.RuntimeDir), "")
-	m.APIURL = loaded.Config.APIURL()
-	m.SettingsPath = filepath.Join(filepath.Dir(p.Config), "jeedom.json")
-	m.Tasks.OnStep = func(s string) { fmt.Fprintln(stderr, s) }
-	if err := m.Tasks.Recover(); err != nil {
+	// Avec les chemins standard, SettingsPath vaut déjà /etc/jeego/jeedom.json.
+	m, loaded, err := newCLIManager(p, stderr, true)
+	if err != nil {
 		return err
 	}
+	m.APIURL = loaded.Config.APIURL()
 	t, err := m.Tasks.Run(ctx, "api-"+args[1], m.RecreateAPIWork(args[1] == "rotate"))
 	if t.ID != "" {
 		_ = json.NewEncoder(out).Encode(t)

@@ -9,6 +9,7 @@ import {session} from '../composables/session';
 import {request, post} from '../composables/api';
 import {navigation} from '../composables/navigation';
 import {confirmAction, notify} from '../composables/feedback';
+import {LatestRequest} from '../composables/latest';
 
 export function mountOperations() {
 const metrics = mountMetrics();
@@ -50,8 +51,7 @@ let passwordLoading = false;
 let passwordBusy = false;
 let passwordAvailable = false;
 let passwordBlocked = true;
-let passwordRequest: AbortController | null = null;
-let passwordGeneration = 0;
+const passwordRequest = new LatestRequest();
 let storageReport: API.DeployStorageReport | null = null;
 let storageLoading = false;
 let storageLoaded = false;
@@ -71,11 +71,23 @@ Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-
 function pill(id: string, text: string | undefined, level = '') { setText(el(id), text); el(id).className = 'pill ' + level; }
 function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy || passwordBusy || networkBusy || cellularBusy; }
 function operationBusy(s: Partial<API.WebStatus>) { return !!s.power || actionPending() || (s.tasks || []).some(t => t.status === 'running'); }
+// Commandes de mutation désactivées pendant une action et tant que la connexion
+// au gestionnaire est perdue ; chaque rendu réussi recalcule leur état.
+// 'password-open', 'install-full' et les contrôles de mise à jour sont gérés à
+// part : leur réactivation dépend de leur propre état (mot de passe, reprise).
+const MUTATION_CONTROLS = ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry'] as const;
+// Toutes les cartes de services (catalogue, Mosquitto, LNS, conteneurs externes
+// et membres Compose) ; le dépliage des conteneurs reste une action locale.
+const MUTATION_SELECTOR = '.service-actions button:not(.service-members-toggle), #docker-services button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save';
+function disableMutations() {
+  for (const id of MUTATION_CONTROLS) el<FormControl>(id).disabled = true;
+  for (const control of document.querySelectorAll<FormControl>(MUTATION_SELECTOR)) control.disabled = true;
+}
 async function runAction(path: string, body: object, errorID: string) {
   if (actionPending()) return;
   postingAction = true;
-  for (const id of ['services-add-open','service-type','service-version','service-install','password-open','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry','install-full','update-check','update-install','update-automatic']) el<FormControl>(id).disabled = true;
-  for (const button of document.querySelectorAll<FormControl>('.service-actions button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
+  disableMutations();
+  for (const id of ['password-open','install-full','update-check','update-install','update-automatic']) el<FormControl>(id).disabled = true;
   el(errorID).hidden = true;
   let failure: unknown;
   try { await post(path, body); notify('Demande prise en compte.'); }
@@ -318,8 +330,8 @@ async function refresh() {
     if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll<FormControl>('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
-    for (const id of ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry']) el<FormControl>(id).disabled = true;
-    for (const button of document.querySelectorAll<FormControl>('.image-history button, #docker-services button:not(.service-members-toggle), .image-auto-summary button, #image-policy-form input, #image-policy-save')) button.disabled = true;
+    el('update-automatic').disabled = true;
+    disableMutations();
     if (hostPowerPending) {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
@@ -777,12 +789,9 @@ let backupsBusy = false;
 let backupsCheckedAt = 0;
 let backupsRetryAt = 0;
 let backupsBlocked = false;
-let backupsController: AbortController | null = null;
-let backupsGeneration = 0;
+const backupsRequest = new LatestRequest();
 function stopBackups() {
-  backupsGeneration++;
-  backupsController?.abort();
-  backupsController = null;
+  backupsRequest.cancel();
   backupsBusy = false;
   backupsCheckedAt = 0;
   backupsRetryAt = 0;
@@ -805,16 +814,14 @@ function renderBackups(s: API.WebStatus, busy: boolean) {
 }
 async function refreshBackups() {
   if (backupsBusy || backupsBlocked) return;
-  const generation = ++backupsGeneration;
-  const controller = new AbortController();
-  backupsController = controller;
+  const ticket = backupsRequest.begin(8000);
   backupsBusy = true;
   backupsCheckedAt = Date.now();
   el('backups-refresh').disabled = true;
   el('backups-error').hidden = true;
   try {
-    const report = await request<API.Backups>('/api/v1/backups', {signal:AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])});
-    if (generation !== backupsGeneration) return;
+    const report = await request<API.Backups>('/api/v1/backups', {signal:ticket.signal});
+    if (!ticket.current()) return;
     const rows = [];
     for (const item of report.backups || []) {
       const row = document.createElement('li');
@@ -830,7 +837,7 @@ async function refreshBackups() {
     const count = report.backups?.length || 0;
     setText(el('backups-message'), count ? count + (count > 1 ? ' sauvegardes disponibles.' : ' sauvegarde disponible.') : 'Aucune sauvegarde locale disponible.');
   } catch (error) {
-    if (generation !== backupsGeneration) return;
+    if (!ticket.current()) return;
     setChildren(el('backups-list'));
     if (error instanceof HTTPError && error.status === 409) {
       backupsCheckedAt = 0;
@@ -841,8 +848,8 @@ async function refreshBackups() {
       setText(el('backups-error'), errorMessage(error)); el('backups-error').hidden = false;
     }
   } finally {
-    if (generation === backupsGeneration) {
-      backupsBusy = false; backupsController = null;
+    if (ticket.current()) {
+      backupsBusy = false; backupsRequest.finish(ticket);
       el('backups-refresh').disabled = backupsBlocked;
     }
   }
@@ -868,10 +875,9 @@ function renderPasswords(s: API.WebStatus) {
 }
 el('password-open').addEventListener('click', async () => {
   if (el('password-open').disabled) return;
-  const generation = ++passwordGeneration;
+  const ticket = passwordRequest.begin(40000);
   passwordAccounts = null;
   passwordLoading = true;
-  passwordRequest = new AbortController();
   el('password-form').hidden = true;
   el('password-result').hidden = true;
   el('password-value').value = '';
@@ -883,8 +889,8 @@ el('password-open').addEventListener('click', async () => {
   passwordControls();
   el('password-dialog').showModal();
   try {
-    const report = await request<API.Accounts>('/api/v1/jeedom/accounts', {signal:AbortSignal.any([passwordRequest.signal, AbortSignal.timeout(40000)])});
-    if (generation !== passwordGeneration) return;
+    const report = await request<API.Accounts>('/api/v1/jeedom/accounts', {signal:ticket.signal});
+    if (!ticket.current()) return;
     passwordAccounts = report;
     for (const login of report.users) {
       const option = document.createElement('option'); option.value = login; option.textContent = login;
@@ -893,12 +899,12 @@ el('password-open').addEventListener('click', async () => {
     el('password-form').hidden = report.users.length === 0;
     setText(el('password-message'), report.users.length ? 'Choisissez le compte dont vous souhaitez remplacer le mot de passe.' : 'Aucun compte Jeedom disponible.');
   } catch (error) {
-    if (generation !== passwordGeneration) return;
+    if (!ticket.current()) return;
     setText(el('password-message'), 'Fermez puis rouvrez cette fenêtre pour réessayer.');
     setText(el('password-error'), errorMessage(error)); el('password-error').hidden = false;
   } finally {
-    if (generation === passwordGeneration) {
-      passwordLoading = false; passwordRequest = null;
+    if (ticket.current()) {
+      passwordLoading = false; passwordRequest.finish(ticket);
       el('password-open').disabled = passwordBlocked;
       passwordControls();
     }
@@ -938,8 +944,7 @@ el('password-form').addEventListener('submit', async event => {
 el('password-close').addEventListener('click', async () => { if (!passwordBusy) el('password-dialog').close(); });
 el('password-dialog').addEventListener('cancel', event => { if (passwordBusy) event.preventDefault(); });
 el('password-dialog').addEventListener('close', () => {
-  ++passwordGeneration;
-  passwordRequest?.abort(); passwordRequest = null;
+  passwordRequest.cancel();
   passwordLoading = false; passwordAccounts = null;
   el('password-value').value = '';
   setText(el('password-login'), '');
@@ -967,7 +972,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
- else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordGeneration++;passwordRequest?.abort();passwordAccounts=null; }
+ else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordRequest.cancel();passwordAccounts=null; }
 });
 session.ready.then(authenticated => { if (authenticated) {csrf=session.csrf;updatePolling();logsTabChanged();} });
 

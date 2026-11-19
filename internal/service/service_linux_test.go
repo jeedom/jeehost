@@ -137,3 +137,35 @@ func TestInstallFixedBinaryAndPreserveExistingConfiguration(t *testing.T) {
 		t.Fatal("startup failure recorded as success", task, err)
 	}
 }
+
+func TestRestartWaitsLongerThanUnitStartTimeout(t *testing.T) {
+	var start string
+	for _, line := range strings.Split(string(Unit), "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "TimeoutStartSec="); ok {
+			start = value
+		}
+	}
+	d, err := time.ParseDuration(start)
+	if err != nil || d != UnitStartTimeout {
+		t.Fatalf("TimeoutStartSec=%q diverge de UnitStartTimeout=%s", start, UnitStartTimeout)
+	}
+	if RestartTimeout <= UnitStartTimeout || RestartTimeout <= CommandTimeout {
+		t.Fatal("le redémarrage serait abandonné avant la décision de systemd", RestartTimeout)
+	}
+	if DefaultInstaller().Restart == nil {
+		t.Fatal("l'installation standard redémarre avec le délai ordinaire")
+	}
+}
+
+func TestRunCommandTimeoutIsPerCall(t *testing.T) {
+	started := time.Now()
+	if err := RunCommandTimeout(context.Background(), 50*time.Millisecond, "sleep", "5"); err == nil {
+		t.Fatal("délai ignoré")
+	}
+	if time.Since(started) > 3*time.Second {
+		t.Fatal("commande non interrompue")
+	}
+	if err := RunCommandTimeout(context.Background(), 5*time.Second, "true"); err != nil {
+		t.Fatal(err)
+	}
+}

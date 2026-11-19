@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -295,7 +296,9 @@ func (u Updater) restartOrRollback(ctx context.Context, wanted string, active bo
 
 func (u Updater) rollback(active bool) error {
 	// A cancelled SSH/CLI context must not cancel recovery of the old service.
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// Le redémarrage de l'ancien service peut lui aussi durer jusqu'à
+	// TimeoutStartSec ; garder une marge pour la lecture de version.
+	ctx, cancel := context.WithTimeout(context.Background(), service.RestartTimeout+30*time.Second)
 	defer cancel()
 	previous := u.Target + ".previous"
 	old, err := u.ReadVersion(ctx, previous)

@@ -5,15 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
-	"path/filepath"
 
-	"github.com/jeedom/jeego/internal/app"
-	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func maintenance(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -39,20 +33,8 @@ func maintenance(ctx context.Context, args []string, out, stderr io.Writer) erro
 	if args[1] == "update" && !*yes {
 		return errors.New("confirmez avec --yes : interruption possible de Docker/Jeedom ; sauvegarde Jeedom par défaut pour l’image, aucun rollback SQL ou APT garanti")
 	}
-	if *p == app.DefaultPaths() {
-		if err := service.CheckInstall(); err != nil {
-			return err
-		}
-	}
-	if config.Load(p.Config).Observation {
-		return errors.New("configuration invalide : observation seule")
-	}
-	m := deploy.New(tasks.New(p.StateDir, p.RuntimeDir), "")
-	if *p != app.DefaultPaths() {
-		m.SettingsPath = filepath.Join(filepath.Dir(p.Config), "jeedom.json")
-	}
-	m.Tasks.OnStep = func(s string) { fmt.Fprintln(stderr, s) }
-	if err := m.Tasks.Recover(); err != nil {
+	m, _, err := newCLIManager(p, stderr, true)
+	if err != nil {
 		return err
 	}
 	work := m.ImageCheckWork()

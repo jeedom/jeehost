@@ -45,27 +45,86 @@ func (c *Client) LogPage(ctx context.Context, id string, tty bool, before string
 		return logs.Snapshot{}, err
 	}
 	if full && before != "" {
-		// Avoid returning an arbitrary prefix of an oversized response. Retry
-		// a bounded interval immediately before the cursor.
-		for _, interval := range []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second} {
-			query.Set("since", cursor.Until.Add(-interval).Format(time.RFC3339Nano))
-			raw, full, err = c.readLogPage(ctx, id, tty, query)
-			if err != nil {
-				return logs.Snapshot{}, err
-			}
-			if !full {
-				page, err := dockerPage(cursor, raw, true)
-				if err != nil || page.Logs != "" {
-					return page, err
-				}
-			}
-		}
-		return logs.Snapshot{}, errors.New("intervalle du journal Docker trop volumineux")
+		// Avoid returning an arbitrary prefix of an oversized response. Search
+		// a bounded interval immediately before the cursor instead.
+		return c.windowedLogPage(ctx, id, tty, query, cursor)
 	}
 	if full {
 		return logs.Snapshot{}, errors.New("extrait du journal Docker trop volumineux")
 	}
 	return dockerPage(cursor, raw, false)
+}
+
+// logPageWireLimit borne les octets lus par requête ; une réponse qui l'atteint
+// est « pleine » et ne peut pas fournir la page la plus récente de l'intervalle.
+var logPageWireLimit int64 = 4 * logs.ExportMaxBytes
+
+// logHistoryWindows sont les intervalles essayés avant le curseur : une fenêtre
+// pleine est réduite, une fenêtre vide est élargie, puis l'écart est divisé.
+var logHistoryWindows = []time.Duration{time.Second, time.Minute, time.Hour, 24 * time.Hour,
+	7 * 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour, 10 * 365 * 24 * time.Hour}
+
+const logHistoryMaxReads = 16
+
+var (
+	errLogHistoryTooDense = errors.New("intervalle du journal Docker trop volumineux : plus de 20 Mo d'entrées en moins d'une seconde avant ce point")
+	errLogHistoryNotFound = errors.New("entrées plus anciennes du journal Docker illisibles : aucune n'a été trouvée dans un intervalle consultable")
+	errLogHistoryBudget   = errors.New("intervalle du journal Docker trop volumineux : aucune fenêtre lisible trouvée dans le délai")
+)
+
+// windowedLogPage is used only when the whole history before the cursor is
+// larger than one bounded read. The inclusive until bound and the cursor skip
+// are kept: entries already shown at the same instant are always in the window.
+func (c *Client) windowedLogPage(ctx context.Context, id string, tty bool, query url.Values, cursor logCursor) (logs.Snapshot, error) {
+	var empty, full time.Duration // plus grande fenêtre vide, plus petite pleine
+	window := 24 * time.Hour
+	for range logHistoryMaxReads {
+		query.Set("since", cursor.Until.Add(-window).Format(time.RFC3339Nano))
+		raw, isFull, err := c.readLogPage(ctx, id, tty, query)
+		if err != nil {
+			return logs.Snapshot{}, err
+		}
+		if isFull {
+			full = window
+		} else {
+			page, err := dockerPage(cursor, raw, true)
+			if err != nil || page.Logs != "" {
+				return page, err
+			}
+			empty = window
+		}
+		next, ok := nextLogWindow(empty, full)
+		if !ok {
+			switch {
+			case full == 0:
+				return logs.Snapshot{}, errLogHistoryNotFound
+			default:
+				return logs.Snapshot{}, errLogHistoryTooDense
+			}
+		}
+		window = next
+	}
+	return logs.Snapshot{}, errLogHistoryBudget
+}
+
+func nextLogWindow(empty, full time.Duration) (time.Duration, bool) {
+	switch {
+	case full == 0:
+		for _, w := range logHistoryWindows {
+			if w > empty {
+				return w, true
+			}
+		}
+	case empty == 0:
+		for i := len(logHistoryWindows) - 1; i >= 0; i-- {
+			if logHistoryWindows[i] < full {
+				return logHistoryWindows[i], true
+			}
+		}
+	case full-empty > time.Second:
+		return empty + (full-empty)/2, true
+	}
+	return 0, false
 }
 
 func (c *Client) readLogPage(ctx context.Context, id string, tty bool, query url.Values) (logs.Snapshot, bool, error) {
@@ -75,7 +134,7 @@ func (c *Client) readLogPage(ctx context.Context, id string, tty bool, query url
 	}
 	defer r.Body.Close()
 	buffer := logs.Buffer{ByteLimit: logs.ExportMaxBytes, LineLimit: -1}
-	return decodeLogBuffer(r.Body, tty, &buffer, 4*logs.ExportMaxBytes)
+	return decodeLogBuffer(r.Body, tty, &buffer, logPageWireLimit)
 }
 
 func dockerPage(cursor logCursor, raw logs.Snapshot, hasEarlier bool) (logs.Snapshot, error) {
