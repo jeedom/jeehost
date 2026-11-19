@@ -373,7 +373,7 @@ même instant déjà affichées, avec une lecture en flux bornée.
 | `internal/provision/cellular_linux.go` | Installations opt-in des listes fixes 4G et NetworkManager, sans démarrage NM ici ni suppression de paquet. |
 | `internal/provision/chrony_linux.go` | Installation opt-in de Chrony via le mainteneur APT commun ; seuls les paquets NTP concurrents listés peuvent être remplacés, sans purge ni autoremove. Les autres installations conservent leur interdiction de suppression. |
 | `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |
-| `internal/nmutil/` | Primitives communes réseau/4G : échappement keyfile, UUID v4 et capture bornée des sorties de commandes. |
+| `internal/nmutil/` | Primitives communes réseau/4G : échappement keyfile, UUID v4, capture bornée des sorties de commandes et contrôle `rp_filter` (valeur illisible refusée, mode strict 1 bloquant). |
 | `internal/web/cellular.go`, `internal/cli/cellular_linux.go` | Routes 4G privées et lecture confinée des fichiers secrets de la CLI ; commandes `jeego cellular` via le socket root. |
 
 ## Tâches, verrous et fichiers sur la box

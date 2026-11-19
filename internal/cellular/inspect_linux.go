@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 func (m *Manager) load() (*state, error) {
@@ -216,19 +217,8 @@ func (m *Manager) primary(ctx context.Context, name string) ([]string, error) {
 	if strings.HasPrefix(values["GENERAL.STATE"], "10 ") || values["GENERAL.STATE"] == "10" {
 		return nil, errors.New("interface principale non gérée par NetworkManager")
 	}
-	filter := 0
-	for _, name := range []string{"all", name} {
-		b, err := os.ReadFile(m.path("/proc/sys/net/ipv4/conf/" + name + "/rp_filter"))
-		if err != nil {
-			return nil, errors.New("contrôle du filtrage réseau indisponible")
-		}
-		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-		if n > filter {
-			filter = n
-		}
-	}
-	if filter == 1 {
-		return nil, errors.New("le filtrage IPv4 strict (rp_filter=1) empêche les tests de retour ; configurez rp_filter=2 pour all ou l’interface principale")
+	if err := nmutil.CheckReversePathFilter(m.path, name); err != nil {
+		return nil, err
 	}
 	// The backup uses metric 1 in fallback. Never silently compete with custom
 	// priority-zero routes or policy routing supplied by another application.
