@@ -19,7 +19,7 @@ const server = createServer(async (req, res) => {
     json({version:'0.11.0',started_at:'2026-10-23T08:00:00Z',observation,config:{web:{address:'0.0.0.0',port:81}},
       host:{name:hostname,systemd:true,architecture:'arm64',distribution:'Debian 11',checked_at:new Date().toISOString(),docker:{state:'available'},resources:{cpu_percent:cpu}},
       installation:{enabled:true,health:'healthy',container_status:'running',instance_status:'healthy',state:{id:'a'.repeat(32),phase:'ready',mode:'auto',desired:'running',settings:{image:'ghcr.io/jeedom/core:4.6.2'},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},
-      network:{interfaces:[{name:'wlan0',manager:'NetworkManager',mode:'dhcp',connected:true,wireless:true,ssid:'Maison',addresses:['192.168.1.22/24'],dns:['192.168.1.1'],signal}]},tasks:[task],self_update:{enabled:false}});
+      network:{interfaces:[{name:'wlan0',manager:'NetworkManager',mode:'dhcp',connected:true,wireless:true,ssid:'Maison',addresses:['192.168.1.22/24'],dns:['192.168.1.1'],signal}]},tasks:[task],self_update:{enabled:false},log_sources:[{id:'system',label:'Système · toutes les unités'}]});
     return;
   }
   const files = {'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-symbol.png':'jeedom-symbol.png','/jeedom-logo.png':'jeedom-logo.png'};

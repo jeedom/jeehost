@@ -25,8 +25,9 @@ const server=createServer(async(req,res)=>{
     ...external.containers.map(c=>({id:'container:'+c.id,label:c.project?c.project+' / '+c.name:c.name,group:'Autres conteneurs'})),
   ],service_catalog:catalog,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk,error:status==='busy'?'Une opération est en cours':status==='conflict'?'Configuration Docker modifiée':undefined}]});return;
  }
- if(req.url.startsWith('/api/v1/docker-services/')&&req.url.endsWith('/logs')){
-  const id=req.url.split('/')[4];logReads.push(id);const wait=logDelay;
+ if(req.url.startsWith('/api/v1/docker-services/')&&new URL(req.url,'http://localhost').pathname.endsWith('/logs')){
+  assert.equal(new URL(req.url,'http://localhost').searchParams.get('paged'),'1','log reads use pagination');
+  const id=new URL(req.url,'http://localhost').pathname.split('/')[4];logReads.push(id);const wait=logDelay;
   await new Promise(r=>setTimeout(r,wait));
   if(!external.containers.some(c=>c.id===id)){json({error:'Conteneur absent'},409);return;}
   json({logs:id+' Container <script>unsafe</script>\n'});return;
@@ -210,7 +211,7 @@ try{
  }
  // A pending external response cannot overwrite the next service journal.
  logDelay=1200;
- const pending=page.waitForRequest(r=>r.url().endsWith('/'+ 'a'.repeat(64)+'/logs'));
+ const pending=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/'+ 'a'.repeat(64)+'/logs'));
  await solo.locator('[data-logs]').click();await pending;
  await page.selectOption('#logs-source','service:mosquitto:broker');
  await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('Broker actif'));

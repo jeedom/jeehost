@@ -20,7 +20,10 @@ const server=createServer(async(req,res)=>{
  res.writeHead(200,{'Content-Type':req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.png')?'image/png':'text/html'});res.end(await readFile('internal/web/static/'+files[req.url]));
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
+// Chromium derives download names from the locale charset on Linux: without a
+// UTF-8 locale, accented names fall back to "download" before any app logic runs.
+const utf8=/utf-?8/i.test(process.env.LC_ALL||process.env.LC_CTYPE||process.env.LANG||'');
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox'],env:utf8?process.env:{...process.env,LC_ALL:'C.UTF-8'}});
 try{
  const page=await browser.newPage({viewport:{width:1280,height:1050}});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port);
