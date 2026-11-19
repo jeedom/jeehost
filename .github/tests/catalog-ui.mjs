@@ -86,7 +86,7 @@ try {
  assert.deepEqual(calls.at(-1).body,{confirm:true,versions:{redis:'7.4'}});
  await Promise.all([page.waitForResponse(response=>response.url().endsWith('/redis/revert')&&response.status()===202),card.getByText('Revenir à cette image',{exact:true}).click()]);assert.equal(calls.at(-1).action,'revert');assert.equal(calls.at(-1).body.container,'redis');
  await card.getByText('Lire les journaux',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#logs-output').textContent.includes('unsafe'));
- assert.match(logCalls.at(-1),/services\/redis\/logs\?container=redis$/);assert.equal(await page.locator('#logs-output script').count(),0);
+ assert.match(logCalls.at(-1),/services\/redis\/logs\?container=redis&paged=1$/);assert.equal(await page.locator('#logs-output script').count(),0);
  await page.click('#tab-services');await page.click('#services-add-open');await page.selectOption('#service-type','stack');
  assert.equal(await page.isVisible('#service-version'),false);assert.equal(await page.locator('#service-versions input').count(),2);
  await portInput(page.locator('#service-ports'),'app','host').fill('8090');await page.selectOption('#install-mode','debug');await page.fill('#install-version-app','stable');await page.click('#service-install');
@@ -101,7 +101,7 @@ try {
  assert.equal(await multi.locator('.service-members').isVisible(),true);
  assert.match(await multi.locator('[data-member="app"] h3').getAttribute('title'),/^docker.io\/library\/nginx:alpine/);
  for(const member of ['db','app'])assert.equal(await multi.locator('[data-member="'+member+'"] progress').first().evaluate(n=>n.value),6,'member CPU is not divided by its core count again');
- await multi.locator('[data-member="app"]').getByText('Lire les journaux',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#logs-source').value==='service:stack:app');await page.waitForTimeout(200);assert.match(logCalls.at(-1),/services\/stack\/logs\?container=app$/);
+ await multi.locator('[data-member="app"]').getByText('Lire les journaux',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#logs-source').value==='service:stack:app');await page.waitForTimeout(200);assert.match(logCalls.at(-1),/services\/stack\/logs\?container=app&paged=1$/);
  await page.click('#tab-services');await multi.locator(':scope > .service-bottom > .service-maintenance > summary').click();await portInput(multi,'app','host').fill('8091');await page.waitForTimeout(2200);assert.equal(await portInput(multi,'app','host').inputValue(),'8091');
  for(const width of [1280,375]){await page.setViewportSize({width,height:1000});await page.screenshot({path:'/tmp/jeego-ui/catalog-services-'+width+'.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'layout at '+width);}
  await multi.getByText('Retirer le service',{exact:true}).click();await page.waitForFunction(()=>!document.querySelector('[data-service="stack"]'));
