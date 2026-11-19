@@ -148,62 +148,31 @@ func serviceMemberSpec(s ServiceState, plan ServicePlan, i int) docker.Create {
 }
 func validateServiceContainer(actual docker.Container, s ServiceState, plan ServicePlan, i int) error {
 	c, member := plan.Definition.Containers[i], plan.Members[i]
-	want := serviceMemberSpec(s, plan, i)
-	if actual.Name != "/"+serviceName(plan.Definition, c) || !owned(actual.Config.Labels, s.ID, serviceRole(plan.Definition, c)) || actual.Image != member.ImageID || actual.Config.Image != member.PinnedImage || (member.ContainerID != "" && actual.ID != member.ContainerID) || !containerIDPattern.MatchString(actual.ID) || actual.HostConfig.Privileged || len(actual.HostConfig.Binds) > 0 || actual.HostConfig.NetworkMode != want.HostConfig.NetworkMode || actual.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || actual.Config.StopTimeout != want.StopTimeout || !reflect.DeepEqual(actual.HostConfig.LogConfig, want.HostConfig.LogConfig) || !equalServicePortBindings(actual.HostConfig.PortBindings, want.HostConfig.PortBindings) {
-		return conflict("conteneur de service", serviceName(plan.Definition, c))
+	name := serviceName(plan.Definition, c)
+	if !containerIDPattern.MatchString(actual.ID) {
+		return conflict("conteneur de service", name)
 	}
-	if !slices.Equal(actual.HostConfig.CapAdd, want.HostConfig.CapAdd) || !slices.Equal(actual.HostConfig.Devices, want.HostConfig.Devices) || !slices.Equal(actual.HostConfig.GroupAdd, want.HostConfig.GroupAdd) {
-		return errors.New("permissions du service modifiées")
+	return validateOwnedContainer(actual, "conteneur de service", name, s.ID, serviceRole(plan.Definition, c), member.PinnedImage, member.ImageID, member.ContainerID, serviceMemberSpec(s, plan, i).HostConfig.Mounts)
+}
+
+// validateOwnedContainer limite la reconnaissance d’un conteneur géré à ce
+// qui prouve sa propriété : nom, labels Jeego, ID enregistré, image épinglée
+// et volumes de données nommés à leur emplacement. Les autres réglages
+// (utilisateur, commande, réseau, ports, redémarrage, journaux, permissions,
+// environnement, montages hôte ou tmpfs) peuvent avoir été modifiés hors
+// Jeego sans bloquer les actions : une recréation les rétablit.
+func validateOwnedContainer(actual docker.Container, kind, name, id, role, pinned, imageID, containerID string, mounts []docker.VolumeMount) error {
+	if actual.Name != "/"+name || !owned(actual.Config.Labels, id, role) || actual.Config.Image != pinned || actual.Image != imageID || (containerID != "" && actual.ID != containerID) {
+		return conflict(kind, name)
 	}
-	if len(want.Entrypoint) > 0 && !slices.Equal(actual.Config.Entrypoint, want.Entrypoint) {
-		return errors.New("point d’entrée du service modifié")
-	}
-	if want.Healthcheck != nil && (actual.Config.Healthcheck == nil || !slices.Equal(actual.Config.Healthcheck.Test, want.Healthcheck.Test)) {
-		return errors.New("contrôle de santé du service modifié")
-	}
-	if want.User != "" && actual.Config.User != want.User {
-		return errors.New("utilisateur du service modifié")
-	}
-	if len(want.Cmd) > 0 && !slices.Equal(actual.Config.Cmd, want.Cmd) {
-		return errors.New("commande du service modifiée")
-	}
-	for _, expected := range want.Env {
-		key, _, _ := strings.Cut(expected, "=")
-		found := false
-		for _, value := range actual.Config.Env {
-			if strings.HasPrefix(value, key+"=") {
-				if value != expected {
-					return errors.New("configuration du service modifiée")
-				}
-				found = true
-			}
+	for _, expected := range mounts {
+		if expected.Type != "volume" {
+			continue
 		}
-		if !found {
-			return errors.New("configuration du service absente")
-		}
-	}
-	if len(actual.Mounts) != len(want.HostConfig.Mounts) {
-		return errors.New("montages du service modifiés")
-	}
-	for _, mount := range want.HostConfig.Mounts {
-		found := false
-		for _, v := range actual.Mounts {
-			if v.Type != mount.Type || v.Destination != mount.Target || v.RW == mount.ReadOnly {
-				continue
-			}
-			if mount.Type == "volume" {
-				found = v.Name == mount.Source
-			} else if mount.Type == "bind" {
-				found = v.Source == mount.Source
-			} else {
-				found = true
-			}
-			if found {
-				break
-			}
-		}
-		if !found {
-			return errors.New("montages du service modifiés")
+		if !slices.ContainsFunc(actual.Mounts, func(m docker.Mount) bool {
+			return m.Type == "volume" && m.Destination == expected.Target && m.Name == expected.Source
+		}) {
+			return conflict("stockage du conteneur", name)
 		}
 	}
 	return nil
@@ -637,6 +606,10 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			if !ok {
 				continue
 			}
+			// La validation ne compare pas la configuration : PreviousIDs
+			// garantit qu’un conteneur antérieur au plan est toujours
+			// recréé, même avec la même image ; seuls ceux créés pour ce
+			// plan sont conservés lors d’une reprise.
 			if validateServiceContainer(c, s, *target, i) == nil && target.PreviousIDs[name] != c.ID {
 				continue
 			}
@@ -819,7 +792,7 @@ func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceMan
 			cs.Status = containerStatus(actual)
 			if s.Pending != nil {
 				for j, target := range s.Pending.Definition.Containers {
-					if target.ID == c.ID && validateServiceContainer(actual, s, *s.Pending, j) == nil {
+					if target.ID == c.ID && s.Pending.PreviousIDs[cs.Name] != actual.ID && validateServiceContainer(actual, s, *s.Pending, j) == nil {
 						cs.Image = s.Pending.Members[j].Reference
 						cs.PinnedImage = s.Pending.Members[j].PinnedImage
 						cs.Ports = resolvedServicePorts(s.Pending.portDefinition().Containers[j], s.Pending.Parameters)

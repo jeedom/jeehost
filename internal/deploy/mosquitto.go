@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -219,45 +218,11 @@ func mosquittoSpec(s MosquittoState) docker.Create {
 	return serviceSpec(d, d.Containers[0], s.ID, s.PinnedImage, s.ConfigRoot, nil)
 }
 
+// validateMosquitto reconnaît le broker par son identité seulement. Les
+// anciens montages MQTT2 sous /var/www/html et l’ancienne commande restent
+// acceptés : seule la cible du volume de données est contrôlée, inchangée.
 func validateMosquitto(c docker.Container, s MosquittoState) error {
-	want := mosquittoSpec(s)
-	// Recognize existing containers so the operator can recreate them manually.
-	legacyConfigDir := "/var/www/html/" + mqttData
-	legacyCommand := []string{"/usr/sbin/mosquitto", "-c", legacyConfigDir + "/mosquitto.conf"}
-	if slices.Equal(c.Config.Cmd, legacyCommand) {
-		want.Cmd = legacyCommand
-		for i := range want.HostConfig.Mounts {
-			switch want.HostConfig.Mounts[i].Target {
-			case "/mosquitto/config":
-				want.HostConfig.Mounts[i].Target = legacyConfigDir
-			case "/mosquitto/certs":
-				want.HostConfig.Mounts[i].Target = "/var/www/html/" + mqttCertificates
-			}
-		}
-	}
-	if c.Name != "/"+MosquittoName || !owned(c.Config.Labels, s.ID, "mosquitto") || c.Config.Image != s.PinnedImage || c.Image != s.ImageID || (s.ContainerID != "" && c.ID != s.ContainerID) || c.Config.User != want.User || !reflect.DeepEqual(c.Config.Cmd, want.Cmd) || c.Config.StopTimeout != 30 || c.HostConfig.Privileged || len(c.HostConfig.Binds) != 0 || c.HostConfig.NetworkMode != want.HostConfig.NetworkMode || !equalServicePortBindings(c.HostConfig.PortBindings, want.HostConfig.PortBindings) || c.HostConfig.RestartPolicy != want.HostConfig.RestartPolicy || !reflect.DeepEqual(c.HostConfig.LogConfig, want.HostConfig.LogConfig) || len(c.Mounts) != len(want.HostConfig.Mounts) {
-		return conflict("conteneur", MosquittoName)
-	}
-	for _, expected := range want.HostConfig.Mounts {
-		found := false
-		for _, actual := range c.Mounts {
-			if actual.Type != expected.Type || actual.Destination != expected.Target || actual.RW == expected.ReadOnly {
-				continue
-			}
-			if expected.Type == "volume" {
-				found = actual.Name == expected.Source
-			} else {
-				found = actual.Source == expected.Source
-			}
-			if found {
-				break
-			}
-		}
-		if !found {
-			return conflict("stockage du conteneur", MosquittoName)
-		}
-	}
-	return nil
+	return validateOwnedContainer(c, "conteneur", MosquittoName, s.ID, "mosquitto", s.PinnedImage, s.ImageID, s.ContainerID, mosquittoSpec(s).HostConfig.Mounts)
 }
 
 func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {

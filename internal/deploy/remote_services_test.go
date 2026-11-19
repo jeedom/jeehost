@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -350,7 +351,7 @@ func TestInstalledFRPCanResetHiddenCAWithoutLosingCredentials(t *testing.T) {
 	}
 }
 
-func TestZeroTierRefusesChangedPermissions(t *testing.T) {
+func TestZeroTierAcceptsChangedPermissionsAndRecreateRestoresThem(t *testing.T) {
 	for _, mutation := range []string{"capability", "device", "entrypoint", "healthcheck"} {
 		t.Run(mutation, func(t *testing.T) {
 			m, e, _ := catalogFixture(t)
@@ -359,7 +360,8 @@ func TestZeroTierRefusesChangedPermissions(t *testing.T) {
 				t.Fatal(err)
 			}
 			name := serviceName(d, d.Containers[0])
-			c := e.members[name]
+			original := e.members[name]
+			c := original
 			switch mutation {
 			case "capability":
 				c.HostConfig.CapAdd = []string{"SYS_ADMIN"}
@@ -371,11 +373,14 @@ func TestZeroTierRefusesChangedPermissions(t *testing.T) {
 				c.Config.Healthcheck = nil
 			}
 			e.members[name] = c
-			if err := runCatalog(m, d, "remove", ServiceRequest{}); err == nil {
-				t.Fatal("modified container accepted")
+			// Ces réglages ne prouvent pas la propriété : ils ne bloquent plus
+			// les actions, et une recréation reprend la description enregistrée.
+			if err := runCatalog(m, d, "recreate", ServiceRequest{Confirm: true}); err != nil {
+				t.Fatal("drift blocked recreate", err)
 			}
-			if e.stops != 0 || e.removes != 0 {
-				t.Fatal("modified container was touched")
+			got := e.members[name]
+			if got.ID == original.ID || !slices.Equal(got.HostConfig.CapAdd, original.HostConfig.CapAdd) || !reflect.DeepEqual(got.HostConfig.Devices, original.HostConfig.Devices) || !slices.Equal(got.Config.Entrypoint, original.Config.Entrypoint) || !reflect.DeepEqual(got.Config.Healthcheck, original.Config.Healthcheck) {
+				t.Fatal("recreate did not restore the stored specification", got)
 			}
 		})
 	}

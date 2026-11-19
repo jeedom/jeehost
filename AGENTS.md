@@ -457,6 +457,13 @@ ou le frontend.
 - Préserver les validations d’identité, labels, volumes et montages
   avant de modifier une ressource Docker. Un nom correspondant
   seul ne suffit pas à prouver qu’une ressource appartient à Jeego.
+  Pour Mosquitto et les services du catalogue, `validateOwnedContainer`
+  contrôle uniquement la propriété : nom, labels, ID enregistré, image
+  épinglée et volumes de données nommés à leur cible. Utilisateur, commande,
+  réseau, ports, redémarrage, journaux, permissions, environnement, montages
+  hôte et tmpfs peuvent dériver sans bloquer les actions ; une recréation
+  rétablit la description enregistrée. Le broker hôte historique se déduit
+  de l’état (`network` absent), jamais du conteneur observé.
 - Le partage des données Jeedom et des services avec d’autres conteneurs est
   autorisé, y compris via un montage de la racine hôte. Ne pas rechercher ni bloquer
   ces consommateurs lors du démarrage, de la reprise, des maintenances ou du
@@ -784,9 +791,10 @@ d’un relevé, d’un redémarrage ou d’une mise à jour d’image. Seule une
 explicite de ports déclenche cette migration. Les champs UI dérivent des
 descriptions et de l’état, sans branche JavaScript propre à Mosquitto.
 
-Comparer les publications Docker avec `equalServicePortBindings` : Docker peut
-renvoyer `{}` ou `null` lorsqu’aucun port n’est publié. Ces représentations sont
-équivalentes ; une différence réelle de clé ou de binding reste un conflit.
+Les publications Docker observées ne servent pas à reconnaître un conteneur
+géré : une modification des ports hors Jeego n’est pas un conflit et une
+recréation rétablit les correspondances enregistrées. Le contrôle des ports
+libres lit les publications réelles des conteneurs en cours d’exécution.
 
 Les cartes de services utilisent toutes `serviceCardFrame` et
 `renderServiceFrame` dans `frontend/src/controllers/operations.ts`, y compris Mosquitto, les conteneurs externes
