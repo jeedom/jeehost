@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jeedom/jeego/internal/logs"
 	"github.com/jeedom/jeego/internal/tasks"
@@ -24,6 +25,8 @@ type ServiceDefinition struct {
 	Work          func(string) tasks.Work                              `json:"-"`
 	Prepare       func(string, ServiceRequest) (tasks.Work, error)     `json:"-"`
 	Logs          func(context.Context) (string, error)                `json:"-"`
+	// observe partage le moteur Docker ouvert par ObserveServiceCatalog.
+	observe func(context.Context, Engine) ServiceStatus
 }
 
 var mosquittoActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure"}
@@ -156,11 +159,8 @@ func (m *Manager) Services() []ServiceDefinition {
 		service := ServiceDefinition{ID: d.ID, Name: d.Name, Definition: &d, Actions: slices.Clone(genericServiceActions)}
 		if d.Integration == "mqtt2" {
 			service.SetupHint = "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration."
-			service.Status = func(ctx context.Context) ServiceStatus {
-				status := m.MosquittoStatus(ctx)
-				status.Pending = status.Pending || status.PendingImage != ""
-				return status
-			}
+			service.Status = m.MosquittoStatus
+			service.observe = m.mosquittoStatus
 			service.Work = m.MosquittoWork
 			service.Logs = m.MosquittoLogs
 			service.ContainerLogs = func(ctx context.Context, member string) (logs.Snapshot, error) {
@@ -184,6 +184,7 @@ func (m *Manager) Services() []ServiceDefinition {
 			}
 		} else {
 			service.Status = func(ctx context.Context) ServiceStatus { return m.ServiceStatus(ctx, d) }
+			service.observe = func(ctx context.Context, e Engine) ServiceStatus { return m.serviceStatus(ctx, e, d) }
 			service.Work = func(action string) tasks.Work { return m.ServiceWork(d, action, ServiceRequest{}) }
 			service.Prepare = func(action string, r ServiceRequest) (tasks.Work, error) {
 				if err := ValidateServiceRequest(d, action, r); err != nil {
@@ -206,22 +207,34 @@ func (m *Manager) Services() []ServiceDefinition {
 	}
 	return result
 }
-func (m *Manager) ObserveServices(ctx context.Context) []ServiceStatus {
-	_, result := m.ObserveServiceCatalog(ctx)
-	return result
-}
 
 // ObserveServiceCatalog uses one catalogue for both definitions and observations.
 // Actions still reload current persisted state under the operation lock.
 func (m *Manager) ObserveServiceCatalog(ctx context.Context) ([]ServiceDefinition, []ServiceStatus) {
 	catalog := m.Services()
 	result := make([]ServiceStatus, 0, len(catalog))
+	// Un seul moteur négocié pour tout le relevé ; en cas d’échec, chaque
+	// observation ouvre le sien et rapporte l’erreur comme auparavant.
+	var shared Engine
+	if len(catalog) > 0 {
+		engineCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		if e, err := m.serviceEngine(engineCtx); err == nil {
+			shared = e
+			defer e.Close()
+		}
+		cancel()
+	}
 	for _, service := range catalog {
 		if service.Error != "" {
 			result = append(result, ServiceStatus{ID: service.ID, Name: "Catalogue de services", Status: "conflict", Error: service.Error})
 			continue
 		}
-		status := service.Status(ctx)
+		var status ServiceStatus
+		if service.observe != nil && shared != nil {
+			status = service.observe(ctx, shared)
+		} else {
+			status = service.Status(ctx)
+		}
 		status.ID = service.ID
 		result = append(result, status)
 	}

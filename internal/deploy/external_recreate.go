@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -172,7 +173,9 @@ func (m *Manager) resumeExternal(ctx context.Context, e Engine, p *tasks.Progres
 	}
 	if plan.NewID == "" {
 		if oldErr != nil {
-			return errors.New("ancien conteneur absent ; aucune recréation effectuée")
+			// Ni l’ancien conteneur ni un remplacement n’existent : le plan ne
+			// peut plus rien restaurer et bloquerait toutes les autres opérations.
+			return m.abandonExternalPlan(errors.New("ancien conteneur et remplacement absents ; plan de recréation abandonné, aucune recréation effectuée"))
 		}
 		if other, err := e.Container(ctx, backup); err == nil && other.ID != old.ID {
 			return errors.New("nom temporaire déjà occupé")
@@ -202,6 +205,9 @@ func (m *Manager) resumeExternal(ctx context.Context, e Engine, p *tasks.Progres
 		}
 	}
 	replacement, err := e.Container(ctx, plan.NewID)
+	if errors.Is(err, docker.ErrNotFound) && oldErr != nil {
+		return m.abandonExternalPlan(errors.New("ancien conteneur et remplacement absents ; plan de recréation abandonné"))
+	}
 	if err != nil {
 		return err
 	}
@@ -210,6 +216,11 @@ func (m *Manager) resumeExternal(ctx context.Context, e Engine, p *tasks.Progres
 	}
 	if plan.Original.State.Running && !replacement.State.Running {
 		if err = e.Start(ctx, replacement.ID); err != nil {
+			if oldErr != nil {
+				// L’ancien conteneur n’existe plus : le remplacement est la seule
+				// copie de la configuration. Le conserver plutôt que le supprimer.
+				return m.abandonExternalPlan(fmt.Errorf("ancien conteneur absent ; remplacement conservé mais non démarré : %w", err))
+			}
 			return m.rollbackExternal(ctx, e, engine, plan, err)
 		}
 	}
@@ -229,6 +240,18 @@ func (m *Manager) rollbackExternal(ctx context.Context, e Engine, engine snapsho
 	// old name. Otherwise the private plan remains available for explicit resume.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
+	// Sans ancien conteneur, aucun retour n’est possible : ne jamais supprimer
+	// le remplacement, qui reste la seule copie de la configuration.
+	if _, err := e.Container(ctx, plan.Original.ID); errors.Is(err, docker.ErrNotFound) {
+		if plan.NewID != "" {
+			if _, err := e.Container(ctx, plan.NewID); err == nil {
+				return m.abandonExternalPlan(fmt.Errorf("ancien conteneur absent ; remplacement conservé : %w", cause))
+			}
+		}
+		return errors.New("ancien conteneur absent ; reprise manuelle requise")
+	} else if err != nil {
+		return errors.New("remplacement échoué ; reprise manuelle requise")
+	}
 	if plan.NewID != "" {
 		c, err := e.Container(ctx, plan.NewID)
 		if err != nil && !errors.Is(err, docker.ErrNotFound) {
@@ -257,6 +280,15 @@ func (m *Manager) rollbackExternal(ctx context.Context, e Engine, engine snapsho
 		}
 	}
 	if err := os.Remove(m.externalPlanPath()); err != nil {
+		return err
+	}
+	return cause
+}
+
+// abandonExternalPlan retire un plan devenu sans objet pour débloquer les
+// autres opérations, et conserve l’erreur explicite destinée à l’utilisateur.
+func (m *Manager) abandonExternalPlan(cause error) error {
+	if err := os.Remove(m.externalPlanPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return cause
