@@ -91,7 +91,7 @@ func (m *Manager) ReconcileSetup(ctx context.Context) error {
 		}
 		work = func(ctx context.Context, p *tasks.Progress) error {
 			s.Phase = "verifying"
-			s.Deadline = m.setupClock().Add(setupGrace)
+			s.Deadline = m.armDeadline(setupDeadlineKey(s.ID), m.setupMonotonic(), setupGrace)
 			s.LastError = ""
 			if err := m.saveSetup(s); err != nil {
 				return err
@@ -107,7 +107,7 @@ func (m *Manager) ReconcileSetup(ctx context.Context) error {
 		}
 	case "verifying":
 		healthy := m.setupHealthy(ctx, s)
-		if !healthy && now.Before(s.Deadline) {
+		if !healthy && !m.deadlinePassed(setupDeadlineKey(s.ID), m.setupMonotonic(), s.Deadline) {
 			return nil
 		}
 		work = func(ctx context.Context, p *tasks.Progress) error {

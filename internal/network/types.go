@@ -3,7 +3,6 @@ package network
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 const ConfirmTimeout = 120 * time.Second
@@ -186,7 +187,6 @@ type Interface struct {
 	Signal        *int     `json:"signal,omitempty"`
 	Reason        string   `json:"reason,omitempty"`
 	Profile       string   `json:"-"`
-	File          string   `json:"-"`
 }
 type AccessPoint struct {
 	SSID     string `json:"ssid"`
@@ -263,7 +263,7 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C", "SYSTEMD_COLORS=0")
 	// Never include arguments or program output in errors (Wi-Fi credentials).
-	var out limitedBuffer
+	out := nmutil.LimitedWriter{Limit: 1 << 20, Err: errNetworkOutputTooLarge}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
@@ -274,24 +274,4 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 	return strings.TrimRight(out.String(), "\r\n"), nil
 }
 
-type limitedBuffer struct{ data []byte }
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	if len(b.data)+n > 1<<20 {
-		return 0, errors.New("réponse réseau trop volumineuse")
-	}
-	b.data = append(b.data, p...)
-	return n, nil
-}
-func (b *limitedBuffer) String() string { return string(b.data) }
-func newID() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	b[6] = (b[6] & 15) | 64
-	b[8] = (b[8] & 63) | 128
-	h := hex.EncodeToString(b)
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
-}
+var errNetworkOutputTooLarge = errors.New("réponse réseau trop volumineuse")

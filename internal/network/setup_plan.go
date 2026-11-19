@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, installed, allocate bool) (*setupState, error) {
@@ -207,7 +209,7 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 		}
 		p.Required = active[name]
 		if allocate {
-			p.UUID, err = newID()
+			p.UUID, err = nmutil.NewUUID()
 			if err != nil {
 				return nil, err
 			}
@@ -224,7 +226,7 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 	}
 	sort.Slice(s.Profiles, func(i, j int) bool { return s.Profiles[i].Name < s.Profiles[j].Name })
 	if allocate {
-		s.ID, err = newID()
+		s.ID, err = nmutil.NewUUID()
 		if err != nil {
 			return nil, err
 		}

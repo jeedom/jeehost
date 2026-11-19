@@ -338,8 +338,11 @@ func (m *Manager) RunMonitor(ctx context.Context, cellularTick func(context.Cont
 	defer ticker.Stop()
 	for {
 		m.TickUplinks(ctx)
-		m.ReconcileHotspotRadio(ctx)
-		m.ReconcileHotspot(ctx)
+		// Un seul inventaire des profils Wi-Fi par cycle, jamais conservé
+		// d'un cycle à l'autre : les changements externes restent revérifiés.
+		profiles := m.cycleWifiProfiles()
+		m.reconcileHotspotRadio(ctx, profiles)
+		m.reconcileHotspot(ctx, profiles)
 		cellularTick(ctx)
 		select {
 		case <-ctx.Done():

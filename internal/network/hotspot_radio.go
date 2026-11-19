@@ -284,14 +284,29 @@ func (m *Manager) hotspotRadioReady(ctx context.Context, c *hotspotRadioChange) 
 // and restore siblings if the hotspot was disabled outside Jeego. No healthy
 // configuration creates a task or reloads NetworkManager on every observation.
 func (m *Manager) ReconcileHotspotRadio(ctx context.Context) {
+	m.reconcileHotspotRadio(ctx, m.wifiProfiles)
+}
+
+func (m *Manager) reconcileHotspotRadio(ctx context.Context, wifiProfiles profileReader) {
 	if ctx.Err() != nil || m.Blocked != nil && m.Blocked() {
 		return
+	}
+	// Sans interface Wi-Fi ni état de radio enregistré, aucun plan n'est
+	// possible : ne pas relancer l'inventaire NetworkManager à chaque cycle.
+	// Un état enregistré garde le contrôle complet (matériel retiré).
+	if wireless, err := m.hasWirelessInterface(); err == nil && !wireless {
+		if before, err := m.loadHotspotRadio(); err == nil && before == nil {
+			if _, err := m.checkRadioConfig(nil); err == nil {
+				m.hotspotDiagnostic("radio", nil)
+				return
+			}
+		}
 	}
 	serviceCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	plan := func(ctx context.Context) (*hotspotRadioChange, error) {
-		profiles, err := m.wifiProfiles(ctx)
+		profiles, err := wifiProfiles(ctx)
 		if err != nil {
 			return nil, err
 		}

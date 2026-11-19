@@ -4,8 +4,6 @@ package cellular
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +16,8 @@ import (
 
 	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
+
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 var nicPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
@@ -142,36 +142,19 @@ func (m *Manager) nm(ctx context.Context, args ...string) (string, error) {
 	return m.Run(ctx, "nmcli", append([]string{"--wait", "45", "--terse", "--escape", "no"}, args...)...)
 }
 
-type bounded struct{ b []byte }
+var errCellularOutputTooLarge = errors.New("réponse 4G trop volumineuse")
 
-func (b *bounded) Write(p []byte) (int, error) {
-	if len(b.b)+len(p) > 1<<20 {
-		return 0, errors.New("réponse 4G trop volumineuse")
-	}
-	b.b = append(b.b, p...)
-	return len(p), nil
-}
 func command(ctx context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
-	var out bounded
+	out := nmutil.LimitedWriter{Limit: 1 << 20, Err: errCellularOutputTooLarge}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("commande %s en échec ; consultez les journaux système", name)
 	}
-	return strings.TrimSpace(string(out.b)), nil
-}
-func newUUID() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	b[6] = (b[6] & 15) | 64
-	b[8] = (b[8] & 63) | 128
-	h := hex.EncodeToString(b)
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
+	return strings.TrimSpace(out.String()), nil
 }
 func (m *Manager) Status() Report {
 	m.mu.Lock()

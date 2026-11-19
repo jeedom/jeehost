@@ -179,7 +179,7 @@ func (m *Manager) InstallNetworkManagerWork() tasks.Work {
 			}
 		}
 		s.Phase = "verifying"
-		s.Deadline = m.setupClock().Add(setupGrace)
+		s.Deadline = m.armDeadline(setupDeadlineKey(s.ID), m.setupMonotonic(), setupGrace)
 		if err = m.saveSetup(s); err != nil {
 			return err
 		}

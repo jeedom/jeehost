@@ -43,6 +43,8 @@ type Manager struct {
 	mu                     sync.Mutex
 	trafficMu              sync.Mutex
 	traffic                map[string]trafficSample
+	deadlineMu             sync.Mutex
+	deadlines              map[string]time.Time
 }
 
 // Only messages built by the network controller may reach public task errors.
@@ -201,12 +203,14 @@ func (m *Manager) Work(request Request) tasks.Work {
 		}
 		m.mu.Lock()
 		pending.Phase = "waiting"
-		pending.AppliedAt = time.Now().UTC()
+		applied := time.Now()
+		pending.AppliedAt = applied.UTC()
 		timeout := m.Timeout
 		if timeout == 0 {
 			timeout = ConfirmTimeout
 		}
-		pending.Deadline = time.Now().UTC().Add(timeout)
+		// Échéance monotone en mémoire ; la valeur persistée sert à la reprise.
+		pending.Deadline = m.armDeadline(pendingDeadlineKey(pending.ID), applied, timeout)
 		if pending.NoConfirmation {
 			pending.Phase = "confirmed"
 		}
@@ -250,7 +254,7 @@ func (m *Manager) Work(request Request) tasks.Work {
 					}
 					return p.Step("Nouvel accès confirmé ; configuration réseau conservée")
 				}
-				expired := !time.Now().Before(state.Deadline) || state.Phase == "rollback"
+				expired := m.deadlinePassed(pendingDeadlineKey(state.ID), time.Now(), state.Deadline) || state.Phase == "rollback"
 				m.mu.Unlock()
 				if expired {
 					return m.rollback(p)
@@ -269,7 +273,7 @@ func (m *Manager) Confirm(id, localIP string, localCLI bool) error {
 	if p == nil || p.ID != id || p.Phase != "waiting" {
 		return errors.New("aucun changement réseau en attente avec cet identifiant")
 	}
-	if !time.Now().Before(p.Deadline) {
+	if m.deadlinePassed(pendingDeadlineKey(p.ID), time.Now(), p.Deadline) {
 		return errors.New("délai expiré ; retour arrière en cours")
 	}
 	if !localCLI {

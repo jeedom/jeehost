@@ -13,6 +13,8 @@ import (
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/tasks"
+
+	"github.com/jeedom/jeego/internal/nmutil"
 )
 
 func (m *Manager) InstallWork() tasks.Work {
@@ -67,7 +69,7 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 			return err
 		}
 		if s == nil {
-			id, err := newUUID()
+			id, err := nmutil.NewUUID()
 			if err != nil {
 				return err
 			}
@@ -127,22 +129,21 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 	}
 }
 func hash(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
-func escape(s string) string  { return strings.NewReplacer("\\", "\\\\", " ", "\\s").Replace(s) }
 func profile(s *state) []byte {
 	metric, dns := 60000, 30000
 	if s.Fallback {
 		metric, dns = 1, -2147483647
 	}
 	r := s.Request
-	text := fmt.Sprintf("[connection]\nid=jeego-cellular-%s\nuuid=%s\ntype=gsm\nautoconnect=false\n\n[gsm]\ndevice-id=%s\napn=%s\n", s.UUID, s.UUID, escape(s.Device), escape(r.APN))
+	text := fmt.Sprintf("[connection]\nid=jeego-cellular-%s\nuuid=%s\ntype=gsm\nautoconnect=false\n\n[gsm]\ndevice-id=%s\napn=%s\n", s.UUID, s.UUID, nmutil.KeyfileEscape(s.Device), nmutil.KeyfileEscape(r.APN))
 	if r.PIN != "" {
 		text += "pin=" + r.PIN + "\npin-flags=0\n"
 	}
 	if r.Username != "" {
-		text += "username=" + escape(r.Username) + "\n"
+		text += "username=" + nmutil.KeyfileEscape(r.Username) + "\n"
 	}
 	if r.Password != "" {
-		text += "password=" + escape(r.Password) + "\npassword-flags=0\n"
+		text += "password=" + nmutil.KeyfileEscape(r.Password) + "\npassword-flags=0\n"
 	}
 	for _, family := range []string{"ipv4", "ipv6"} {
 		text += fmt.Sprintf("\n[%s]\nmethod=auto\nroute-metric=%d\ndns-priority=%d\n", family, metric, dns)
