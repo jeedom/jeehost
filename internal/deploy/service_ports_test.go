@@ -262,13 +262,21 @@ func TestLegacyMosquittoAcceptsDockerEmptyPortBindings(t *testing.T) {
 	if e.broker.HostConfig.NetworkMode != "host" {
 		t.Fatal("restart migrated the broker")
 	}
+	// Une dérive des ports n’est pas une preuve d’appartenance : elle est
+	// acceptée, et l’absence de `network` garde le broker hôte sans migration.
 	e.broker.HostConfig.PortBindings["1883/tcp"] = []docker.PortBinding{{HostIP: "0.0.0.0", HostPort: "1884"}}
-	if err := validateMosquitto(*e.broker, s); err == nil {
-		t.Fatal("unexpected published ports accepted")
+	if err := validateMosquitto(*e.broker, s); err != nil {
+		t.Fatal("port drift rejected", err)
+	}
+	if err := runBroker(m, "restart"); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := m.loadMosquitto(); err != nil || after.Network != nil || e.broker.HostConfig.NetworkMode != "host" {
+		t.Fatal("port drift migrated the legacy broker", err)
 	}
 }
 
-func TestServiceAcceptsDockerEmptyBindingsAndRejectsModifiedPorts(t *testing.T) {
+func TestServiceAcceptsDockerEmptyBindingsAndModifiedPorts(t *testing.T) {
 	m, e, d := catalogFixture(t)
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
@@ -287,12 +295,17 @@ func TestServiceAcceptsDockerEmptyBindingsAndRejectsModifiedPorts(t *testing.T) 
 	app := e.members["jeego-stack-app"]
 	app.HostConfig.PortBindings["80/tcp"][0].HostPort = "8081"
 	e.members["jeego-stack-app"] = app
-	stops := e.stops
-	if status := m.ServiceStatus(context.Background(), d); status.Status != "conflict" {
-		t.Fatal(status)
+	if status := m.ServiceStatus(context.Background(), d); status.Status != "running" || status.Error != "" {
+		t.Fatal("port drift reported as conflict", status)
 	}
-	if err := runCatalog(m, d, "restart", ServiceRequest{}); err == nil || e.stops != stops {
-		t.Fatal("modified bindings accepted", err)
+	if err := runCatalog(m, d, "restart", ServiceRequest{}); err != nil {
+		t.Fatal("port drift blocked restart", err)
+	}
+	if err := runCatalog(m, d, "recreate", ServiceRequest{Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.members["jeego-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort; got != "8080" {
+		t.Fatal("recreate did not restore the stored port", got)
 	}
 }
 

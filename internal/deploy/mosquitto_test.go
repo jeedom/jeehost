@@ -178,10 +178,22 @@ func TestMosquittoLifecyclePreservesDataAndAllowsSharedStorage(t *testing.T) {
 	if err := m.checkStorage(context.Background(), e, jeedom); err != nil {
 		t.Fatal("writable config blocked Jeedom", err)
 	}
-	if err := runBroker(m, "stop"); err == nil {
-		t.Fatal("modified container accepted")
+	// Seule l’identité du broker est contrôlée : un montage de configuration
+	// modifié hors Jeego ne bloque plus ses actions, une recréation le rétablit.
+	if err := runBroker(m, "stop"); err != nil {
+		t.Fatal("configuration drift blocked stop", err)
 	}
 	e.broker.Mounts[0].RW = false
+	for i := range e.broker.Mounts {
+		if e.broker.Mounts[i].Destination != "/mosquitto/data" {
+			continue
+		}
+		e.broker.Mounts[i].Name = "foreign-data"
+		if err := runBroker(m, "start"); err == nil {
+			t.Fatal("foreign data volume accepted")
+		}
+		e.broker.Mounts[i].Name = MosquittoVolume
+	}
 	volume := e.volumes[MosquittoVolume]
 	e.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{
 		{Type: "volume", Name: MosquittoVolume, RW: true},
