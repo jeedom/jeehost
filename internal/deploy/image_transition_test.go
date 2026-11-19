@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,5 +272,33 @@ func TestImageTransitionRejectsTamperedProtectedBackupBeforeDeletion(t *testing.
 	}
 	if e.removes != 0 || len(e.volumeRemoves) != 0 {
 		t.Fatal("tampered backup allowed deletion")
+	}
+}
+
+// La validation complète produit la même empreinte que la simple relecture
+// SHA-256 utilisée ensuite pour la copie protégée et les reprises.
+func TestImageBackupHashMatchesFullValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup.tar.gz")
+	writeTransitionArchive(t, path)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	full, err := checkImageBackup(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quick, err := hashImageBackup(context.Background(), f)
+	if err != nil || quick != full {
+		t.Fatal("hash differs from validated archive", quick, full, err)
+	}
+	if offset, _ := f.Seek(0, io.SeekCurrent); offset != 0 {
+		t.Fatal("backup not rewound for the following copy")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err = hashImageBackup(ctx, f); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled hash accepted", err)
 	}
 }

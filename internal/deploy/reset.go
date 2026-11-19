@@ -140,7 +140,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 		if err != nil {
 			return fmt.Errorf("image active locale inaccessible ; aucune suppression : %w", err)
 		}
-		if image.ID != s.ImageID || image.Os != "linux" || image.Architecture != m.Arch || len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+		if image.ID != s.ImageID || image.Os != "linux" || image.Architecture != m.Arch || !hasHealthcheck(image) {
 			return errors.New("image active locale incompatible ou modifiée ; reset refusé")
 		}
 		if s.Reset == nil {
@@ -176,101 +176,37 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			return err
 		}
 		if r.Phase == "prepared" || r.Phase == "removing-container" {
-			c, err := e.Container(ctx, ContainerName)
-			if errors.Is(err, docker.ErrNotFound) && r.Phase == "removing-container" {
-				// DELETE completed before its result could be committed.
-			} else {
-				if err != nil {
-					return err
-				}
-				if err = m.validateContainer(c, s); err != nil {
-					return err
-				}
-				if err = m.resetStorage(ctx, e, s.ID, false); err != nil {
-					return err
-				}
-				if c.State.Paused {
-					return errors.New("conteneur en pause ; arrêt propre impossible")
-				}
-				if err = m.syncPolicy(ctx, e, c, s); err != nil {
-					return err
-				}
-				if err = p.Step("Arrêt propre de Jeedom et MariaDB avant effacement"); err != nil {
-					return err
-				}
-				if c.State.Running || c.State.Restarting {
-					if err = e.Stop(ctx, c.ID); err != nil {
-						return err
-					}
-				}
-				c, err = e.Container(ctx, ContainerName)
-				if err != nil {
-					return err
-				}
-				if err = m.validateContainer(c, s); err != nil {
-					return err
-				}
-				if c.State.Running || c.State.Restarting {
-					return errors.New("arrêt non confirmé ; aucune suppression")
-				}
-				if err = advance("removing-container"); err != nil {
-					return err
-				}
-				if err = e.RemoveContainer(ctx, c.ID); err != nil {
-					return err
-				}
+			err = m.stopAndRemoveJeedom(ctx, e, s, jeedomRemoval{
+				resumed:    r.Phase == "removing-container",
+				storage:    func() error { return m.resetStorage(ctx, e, s.ID, false) },
+				step:       "Arrêt propre de Jeedom et MariaDB avant effacement",
+				notStopped: "arrêt non confirmé ; aucune suppression",
+				removing:   func() error { return advance("removing-container") },
+			}, p)
+			if err != nil {
+				return err
 			}
 			if err = advance("removing-html"); err != nil {
 				return err
 			}
 		}
-		for _, step := range []struct{ phase, volume, next string }{{"removing-html", HTMLVolume, "removing-sql"}, {"removing-sql", SQLVolume, "creating"}} {
-			if r.Phase != step.phase {
-				continue
-			}
-			if _, err = e.Container(ctx, ContainerName); !errors.Is(err, docker.ErrNotFound) {
-				return errors.New("conteneur présent ou contrôle impossible ; effacement des volumes refusé")
-			}
-			if err = m.resetStorage(ctx, e, s.ID, true); err != nil {
-				return err
-			}
-			if err = p.Step("Effacement du volume reconnu : " + step.volume); err != nil {
-				return err
-			}
-			v, inspectErr := e.Volume(ctx, step.volume)
-			if inspectErr == nil {
-				if err = validateResetVolume(v, s.ID, step.volume); err != nil {
-					return err
-				}
-				if err = e.RemoveVolume(ctx, step.volume); err != nil {
-					return err
-				}
-			} else if !errors.Is(inspectErr, docker.ErrNotFound) {
-				return inspectErr
-			}
-			if err = advance(step.next); err != nil {
-				return err
-			}
+		err = m.removeJeedomVolumes(ctx, e, jeedomVolumesRemoval{
+			instanceID: s.ID,
+			phase:      &r.Phase,
+			save:       func() error { return SaveState(m.StatePath, s) },
+			step:       "Effacement du volume reconnu : ",
+			refused:    "conteneur présent ou contrôle impossible ; effacement des volumes refusé",
+		}, p)
+		if err != nil {
+			return err
 		}
 		candidate := resetState(s)
 		if r.Phase == "creating" {
 			if err = m.resetStorage(ctx, e, candidate.ID, true); err != nil {
 				return err
 			}
-			for _, name := range []string{HTMLVolume, SQLVolume} {
-				v, err := e.Volume(ctx, name)
-				if errors.Is(err, docker.ErrNotFound) {
-					if err = e.CreateVolume(ctx, name, labels(candidate.ID, volumeRole(name))); err != nil {
-						return err
-					}
-					v, err = e.Volume(ctx, name)
-				}
-				if err != nil {
-					return err
-				}
-				if err = validateResetVolume(v, candidate.ID, name); err != nil {
-					return err
-				}
+			if err = ensureJeedomVolumes(ctx, e, candidate.ID, true); err != nil {
+				return err
 			}
 			c, err := e.Container(ctx, ContainerName)
 			if errors.Is(err, docker.ErrNotFound) {

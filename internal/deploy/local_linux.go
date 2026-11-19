@@ -46,11 +46,22 @@ func (b *BackupDownload) Close() error {
 // Resolve from the local daemon, never from a browser path or a guessed Docker
 // data-root. A stopped or missing container is fine; foreign storage is not.
 func (m *Manager) localData(ctx context.Context) (*os.Root, *lock.Lock, error) {
+	return m.localDataObserved(ctx, nil)
+}
+
+// observedJeedom réutilise le client Docker et le conteneur que l'observation
+// vient de lire. Container vaut nil lorsque le conteneur était absent.
+type observedJeedom struct {
+	engine    Engine
+	container *docker.Container
+}
+
+func (m *Manager) localDataObserved(ctx context.Context, observed *observedJeedom) (*os.Root, *lock.Lock, error) {
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
 		return nil, nil, err
 	}
-	root, err := m.localDataLocked(ctx)
+	root, err := m.localDataWith(ctx, observed)
 	if err != nil {
 		l.Close()
 		return nil, nil, err
@@ -59,6 +70,13 @@ func (m *Manager) localData(ctx context.Context) (*os.Root, *lock.Lock, error) {
 }
 
 func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
+	return m.localDataWith(ctx, nil)
+}
+
+// Sous le verrou partagé, l'état est toujours relu et le volume toujours
+// revalidé. Un conteneur déjà observé est revalidé contre cet état relu : un
+// remplacement intervenu entre-temps est refusé comme un conflit.
+func (m *Manager) localDataWith(ctx context.Context, observed *observedJeedom) (*os.Root, error) {
 	s, err := LoadState(m.StatePath)
 	if err != nil {
 		return nil, errors.New("installation Jeedom enregistrée inaccessible ou invalide")
@@ -71,11 +89,17 @@ func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	e, _, err := m.connectEngine(ctx)
-	if err != nil {
-		return nil, err
+	var e Engine
+	if observed != nil && observed.engine != nil {
+		e = observed.engine
+	} else {
+		observed = nil
+		e, _, err = m.connectEngine(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer e.Close()
 	}
-	defer e.Close()
 	v, err := e.Volume(ctx, HTMLVolume)
 	if err != nil {
 		return nil, errors.New("volume des fichiers Jeedom inaccessible")
@@ -83,12 +107,16 @@ func (m *Manager) localDataLocked(ctx context.Context) (*os.Root, error) {
 	if err = validateResetVolume(v, s.ID, HTMLVolume); err != nil {
 		return nil, err
 	}
-	c, err := e.Container(ctx, ContainerName)
-	if err != nil && !errors.Is(err, docker.ErrNotFound) {
+	var c *docker.Container
+	if observed != nil {
+		c = observed.container
+	} else if current, err := e.Container(ctx, ContainerName); err == nil {
+		c = &current
+	} else if !errors.Is(err, docker.ErrNotFound) {
 		return nil, err
 	}
-	if err == nil {
-		if err = m.validateContainer(c, s); err != nil {
+	if c != nil {
+		if err = m.validateContainer(*c, s); err != nil {
 			return nil, err
 		}
 		for _, mount := range c.Mounts {
@@ -129,7 +157,11 @@ func openRegular(root *os.Root, name string) (*os.File, os.FileInfo, error) {
 }
 
 func (m *Manager) InstalledCore(ctx context.Context) (string, error) {
-	root, l, err := m.localData(ctx)
+	return m.installedCore(ctx, nil)
+}
+
+func (m *Manager) installedCore(ctx context.Context, observed *observedJeedom) (string, error) {
+	root, l, err := m.localDataObserved(ctx, observed)
 	if err != nil {
 		return "", err
 	}

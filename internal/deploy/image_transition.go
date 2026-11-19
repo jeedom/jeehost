@@ -15,7 +15,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -192,6 +191,22 @@ func checkImageBackup(ctx context.Context, f *os.File) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), err
 }
 
+// hashImageBackup relit seulement le SHA-256 du fichier. Le contenu complet
+// (gzip, tar, SQL et version du Core) est validé une seule fois par
+// checkImageBackup avant toute étape destructive ; ensuite, l'empreinte
+// enregistrée dans le plan suffit à prouver que la copie n'a pas changé.
+func hashImageBackup(ctx context.Context, f *os.File) (string, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, contextReader{ctx, f}); err != nil {
+		return "", err
+	}
+	_, err := f.Seek(0, io.SeekStart)
+	return hex.EncodeToString(h.Sum(nil)), err
+}
+
 func (m *Manager) imageBackupPath(c *ImageChange) string {
 	return filepath.Join(filepath.Dir(m.StatePath), "image-backups", c.BackupID+".tar.gz")
 }
@@ -206,7 +221,7 @@ func (m *Manager) openImageBackup(ctx context.Context, c *ImageChange) (*os.File
 	if err != nil {
 		return nil, err
 	}
-	sum, err := checkImageBackup(ctx, f)
+	sum, err := hashImageBackup(ctx, f)
 	if err != nil || sum != c.BackupSHA256 {
 		f.Close()
 		return nil, errors.New("sauvegarde protégée absente, incomplète ou modifiée ; opération bloquée")
@@ -277,7 +292,7 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 	if err != nil || n != info.Size() {
 		return errors.New("copie de sauvegarde incomplète ; aucun effacement")
 	}
-	copySum, err := checkImageBackup(ctx, tmp)
+	copySum, err := hashImageBackup(ctx, tmp)
 	if err != nil || copySum != sum {
 		return errors.New("copie de sauvegarde non valide ; aucun effacement")
 	}
@@ -305,53 +320,31 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 
 func (m *Manager) resetImageVolumes(ctx context.Context, e Engine, s *State, p *tasks.Progress) error {
 	c := s.ImageChange
-	for _, step := range []struct{ phase, volume, next string }{{"removing-html", HTMLVolume, "removing-sql"}, {"removing-sql", SQLVolume, "creating"}} {
-		if c.Phase != step.phase {
-			continue
-		}
-		backup, err := m.openImageBackup(ctx, c)
-		if err != nil {
-			return err
-		}
-		backup.Close()
-		if _, err = e.Container(ctx, ContainerName); !errors.Is(err, docker.ErrNotFound) {
-			return errors.New("conteneur présent ou contrôle impossible ; effacement refusé")
-		}
-		if err = m.resetStorage(ctx, e, s.ID, true); err != nil {
-			return err
-		}
-		if err = p.Step("Réinitialisation des données Jeedom : " + step.volume); err != nil {
-			return err
-		}
-		if v, err := e.Volume(ctx, step.volume); err == nil {
-			if err = validateResetVolume(v, s.ID, step.volume); err != nil {
+	err := m.removeJeedomVolumes(ctx, e, jeedomVolumesRemoval{
+		instanceID: s.ID,
+		phase:      &c.Phase,
+		save:       func() error { return SaveState(m.StatePath, *s) },
+		// La sauvegarde protégée doit rester intacte avant chaque effacement.
+		guard: func() error {
+			backup, err := m.openImageBackup(ctx, c)
+			if err != nil {
 				return err
 			}
-			if err = e.RemoveVolume(ctx, step.volume); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, docker.ErrNotFound) {
-			return err
-		}
-		c.Phase = step.next
-		if err = SaveState(m.StatePath, *s); err != nil {
-			return err
-		}
+			backup.Close()
+			return nil
+		},
+		step:    "Réinitialisation des données Jeedom : ",
+		refused: "conteneur présent ou contrôle impossible ; effacement refusé",
+	}, p)
+	if err != nil {
+		return err
 	}
 	if c.Phase == "creating" {
 		candidate := replacementState(*s)
 		if err := m.resetStorage(ctx, e, candidate.ID, true); err != nil {
 			return err
 		}
-		for _, name := range []string{HTMLVolume, SQLVolume} {
-			if _, err := e.Volume(ctx, name); errors.Is(err, docker.ErrNotFound) {
-				if err = e.CreateVolume(ctx, name, labels(candidate.ID, volumeRole(name))); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			}
-		}
+		return ensureJeedomVolumes(ctx, e, candidate.ID, true)
 	}
 	return nil
 }

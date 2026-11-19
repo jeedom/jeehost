@@ -115,7 +115,7 @@ func TestAutomaticJeedomImageIsDirectAndUsesWaitedDigest(t *testing.T) {
 	now = now.Add(48 * time.Hour)
 	automaticPolicy(t, m, "jeedom", now)
 	before, _ := LoadState(m.StatePath)
-	if _, err := m.Tasks.Run(context.Background(), "images-auto-update", m.AutomaticImagesWork("jeedom")); err != nil {
+	if _, err := m.Tasks.Run(context.Background(), "images-auto-update", m.automaticImagesWorkAt("jeedom", m.Now())); err != nil {
 		t.Fatal(err)
 	}
 	after, err := LoadState(m.StatePath)
@@ -159,7 +159,7 @@ func TestAutomaticImagesRejectMovedTagStoppedAndFailedVersion(t *testing.T) {
 			case "failed":
 				f.pullErr = errors.New("download failed")
 			}
-			_, err := m.Tasks.Run(context.Background(), "images-auto-update", m.AutomaticImagesWork("jeedom"))
+			_, err := m.Tasks.Run(context.Background(), "images-auto-update", m.automaticImagesWorkAt("jeedom", m.Now()))
 			if (name == "worker" || name == "maintenance" || name == "failed") != (err != nil) {
 				t.Fatal(name, err)
 			}
@@ -175,7 +175,7 @@ func TestAutomaticImagesRejectMovedTagStoppedAndFailedVersion(t *testing.T) {
 				now = now.Add(24 * time.Hour)
 				imageChecksTask(t, m)
 				pulls := f.pulls
-				if _, err = m.Tasks.Run(context.Background(), "images-auto-update", m.AutomaticImagesWork("jeedom")); err != nil || pulls != f.pulls {
+				if _, err = m.Tasks.Run(context.Background(), "images-auto-update", m.automaticImagesWorkAt("jeedom", m.Now())); err != nil || pulls != f.pulls {
 					t.Fatal("retried blocked version", err)
 				}
 			}
@@ -353,7 +353,7 @@ func TestAutomaticMultiContainerServiceReplacesOnlyWaitedImages(t *testing.T) {
 	}
 	now = now.Add(48 * time.Hour)
 	automaticPolicy(t, m, "service:stack", now)
-	if _, err := m.Tasks.Run(context.Background(), "images-auto-update", m.AutomaticImagesWork("service:stack")); err != nil {
+	if _, err := m.Tasks.Run(context.Background(), "images-auto-update", m.automaticImagesWorkAt("service:stack", m.Now())); err != nil {
 		t.Fatal(err)
 	}
 	s, err := m.loadServiceState("stack")
@@ -400,7 +400,7 @@ func TestAutomaticImageTagMovingDuringPullKeepsExactWaitedDigest(t *testing.T) {
 	automaticPolicy(t, m, "jeedom", now)
 	engine := &movingImageEngine{fakeEngine: f}
 	m.Engine = func() (Engine, error) { return engine, nil }
-	if _, err := m.Tasks.Run(context.Background(), "images-auto-update", m.AutomaticImagesWork("jeedom")); err != nil {
+	if _, err := m.Tasks.Run(context.Background(), "images-auto-update", m.automaticImagesWorkAt("jeedom", m.Now())); err != nil {
 		t.Fatal(err)
 	}
 	if engine.tagCalls != 1 || engine.pulledReference != Repository(DefaultImage)+"@"+f.nextDigest {

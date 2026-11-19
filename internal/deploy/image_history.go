@@ -80,12 +80,3 @@ func (m *Manager) preparePreviousImage(ctx context.Context, e Engine, image Prev
 	}
 	return local, nil
 }
-
-func (m *Manager) ImageRevertWork(target string) tasks.Work {
-	return func(ctx context.Context, p *tasks.Progress) error {
-		if target == "" {
-			return errors.New("image précédente requise")
-		}
-		return m.replaceImageWork(replacementOptions{revert: target})(ctx, p)
-	}
-}

@@ -61,13 +61,19 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 	r.State = &state
 	r.Disk = m.volumeResources(state.ID, map[string]string{HTMLVolume: "html", SQLVolume: "mysql"})
 	coreContext := ctx
+	// La lecture de version réutilise le client négocié et le conteneur déjà
+	// lus ; elle revalide l'état, le volume et le conteneur sous verrou partagé.
+	var core observedJeedom
 	defer func() {
+		if core.engine != nil {
+			defer core.engine.Close()
+		}
 		if r.ContainerStatus == "conflict" || r.ContainerStatus == "unavailable" {
 			r.Disk = nil
 			r.CoreVersionError = "Version du Core indisponible"
 			return
 		}
-		r.CoreVersion, e = m.InstalledCore(coreContext)
+		r.CoreVersion, e = m.installedCore(coreContext, &core)
 		if e != nil {
 			r.CoreVersionError = e.Error()
 		}
@@ -80,7 +86,7 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		r.Error = e.Error()
 		return r
 	}
-	defer engine.Close()
+	core.engine = engine
 	container, e := engine.Container(ctx, ContainerName)
 	if errors.Is(e, docker.ErrNotFound) {
 		r.ContainerStatus = "missing"
@@ -91,6 +97,7 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		r.Error = e.Error()
 		return r
 	}
+	core.container = &container
 	observed := state
 	if state.ImageChange != nil && state.ImageChange.hasCandidate() {
 		observed = replacementState(state)
