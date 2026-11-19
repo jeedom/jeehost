@@ -14,10 +14,13 @@ import (
 )
 
 type ImageStatus struct {
-	Status           string    `json:"status"`
-	Reference        string    `json:"reference"`
-	Platform         string    `json:"platform"`
-	Active           string    `json:"active"`
+	Status    string `json:"status"`
+	Reference string `json:"reference"`
+	Platform  string `json:"platform"`
+	Active    string `json:"active"`
+	// Pinned garde la référence épinglée de l'état contrôlé. Active désigne le
+	// manifeste de plateforme, alors qu'une première installation épingle l'index.
+	Pinned           string    `json:"pinned,omitempty"`
 	Available        string    `json:"available,omitempty"`
 	AvailableVersion string    `json:"available_version,omitempty"`
 	IndexDigest      string    `json:"index_digest,omitempty"`
@@ -55,7 +58,7 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 			return err
 		}
 		r.Reference = s.Settings.Image
-		r.Active = s.PinnedImage
+		r.Active, r.Pinned = s.PinnedImage, s.PinnedImage
 		if s.Phase != "ready" || s.ImageChange != nil || s.HostChange != nil || s.Reset != nil {
 			return errors.New("installation incomplète ou maintenance en attente")
 		}
@@ -113,10 +116,6 @@ func replacementState(s State) State {
 		}
 	}
 	return s
-}
-
-func (m *Manager) ImageUpdateWork(force bool) tasks.Work {
-	return m.replaceImageWork(replacementOptions{force: force})
 }
 
 // RecreateAPIWork reuses the persisted replacement workflow and the current
@@ -204,7 +203,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				if err != nil {
 					return err
 				}
-				if len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+				if !hasHealthcheck(image) {
 					return errors.New("image précédente sans contrôle de santé")
 				}
 				target, imageID = previous.PinnedImage, previous.ImageID
@@ -258,7 +257,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				if err != nil {
 					return err
 				}
-				if !remote.MatchesImageID(image.ID) || image.Os != "linux" || image.Architecture != m.Arch || len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+				if !remote.MatchesImageID(image.ID) || image.Os != "linux" || image.Architecture != m.Arch || !hasHealthcheck(image) {
 					return errors.New("image téléchargée incompatible ou sans contrôle de santé")
 				}
 				imageID = image.ID
@@ -327,50 +326,18 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			}
 		}
 		if change.Phase == "prepared" || change.Phase == "removing" {
-			c, err := e.Container(ctx, ContainerName)
-			if errors.Is(err, docker.ErrNotFound) && change.Phase == "removing" {
-				// The previous process may have died after DELETE succeeded.
-			} else {
-				if err != nil {
-					return err
-				}
-				if err = m.validateContainer(c, s); err != nil {
-					return err
-				}
-				if err = m.checkStorage(ctx, e, s); err != nil {
-					return err
-				}
-				if c.State.Paused {
-					return errors.New("conteneur en pause ; arrêt propre impossible")
-				}
-				if err = m.syncPolicy(ctx, e, c, s); err != nil {
-					return err
-				}
-				if err = p.Step("Arrêt propre de Jeedom et MariaDB (90 s maximum)"); err != nil {
-					return err
-				}
-				if c.State.Running || c.State.Restarting {
-					if err = e.Stop(ctx, c.ID); err != nil {
-						return err
-					}
-				}
-				c, err = e.Container(ctx, ContainerName)
-				if err != nil {
-					return err
-				}
-				if err = m.validateContainer(c, s); err != nil {
-					return err
-				}
-				if c.State.Running || c.State.Restarting {
-					return errors.New("arrêt du conteneur non confirmé ; suppression refusée")
-				}
-				change.Phase = "removing"
-				if err = SaveState(m.StatePath, s); err != nil {
-					return err
-				}
-				if err = e.RemoveContainer(ctx, c.ID); err != nil {
-					return err
-				}
+			err = m.stopAndRemoveJeedom(ctx, e, s, jeedomRemoval{
+				resumed:    change.Phase == "removing",
+				storage:    func() error { return m.checkStorage(ctx, e, s) },
+				step:       "Arrêt propre de Jeedom et MariaDB (90 s maximum)",
+				notStopped: "arrêt du conteneur non confirmé ; suppression refusée",
+				removing: func() error {
+					change.Phase = "removing"
+					return SaveState(m.StatePath, s)
+				},
+			}, p)
+			if err != nil {
+				return err
 			}
 			change.Phase = "creating"
 			if change.Strategy == ImageRestore {
@@ -554,7 +521,8 @@ func (m *Manager) LatestImageStatus(state *State, images ImageUpdatesStatus) *Im
 	if state == nil {
 		return nil
 	}
-	if check := m.ImageStatus(); check != nil && check.Reference == state.Settings.Image && check.Active == state.PinnedImage {
+	// Les anciens résultats sans Pinned restent reconnus par leur manifeste actif.
+	if check := m.ImageStatus(); check != nil && check.Reference == state.Settings.Image && (check.Pinned == state.PinnedImage || check.Pinned == "" && check.Active == state.PinnedImage) {
 		result = check
 	}
 	if check, ok := images.Targets["jeedom"]; ok && (result == nil || !check.CheckedAt.Before(result.CheckedAt)) {

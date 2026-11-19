@@ -58,7 +58,7 @@ func TestImageRevertUsesExactLocalDigestAndPreservesStoppedMode(t *testing.T) {
 	}
 	pulls, calls := f.pulls, f.platformCalls
 	f.resolveErr = errors.New("registry offline")
-	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.ImageRevertWork(before.PinnedImage)); err != nil {
+	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.replaceImageWork(replacementOptions{revert: before.PinnedImage})); err != nil {
 		t.Fatal(err)
 	}
 	after, err := LoadState(m.StatePath)
@@ -69,7 +69,7 @@ func TestImageRevertUsesExactLocalDigestAndPreservesStoppedMode(t *testing.T) {
 		t.Fatal("revert changed image identity or storage", after)
 	}
 	stops := f.stops
-	if _, err = m.Tasks.Run(context.Background(), "image-revert", m.ImageRevertWork(updated.PinnedImage+"0")); err == nil || f.stops != stops {
+	if _, err = m.Tasks.Run(context.Background(), "image-revert", m.replaceImageWork(replacementOptions{revert: updated.PinnedImage + "0"})); err == nil || f.stops != stops {
 		t.Fatal("unknown image changed Docker", err)
 	}
 }
@@ -84,7 +84,7 @@ func TestImageRevertResumeKeepsTargetAndHistory(t *testing.T) {
 	}
 	updated, _ := LoadState(m.StatePath)
 	f.startErr = errors.New("interrupted")
-	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.ImageRevertWork(before.PinnedImage)); err == nil {
+	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.replaceImageWork(replacementOptions{revert: before.PinnedImage})); err == nil {
 		t.Fatal("expected interruption")
 	}
 	pending, _ := LoadState(m.StatePath)
@@ -173,7 +173,7 @@ func TestImageRevertRejectsChangedIdentityBeforeStopping(t *testing.T) {
 		t.Fatal(err)
 	}
 	stops, removes := f.stops, f.removes
-	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.ImageRevertWork(before.PinnedImage)); err == nil || f.stops != stops || f.removes != removes || !f.container.State.Running {
+	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.replaceImageWork(replacementOptions{revert: before.PinnedImage})); err == nil || f.stops != stops || f.removes != removes || !f.container.State.Running {
 		t.Fatal("changed image interrupted Jeedom", err)
 	}
 }
@@ -189,7 +189,7 @@ func TestImageRevertDownloadsOnlyTheRecordedDigestIfMissing(t *testing.T) {
 	f.pulled = false
 	f.resolveErr = errors.New("tag unavailable")
 	pulls := f.pulls
-	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.ImageRevertWork(before.PinnedImage)); err != nil {
+	if _, err := m.Tasks.Run(context.Background(), "image-revert", m.replaceImageWork(replacementOptions{revert: before.PinnedImage})); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := LoadState(m.StatePath)

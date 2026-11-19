@@ -156,7 +156,11 @@ func (m *Manager) ImageUpdatesStatus() ImageUpdatesStatus {
 			current := complete && check.Error == "" && len(target.Members) > 0
 			for _, member := range target.Members {
 				manifest, ok := check.Images[member.Reference]
-				current = current && ok && digestPattern.MatchString(manifest.Digest) && member.Pinned == Repository(member.Reference)+"@"+manifest.Digest
+				// Une première installation épingle l'index multi-architecture ;
+				// le même index désigne le même manifeste de plateforme.
+				pinned := member.Pinned == Repository(member.Reference)+"@"+manifest.Digest ||
+					digestPattern.MatchString(manifest.IndexDigest) && member.Pinned == Repository(member.Reference)+"@"+manifest.IndexDigest
+				current = current && ok && digestPattern.MatchString(manifest.Digest) && pinned
 			}
 			check.Status, check.Error, check.Blocked, check.Fingerprint = "stale", "", "", ""
 			check.FirstSeenAt = time.Time{}
@@ -373,10 +377,6 @@ func (m *Manager) imagesReady() bool {
 		return true
 	}
 	return err == nil && s.Phase == "ready" && s.ImageChange == nil && s.HostChange == nil && s.Reset == nil && !s.PendingStop && s.Mode != "maintenance"
-}
-
-func (m *Manager) AutomaticImagesWork(key string) tasks.Work {
-	return m.automaticImagesWorkAt(key, m.Now())
 }
 
 func (m *Manager) automaticImagesWorkAt(key string, scheduled time.Time) tasks.Work {

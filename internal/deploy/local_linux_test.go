@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -201,5 +202,41 @@ func TestLocalFilesRejectTraversalLinksAndSpecialFiles(t *testing.T) {
 	os.Symlink(filepath.Join(outside, "secret.tar.gz"), filepath.Join(root, "core/config/version"))
 	if _, err := m.InstalledCore(context.Background()); err == nil {
 		t.Fatal("outside version file read")
+	}
+}
+
+type countingObserveEngine struct {
+	*fakeEngine
+	negotiations, containers, closes int
+}
+
+func (e *countingObserveEngine) Negotiate(ctx context.Context) (docker.Version, error) {
+	e.negotiations++
+	return e.fakeEngine.Negotiate(ctx)
+}
+func (e *countingObserveEngine) Container(ctx context.Context, name string) (docker.Container, error) {
+	e.containers++
+	return e.fakeEngine.Container(ctx, name)
+}
+func (e *countingObserveEngine) Close() { e.closes++ }
+
+// Observe lit la version du Core avec le client et le conteneur déjà obtenus,
+// sans relâcher les contrôles d'identité du volume.
+func TestObserveReadsCoreWithObservedContainer(t *testing.T) {
+	m, f, _ := localFixture(t)
+	e := &countingObserveEngine{fakeEngine: f}
+	m.Engine = func() (Engine, error) { return e, nil }
+	r := m.Observe(context.Background())
+	if r.CoreVersion != "4.6.2" || r.CoreVersionError != "" {
+		t.Fatal(r)
+	}
+	if e.negotiations != 1 || e.containers != 1 || e.closes != 1 {
+		t.Fatal("core version reopened Docker", e.negotiations, e.containers, e.closes)
+	}
+	v := f.volumes[HTMLVolume]
+	v.Labels = labels("foreign", volumeRole(HTMLVolume))
+	f.volumes[HTMLVolume] = v
+	if r = m.Observe(context.Background()); r.CoreVersion != "" || r.CoreVersionError == "" {
+		t.Fatal("foreign volume accepted", r)
 	}
 }

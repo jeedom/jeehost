@@ -62,7 +62,7 @@ func TestSelectedVersionSurvivesInterruptedReplacement(t *testing.T) {
 			e := &selectionEngine{fakeEngine: f}
 			m.Engine = func() (Engine, error) { return e, nil }
 			f.createErr = errors.New("interrupted")
-			if _, err := m.Tasks.Run(context.Background(), "image-update", m.ImageVersionWork(version)); err == nil {
+			if _, err := m.Tasks.Run(context.Background(), "image-update", m.replaceImageWork(replacementOptions{version: version})); err == nil {
 				t.Fatal("expected interruption")
 			}
 			s, err := LoadState(m.StatePath)
@@ -70,7 +70,7 @@ func TestSelectedVersionSurvivesInterruptedReplacement(t *testing.T) {
 			if err != nil || s.ImageChange == nil || s.ImageChange.Reference != ref || s.ImageChange.Target != Repository(DefaultImage)+"@"+f.nextDigest {
 				t.Fatal(s, err)
 			}
-			if _, err = m.Tasks.Run(context.Background(), "image-update", m.ImageVersionWork("4.6.9")); err == nil {
+			if _, err = m.Tasks.Run(context.Background(), "image-update", m.replaceImageWork(replacementOptions{version: "4.6.9"})); err == nil {
 				t.Fatal("pending target changed")
 			}
 			f.createErr = nil
@@ -90,7 +90,7 @@ func TestSelectedVersionSurvivesInterruptedReplacement(t *testing.T) {
 func TestSelectingAliasDoesNotRestartUnchangedImage(t *testing.T) {
 	m, f := fixture(t)
 	run(t, m)
-	if _, err := m.Tasks.Run(context.Background(), "image-update", m.ImageVersionWork("4.6.3")); err != nil {
+	if _, err := m.Tasks.Run(context.Background(), "image-update", m.replaceImageWork(replacementOptions{version: "4.6.3"})); err != nil {
 		t.Fatal(err)
 	}
 	s, _ := LoadState(m.StatePath)

@@ -259,7 +259,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if image.Os != "linux" || image.Architecture != m.Arch || !digestPattern.MatchString(image.ID) {
 			return errors.New("image locale incompatible avec la plateforme")
 		}
-		if len(image.Config.Healthcheck.Test) == 0 || image.Config.Healthcheck.Test[0] == "NONE" {
+		if !hasHealthcheck(image) {
 			return errors.New("l'image doit fournir un véritable HEALTHCHECK Jeedom")
 		}
 		if state.ImageID != "" && state.ImageID != image.ID {
@@ -272,23 +272,8 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if e = p.Step("Vérification des deux volumes persistants et de leur propriétaire"); e != nil {
 			return e
 		}
-		for _, name := range []string{HTMLVolume, SQLVolume} {
-			volume, e := engine.Volume(ctx, name)
-			if errors.Is(e, docker.ErrNotFound) {
-				if state.Phase != "planned" {
-					return fmt.Errorf("volume %s manquant après préparation ; restaurez les données avant de continuer", name)
-				}
-				if e = engine.CreateVolume(ctx, name, labels(state.ID, volumeRole(name))); e != nil {
-					return e
-				}
-				volume, e = engine.Volume(ctx, name)
-			}
-			if e != nil {
-				return e
-			}
-			if !owned(volume.Labels, state.ID, volumeRole(name)) || volume.Driver != "local" || len(volume.Options) != 0 {
-				return conflict("volume", name)
-			}
+		if e = ensureJeedomVolumes(ctx, engine, state.ID, state.Phase == "planned"); e != nil {
+			return e
 		}
 		if e = m.checkStorage(ctx, engine, state); e != nil {
 			return e
@@ -370,7 +355,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			}
 			switch current.State.Health.Status {
 			case "healthy":
-				now := time.Now().UTC()
+				now := m.Now()
 				if state.InstalledAt == nil {
 					state.InstalledAt = &now
 				}
@@ -396,6 +381,142 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		}
 	}
 }
+
+// hasHealthcheck refuse une image sans HEALTHCHECK ou qui le désactive.
+func hasHealthcheck(image docker.Image) bool {
+	test := image.Config.Healthcheck.Test
+	return len(test) > 0 && test[0] != "NONE"
+}
+
+// ensureJeedomVolumes crée uniquement les volumes absents, avec les labels de
+// l'instance, puis revalide chaque volume (créé ou existant). Un volume absent
+// hors d'une phase de création autorisée exige une intervention explicite.
+func ensureJeedomVolumes(ctx context.Context, e Engine, id string, create bool) error {
+	for _, name := range []string{HTMLVolume, SQLVolume} {
+		v, err := e.Volume(ctx, name)
+		if errors.Is(err, docker.ErrNotFound) {
+			if !create {
+				return fmt.Errorf("volume %s manquant après préparation ; restaurez les données avant de continuer", name)
+			}
+			if err = e.CreateVolume(ctx, name, labels(id, volumeRole(name))); err != nil {
+				return err
+			}
+			v, err = e.Volume(ctx, name)
+		}
+		if err != nil {
+			return err
+		}
+		if err = validateResetVolume(v, id, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// jeedomRemoval décrit les contrôles et la persistance propres à l'appelant
+// (remplacement d'image ou reset) autour d'une même séquence d'arrêt/suppression.
+type jeedomRemoval struct {
+	resumed          bool
+	storage          func() error
+	step, notStopped string
+	removing         func() error
+}
+
+// stopAndRemoveJeedom arrête proprement puis supprime le conteneur Jeedom
+// reconnu. La phase de suppression est persistée par removing avant le DELETE ;
+// resumed accepte un conteneur déjà absent lorsque cette phase était enregistrée.
+func (m *Manager) stopAndRemoveJeedom(ctx context.Context, e Engine, s State, r jeedomRemoval, p *tasks.Progress) error {
+	c, err := e.Container(ctx, ContainerName)
+	if errors.Is(err, docker.ErrNotFound) && r.resumed {
+		// Le DELETE précédent a pu réussir avant l'enregistrement de son résultat.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = m.validateContainer(c, s); err != nil {
+		return err
+	}
+	if err = r.storage(); err != nil {
+		return err
+	}
+	if c.State.Paused {
+		return errors.New("conteneur en pause ; arrêt propre impossible")
+	}
+	if err = m.syncPolicy(ctx, e, c, s); err != nil {
+		return err
+	}
+	if err = p.Step(r.step); err != nil {
+		return err
+	}
+	if c.State.Running || c.State.Restarting {
+		if err = e.Stop(ctx, c.ID); err != nil {
+			return err
+		}
+	}
+	c, err = e.Container(ctx, ContainerName)
+	if err != nil {
+		return err
+	}
+	if err = m.validateContainer(c, s); err != nil {
+		return err
+	}
+	if c.State.Running || c.State.Restarting {
+		return errors.New(r.notStopped)
+	}
+	if err = r.removing(); err != nil {
+		return err
+	}
+	return e.RemoveContainer(ctx, c.ID)
+}
+
+// removeJeedomVolumes efface HTML puis SQL, une phase persistée par volume.
+// Chaque volume est revalidé avec l'identité de l'instance avant suppression.
+type jeedomVolumesRemoval struct {
+	instanceID    string
+	phase         *string
+	save          func() error
+	guard         func() error
+	step, refused string
+}
+
+func (m *Manager) removeJeedomVolumes(ctx context.Context, e Engine, r jeedomVolumesRemoval, p *tasks.Progress) error {
+	for _, step := range []struct{ phase, volume, next string }{{"removing-html", HTMLVolume, "removing-sql"}, {"removing-sql", SQLVolume, "creating"}} {
+		if *r.phase != step.phase {
+			continue
+		}
+		if r.guard != nil {
+			if err := r.guard(); err != nil {
+				return err
+			}
+		}
+		if _, err := e.Container(ctx, ContainerName); !errors.Is(err, docker.ErrNotFound) {
+			return errors.New(r.refused)
+		}
+		if err := m.resetStorage(ctx, e, r.instanceID, true); err != nil {
+			return err
+		}
+		if err := p.Step(r.step + step.volume); err != nil {
+			return err
+		}
+		if v, err := e.Volume(ctx, step.volume); err == nil {
+			if err = validateResetVolume(v, r.instanceID, step.volume); err != nil {
+				return err
+			}
+			if err = e.RemoveVolume(ctx, step.volume); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, docker.ErrNotFound) {
+			return err
+		}
+		*r.phase = step.next
+		if err := r.save(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func volumeRole(name string) string {
 	if name == HTMLVolume {
 		return "html"

@@ -7,12 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 )
 
 func imageTask(m *Manager, force bool) error {
-	_, err := m.Tasks.Run(context.Background(), "image-update", m.ImageUpdateWork(force))
+	_, err := m.Tasks.Run(context.Background(), "image-update", m.replaceImageWork(replacementOptions{force: force}))
 	return err
 }
 func newRemote(f *fakeEngine) {
@@ -78,7 +79,7 @@ func TestImageMaintenanceStillRejectsAnUnrelatedImageID(t *testing.T) {
 			}
 			work := m.ImageCheckWork()
 			if operation == "image-update" {
-				work = m.ImageUpdateWork(false)
+				work = m.replaceImageWork(replacementOptions{})
 			}
 			if _, err := m.Tasks.Run(context.Background(), operation, work); err == nil {
 				t.Fatal("unrelated image accepted")
@@ -284,7 +285,7 @@ func TestHealthFailureAfterNewImageStartedNeverRestoresOldMariaDB(t *testing.T) 
 	defer cancel()
 	f.unhealthy = true
 	f.startAfter = cancel
-	if _, err := m.Tasks.Run(ctx, "image-update", m.ImageUpdateWork(false)); err == nil {
+	if _, err := m.Tasks.Run(ctx, "image-update", m.replaceImageWork(replacementOptions{})); err == nil {
 		t.Fatal("unhealthy image accepted")
 	}
 	after, err := LoadState(m.StatePath)
@@ -303,5 +304,64 @@ func TestImageUpdateRestoresAnAutoInstanceThatWasDown(t *testing.T) {
 	}
 	if !f.container.State.Running || f.starts != 2 {
 		t.Fatal("auto desired running was lost")
+	}
+}
+
+// Une première installation épingle l'index multi-architecture : le contrôle
+// dédié compare le manifeste de plateforme mais reste rattaché à cet état.
+func TestFreshInstallIndexPinnedImageCheckIsShown(t *testing.T) {
+	m, _ := fixture(t)
+	run(t, m)
+	state, err := LoadState(m.StatePath)
+	if err != nil || state.PinnedImage != Repository(DefaultImage)+"@"+testDigest {
+		t.Fatal("fresh install should pin the index", state.PinnedImage, err)
+	}
+	if _, err = m.Tasks.Run(context.Background(), "image-check", m.ImageCheckWork()); err != nil {
+		t.Fatal(err)
+	}
+	check := m.ImageStatus()
+	if check == nil || check.Pinned != state.PinnedImage || check.Active == state.PinnedImage {
+		t.Fatal("check must keep both the pinned index and the platform manifest", check)
+	}
+	latest := m.LatestImageStatus(&state, ImageUpdatesStatus{})
+	if latest == nil || latest.Status != "current" || latest.Active != check.Active {
+		t.Fatal("dedicated check hidden after a fresh install", latest)
+	}
+	// Un ancien résultat sans Pinned reste reconnu uniquement par Active.
+	legacy := *check
+	legacy.Pinned, legacy.Active = "", state.PinnedImage
+	if err = atomicfile.WriteJSON(m.imageStatusPath(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	if m.LatestImageStatus(&state, ImageUpdatesStatus{}) == nil {
+		t.Fatal("legacy check ignored")
+	}
+	legacy.Active = Repository(DefaultImage) + "@" + strings.Repeat("0", 64)
+	if err = atomicfile.WriteJSON(m.imageStatusPath(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	if m.LatestImageStatus(&state, ImageUpdatesStatus{}) != nil {
+		t.Fatal("unrelated check accepted")
+	}
+}
+
+// Une recréation simple (rotation de clé API) conserve l'index épinglé : le
+// relevé périodique reste « current » et non « stale ».
+func TestFreshInstallIndexPinnedStaysCurrentAfterRecreation(t *testing.T) {
+	m, _ := fixture(t)
+	run(t, m)
+	before := imageChecksTask(t, m).Targets["jeedom"]
+	if before.Status != "current" {
+		t.Fatal(before)
+	}
+	if _, err := m.Tasks.Run(context.Background(), "api-rotate", m.RecreateAPIWork(true)); err != nil {
+		t.Fatal(err)
+	}
+	if m.managedImageIdentity("jeedom") == before.Identity {
+		t.Fatal("recreation kept the container identity")
+	}
+	check := m.ImageUpdatesStatus().Targets["jeedom"]
+	if check.Status != "current" || check.Identity != m.managedImageIdentity("jeedom") || check.Error != "" {
+		t.Fatal("index-pinned installation reported stale", check)
 	}
 }

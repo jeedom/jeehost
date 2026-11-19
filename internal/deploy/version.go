@@ -41,7 +41,3 @@ func (m *Manager) InstallVersionWork(version string) tasks.Work {
 		return m.Work(&settings)(ctx, p)
 	}
 }
-
-func (m *Manager) ImageVersionWork(version string) tasks.Work {
-	return m.replaceImageWork(replacementOptions{version: version})
-}
