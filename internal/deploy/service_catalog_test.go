@@ -132,6 +132,9 @@ func TestMatterServerManagesImageDataAndListensLocally(t *testing.T) {
 			t.Fatalf("Matter Server containers: %v", service.Containers)
 		}
 		container := service.Containers[0]
+		if container.Image != "ghcr.io/matter-js/matterjs-server:latest" {
+			t.Fatalf("Unexpected Matter Server image: %s", container.Image)
+		}
 		if container.Network != "host" || container.Environment["LISTEN_ADDRESS"] != "127.0.0.1" ||
 			container.Environment["PORT"] != "5580" || container.Environment["STORAGE_PATH"] != "/data" ||
 			container.Environment["DISABLE_DASHBOARD"] != "true" || container.DisableHealthcheck ||
