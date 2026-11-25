@@ -82,10 +82,15 @@ type ServicePort struct {
 	Protocol  string `json:"protocol,omitempty"`
 }
 type ServiceMount struct {
-	Type     string `json:"type"` // volume, bind, tmpfs
-	Source   string `json:"source,omitempty"`
-	Target   string `json:"target"`
-	ReadOnly bool   `json:"read_only,omitempty"`
+	Type          string `json:"type"` // volume, bind, tmpfs
+	Source        string `json:"source,omitempty"`
+	Target        string `json:"target"`
+	ReadOnly      bool   `json:"read_only,omitempty"`
+	WhenParameter string `json:"when_parameter,omitempty"`
+}
+
+func (m ServiceMount) enabled(values map[string]string) bool {
+	return m.WhenParameter == "" || values[m.WhenParameter] != ""
 }
 
 func decodeService(data []byte) (ServiceManifest, error) {
@@ -271,6 +276,13 @@ func (d ServiceManifest) Validate() error {
 				return bad()
 			}
 			targets[mount.Target] = true
+			if mount.WhenParameter != "" && (mount.Type != "bind" || !mount.ReadOnly ||
+				strings.HasPrefix(mount.Source, "jeedom:") ||
+				!slices.ContainsFunc(d.Parameters, func(p ServiceParameter) bool {
+					return p.ID == mount.WhenParameter && p.Type == "string" && !p.Required
+				})) {
+				return bad()
+			}
 			switch mount.Type {
 			case "volume":
 				if !serviceKey.MatchString(mount.Source) {
@@ -504,6 +516,9 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 		spec.HostConfig.PortBindings[key] = append(spec.HostConfig.PortBindings[key], docker.PortBinding{HostIP: address, HostPort: expandService(p.Host, values)})
 	}
 	for _, mount := range c.Mounts {
+		if !mount.enabled(values) {
+			continue
+		}
 		source := mount.Source
 		if mount.Type == "volume" {
 			source = serviceVolume(d, source)

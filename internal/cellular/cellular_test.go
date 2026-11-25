@@ -248,17 +248,30 @@ func TestConfigurationSecretsAndOwnedProfile(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
 	}
+	report, err := json.Marshal(m.Refresh(context.Background()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := m.Tasks.List()
+	if err != nil || len(items) == 0 {
+		t.Fatalf("expected configuration task: %d tasks, %v", len(items), err)
+	}
+	// IDs and timestamps can contain the same four digits as the test PIN.
+	var taskOutput []string
+	for _, item := range items {
+		taskOutput = append(taskOutput, item.Kind, item.Step, item.Error)
+		taskOutput = append(taskOutput, item.Logs...)
+	}
+	output := strings.Join(taskOutput, "\n")
+	argv := strings.ReplaceAll(strings.Join(f.calls, "\n"), s.UUID, "<profile UUID>")
 	for _, secret := range []string{"9876", "secret-password", "SIM-PRIVATE-123"} {
-		b, _ := json.Marshal(m.Refresh(context.Background()))
-		if strings.Contains(string(b), secret) {
+		if strings.Contains(string(report), secret) {
 			t.Fatal("secret in report")
 		}
-		items, _ := m.Tasks.List()
-		b, _ = json.Marshal(items)
-		if strings.Contains(string(b), secret) {
+		if strings.Contains(output, secret) {
 			t.Fatal("secret in tasks")
 		}
-		if strings.Contains(strings.Join(f.calls, "\n"), secret) {
+		if strings.Contains(argv, secret) {
 			t.Fatal("secret in argv")
 		}
 	}

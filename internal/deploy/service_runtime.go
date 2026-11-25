@@ -223,6 +223,9 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 			needNetwork = true
 		}
 		for _, mount := range c.Mounts {
+			if !mount.enabled(plan.Parameters) {
+				continue
+			}
 			if mount.Type == "bind" {
 				source := mount.Source
 				if relative, ok := strings.CutPrefix(source, "jeedom:"); ok {

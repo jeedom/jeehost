@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "matter-server",
+  "name": "Matter Server",
+  "description": "Contrôleur Matter utilisé par le plugin JeeMatter de Jeedom.",
+  "setup_hint": "Ouvrez le plugin JeeMatter dans Core UI pour suivre la mise en service.",
+  "parameters": [{
+    "id": "bluetooth-adapter",
+    "label": "Adaptateur Bluetooth HCI (0 pour hci0, vide pour désactiver)",
+    "type": "string",
+    "default": "",
+    "pattern": "0|[1-9][0-9]{0,4}"
+  }],
+  "containers": [{
+    "id": "server",
+    "image": "ghcr.io/matter-js/matterjs-server:latest",
+    "network": "host",
+    "environment": {
+      "BLUETOOTH_ADAPTER": "{{bluetooth-adapter}}",
+      "NOBLE_BINDINGS": "dbus",
+      "DISABLE_DASHBOARD": "true",
+      "LISTEN_ADDRESS": "127.0.0.1",
+      "PORT": "5580",
+      "STORAGE_PATH": "/data"
+    },
+    "mounts": [{
+      "type": "bind",
+      "source": "/run/dbus",
+      "target": "/run/dbus",
+      "read_only": true,
+      "when_parameter": "bluetooth-adapter"
+    }]
+  }]
+}
