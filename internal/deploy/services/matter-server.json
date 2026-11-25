@@ -2,8 +2,8 @@
   "schema_version": 1,
   "id": "matter-server",
   "name": "Matter Server",
-  "description": "Contrôleur Matter utilisé par le plugin Matter de Jeedom.",
-  "setup_hint": "Ouvrez le plugin Matter dans Core UI pour suivre la mise en service.",
+  "description": "Contrôleur Matter utilisé par le plugin JeeMatter de Jeedom.",
+  "setup_hint": "Ouvrez le plugin JeeMatter dans Core UI pour suivre la mise en service.",
   "containers": [{
     "id": "server",
     "image": "ghcr.io/matter-js/matterjs-server:1.5.4",
