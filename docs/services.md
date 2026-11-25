@@ -54,6 +54,18 @@ au port 5580. Docker initialise le volume de données déclaré par l’image et
 Jeego réutilise ce volume lors de la recréation du conteneur. Les journaux sont
 disponibles dans **Services**.
 
+Pour appairer une prise Wi-Fi neuve en Bluetooth, démarrez BlueZ sur la box
+et vérifiez que l’adaptateur est disponible et allumé. Dans **Services**,
+ouvrez **Matter Server → Images et configuration**, renseignez le numéro
+d’adaptateur HCI, par exemple `0` pour `hci0`, et appliquez la configuration.
+Laissez le champ vide pour désactiver le Bluetooth. Le volume Matter est
+conservé lors de la recréation du conteneur.
+
+Si le champ n’apparaît pas sur une installation de test dont le service a été
+créé avant cette évolution, retirez puis réinstallez Matter Server depuis
+**Services** pour charger le catalogue actuel. Jeego réutilise le volume
+Matter existant.
+
 Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
 ou les serveurs relais. Séparez-les par des virgules, dans l’ordre de préférence :
 `jeeprdfrp-01.eu.jeedom.link,jeeprdfrp-02.eu.jeedom.link`.
