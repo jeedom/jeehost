@@ -19,6 +19,7 @@ renseignez les informations demandées et lancez l’installation.
 | Mosquitto | Échanger les messages MQTT utilisés par des équipements et plugins. |
 | Zigbee2MQTT | Gérer le réseau Zigbee utilisé par JeeZigbee. |
 | Z-Wave JS UI | Gérer le réseau Z-Wave utilisé par le plugin Z-Wave JS. |
+| Matter Server | Gérer les appareils Matter utilisés par le plugin Matter. |
 | Redis | Fournir un stockage rapide aux applications qui en ont besoin. |
 | [LNS / ChirpStack](lns.md) | Gérer des équipements LoRaWAN. |
 | ZeroTier | Relier la machine à un réseau privé distant. |
@@ -45,6 +46,13 @@ configuré dans MQTT Manager et le port d’interface choisi dans JeeZigbee.
 Les réglages du coordinateur et la version souhaitée restent dans JeeZigbee. La
 version est mise à jour en relançant les dépendances. Retirer le service dans
 Jeego conserve la base Zigbee et la configuration sur le stockage Jeedom.
+
+Pour **Matter Server**, ouvrez le plugin **Matter** dans Core UI et lancez
+sa mise en service. Jeego utilise l’image officielle en réseau hôte pour la
+découverte IPv6 et multicast. L’API du serveur écoute sur la boucle locale
+au port 5580. Docker initialise le volume de données déclaré par l’image et
+Jeego réutilise ce volume lors de la recréation du conteneur. Les journaux sont
+disponibles dans **Services**.
 
 Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
 ou les serveurs relais. Séparez-les par des virgules, dans l’ordre de préférence :

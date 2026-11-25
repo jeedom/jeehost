@@ -118,3 +118,38 @@ func BenchmarkLoadBuiltinServiceManifests(b *testing.B) {
 		}
 	}
 }
+
+func TestMatterServerManagesImageDataAndListensLocally(t *testing.T) {
+	services, err := loadServiceManifests("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range services {
+		if service.ID != "matter-server" {
+			continue
+		}
+		if len(service.Containers) != 1 {
+			t.Fatalf("Matter Server containers: %v", service.Containers)
+		}
+		container := service.Containers[0]
+		if container.Network != "host" || container.Environment["LISTEN_ADDRESS"] != "127.0.0.1" ||
+			container.Environment["PORT"] != "5580" || container.Environment["STORAGE_PATH"] != "/data" ||
+			container.Environment["DISABLE_DASHBOARD"] != "true" || container.DisableHealthcheck ||
+			len(container.Ports) != 0 || len(container.LocalPorts) != 0 || container.Web != nil {
+			t.Fatalf("Unexpected Matter Server networking or health settings: %+v", container)
+		}
+
+		var image docker.Image
+		image.Config.Volumes = map[string]struct{}{"/data": {}}
+		container.Mounts = serviceImageMounts(container, image)
+		spec := serviceSpec(service, container, "installation", container.Image, "", nil)
+		mounts := spec.HostConfig.Mounts
+		if len(mounts) != 1 || mounts[0].Type != "volume" || mounts[0].Target != "/data" ||
+			mounts[0].Source != serviceVolume(service, serviceImageVolumeKey(container.ID, "/data")) ||
+			mounts[0].ReadOnly || mounts[0].VolumeOptions != nil {
+			t.Fatalf("Matter Server must keep its managed, Docker-initialized data volume: %+v", mounts)
+		}
+		return
+	}
+	t.Fatal("Matter Server is missing from the built-in service catalogue")
+}
