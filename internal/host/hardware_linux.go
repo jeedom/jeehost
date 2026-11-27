@@ -93,7 +93,7 @@ func detectMachine(root string) (kind, model string) {
 	b := luna.DefaultButton()
 	b.HandlerPath, b.ProfilePath = path(b.HandlerPath), path(b.ProfilePath)
 	b.ModelPath, b.CompatiblePath = path(b.ModelPath), path(b.CompatiblePath)
-	if b.Available() {
+	if b.IsLuna() {
 		return "Luna", model
 	}
 	// Same firmware markers as Jeedom Core's getHardwareName. A generic Odroid

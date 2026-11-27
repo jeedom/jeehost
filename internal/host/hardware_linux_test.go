@@ -123,6 +123,13 @@ func TestHardwareBoardIdentity(t *testing.T) {
 		name, kind, model string
 		files             map[string]string
 	}{
+		{"Luna native", "Luna", "Jeedom Luna", map[string]string{
+			"sys/firmware/devicetree/base/model":      "Jeedom Luna\x00",
+			"sys/firmware/devicetree/base/compatible": "jeedom,luna\x00rockchip,rk3328\x00",
+		}},
+		{"Luna lookalike", "DIY", "", map[string]string{
+			"sys/firmware/devicetree/base/compatible": "jeedom,luna-other\x00rockchip,rk3328\x00",
+		}},
 		{"Pi 5", "Raspberry Pi", "Raspberry Pi 5 Model B Rev 1.0", map[string]string{
 			"sys/firmware/devicetree/base/model": "Raspberry Pi 5 Model B Rev 1.0\x00",
 		}},

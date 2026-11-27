@@ -41,8 +41,7 @@ type recoveryRequest struct {
 }
 
 // Recovery has no disk representation. Restarts discard all requests and grants.
-// The physical hook supplies events through the root-only Unix socket, never
-// through a public endpoint or the machine API.
+// Physical events come from the onboard GPIO input or the legacy root-only socket.
 type Recovery struct {
 	Sessions  *Manager
 	Available func() bool
@@ -161,9 +160,7 @@ func (r *Recovery) Button(action string, seen int) bool {
 		r.pressed = false
 		elapsed := now.Sub(r.pressTime)
 		if r.request != nil && !r.request.Approved && seen == 0 && elapsed >= 0 && elapsed < time.Second && r.Enabled() {
-			r.request.Approved = true
-			r.request.Expires = now.Add(RecoveryGrantLifetime)
-			r.log("Demande de récupération physique approuvée par un appui court")
+			r.approve(now)
 		}
 		return true
 	}
@@ -178,6 +175,27 @@ func (r *Recovery) Button(action string, seen int) bool {
 		return true
 	}
 	return false
+}
+
+// PhysicalPress receives a complete gesture from the native GPIO device. Use
+// kernel event times so buffered input cannot approve a later browser request.
+func (r *Recovery) PhysicalPress(pressed, released time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	r.prune(now)
+	if r.request == nil || r.request.Approved || !r.Enabled() || pressed.Before(r.request.Started) ||
+		!released.After(pressed) || released.Sub(pressed) >= time.Second || released.After(now) ||
+		!now.Before(released.Add(RecoveryGrantLifetime)) {
+		return
+	}
+	r.approve(released)
+}
+
+func (r *Recovery) approve(when time.Time) {
+	r.request.Approved = true
+	r.request.Expires = when.Add(RecoveryGrantLifetime)
+	r.log("Demande de récupération physique approuvée par un appui court")
 }
 
 // Finish consumes the physical grant before changing root. The new password is

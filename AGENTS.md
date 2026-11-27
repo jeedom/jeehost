@@ -106,7 +106,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/auth/sessions.go`, `pam_linux.go` | Sessions privées persistées, expiration absolue 24 h, limitation des tentatives, changement de mot de passe et worker PAM natif isolé ; aucun mot de passe stocké. |
 | `internal/auth/root_access_linux.go` | Diagnostic local du premier accès : root verrouillé/sans mot de passe, sans exposer shadow ni modifier le compte ; utilisé par l’installation CLI. |
 | `internal/auth/recovery.go` | Demande de récupération éphémère liée au navigateur, appui physique bref et autorisation consommable une seule fois. |
-| `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification Luna par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
+| `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification des images Debian Luna par le compatible `jeedom,luna`. Sur le système d’usine, identification par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
+| `internal/luna/input_linux.go` | Lecteur evdev de l’entrée physique gpio-keys de l’image Debian, appui sur Alimentation daté par le noyau. |
 | `internal/luna/ring_linux.go` | Anneau TM1929 de l’image Debian identifiée par le compatible exact `jeedom,luna`. La boucle de supervision pilote les six segments même sans navigateur. Cette détection est indépendante de celle du bouton de récupération. |
 | `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
 | `internal/web/recovery.go`, `sshkeys.go`, `frontend/src/controllers/access.ts` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
@@ -867,8 +868,10 @@ après rechargement du navigateur.
   double de sa durée d'attente : un hôte du LAN ne peut pas garder une demande
   ouverte en permanence. Création, approbation et remplacement sont journalisés
   sans jeton ni mot de passe.
-- Sans bouton constructeur sûr/exécutable, aucune Luna n'est reconnue. La détection
-  automatique exige le modèle RK3328 EVB et les deux valeurs `compatible` relevées,
+- Le compatible exact `jeedom,luna` identifie l’image Debian native pour la 4G, la batterie et l’anneau.
+  La récupération native exige en plus un lecteur ouvert sur gpio-keys. Seul un
+  appui bref entièrement postérieur à la demande est admissible.
+  Sur le firmware d’usine, la détection automatique exige le modèle RK3328 EVB et les deux valeurs `compatible` relevées,
   plus l'empreinte exacte du script constructeur Luna connu. Les propriétés Rockchip
   sont génériques et ne suffisent jamais seules. Le profil root explicite reste
   disponible ; un profil présent invalide/non sûr interdit le repli automatique.

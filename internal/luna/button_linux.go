@@ -109,6 +109,30 @@ func (b *Button) hook() string {
 	quoted := "'" + strings.ReplaceAll(b.Executable, "'", "'\\''") + "'"
 	return hookStart + "if " + quoted + " _luna-button \"$ACTION\" \"$SEEN\" >/dev/null 2>&1; then\n  exit 0\nfi\n" + hookEnd
 }
+
+// NativeBoard identifies the board-specific tree shipped with the Debian image.
+func (b *Button) NativeBoard() bool {
+	compatible, err := os.ReadFile(b.CompatiblePath)
+	if err != nil {
+		return false
+	}
+	for _, id := range bytes.Split(compatible, []byte{0}) {
+		if string(id) == "jeedom,luna" {
+			return true
+		}
+	}
+	return false
+}
+
+// IsLuna is also used for features independent of password recovery.
+func (b *Button) IsLuna() bool {
+	if b.NativeBoard() {
+		return true
+	}
+	_, _, ok := b.identified()
+	return ok
+}
+
 func (b *Button) Available() bool {
 	data, _, ok := b.identified()
 	return ok && bytes.HasPrefix(data, []byte("#!/bin/sh\n"+b.hook()))

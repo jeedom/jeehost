@@ -35,7 +35,11 @@ func (i *Inspector) batteryPercent(root string) *int {
 	if i.machineType != "Luna" {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(root, "sys/class/power_supply/bq27546-0/capacity"))
+	gauges, _ := filepath.Glob(filepath.Join(root, "sys/class/power_supply/bq27546-*/capacity"))
+	if len(gauges) != 1 {
+		return nil
+	}
+	data, err := os.ReadFile(gauges[0])
 	if err != nil {
 		return nil
 	}

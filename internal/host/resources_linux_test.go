@@ -21,7 +21,7 @@ func TestLunaBatteryPercent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.content != "" {
-				hardwareFixture(t, root, "sys/class/power_supply/bq27546-0/capacity", tc.content)
+				hardwareFixture(t, root, "sys/class/power_supply/bq27546-2/capacity", tc.content)
 			}
 			inspector := Inspector{machineType: tc.machine}
 			got := inspector.batteryPercent(root)
