@@ -407,3 +407,43 @@ func TestRecoveryCooldownBoundsPendingTimeAndLogsWithoutSecrets(t *testing.T) {
 		t.Fatal("secret logged", logs)
 	}
 }
+
+func TestNativePhysicalPressBelongsToCurrentRequest(t *testing.T) {
+	m, _ := New(&recoveryBackend{password: "old-password"}, "", "box", nil)
+	defer m.Close()
+	available := true
+	r := NewRecovery(m, func() bool { return available })
+	start := time.Now()
+	now := start
+	r.now = func() time.Time { return now }
+	token, request, err := r.Start("peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = start.Add(time.Minute)
+	for _, pair := range [][2]time.Time{
+		{start.Add(-time.Millisecond), start.Add(time.Millisecond)},
+		{start, start.Add(time.Second)},
+		{now, now.Add(time.Millisecond)},
+		{now, now.Add(-time.Millisecond)},
+		{start, start.Add(time.Millisecond)}, // buffered beyond the grant lifetime
+	} {
+		r.PhysicalPress(pair[0], pair[1])
+	}
+	available = false
+	r.PhysicalPress(now.Add(-time.Millisecond), now)
+	available = true
+	if got, err := r.Status(token); err != nil || got.Approved {
+		t.Fatal(got, err)
+	}
+	r.PhysicalPress(now.Add(-300*time.Millisecond), now)
+	if got, err := r.Status(token); err != nil || !got.Approved {
+		t.Fatal(got, err)
+	}
+	if _, err := r.Finish(context.Background(), token, request.CSRF); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Finish(context.Background(), token, request.CSRF); !errors.Is(err, ErrRecovery) {
+		t.Fatal(err)
+	}
+}

@@ -190,13 +190,23 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	var keys *sshkeys.Manager
 	if paths == DefaultPaths() {
 		button := luna.DefaultButton()
-		cellularManager.IsLuna = button.Available
-		if err := button.Ensure(); err != nil {
-			logger.Warn("Intégration du bouton Luna indisponible", "error", err)
+		cellularManager.IsLuna = button.IsLuna
+		var input *luna.Input
+		available := button.Available
+		if button.NativeBoard() {
+			input = &luna.Input{}
+			available = input.Available
+		} else {
+			if err := button.Ensure(); err != nil {
+				logger.Warn("Intégration du bouton Luna indisponible", "error", err)
+			}
+			go button.Maintain(serviceCtx, func(err error) { logger.Warn("Intégration du bouton Luna indisponible", "error", err) })
 		}
-		go button.Maintain(serviceCtx, func(err error) { logger.Warn("Intégration du bouton Luna indisponible", "error", err) })
-		recovery = auth.NewRecovery(sessions, button.Available)
+		recovery = auth.NewRecovery(sessions, available)
 		recovery.Logger = logger
+		if input != nil {
+			input.Start(serviceCtx, recovery.PhysicalPress, logger)
+		}
 		root, err := user.LookupId("0")
 		if err == nil {
 			keys = &sshkeys.Manager{Home: root.HomeDir, LockPath: filepath.Join(paths.RuntimeDir, "ssh-keys.lock")}

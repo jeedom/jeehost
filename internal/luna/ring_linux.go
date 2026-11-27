@@ -1,7 +1,6 @@
 package luna
 
 import (
-	"bytes"
 	"errors"
 	"log/slog"
 	"os"
@@ -26,11 +25,8 @@ type Ring struct {
 }
 
 func DetectRing() *Ring {
-	compatible, _ := os.ReadFile("/sys/firmware/devicetree/base/compatible")
-	for _, id := range bytes.Split(compatible, []byte{0}) {
-		if string(id) == "jeedom,luna" {
-			return &Ring{dir: "/sys/class/leds"}
-		}
+	if DefaultButton().NativeBoard() {
+		return &Ring{dir: "/sys/class/leds"}
 	}
 	return nil
 }

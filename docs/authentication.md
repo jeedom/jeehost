@@ -28,7 +28,9 @@ différent d’au moins huit caractères.
 
 Sur une Luna compatible, cliquez sur **Mot de passe oublié**, puis suivez
 les instructions. Appuyez brièvement sur **Alimentation**, jamais sur **Reset**.
-Conservez le nouveau mot de passe avant de fermer la fenêtre.
+Sur l’image Debian native, relâchez Alimentation en moins d’une seconde.
+Conservez le nouveau mot de passe avant de fermer la fenêtre. Il s’applique
+au compte root de Jeego et de SSH. Le mot de passe administrateur de Jeedom est indépendant.
 
 Une seule demande peut être en attente. Si une demande se termine sans appui,
 une nouvelle demande n’est possible qu’après une courte attente, de quelques
