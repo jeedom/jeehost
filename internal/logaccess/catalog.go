@@ -80,9 +80,6 @@ func (c Catalog) Read(ctx context.Context, services []deploy.ServiceStatus, exte
 			return c.Installation.ExternalLogs(ctx, value, before...)
 		case "service":
 			service, member, _ := strings.Cut(value, ":")
-			if service == "mosquitto" {
-				return c.Installation.LogSnapshot(ctx, service, before...)
-			}
 			return c.Installation.ServiceLogSnapshot(ctx, service, member, before...)
 		default:
 			if len(before) > 0 {

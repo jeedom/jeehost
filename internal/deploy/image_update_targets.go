@@ -33,12 +33,6 @@ func (m *Manager) managedImageState(key string) (imageUpdateTarget, bool) {
 			t := imageUpdateTarget{Identity: s.ID + ":" + s.ContainerID, Members: []imageUpdateMember{{s.Settings.Image, s.PinnedImage, s.ImageID}}}
 			return t, s.Phase == "ready" && s.ImageChange == nil && s.HostChange == nil && s.Reset == nil
 		}
-	} else if key == "service:mosquitto" {
-		s, err := m.loadMosquitto()
-		if err == nil && !s.isRemoved() {
-			t := imageUpdateTarget{Identity: s.ID + ":" + s.ContainerID, Members: []imageUpdateMember{{s.Reference, s.PinnedImage, s.ImageID}}}
-			return t, s.Replacement == nil
-		}
 	} else if id, ok := strings.CutPrefix(key, "service:"); ok {
 		s, err := m.loadServiceState(id)
 		if err == nil && !s.Removed {
@@ -110,51 +104,28 @@ func (m *Manager) imageUpdateTargets(ctx context.Context) (map[string]imageUpdat
 			continue
 		}
 		t := imageUpdateTarget{Name: service.Name, Running: true}
-		if service.Definition.Integration == "mqtt2" {
-			s, err := m.loadMosquitto()
-			if errors.Is(err, os.ErrNotExist) || err == nil && s.isRemoved() {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			t.Identity = s.ID + ":" + s.ContainerID
-			t.Members = []imageUpdateMember{{s.Reference, s.PinnedImage, s.ImageID}}
-			c, err := e.Container(ctx, MosquittoName)
+		s, err := m.loadServiceState(service.ID)
+		if errors.Is(err, os.ErrNotExist) || err == nil && s.Removed {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		t.Identity = s.ID
+		for i, member := range s.Current.Members {
+			t.Identity += ":" + member.ContainerID
+			t.Members = append(t.Members, imageUpdateMember{member.Reference, member.PinnedImage, member.ImageID})
+			c, err := e.Container(ctx, serviceName(s.Current.Definition, s.Current.Definition.Containers[i]))
 			if err == nil {
-				err = validateMosquitto(c, s)
+				err = validateServiceContainer(c, s, s.Current, i)
 			}
 			if err != nil {
-				t.Error = "Conteneur Mosquitto absent ou identité modifiée"
+				t.Error = "Conteneur de service absent ou identité modifiée"
 			}
-			t.Running = c.State.Running && !c.State.Paused && !c.State.Restarting && s.Replacement == nil
-			if s.Replacement != nil {
-				t.Error = "Remplacement Mosquitto en attente"
-			}
-		} else {
-			s, err := m.loadServiceState(service.ID)
-			if errors.Is(err, os.ErrNotExist) || err == nil && s.Removed {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			t.Identity = s.ID
-			for i, member := range s.Current.Members {
-				t.Identity += ":" + member.ContainerID
-				t.Members = append(t.Members, imageUpdateMember{member.Reference, member.PinnedImage, member.ImageID})
-				c, err := e.Container(ctx, serviceName(s.Current.Definition, s.Current.Definition.Containers[i]))
-				if err == nil {
-					err = validateServiceContainer(c, s, s.Current, i)
-				}
-				if err != nil {
-					t.Error = "Conteneur de service absent ou identité modifiée"
-				}
-				t.Running = t.Running && c.State.Running && !c.State.Paused && !c.State.Restarting && s.Pending == nil
-			}
-			if s.Pending != nil {
-				t.Error = "Opération de service en attente"
-			}
+			t.Running = t.Running && c.State.Running && !c.State.Paused && !c.State.Restarting && s.Pending == nil
+		}
+		if s.Pending != nil {
+			t.Error = "Opération de service en attente"
 		}
 		result["service:"+service.ID] = t
 	}

@@ -70,16 +70,14 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, contrôle des labels pour les volumes gérés et mesure des volumes Docker montés par les conteneurs externes, hors montages hôte. |
-| `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
+| `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes et conservation des descriptions installées. |
 | `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue machine Redis/ZeroTier/Cloudflared/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
 | `internal/deploy/service_catalog_builtin.go` | Décodage/validation unique des seuls JSON embarqués et copies profondes indépendantes pour chaque appelant ; aucune mémorisation des fichiers locaux. |
 | `internal/deploy/service_registration.go` | Déclarations transmises par Jeedom pour ses plugins et le client FRP, validation des montages et droits, persistance privée et protection de la propriété d’un service. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
-| `internal/deploy/mosquitto_network.go` | Réseau privé MQTT2 et migration explicite des anciens brokers hôte ; accès locaux conservés et restauration après conflit de port. |
 | `internal/deploy/external.go` | Découverte des conteneurs existants, regroupement Compose, révisions, actions web, recréation via les fichiers Compose et journaux bornés. |
 | `internal/deploy/external_recreate.go` | Remplacement des conteneurs indépendants, plan privé, reprise et restauration de l’ancien conteneur en cas d’échec. |
-| `internal/deploy/mosquitto.go` | Conteneur Mosquitto, configuration MQTT2 partagée en lecture seule, données persistantes, validation, cycle de vie et journaux. |
 | `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
 | `internal/deploy/api_boot.go` | Rotation automatique de clé après reboot, notamment pour les images disque clonées, avec reprise et budget de tentatives. |
 | `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
@@ -126,10 +124,10 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/host.go` | Inventaire matériel privé et routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
-| `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine ; compatibilité des URL Mosquitto. |
+| `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine. |
 | `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
-| `internal/deploy/logs.go` | Lecture des journaux des seuls conteneurs Jeedom/Mosquitto reconnus, sous verrou partagé. |
+| `internal/deploy/logs.go` | Lecture des journaux du conteneur Jeedom reconnu, sous verrou partagé. |
 | `internal/deploy/log_export_linux.go` | Collecte groupée des conteneurs reconnus et fichiers `log/` Jeedom, sous verrou ; ouvertures par FD avec `openat`/`O_NOFOLLOW`, sans configuration ni liens. |
 | `internal/web/log_export.go`, `docs/logs.md` | Téléchargement privé `GET /api/v1/logs/download`, un ZIP temporaire masqué à la fois ; nettoyage après transfert, limites et manifeste. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
@@ -402,7 +400,6 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeego/api-boot.json`, `/var/lib/jeego/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
 | `/etc/jeego/services.d/*.json` | Extensions locales de descriptions de services, relues à l’observation et à l’action. |
 | `/var/lib/jeego/services/*.json` | Description installée, paramètres, identités, images précédentes et plan générique en attente ; `service_runtime.go`. |
-| `/var/lib/jeego/mosquitto.json` | État et plan de remplacement Mosquitto ; `internal/deploy/mosquitto.go`. |
 | `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
 | `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
 | `/var/lib/jeego/container-image-policies.json`, `/var/lib/jeego/container-image-checks.json` | Politiques opt-in, échéance du contrôle global, premiers relevés des digests et blocages après échec des images ; `internal/deploy/image_updates.go`. |
@@ -419,7 +416,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/run/docker.sock` | API du moteur local ; `internal/docker`. |
 
 Les noms des conteneurs et volumes gérés sont définis dans
-`internal/deploy/state.go` et `internal/deploy/mosquitto.go`, pas dans les routes
+`internal/deploy/state.go` et `internal/deploy/service_runtime.go`, pas dans les routes
 ou le frontend.
 
 ## Repères pour modifier une fonctionnalité
@@ -427,7 +424,7 @@ ou le frontend.
 | Besoin | Commencer par |
 | --- | --- |
 | Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
-| Ajouter un service associé | Déclarer les services machine dans `internal/deploy/services/` ou `/etc/jeego/services.d/`. Un plugin fournit son JSON via `POST /api/v1/services/{id}/definition`. Le moteur, les routes et formulaires restent génériques ; l’intégration historique de MQTT2 maintient la compatibilité du stockage du broker. |
+| Ajouter un service associé | Déclarer les services machine dans `internal/deploy/services/` ou `/etc/jeego/services.d/`. Un plugin fournit son JSON via `POST /api/v1/services/{id}/definition`. Le moteur, les routes et formulaires restent génériques. |
 | Étendre l’API machine | `internal/integration/server.go` et ses tests. Conserver les opérations métier partagées avec la CLI/web. |
 | Modifier hostname, NTP ou alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. Pour le hostname, préserver l’accès web via le nouveau nom dans `internal/web/server.go`. |
 | Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
@@ -457,7 +454,7 @@ ou le frontend.
 - Préserver les validations d’identité, labels, volumes et montages
   avant de modifier une ressource Docker. Un nom correspondant
   seul ne suffit pas à prouver qu’une ressource appartient à Jeego.
-  Pour Mosquitto et les services du catalogue, `validateOwnedContainer`
+  Pour les services du catalogue, `validateOwnedContainer`
   contrôle uniquement la propriété : nom, labels, ID enregistré, image
   épinglée et volumes de données nommés à leur cible. Utilisateur, commande,
   réseau, ports, redémarrage, journaux, permissions, environnement, montages
@@ -608,7 +605,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `container-images-ui.mjs` | Vérification globale, réglages automatiques indépendants, défaut désactivé/48 h, saisies préservées, erreurs, blocage d’une image et mobile ; qualification manuelle uniquement. |
 | `container-info-ui.mjs` | Configuration Docker au clic par ID, Jeedom/services/membres Compose, erreurs/reprise, mobile et révocation ; qualification manuelle uniquement. |
 | `catalog-ui.mjs` | Formulaires générés, ports, versions et journaux par conteneur, entrées conservées pendant le polling, confirmations et mobile. |
-| `services-ui.mjs` | Cycle de vie Mosquitto, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
+| `services-ui.mjs` | Cycle de vie des services, métriques, journaux, déploiements existants, regroupements Compose, confirmations et affichage mobile. |
 | `logs-ui.mjs` | Direct, lecture figée, annulation/reprise, sources, mémoire bornée, ZIP réel, erreurs/reprise de l’export, révocation et mobile. |
 | `host-ui.mjs` | Nom d’hôte, conservation des saisies, erreurs/reprise, heure, NTP/fuseau, synchronisation et commandes d’alimentation. |
 | `selection-ui.mjs` | Sélection conservée pendant le polling, report des changements sélectionnés, désélection, contrôles actifs, listes réseau/historique, mobile, formateurs réutilisés et pause/reprise selon la visibilité. |
@@ -727,9 +724,8 @@ fichier modifié à des conteneurs actifs lors d’une lecture. Retirer puis
 réinstaller permet d’adopter la nouvelle description tout en conservant les
 volumes. Une reprise réutilise le plan exact et ses images. Les deux images
 précédentes de chaque conteneur et les cibles en attente sont protégées du
-nettoyage tant que le service reste installé. Mosquitto persiste explicitement
-son intention `removed` pour distinguer retrait et création interrompue ; un
-champ absent garde l’interprétation historique (aucun ID ni remplacement).
+nettoyage tant que le service reste installé. Le champ `removed` distingue
+un retrait d’une création interrompue.
 Une réinstallation peut télécharger les images nettoyées et conserve les volumes.
 Un volume manquant après préparation exige une intervention explicite.
 Les paramètres ordinaires sont publics. Les valeurs de type `secret` restent
@@ -739,7 +735,7 @@ retourne sa valeur à la requête initiale authentifiée. Les champs UI secrets 
 lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
 valeur obligatoire manquante est refusée après fusion sous verrou.
 Le Core livre `core/config/jeego-frp-client.json` et déclare `frp-client`
-avec l’identité `owner: core`. L’image publique GHCR utilise le réseau hôte,
+avec l’identité `owner: core`. Cette identité peut aussi déclarer d’autres services. L’image publique GHCR utilise le réseau hôte,
 un utilisateur non privilégié et le certificat du relais embarqué. Le paramètre
 historique `ca-file` reste masqué pour conserver la lecture des anciens plans.
 Une action `configure` avec `apply_definition: true` adopte le certificat
@@ -784,11 +780,6 @@ identifiant de conteneur. Une clé remplace ses correspondances éditables ; un
 tableau vide les supprime, une clé omise les conserve. Les plans persistants
 conservent ces choix. `local_ports` dans le JSON réserve des accès TCP sur
 127.0.0.1 ; une publication équivalente sur toutes les interfaces suffit aussi.
-Mosquitto conserve les accès locaux 1883/8883 de MQTT2. Un état Mosquitto sans
-`network` désigne un ancien broker hôte : ne jamais le migrer implicitement lors
-d’un relevé, d’un redémarrage ou d’une mise à jour d’image. Seule une requête
-explicite de ports déclenche cette migration. Les champs UI dérivent des
-descriptions et de l’état, sans branche JavaScript propre à Mosquitto.
 
 Les publications Docker observées ne servent pas à reconnaître un conteneur
 géré : une modification des ports hors Jeego n’est pas un conflit et une
@@ -796,7 +787,7 @@ recréation rétablit les correspondances enregistrées. Le contrôle des ports
 libres lit les publications réelles des conteneurs en cours d’exécution.
 
 Les cartes de services utilisent toutes `serviceCardFrame` et
-`renderServiceFrame` dans `frontend/src/controllers/operations.ts`, y compris Mosquitto, les conteneurs externes
+`renderServiceFrame` dans `frontend/src/controllers/operations.ts`, y compris les conteneurs externes
 et les membres Compose. Les contrôles sont dérivés du catalogue et des capacités,
 sans branche de présentation par identifiant de service. L’adaptation MQTT2
 fournit le même tableau `containers` et un `setup_hint` lorsque la configuration

@@ -62,23 +62,12 @@ func (m *Manager) ExportLogs(ctx context.Context, archive *logs.Archive) error {
 			return err
 		}
 	}
-	if s, loadErr := m.loadMosquitto(); loadErr == nil {
-		c, err := e.Container(ctx, MosquittoName)
-		if err != nil || validateMosquitto(c, s) != nil {
-			archive.Missing("services/mosquitto.log")
-		} else if err = add("services/mosquitto.log", c); err != nil {
-			return err
-		}
-	}
 	for _, service := range m.Services() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if service.Error != "" {
 			archive.Missing("services/catalogue")
-			continue
-		}
-		if service.ID == "mosquitto" {
 			continue
 		}
 		s, err := m.loadServiceState(service.ID)

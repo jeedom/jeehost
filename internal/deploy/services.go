@@ -29,14 +29,13 @@ type ServiceDefinition struct {
 	observe func(context.Context, Engine) ServiceStatus
 }
 
-var mosquittoActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure"}
-var genericServiceActions = append(slices.Clone(mosquittoActions), "revert")
+var genericServiceActions = []string{"install", "start", "stop", "restart", "recreate", "update", "remove", "configure", "revert"}
 
 func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) error {
 	if !slices.Contains(genericServiceActions, action) {
 		return errors.New("action de service inconnue")
 	}
-	if r.ApplyDefinition && (d.Owner == "" || d.Integration != "" || action != "update" && action != "configure") {
+	if r.ApplyDefinition && (d.Owner == "" || action != "update" && action != "configure") {
 		return errors.New("description déclarée réservée à la configuration et à la mise à jour")
 	}
 	if (r.Version != "" || len(r.Versions) > 0) && action != "install" && action != "update" {
@@ -77,7 +76,7 @@ func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) 
 		if r.Image == "" {
 			return errors.New("image de l’historique requise")
 		}
-		if (d.Integration != "mqtt2" || r.Container != "") && !slices.ContainsFunc(d.Containers, func(c ServiceContainer) bool { return c.ID == r.Container }) {
+		if !slices.ContainsFunc(d.Containers, func(c ServiceContainer) bool { return c.ID == r.Container }) {
 			return errors.New("conteneur de l’historique requis")
 		}
 	} else if r.Image != "" || r.Container != "" {
@@ -135,11 +134,6 @@ func (m *Manager) Services() []ServiceDefinition {
 		definitions = append(definitions, d)
 		registeredDefinitions[d.ID] = d
 	}
-	if _, registered := byID["mosquitto"]; !registered {
-		if _, err := os.Lstat(m.mosquittoPath()); err == nil {
-			definitions = append(definitions, legacyMosquittoDefinition())
-		}
-	}
 	entries, err := os.ReadDir(filepath.Join(filepath.Dir(m.StatePath), "services"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		catalogErr = err
@@ -177,54 +171,25 @@ func (m *Manager) Services() []ServiceDefinition {
 	result := make([]ServiceDefinition, 0, len(definitions)+1)
 	for _, d := range definitions {
 		service := ServiceDefinition{ID: d.ID, Name: d.Name, SetupHint: d.SetupHint, Definition: &d, Actions: slices.Clone(genericServiceActions)}
-		if d.Integration == "mqtt2" {
-			if d.Owner == "" {
-				service.Actions = []string{"start", "stop", "restart", "remove"}
+		service.Status = func(ctx context.Context) ServiceStatus { return m.ServiceStatus(ctx, d) }
+		service.observe = func(ctx context.Context, e Engine) ServiceStatus { return m.serviceStatus(ctx, e, d) }
+		service.Work = func(action string) tasks.Work { return m.ServiceWork(d, action, ServiceRequest{}) }
+		service.Prepare = func(action string, r ServiceRequest) (tasks.Work, error) {
+			definition := d
+			if r.ApplyDefinition {
+				definition = registeredDefinitions[d.ID]
 			}
-			service.Status = m.MosquittoStatus
-			service.observe = m.mosquittoStatus
-			service.Work = m.MosquittoWork
-			service.Logs = m.MosquittoLogs
-			service.ContainerLogs = func(ctx context.Context, member string) (logs.Snapshot, error) {
-				if member != "" && member != d.Containers[0].ID {
-					return logs.Snapshot{}, errors.New("conteneur de service inconnu")
-				}
-				return m.LogSnapshot(ctx, "mosquitto")
+			if err := ValidateServiceRequest(definition, action, r); err != nil {
+				return nil, err
 			}
-			service.Prepare = func(action string, r ServiceRequest) (tasks.Work, error) {
-				if err := ValidateServiceRequest(d, action, r); err != nil {
-					return nil, err
-				}
-				if action == "revert" {
-					return m.MosquittoRevertWork(r.Image), nil
-				}
-				version := r.Version
-				if v := r.Versions[d.Containers[0].ID]; v != "" {
-					version = v
-				}
-				return m.mosquittoWork(action, version, "", r.Ports), nil
-			}
-		} else {
-			service.Status = func(ctx context.Context) ServiceStatus { return m.ServiceStatus(ctx, d) }
-			service.observe = func(ctx context.Context, e Engine) ServiceStatus { return m.serviceStatus(ctx, e, d) }
-			service.Work = func(action string) tasks.Work { return m.ServiceWork(d, action, ServiceRequest{}) }
-			service.Prepare = func(action string, r ServiceRequest) (tasks.Work, error) {
-				definition := d
-				if r.ApplyDefinition {
-					definition = registeredDefinitions[d.ID]
-				}
-				if err := ValidateServiceRequest(definition, action, r); err != nil {
-					return nil, err
-				}
-				return m.ServiceWork(definition, action, r), nil
-			}
-			service.ContainerLogs = func(ctx context.Context, member string) (logs.Snapshot, error) {
-				return m.ServiceLogSnapshot(ctx, d.ID, member)
-			}
-			service.Logs = func(ctx context.Context) (string, error) {
-				snapshot, err := m.ServiceLogSnapshot(ctx, d.ID, "")
-				return snapshot.Logs, err
-			}
+			return m.ServiceWork(definition, action, r), nil
+		}
+		service.ContainerLogs = func(ctx context.Context, member string) (logs.Snapshot, error) {
+			return m.ServiceLogSnapshot(ctx, d.ID, member)
+		}
+		service.Logs = func(ctx context.Context) (string, error) {
+			snapshot, err := m.ServiceLogSnapshot(ctx, d.ID, "")
+			return snapshot.Logs, err
 		}
 		result = append(result, service)
 	}

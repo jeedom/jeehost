@@ -80,17 +80,7 @@ func (a *API) serviceLogPage(w http.ResponseWriter, r *http.Request, id, before 
 	}
 	defer a.releaseLogReader()
 	member := r.URL.Query().Get("container")
-	var page logs.Snapshot
-	var err error
-	if id == "mosquitto" {
-		if member != "" && member != "broker" {
-			fail(w, 400, "unknown_service", "Conteneur de service inconnu")
-			return
-		}
-		page, err = source.LogSnapshot(r.Context(), id, before)
-	} else {
-		page, err = source.ServiceLogSnapshot(r.Context(), id, member, before)
-	}
+	page, err := source.ServiceLogSnapshot(r.Context(), id, member, before)
 	if err != nil {
 		fail(w, 409, "service_unavailable", err.Error())
 		return

@@ -53,7 +53,7 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 		} else {
 			result, err = a.options.Host.Logs(r.Context(), source)
 		}
-	case source == "jeedom" || source == "mosquitto":
+	case source == "jeedom":
 		if a.options.Installation == nil {
 			fail(w, 409, "journaux des conteneurs indisponibles")
 			return

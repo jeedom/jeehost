@@ -3,7 +3,7 @@
   "id": "mosquitto",
   "name": "Mosquitto",
   "setup_hint": "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration.",
-  "integration": "mqtt2",
+  "jeedom_config": "plugins/mqtt2/data/mosquitto.conf",
   "containers": [{
     "id": "broker",
     "image": "docker.io/library/eclipse-mosquitto:2.0",
@@ -21,7 +21,7 @@
     "mounts": [
       {"type": "bind", "source": "jeedom:plugins/mqtt2/data", "target": "/mosquitto/config", "read_only": true},
       {"type": "bind", "source": "jeedom:plugins/mqtt2/core/config", "target": "/mosquitto/certs", "read_only": true},
-      {"type": "volume", "source": "data", "target": "/mosquitto/data"},
+      {"type": "bind", "source": "jeedom:plugins/mqtt2/data/broker", "target": "/mosquitto/data"},
       {"type": "tmpfs", "target": "/mosquitto/log"}
     ]
   }]

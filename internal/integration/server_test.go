@@ -71,7 +71,7 @@ func TestPluginServiceRegistrationRequiresMachineWriteAccess(t *testing.T) {
 	}
 }
 
-func TestFRPServiceCanOnlyBeDeclaredAsCore(t *testing.T) {
+func TestDeclaredCoreServiceRetainsOwnership(t *testing.T) {
 	o, tasks := fixture(t, nil)
 	m := &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json"), Tasks: tasks}
 	o.Installation, o.Services = m, m.Services
@@ -82,12 +82,15 @@ func TestFRPServiceCanOnlyBeDeclaredAsCore(t *testing.T) {
 	if got := request(h, "GET", path, "", headers); got.Code != 404 {
 		t.Fatal(got.Code, got.Body)
 	}
-	for _, source := range []string{`"plugin":"third-party"`, `"plugin":"core"`, `"plugin":"other","owner":"core"`} {
+	for _, source := range []string{`"plugin":"core"`, `"plugin":"other","owner":"core"`} {
 		if got := request(h, "POST", path+"/definition", "{"+source+definition, headers); got.Code != 400 {
 			t.Fatal(got.Code, got.Body)
 		}
 	}
 	if got := request(h, "POST", path+"/definition", `{"owner":"core"`+definition, headers); got.Code != 200 {
+		t.Fatal(got.Code, got.Body)
+	}
+	if got := request(h, "POST", path+"/definition", `{"plugin":"third-party"`+definition, headers); got.Code != 409 {
 		t.Fatal(got.Code, got.Body)
 	}
 	if got := request(h, "GET", path, "", headers); got.Code != 200 || !strings.Contains(got.Body.String(), `"status":"not-installed"`) {
@@ -513,16 +516,19 @@ func TestManagementReportsAvailableImageUpdates(t *testing.T) {
 	root := t.TempDir()
 	o.Installation = &deploy.Manager{StatePath: filepath.Join(root, "jeedom.json")}
 	revision, stale := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	broker := deploy.MosquittoState{
-		SchemaVersion: 1, ID: strings.Repeat("c", 32), JeedomID: strings.Repeat("d", 32),
-		ContainerID: strings.Repeat("e", 64), ImageID: "sha256:" + revision,
-		PinnedImage: "docker.io/library/eclipse-mosquitto" + "@sha256:" + revision, ConfigRoot: root,
-	}
-	if err := atomicfile.WriteJSON(filepath.Join(root, "mosquitto.json"), broker); err != nil {
+	reference := "docker.io/library/eclipse-mosquitto:2.0"
+	container := deploy.ServiceContainer{ID: "broker", Image: reference}
+	member := deploy.ServiceMember{Key: "broker", Reference: reference, ContainerID: strings.Repeat("e", 64),
+		ImageID: "sha256:" + revision, PinnedImage: "docker.io/library/eclipse-mosquitto@sha256:" + revision}
+	broker := deploy.ServiceState{SchemaVersion: 1, ID: strings.Repeat("c", 32), Current: deploy.ServicePlan{
+		Definition: deploy.ServiceManifest{SchemaVersion: 1, ID: "mosquitto", Name: "Mosquitto", Containers: []deploy.ServiceContainer{container}},
+		Parameters: map[string]string{}, Members: []deploy.ServiceMember{member},
+	}}
+	if err := atomicfile.WriteJSON(filepath.Join(root, "services", "mosquitto.json"), broker); err != nil {
 		t.Fatal(err)
 	}
 	checks := map[string]any{"schema_version": 1, "targets": map[string]deploy.ImageUpdateCheck{
-		"service:mosquitto": {Identity: broker.ID + ":" + broker.ContainerID, Status: "available"},
+		"service:mosquitto": {Identity: broker.ID + ":" + member.ContainerID, Status: "available"},
 		"docker:standalone": {Identity: revision, Status: "available"},
 		"docker:recreated":  {Identity: stale, Status: "available"},
 		"docker:member":     {Identity: revision, Status: "available"},

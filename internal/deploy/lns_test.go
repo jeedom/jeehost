@@ -9,7 +9,7 @@ import (
 func TestLNSStackLifecycleAndIndependentPorts(t *testing.T) {
 	m, e, _ := catalogFixture(t)
 	d := registerServiceFixture(t, m, "lns", "lns")
-	if d.Integration != "" || len(d.Containers) != 7 {
+	if len(d.Containers) != 7 {
 		t.Fatal("LNS must be a standalone stack", d)
 	}
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {

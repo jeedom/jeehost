@@ -76,7 +76,7 @@ function operationBusy(s: Partial<API.WebStatus>) { return !!s.power || actionPe
 // 'password-open', 'install-full' et les contrôles de mise à jour sont gérés à
 // part : leur réactivation dépend de leur propre état (mot de passe, reprise).
 const MUTATION_CONTROLS = ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry'] as const;
-// Toutes les cartes de services (catalogue, Mosquitto, LNS, conteneurs externes
+// Toutes les cartes de services (catalogue et conteneurs externes
 // et membres Compose) ; le dépliage des conteneurs reste une action locale.
 const MUTATION_SELECTOR = '.service-actions button:not(.service-members-toggle), #docker-services button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save';
 function disableMutations() {
@@ -1605,7 +1605,6 @@ function serviceParameters(d: API.DeployServiceManifest | null | undefined) {
 function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefined, prefix: string) {
   const groups = new Map<string, PortGroup>();let disabled = false,dirty = false,serial = 0,signature = '';
   const node = dockerElement('div','service-port-editors');
-  const migration = dockerElement('p','hint','Appliquer les ports fera passer ce conteneur du réseau hôte au réseau privé.');migration.hidden = true;node.append(migration);
   function addRow(group: PortGroup, port: Partial<Omit<API.DeployServicePort, 'container'>> & {container?: number | string} = {}) {
     if (group.rows.size >= 64) return;
     const row = dockerElement('div','service-port-row'),fields: PortControls = {};
@@ -1640,7 +1639,7 @@ function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefine
   parent.append(node);
   const editor = {
     groups,
-    load(values: Record<string, string> = {}, overrides: Record<string, API.DeployServicePort[]> = {}, members: API.DeployServiceContainerStatus[] = []) {
+    load(values: Record<string, string> = {}, overrides: Record<string, API.DeployServicePort[]> = {}) {
       if (dirty) return;
       const next = JSON.stringify([values,overrides]);if (signature === next) return;signature = next;
       const defaults = Object.fromEntries((d?.parameters || []).map(p => [p.id,values[p.id] ?? p.default]));
@@ -1650,9 +1649,7 @@ function portFields(parent: HTMLElement, d: API.DeployServiceManifest | undefine
         for (const port of ports) {let host = String(port.host);for (const [key,value] of Object.entries(defaults)) host = host.replaceAll('{{' + key + '}}',value);addRow(group,{...port,host});}
         group.add.disabled = disabled || group.rows.size >= 64;
       }
-      migration.hidden = !members.some(c => c.network === 'host' && groups.has(c.id));
     },
-    observe(members: API.DeployServiceContainerStatus[] = []) {migration.hidden = !members.some(c => c.network === 'host' && groups.has(c.id));},
     collect() {
       const ports: Record<string, API.DeployServicePort[]> = {};
       for (const [id,group] of groups) {
@@ -1864,9 +1861,8 @@ function renderCatalogServices(s: API.WebStatus) {
     const members = (status?.containers || (multiple ? [] : [{...status,id:d!.containers[0].id}])) as API.DeployServiceContainerStatus[];
     const pending = !!status?.pending || !!status?.pending_image;
     renderServiceFrame(card,{...status,name:d!.name,image:multiple ? '' : status?.image || members[0]?.image,pending_image:multiple ? '' : status?.pending_image,resources:multiple ? memberResources(members) : status?.resources || members[0]?.resources});
-    if (!card.loaded && status && !status.observation_busy) {for (const [key,input] of card.fields) if (!input.dataset.secret) input.value = status.parameters?.[key] ?? input.value;card.ports.load(status.parameters,status.ports,members);card.loaded = true;}
-    if (status && !status.observation_busy && !pending) card.ports.load(status.parameters,status.ports,members);
-    card.ports.observe(members);
+    if (!card.loaded && status && !status.observation_busy) {for (const [key,input] of card.fields) if (!input.dataset.secret) input.value = status.parameters?.[key] ?? input.value;card.ports.load(status.parameters,status.ports);card.loaded = true;}
+    if (status && !status.observation_busy && !pending) card.ports.load(status.parameters,status.ports);
     for (const input of [...card.fields.values(),...card.versionInputs.values()]) input.disabled = blocked || pending;
     card.save.disabled = blocked || pending;
     card.ports.setDisabled(blocked || pending);

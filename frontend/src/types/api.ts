@@ -119,7 +119,7 @@ export interface DeployServiceManifest {
   name: string;
   description?: string;
   setup_hint?: string;
-  integration?: string;
+  owner?: string;
   parameters?: DeployServiceParameter[];
   containers: DeployServiceContainer[];
 }

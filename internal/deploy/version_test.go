@@ -98,36 +98,3 @@ func TestSelectingAliasDoesNotRestartUnchangedImage(t *testing.T) {
 		t.Fatal(s, f.stops, f.creates)
 	}
 }
-
-func TestMosquittoVersionPersistsAndResumes(t *testing.T) {
-	m, e, _ := setupBroker(t)
-	if _, err := m.Tasks.Run(context.Background(), "install", m.MosquittoVersionWork("install", "2.0.22")); err != nil {
-		t.Fatal(err)
-	}
-	s, err := m.loadMosquitto()
-	if err != nil || s.Reference != Repository(MosquittoImage)+":2.0.22" {
-		t.Fatal(s, err)
-	}
-	e.nextDigest = "sha256:" + strings.Repeat("e", 64)
-	e.nextImageID = "sha256:" + strings.Repeat("f", 64)
-	e.removeFailure = true
-	if _, err = m.Tasks.Run(context.Background(), "update", m.MosquittoVersionWork("update", e.nextDigest)); err == nil {
-		t.Fatal("expected interruption")
-	}
-	s, err = m.loadMosquitto()
-	if err != nil || s.Replacement == nil || s.Replacement.Reference != Repository(MosquittoImage)+"@"+e.nextDigest {
-		t.Fatal(s, err)
-	}
-	if _, err = m.Tasks.Run(context.Background(), "update", m.MosquittoVersionWork("update", "2.0.99")); err == nil {
-		t.Fatal("pending version changed")
-	}
-	e.removeFailure = false
-	e.resolveErr = errors.New("offline")
-	if _, err = m.Tasks.Run(context.Background(), "update", m.MosquittoWork("update")); err != nil {
-		t.Fatal(err)
-	}
-	s, err = m.loadMosquitto()
-	if err != nil || s.Replacement != nil || s.Reference != Repository(MosquittoImage)+"@"+e.nextDigest || !e.broker.State.Running {
-		t.Fatal(s, err)
-	}
-}

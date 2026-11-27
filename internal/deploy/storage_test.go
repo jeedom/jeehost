@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 )
@@ -34,7 +33,7 @@ func TestStorageProtectsActivePendingSharedAndUnknownImages(t *testing.T) {
 	run(t, m)
 	core := Repository(DefaultImage)
 	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{LayersSize: 700, Images: []docker.DiskImage{
-		diskImage("1", core), diskImage("b", core), diskImage("3", core), diskImage("4", core), diskImage("5", core), diskImage("6", "foreign.io/image"), diskImage("7", core), diskImage("8", Repository(MosquittoImage)),
+		diskImage("1", core), diskImage("b", core), diskImage("3", core), diskImage("4", core), diskImage("5", core), diskImage("6", "foreign.io/image"), diskImage("7", core), diskImage("8", Repository(testBrokerReference)),
 	}}}
 	e.usage.Images[2].Containers = 1 // A stopped container still holds the image.
 	e.usage.Images[3].RepoTags = []string{"foreign.io/image:latest"}
@@ -137,8 +136,8 @@ func TestDockerHubReferenceNormalizationAndPlannedImageProtection(t *testing.T) 
 	m, f := fixture(t)
 	run(t, m)
 	s, _ := LoadState(m.StatePath)
-	s.Settings.Image = MosquittoImage
-	s.PinnedImage = Repository(MosquittoImage) + "@" + testDigest
+	s.Settings.Image = testBrokerReference
+	s.PinnedImage = Repository(testBrokerReference) + "@" + testDigest
 	s.Phase = "planned"
 	s.ImageID = ""
 	s.ContainerID = ""
@@ -222,68 +221,5 @@ func TestRemovedServiceImagesCanBeCleanedWithoutDeletingData(t *testing.T) {
 	}
 	if !reflect.DeepEqual(engine.volumes["jeego-stack-data"], volume) || len(engine.volumeRemoves) != 0 {
 		t.Fatal("cleanup or reinstallation changed service data")
-	}
-}
-
-func TestRemovedMosquittoImagesBecomeReclaimable(t *testing.T) {
-	m, engine, _ := setupBroker(t)
-	// Distinct images from Jeedom, so its state does not reserve either one.
-	engine.nextDigest, engine.nextImageID = diskID("1"), diskID("2")
-	if err := runBroker(m, "install"); err != nil {
-		t.Fatal(err)
-	}
-	engine.nextDigest, engine.nextImageID = diskID("3"), diskID("4")
-	if err := runBroker(m, "update"); err != nil {
-		t.Fatal(err)
-	}
-	repository := Repository(MosquittoImage)
-	disk := &serviceDiskEngine{Engine: engine, usage: docker.DiskUsage{Images: []docker.DiskImage{
-		diskImage("2", repository), diskImage("4", repository),
-	}}}
-	m.Engine = func() (Engine, error) { return disk, nil }
-	if err := runBroker(m, "stop"); err != nil {
-		t.Fatal(err)
-	}
-	report, err := m.Storage(context.Background())
-	if err != nil || len(report.Candidates) != 0 {
-		t.Fatal("stopped broker images offered for cleanup", report, err)
-	}
-	broker := engine.broker
-	engine.broker = nil
-	report, err = m.Storage(context.Background())
-	if err != nil || len(report.Candidates) != 0 {
-		t.Fatal("missing registered broker images offered for cleanup", report, err)
-	}
-	engine.broker = broker
-	if err = runBroker(m, "remove"); err != nil {
-		t.Fatal(err)
-	}
-	state, err := m.loadMosquitto()
-	if err != nil || state.Removed == nil || !*state.Removed {
-		t.Fatal("broker removal intent not persisted", state, err)
-	}
-	// A broker removed before this version is also eligible for cleanup.
-	state.Removed = nil
-	if err = atomicfile.WriteJSON(m.mosquittoPath(), state); err != nil {
-		t.Fatal(err)
-	}
-	report, err = m.Storage(context.Background())
-	if err != nil || len(report.Candidates) != 2 || report.Candidates[0].ID != diskID("2") || report.Candidates[1].ID != diskID("4") {
-		t.Fatal("removed broker current and previous images not reclaimable", report, err)
-	}
-	if _, err = m.Tasks.Run(context.Background(), "images-clean", m.CleanImagesWork(report.Revision)); err != nil || !reflect.DeepEqual(disk.deleted, []string{diskID("2"), diskID("4")}) || len(engine.volumeRemoves) != 0 {
-		t.Fatal("broker cleanup failed or removed data", err, disk.deleted, engine.volumeRemoves)
-	}
-	// Reinstallation fetches its image again and a failed creation reserves it.
-	m.Engine = func() (Engine, error) { return engine, nil }
-	engine.createFailure = true
-	pulls := engine.pulls
-	if err = runBroker(m, "install"); err == nil || engine.pulls <= pulls {
-		t.Fatal("reinstallation did not download its cleaned image", err, engine.pulls, pulls)
-	}
-	m.Engine = func() (Engine, error) { return disk, nil }
-	report, err = m.Storage(context.Background())
-	if err != nil || len(report.Candidates) != 0 {
-		t.Fatal("interrupted broker reinstallation images offered for cleanup", report, err)
 	}
 }

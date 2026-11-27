@@ -29,7 +29,10 @@ les réglages qu’il utilise. Une fois déclaré, le service apparaît dans
 **Services** de Jeego où sont accessibles son état et ses journaux.
 
 Pour **Mosquitto**, choisissez **Broker géré par Jeego** dans MQTT Manager et
-lancez la préparation de la configuration depuis le plugin.
+lancez la préparation de la configuration depuis le plugin. En cas de mise à
+niveau d'une box qui utilise déjà l'ancien broker Jeego, suivez la
+[procédure de bascule manuelle dans MQTT Manager](https://github.com/jeedom/plugin-ui#basculer-un-broker-mosquitto-existant).
+
 
 Pour **LNS**, lancez [le déploiement de ChirpStack](lns.md) depuis le plugin.
 

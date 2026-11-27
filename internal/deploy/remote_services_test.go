@@ -15,7 +15,7 @@ import (
 func remoteServiceFixture(t *testing.T, id string) ServiceManifest {
 	t.Helper()
 	data, err := serviceFiles.ReadFile("services/" + id + ".json")
-	if id == frpServiceID {
+	if id == "frp-client" {
 		data, err = os.ReadFile("testdata/core-frp-client.json")
 	}
 	if err != nil {
@@ -142,10 +142,10 @@ func registerFRPFixture(t *testing.T, m *Manager) ServiceManifest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RegisterCoreService(frpServiceID, data); err != nil {
+	if err := m.RegisterCoreService("frp-client", data); err != nil {
 		t.Fatal(err)
 	}
-	definition, err := m.loadServiceDefinition(frpServiceID)
+	definition, err := m.loadServiceDefinition("frp-client")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func TestLogRoutesValidateSourceAndPreserveWebGuards(t *testing.T) {
 	}{
 		{"system", "localhost", "", 200}, {"network", "localhost", "", 200}, {"jeego", "localhost", "", 200}, {"docker", "localhost", "", 200}, {"kernel", "localhost", "", 200},
 		{"../../etc/shadow", "localhost", "", 400}, {"", "localhost", "", 400},
-		{"jeedom", "localhost", "", 409}, {"mosquitto", "localhost", "", 409},
+		{"jeedom", "localhost", "", 409}, {"mosquitto", "localhost", "", 400},
 		{"system", "attacker.invalid", "", 403}, {"system", "localhost", "cross-site", 403},
 	} {
 		r := httptest.NewRequest("GET", "http://localhost/api/v1/logs?source="+tc.source, nil)

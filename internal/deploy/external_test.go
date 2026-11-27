@@ -156,7 +156,8 @@ func TestDiscoverExternalContainersGroupsAndPrivateConfiguration(t *testing.T) {
 	}
 	db.Config.Labels[composeServiceLabel] = "db"
 	core := existingContainer("1", ContainerName)
-	broker := existingContainer("2", MosquittoName)
+	broker := existingContainer("2", "jeego-service-broker")
+	broker.Config.Labels = map[string]string{"io.jeego.managed": "true"}
 	managed := existingContainer("3", "managed-other")
 	managed.Config.Labels = map[string]string{"io.jeego.managed": "true"}
 	m, _ := externalManager(t, solo, one, web, db, core, broker, managed)

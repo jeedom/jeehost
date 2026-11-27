@@ -3,8 +3,6 @@ package deploy
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -102,53 +100,22 @@ func TestImageRevertResumeKeepsTargetAndHistory(t *testing.T) {
 	}
 }
 
-func TestMosquittoRevertPreservesDataAndCanReturnToNewImage(t *testing.T) {
-	m, e, _ := setupBroker(t)
-	if err := runBroker(m, "install"); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := m.loadMosquitto()
-	dataPath := filepath.Join(e.dataPath, "mosquitto.db")
-	if err := os.WriteFile(dataPath, []byte("retained-data"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	newRemote(e.fakeEngine)
-	if err := runBroker(m, "update"); err != nil {
-		t.Fatal(err)
-	}
-	updated, _ := m.loadMosquitto()
-	if len(updated.ImageHistory) != 1 || updated.ImageHistory[0].PinnedImage != before.PinnedImage {
-		t.Fatal(updated)
-	}
-	e.resolveErr = errors.New("offline")
-	pulls, calls := e.pulls, e.platformCalls
-	for _, target := range []string{before.PinnedImage, updated.PinnedImage} {
-		if _, err := m.Tasks.Run(context.Background(), "mosquitto-revert", m.MosquittoRevertWork(target)); err != nil {
-			t.Fatal(err)
-		}
-		after, err := m.loadMosquitto()
-		if err != nil || after.PinnedImage != target || !e.broker.State.Running || len(after.ImageHistory) != 1 || after.ImageHistory[0].PinnedImage == target {
-			t.Fatal(after, err)
-		}
-	}
-	data, err := os.ReadFile(dataPath)
-	if err != nil || string(data) != "retained-data" || e.pulls != pulls || e.platformCalls != calls || len(e.volumeRemoves) != 0 {
-		t.Fatal("data or exact image changed", err)
-	}
-}
-
 func TestStorageProtectsBothImageHistories(t *testing.T) {
 	m, f := fixture(t)
 	run(t, m)
-	core, broker := Repository(DefaultImage), Repository(MosquittoImage)
+	core, broker := Repository(DefaultImage), Repository(testBrokerReference)
 	s, _ := LoadState(m.StatePath)
 	s.ImageHistory = []PreviousImage{previousImage(core, "1"), previousImage(core, "2")}
 	if err := SaveState(m.StatePath, s); err != nil {
 		t.Fatal(err)
 	}
-	service := MosquittoState{SchemaVersion: 1, ID: s.ID, JeedomID: s.ID, Reference: MosquittoImage, PinnedImage: broker + "@" + diskID("9"), ImageID: diskID("9"), ConfigRoot: t.TempDir(), ImageHistory: []PreviousImage{previousImage(broker, "3"), previousImage(broker, "4")}}
-	service.ContainerID = s.ContainerID // Installed broker, even if its container is missing.
-	if err := atomicfile.WriteJSON(m.mosquittoPath(), service); err != nil {
+	definition := ServiceManifest{SchemaVersion: 1, ID: "broker", Name: "Broker", Containers: []ServiceContainer{{ID: "broker", Image: testBrokerReference}}}
+	service := ServiceState{SchemaVersion: 1, ID: s.ID, Current: ServicePlan{
+		Definition: definition, Parameters: map[string]string{},
+		Members: []ServiceMember{{Key: "broker", Reference: testBrokerReference, PinnedImage: broker + "@" + diskID("9"), ImageID: diskID("9"),
+			ContainerID: s.ContainerID, ImageHistory: []PreviousImage{previousImage(broker, "3"), previousImage(broker, "4")}}},
+	}}
+	if err := atomicfile.WriteJSON(m.serviceStatePath(definition.ID), service); err != nil {
 		t.Fatal(err)
 	}
 	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{Images: []docker.DiskImage{diskImage("1", core), diskImage("2", core), diskImage("3", broker), diskImage("4", broker), diskImage("5", core)}}}
@@ -195,35 +162,5 @@ func TestImageRevertDownloadsOnlyTheRecordedDigestIfMissing(t *testing.T) {
 	after, _ := LoadState(m.StatePath)
 	if f.pulls != pulls+1 || after.PinnedImage != before.PinnedImage || after.ImageID != before.ImageID {
 		t.Fatal(after)
-	}
-}
-
-func TestMosquittoRevertResumeKeepsPreviousImages(t *testing.T) {
-	m, e, _ := setupBroker(t)
-	if err := runBroker(m, "install"); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := m.loadMosquitto()
-	newRemote(e.fakeEngine)
-	if err := runBroker(m, "update"); err != nil {
-		t.Fatal(err)
-	}
-	updated, _ := m.loadMosquitto()
-	e.removeFailure = true
-	if _, err := m.Tasks.Run(context.Background(), "mosquitto-revert", m.MosquittoRevertWork(before.PinnedImage)); err == nil {
-		t.Fatal("expected interruption")
-	}
-	pending, _ := m.loadMosquitto()
-	if pending.Replacement == nil || pending.Replacement.PinnedImage != before.PinnedImage || !reflect.DeepEqual(pending.ImageHistory, updated.ImageHistory) {
-		t.Fatal(pending)
-	}
-	e.removeFailure = false
-	e.resolveErr = errors.New("offline")
-	if err := runBroker(m, "update"); err != nil {
-		t.Fatal(err)
-	}
-	after, err := m.loadMosquitto()
-	if err != nil || after.PinnedImage != before.PinnedImage || after.Replacement != nil || len(after.ImageHistory) != 1 || after.ImageHistory[0].PinnedImage != updated.PinnedImage {
-		t.Fatal(after, err)
 	}
 }

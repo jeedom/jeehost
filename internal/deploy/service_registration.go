@@ -18,7 +18,6 @@ import (
 var ErrServiceDefinitionConflict = errors.New("identifiant de service déjà attribué")
 
 const coreServiceOwner = "core"
-const frpServiceID = "frp-client"
 
 var pluginID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 var pluginMountPath = regexp.MustCompile(`^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$`)
@@ -28,7 +27,16 @@ func (d ServiceManifest) pluginMount(mount ServiceMount) bool {
 	if d.Owner == coreServiceOwner {
 		return false
 	}
-	path, ok := strings.CutPrefix(mount.Source, "jeedom:plugins/"+d.Owner+"/")
+	plugin := d.Owner
+	if plugin == "" && d.JeedomConfig != "" {
+		// Saved plans from before ownership was recorded identify their plugin by the config path.
+		_, rest, _ := strings.Cut(d.JeedomConfig, "/")
+		plugin, _, _ = strings.Cut(rest, "/")
+	}
+	if plugin == "" {
+		return false
+	}
+	path, ok := strings.CutPrefix(mount.Source, "jeedom:plugins/"+plugin+"/")
 	return ok && pluginMountPath.MatchString(path) &&
 		(path == "data" || strings.HasPrefix(path, "data/") ||
 			mount.ReadOnly && (path == "core/config" || strings.HasPrefix(path, "core/config/")))
@@ -36,8 +44,6 @@ func (d ServiceManifest) pluginMount(mount ServiceMount) bool {
 
 func (d ServiceManifest) validateDeclaredService() error {
 	if !pluginID.MatchString(d.Owner) ||
-		(d.Owner == coreServiceOwner) != (d.ID == frpServiceID) ||
-		d.ID == "mosquitto" && (d.Owner != "mqtt2" || d.Integration != "mqtt2") ||
 		d.JeedomConfig != "" && !strings.HasPrefix(d.JeedomConfig, "plugins/"+d.Owner+"/data/") {
 		return errors.New("identité du service déclaré invalide")
 	}
@@ -52,16 +58,6 @@ func (d ServiceManifest) validateDeclaredService() error {
 				!(mount.Source == "/run/dbus" && mount.Target == "/run/dbus" && mount.ReadOnly && unprivilegedUser.MatchString(c.User)) {
 				return errors.New("montage non autorisé pour un service déclaré")
 			}
-		}
-	}
-	if d.Integration == "mqtt2" {
-		c := d.Containers[0]
-		// MQTT2 keeps the existing broker identity and named volume on disk.
-		if c.ID != "broker" || Repository(c.Image) != Repository(legacyMosquittoImage) ||
-			!slices.ContainsFunc(c.Mounts, func(m ServiceMount) bool {
-				return m.Type == "volume" && m.Source == "data" && m.Target == "/mosquitto/data"
-			}) {
-			return errors.New("identité ou stockage du broker MQTT2 incompatible")
 		}
 	}
 	return nil
@@ -144,15 +140,7 @@ func (m *Manager) registerServiceDefinition(owner, id string, data []byte) error
 			return errors.New("catalogue limité à 64 services déclarés")
 		}
 	}
-	if id == "mosquitto" {
-		state, err := m.loadMosquitto()
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if state.Replacement != nil && current.Owner != "" {
-			return errors.New("remplacement de service en attente")
-		}
-	} else if state, err := m.loadServiceState(id); err == nil {
+	if state, err := m.loadServiceState(id); err == nil {
 		installed := state.Current.Definition
 		if (installed.Owner != "" && installed.Owner != owner) || !sameServiceMembers(installed, d) ||
 			current.Owner == "" && (installed.JeedomConfig != d.JeedomConfig || !sameServiceRepositories(installed, d)) {
