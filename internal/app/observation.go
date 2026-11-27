@@ -5,7 +5,21 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/luna"
 )
+
+func lunaRingState(report deploy.Report) luna.RingState {
+	switch {
+	case report.State != nil && report.State.Desired == "stopped":
+		return luna.RingOff
+	case report.InstanceStatus == "healthy":
+		return luna.SolidGreen
+	case report.State != nil && report.State.Recovery.Suspended:
+		return luna.SolidRed
+	default:
+		return luna.BlinkGreen
+	}
+}
 
 const (
 	viewerLifetime  = 30 * time.Second

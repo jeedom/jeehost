@@ -15,6 +15,18 @@ dans un nouvel onglet.
 Changer de mode ne démarre ni n’arrête Jeedom.
 Un arrêt demandé avec **Arrêter** reste respecté, même en mode Auto.
 
+## Anneau de la Luna
+
+Sur la Luna équipée de l’image Debian Jeego avec le voyant de démarrage,
+l’anneau clignote en jaune pendant le démarrage de Linux. Jeego prend ensuite le relais.
+
+| Anneau | Signification |
+| --- | --- |
+| Vert clignotant | Jeego attend Jeedom pendant l’installation, le démarrage ou la récupération. |
+| Vert fixe | Jeedom répond et son contrôle de santé a réussi. |
+| Rouge fixe | Jeedom reste indisponible et Jeego a suspendu les relances. Consultez **Événements**. |
+| Éteint | Vous avez demandé l’arrêt de Jeedom. |
+
 ## En cas de problème
 
 Lisez le message affiché et consultez les [journaux](logs.md).

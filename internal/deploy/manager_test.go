@@ -340,6 +340,19 @@ func TestInstallIsIdempotentAndUsesPinnedImage(t *testing.T) {
 		t.Fatal(report)
 	}
 }
+
+func TestObserveHealthSkipsTelemetry(t *testing.T) {
+	m, f := fixture(t)
+	run(t, m)
+	before := f.statsCalls
+	if r := m.ObserveHealth(context.Background()); r.InstanceStatus != "healthy" || r.State == nil || f.statsCalls != before || r.Resources != nil || r.CoreVersionError != "" {
+		t.Fatalf("unexpected health observation: %+v, stats calls %d -> %d", r, before, f.statsCalls)
+	}
+	f.container.Config.Labels = nil
+	if r := m.ObserveHealth(context.Background()); r.ContainerStatus != "conflict" || r.InstanceStatus == "healthy" {
+		t.Fatalf("unowned container supplied the ring status: %+v", r)
+	}
+}
 func TestInterruptedPullResumesSamePlan(t *testing.T) {
 	m, f := fixture(t)
 	f.pullErr = errors.New("network down")

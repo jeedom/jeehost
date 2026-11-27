@@ -1,4 +1,4 @@
-// Package luna owns host-side button integration, independently of Jeedom.
+// Package luna controls Luna-specific hardware on the host.
 package luna
 
 import (

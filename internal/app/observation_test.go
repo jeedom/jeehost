@@ -4,7 +4,34 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/luna"
 )
+
+func TestLunaRingFollowsJeedom(t *testing.T) {
+	auto := &deploy.State{Desired: "running"}
+	suspended := &deploy.State{Desired: "running", Recovery: deploy.Recovery{Suspended: true}}
+	for _, tc := range []struct {
+		status string
+		state  *deploy.State
+		want   luna.RingState
+	}{
+		{"absent", nil, luna.BlinkGreen},
+		{"starting", auto, luna.BlinkGreen},
+		{"healthy", auto, luna.SolidGreen},
+		{"degraded", auto, luna.BlinkGreen},
+		{"stopped", auto, luna.BlinkGreen},
+		{"error", auto, luna.BlinkGreen},
+		{"degraded", suspended, luna.SolidRed},
+		{"healthy", suspended, luna.SolidGreen},
+		{"stopped", &deploy.State{Desired: "stopped"}, luna.RingOff},
+	} {
+		if got := lunaRingState(deploy.Report{State: tc.state, InstanceStatus: tc.status}); got != tc.want {
+			t.Errorf("%s, %+v: got %v, want %v", tc.status, tc.state, got, tc.want)
+		}
+	}
+}
 
 func TestIdleObservationContinuesWhileSafetyKeepsItsCadence(t *testing.T) {
 	var schedule observationSchedule

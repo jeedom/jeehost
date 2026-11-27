@@ -54,6 +54,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		return fmt.Errorf("une seule instance du service est autorisée : %w", err)
 	}
 	defer l.Close()
+	var ring *luna.Ring
+	if paths == DefaultPaths() {
+		ring = luna.DetectRing()
+		ring.Show(luna.BlinkGreen, logger)
+	}
 	loaded := config.Load(paths.Config)
 	m := tasks.New(paths.StateDir, paths.RuntimeDir)
 	m.OnEvent = networkTaskEvents(logger)
@@ -365,10 +370,14 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			networkReport = networkManager.SampleTraffic(networkReport)
 		}
 		if !plan.metrics {
+			if ring != nil && plan.supervision {
+				ring.Show(lunaRingState(installation.ObserveHealth(ctx)), logger)
+			}
 			return ctx.Err()
 		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
+		ring.Show(lunaRingState(deployment), logger)
 		catalog, services := installation.ObserveServiceCatalog(ctx)
 		external := installation.ObserveExternal(ctx)
 		if err := metricStore.Append(metricFrame(time.Now(), h, deployment, services, external, networkReport)); err != nil {
