@@ -23,13 +23,14 @@ import (
 )
 
 type ServiceRequest struct {
-	Ports      map[string][]ServicePort `json:"ports,omitempty"`
-	Confirm    bool                     `json:"confirm,omitempty"`
-	Parameters map[string]string        `json:"parameters,omitempty"`
-	Version    string                   `json:"version,omitempty"`
-	Versions   map[string]string        `json:"versions,omitempty"`
-	Container  string                   `json:"container,omitempty"`
-	Image      string                   `json:"image,omitempty"`
+	ApplyDefinition bool                     `json:"apply_definition,omitempty"`
+	Ports           map[string][]ServicePort `json:"ports,omitempty"`
+	Confirm         bool                     `json:"confirm,omitempty"`
+	Parameters      map[string]string        `json:"parameters,omitempty"`
+	Version         string                   `json:"version,omitempty"`
+	Versions        map[string]string        `json:"versions,omitempty"`
+	Container       string                   `json:"container,omitempty"`
+	Image           string                   `json:"image,omitempty"`
 }
 type ServiceMember struct {
 	Key          string          `json:"key"`
@@ -203,7 +204,7 @@ func (m *Manager) pullPinnedImage(ctx context.Context, e Engine, p *tasks.Progre
 }
 func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *ServiceState, plan ServicePlan, create, imageUpdate bool) error {
 	d := plan.Definition
-	if d.JeedomConfig != "" || d.hasSerialDevice() {
+	if d.usesJeedomStorage() || d.hasSerialDevice() {
 		actual := plan
 		var previous *ServicePlan
 		if imageUpdate {
@@ -227,17 +228,8 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 				continue
 			}
 			if mount.Type == "bind" {
-				source := mount.Source
-				if relative, ok := strings.CutPrefix(source, "jeedom:"); ok {
-					source = filepath.Join(plan.JeedomRoot, relative)
-					info, err := os.Stat(source)
-					if err != nil || !info.IsDir() {
-						return errors.New("dossier de données du service inaccessible")
-					}
-				}
-				actual, err := filepath.EvalSymlinks(source)
-				if err != nil || actual != source {
-					return errors.New("montage hôte absent ou lien symbolique : " + source)
+				if err := validateServiceBindMount(plan.JeedomRoot, mount.Source); err != nil {
+					return err
 				}
 			}
 			if mount.Type == "volume" {
@@ -345,6 +337,9 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 		if err != nil && !fresh {
 			return err
 		}
+		if !fresh && request.ApplyDefinition && !sameServiceMembers(s.Current.Definition, definition) {
+			return ErrServiceDefinitionConflict
+		}
 		if fresh && action != "install" {
 			return errors.New("installez d’abord le service")
 		}
@@ -394,7 +389,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					break
 				}
 			}
-		} else if !s.Removed || action != "install" {
+		} else if (!s.Removed || action != "install") && !request.ApplyDefinition {
 			installed := s.Current.Definition
 			if action == "configure" && s.Pending == nil {
 				installed = serviceWithParameterMetadata(installed, definition)
@@ -415,7 +410,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			if !slices.Contains([]string{"install", "update", "recreate", "configure", "stop", "remove"}, action) {
 				return errors.New("remplacement en attente ; reprenez la création ou mise à jour")
 			}
-			if len(request.Parameters) > 0 || len(request.Versions) > 0 || request.Version != "" || request.Image != "" || request.Ports != nil {
+			if request.ApplyDefinition || len(request.Parameters) > 0 || len(request.Versions) > 0 || request.Version != "" || request.Image != "" || request.Ports != nil {
 				return errors.New("remplacement en attente ; reprenez sans nouvelle cible ni paramètres")
 			}
 		}
@@ -503,7 +498,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			target := ServicePlan{Definition: definition, Parameters: values, PreviousIDs: map[string]string{}}
 			target.Definition.Containers = slices.Clone(definition.Containers)
 			var previous *ServicePlan
-			if action == "update" {
+			if action == "update" && !request.ApplyDefinition {
 				previous = &s.Current
 			}
 			if err = m.prepareServiceHostResources(ctx, e, &target, previous); err != nil {
@@ -536,6 +531,9 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					}
 				}
 				oldMember := member
+				if request.ApplyDefinition && !fresh && c.Image != s.Current.Definition.Containers[i].Image {
+					member.Reference = c.Image
+				}
 				version := request.Versions[c.ID]
 				if request.Version != "" {
 					version = request.Version
@@ -555,7 +553,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					old := PreviousImage{oldMember.Reference, oldMember.PinnedImage, oldMember.ImageID}
 					member.Reference, member.PinnedImage, member.ImageID = previous.Reference, previous.PinnedImage, previous.ImageID
 					member.ImageHistory = rememberImage(member.ImageHistory, old, member.PinnedImage)
-				} else if fresh || member.PinnedImage == "" || action == "update" || (s.Removed && action == "install") || version != "" {
+				} else if fresh || member.PinnedImage == "" || action == "update" || (s.Removed && action == "install") || version != "" || member.Reference != oldMember.Reference {
 					if err = p.Step("Téléchargement de l’image : " + definition.Name + " / " + c.ID); err != nil {
 						return err
 					}
@@ -569,8 +567,12 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					}
 					member.PinnedImage, member.ImageID = pinned, image.ID
 				} else {
-					if _, err = m.preparePreviousImage(ctx, e, PreviousImage{member.Reference, member.PinnedImage, member.ImageID}, p); err != nil {
+					image, err := m.preparePreviousImage(ctx, e, PreviousImage{member.Reference, member.PinnedImage, member.ImageID}, p)
+					if err != nil {
 						return err
+					}
+					if request.ApplyDefinition {
+						target.Definition.Containers[i].Mounts = serviceImageMounts(c, image)
 					}
 				}
 				target.Members = append(target.Members, member)

@@ -12,14 +12,15 @@ import (
 
 func TestRadioServicesUseJeedomStorage(t *testing.T) {
 	for _, tc := range []struct {
-		id, version, image, target, config string
-		mounts                             int
+		id, plugin, version, image, target, config string
+		mounts                                     int
 	}{
-		{"zigbee2mqtt", "2.9.1", "ghcr.io/koenkk/zigbee2mqtt:2.9.1", "/app/data", "serial: {port: tcp://coordinator:6638}\n", 1},
-		{"zwave-js-ui", "11.23.0", "ghcr.io/zwave-js/zwave-js-ui:11.23.0", "/usr/src/app/store", `{"zwave":{"port":"tcp://coordinator:6638"}}`, 2},
+		{"zigbee2mqtt", "z2m", "2.9.1", "ghcr.io/koenkk/zigbee2mqtt:2.9.1", "/app/data", "serial: {port: tcp://coordinator:6638}\n", 1},
+		{"zwave-js-ui", "zwavejs", "11.23.0", "ghcr.io/zwave-js/zwave-js-ui:11.23.0", "/usr/src/app/store", `{"zwave":{"port":"tcp://coordinator:6638"}}`, 2},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			m, e, _ := catalogFixture(t)
+			registerServiceFixture(t, m, tc.plugin, tc.id)
 			state := State{
 				SchemaVersion: 1, ID: strings.Repeat("a", 32), Settings: DefaultSettings(),
 				Phase: "ready", PinnedImage: Repository(DefaultImage) + "@" + testDigest,

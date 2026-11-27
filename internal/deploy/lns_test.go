@@ -8,14 +8,7 @@ import (
 
 func TestLNSStackLifecycleAndIndependentPorts(t *testing.T) {
 	m, e, _ := catalogFixture(t)
-	data, err := serviceFiles.ReadFile("services/lns.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d, err := decodeService(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := registerServiceFixture(t, m, "lns", "lns")
 	if d.Integration != "" || len(d.Containers) != 7 {
 		t.Fatal("LNS must be a standalone stack", d)
 	}

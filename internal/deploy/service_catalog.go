@@ -27,8 +27,7 @@ var serviceKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var serviceVariable = regexp.MustCompile(`\{\{([a-z][a-z0-9-]{0,31})\}\}`)
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// ServiceManifest is trusted, local configuration. HTTP callers can only select
-// a manifest and its declared parameters, never supply a Docker specification.
+// ServiceManifest describes a local service or a validated plugin service.
 type ServiceManifest struct {
 	SchemaVersion int                `json:"schema_version"`
 	ID            string             `json:"id"`
@@ -36,6 +35,7 @@ type ServiceManifest struct {
 	Description   string             `json:"description,omitempty"`
 	SetupHint     string             `json:"setup_hint,omitempty"`
 	Integration   string             `json:"integration,omitempty"`
+	Owner         string             `json:"owner,omitempty"`
 	JeedomConfig  string             `json:"jeedom_config,omitempty"`
 	Parameters    []ServiceParameter `json:"parameters,omitempty"`
 	Containers    []ServiceContainer `json:"containers"`
@@ -94,6 +94,14 @@ func (m ServiceMount) enabled(values map[string]string) bool {
 }
 
 func decodeService(data []byte) (ServiceManifest, error) {
+	d, err := parseService(data)
+	if err != nil {
+		return d, err
+	}
+	return d, d.Validate()
+}
+
+func parseService(data []byte) (ServiceManifest, error) {
 	var d ServiceManifest
 	if len(data) > 64<<10 {
 		return d, errors.New("description de service limitée à 64 Kio")
@@ -106,7 +114,7 @@ func decodeService(data []byte) (ServiceManifest, error) {
 	if !errors.Is(dec.Decode(new(any)), io.EOF) {
 		return d, errors.New("contenu JSON supplémentaire")
 	}
-	return d, d.Validate()
+	return d, nil
 }
 func loadServiceManifests(dir string) ([]ServiceManifest, error) {
 	builtins, err := builtinServiceManifests()
@@ -160,7 +168,7 @@ func loadServiceManifests(dir string) ([]ServiceManifest, error) {
 		if err != nil {
 			return result, fmt.Errorf("description %s : %w", entry.Name(), err)
 		}
-		if seen[d.ID] || d.Integration != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
+		if seen[d.ID] || d.ID == "mosquitto" || d.ID == frpServiceID || d.Owner != "" || d.Integration != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
 			return result, fmt.Errorf("identifiant réservé, dupliqué ou intégration privée : %s", d.ID)
 		}
 		seen[d.ID] = true
@@ -175,6 +183,11 @@ func (d ServiceManifest) Validate() error {
 	}
 	if d.Integration != "" && (d.ID != "mosquitto" || d.Integration != "mqtt2" || len(d.Containers) != 1 || len(d.Parameters) != 0) {
 		return bad()
+	}
+	if d.Owner != "" {
+		if err := d.validateDeclaredService(); err != nil {
+			return err
+		}
 	}
 	if d.JeedomConfig != "" && (d.Integration != "" || !jeedomServiceConfig.MatchString(d.JeedomConfig)) {
 		return bad()
@@ -292,6 +305,9 @@ func (d ServiceManifest) Validate() error {
 				if strings.HasPrefix(mount.Source, "jeedom:") {
 					if d.JeedomConfig != "" && mount.Source == "jeedom:"+filepath.Dir(d.JeedomConfig) {
 						hasJeedomMount = true
+						break
+					}
+					if d.Owner != "" && d.pluginMount(mount) {
 						break
 					}
 					if d.JeedomConfig == "plugins/zwavejs/data/store/settings.json" && mount.ReadOnly && mount.Source == "jeedom:plugins/zwavejs/core/config/config" {
@@ -524,6 +540,9 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 			source = serviceVolume(d, source)
 		} else if strings.HasPrefix(source, "jeedom:") {
 			source = filepath.Join(configRoot, strings.TrimPrefix(source, "jeedom:"))
+		}
+		if d.Owner != "" && mount.Type == "bind" && mount.Source == "/run/dbus" {
+			spec.HostConfig.SecurityOpt = []string{"no-new-privileges"}
 		}
 		m := docker.VolumeMount{Type: mount.Type, Source: source, Target: mount.Target, ReadOnly: mount.ReadOnly}
 		// Image-declared volumes keep Docker's default initial data copy.

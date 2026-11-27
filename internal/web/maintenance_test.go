@@ -32,6 +32,7 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 		}
 		return nil, nil
 	}}
+	registerMQTTTestService(t, d)
 	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)

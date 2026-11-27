@@ -2,7 +2,9 @@
 
 ChirpStack sert à gérer des passerelles et des équipements LoRaWAN.
 
-Ajoutez **LNS** depuis **Services**, puis ouvrez son interface avec l’icône de lien.
+Dans Jeedom, ouvrez les réglages du plugin **LNS** et choisissez **Déployer
+ChirpStack dans Jeego**. Retrouvez l’avancement et le lien vers ChirpStack
+dans **Services** de Jeego.
 La configuration initiale utilise la région **Europe EU868**.
 
 À la première connexion, utilisez **admin / admin**, puis changez immédiatement

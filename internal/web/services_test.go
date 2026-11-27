@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,10 +13,22 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
+func registerMQTTTestService(t *testing.T, d *deploy.Manager) {
+	t.Helper()
+	manifest, err := os.ReadFile("../deploy/testdata/mqtt2-mosquitto.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RegisterPluginService("mqtt2", "mosquitto", manifest); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServiceCommandsRequireCSRFAndHaveFixedScope(t *testing.T) {
 	root := t.TempDir()
 	m := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	d := deploy.New(m, "disabled test deployment")
+	registerMQTTTestService(t, d)
 	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
 	if err != nil {
 		t.Fatal(err)

@@ -123,58 +123,49 @@ func BenchmarkLoadBuiltinServiceManifests(b *testing.B) {
 }
 
 func TestMatterServerManagesImageDataAndListensLocally(t *testing.T) {
-	services, err := loadServiceManifests("")
+	m, _, _ := catalogFixture(t)
+	service := registerServiceFixture(t, m, "jeematter", "matter-server")
+	if len(service.Containers) != 1 {
+		t.Fatalf("Matter Server containers: %v", service.Containers)
+	}
+	container := service.Containers[0]
+	if container.Image != "ghcr.io/matter-js/matterjs-server:latest" {
+		t.Fatalf("Unexpected Matter Server image: %s", container.Image)
+	}
+	if container.Network != "host" || container.Environment["LISTEN_ADDRESS"] != "127.0.0.1" ||
+		container.Environment["PORT"] != "5580" || container.Environment["STORAGE_PATH"] != "/data" ||
+		container.Environment["DISABLE_DASHBOARD"] != "true" || container.DisableHealthcheck ||
+		len(container.Ports) != 0 || len(container.LocalPorts) != 0 || container.Web != nil {
+		t.Fatalf("Unexpected Matter Server networking or health settings: %+v", container)
+	}
+
+	var image docker.Image
+	image.Config.Volumes = map[string]struct{}{"/data": {}}
+	container.Mounts = serviceImageMounts(container, image)
+	values, err := service.Values(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, service := range services {
-		if service.ID != "matter-server" {
-			continue
-		}
-		if len(service.Containers) != 1 {
-			t.Fatalf("Matter Server containers: %v", service.Containers)
-		}
-		container := service.Containers[0]
-		if container.Image != "ghcr.io/matter-js/matterjs-server:latest" {
-			t.Fatalf("Unexpected Matter Server image: %s", container.Image)
-		}
-		if container.Network != "host" || container.Environment["LISTEN_ADDRESS"] != "127.0.0.1" ||
-			container.Environment["PORT"] != "5580" || container.Environment["STORAGE_PATH"] != "/data" ||
-			container.Environment["DISABLE_DASHBOARD"] != "true" || container.DisableHealthcheck ||
-			len(container.Ports) != 0 || len(container.LocalPorts) != 0 || container.Web != nil {
-			t.Fatalf("Unexpected Matter Server networking or health settings: %+v", container)
-		}
-
-		var image docker.Image
-		image.Config.Volumes = map[string]struct{}{"/data": {}}
-		container.Mounts = serviceImageMounts(container, image)
-		values, err := service.Values(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		spec := serviceSpec(service, container, "installation", container.Image, "", values)
-		mounts := spec.HostConfig.Mounts
-		if len(mounts) != 1 || mounts[0].Type != "volume" || mounts[0].Target != "/data" ||
-			mounts[0].Source != serviceVolume(service, serviceImageVolumeKey(container.ID, "/data")) ||
-			mounts[0].ReadOnly || mounts[0].VolumeOptions != nil {
-			t.Fatalf("Matter Server must keep its managed, Docker-initialized data volume: %+v", mounts)
-		}
-		values, err = service.Values(map[string]string{"bluetooth-adapter": "0"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		spec = serviceSpec(service, container, "installation", container.Image, "", values)
-		mounts = spec.HostConfig.Mounts
-		if len(mounts) != 2 || mounts[0].Type != "bind" || mounts[0].Source != "/run/dbus" ||
-			mounts[0].Target != "/run/dbus" || !mounts[0].ReadOnly || mounts[1].Source != serviceVolume(service, serviceImageVolumeKey(container.ID, "/data")) {
-			t.Fatalf("Matter Server with BLE must mount D-Bus and keep its data volume: %+v", mounts)
-		}
-		if !slices.Contains(spec.Env, "BLUETOOTH_ADAPTER=0") || !slices.Contains(spec.Env, "NOBLE_BINDINGS=dbus") || spec.User != "" || len(spec.HostConfig.CapAdd) != 0 {
-			t.Fatalf("Unexpected Matter Server BLE configuration: %+v", spec)
-		}
-		return
+	spec := serviceSpec(service, container, "installation", container.Image, "", values)
+	mounts := spec.HostConfig.Mounts
+	if len(mounts) != 1 || mounts[0].Type != "volume" || mounts[0].Target != "/data" ||
+		mounts[0].Source != serviceVolume(service, serviceImageVolumeKey(container.ID, "/data")) ||
+		mounts[0].ReadOnly || mounts[0].VolumeOptions != nil {
+		t.Fatalf("Matter Server must keep its managed, Docker-initialized data volume: %+v", mounts)
 	}
-	t.Fatal("Matter Server is missing from the built-in service catalogue")
+	values, err = service.Values(map[string]string{"bluetooth-adapter": "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec = serviceSpec(service, container, "installation", container.Image, "", values)
+	mounts = spec.HostConfig.Mounts
+	if len(mounts) != 2 || mounts[0].Type != "bind" || mounts[0].Source != "/run/dbus" ||
+		mounts[0].Target != "/run/dbus" || !mounts[0].ReadOnly || mounts[1].Source != serviceVolume(service, serviceImageVolumeKey(container.ID, "/data")) {
+		t.Fatalf("Matter Server with BLE must mount D-Bus and keep its data volume: %+v", mounts)
+	}
+	if !slices.Contains(spec.Env, "BLUETOOTH_ADAPTER=0") || !slices.Contains(spec.Env, "NOBLE_BINDINGS=dbus") || spec.User != "1000:1000" || !slices.Equal(spec.HostConfig.SecurityOpt, []string{"no-new-privileges"}) || len(spec.HostConfig.CapAdd) != 0 {
+		t.Fatalf("Unexpected Matter Server BLE configuration: %+v", spec)
+	}
 }
 
 func TestConditionalBindRequiresItsSourceOnlyWhenEnabled(t *testing.T) {

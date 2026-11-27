@@ -12,9 +12,12 @@ import (
 	"github.com/jeedom/jeego/internal/docker"
 )
 
-func embeddedRemoteService(t *testing.T, id string) ServiceManifest {
+func remoteServiceFixture(t *testing.T, id string) ServiceManifest {
 	t.Helper()
 	data, err := serviceFiles.ReadFile("services/" + id + ".json")
+	if id == frpServiceID {
+		data, err = os.ReadFile("testdata/core-frp-client.json")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +32,7 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 	for _, id := range []string{"zerotier", "cloudflared", "vscode", "frp-client"} {
 		t.Run(id, func(t *testing.T) {
 			m, e, _ := catalogFixture(t)
-			d := embeddedRemoteService(t, id)
+			d := remoteServiceFixture(t, id)
 			values := map[string]string{"network-id": "0123456789abcdef"}
 			if id == "cloudflared" {
 				values = map[string]string{"token": "cloudflare-private-token"}
@@ -38,6 +41,7 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 				values = map[string]string{"password": "vscode-private-password"}
 			}
 			if id == "frp-client" {
+				d = registerFRPFixture(t, m)
 				values = map[string]string{"username": "dns-user", "password": "frp-private-password"}
 			}
 			if err := runCatalog(m, d, "install", ServiceRequest{}); err == nil {
@@ -132,8 +136,24 @@ func TestRemoteServicesDockerLifecycleAndPrivateParameters(t *testing.T) {
 	}
 }
 
+func registerFRPFixture(t *testing.T, m *Manager) ServiceManifest {
+	t.Helper()
+	data, err := os.ReadFile("testdata/core-frp-client.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RegisterCoreService(frpServiceID, data); err != nil {
+		t.Fatal(err)
+	}
+	definition, err := m.loadServiceDefinition(frpServiceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return definition
+}
+
 func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
-	d := embeddedRemoteService(t, "frp-client")
+	d := remoteServiceFixture(t, "frp-client")
 	for _, invalid := range []map[string]string{
 		{"username": ""}, {"password": ""}, {"password": strings.Repeat("p", 513)},
 		{"relay": "https://relay.example.test"}, {"relay": "relay.example.test:443"},
@@ -155,7 +175,7 @@ func TestFRPRejectsInvalidConnectionParameters(t *testing.T) {
 }
 
 func TestFRPAcceptsOrderedRelayLists(t *testing.T) {
-	d := embeddedRemoteService(t, "frp-client")
+	d := remoteServiceFixture(t, "frp-client")
 	for _, relay := range []string{"relay.example.test", "relay.example.test,backup.example.test", "relay.example.test, backup.example.test"} {
 		values, err := d.Values(map[string]string{"username": "dns-user", "password": "private-password", "relay": relay})
 		if err != nil {
@@ -170,7 +190,7 @@ func TestFRPAcceptsOrderedRelayLists(t *testing.T) {
 
 func TestInstalledFRPAcceptsMultipleRelaysWithoutReinstallation(t *testing.T) {
 	m, e, _ := catalogFixture(t)
-	d := embeddedRemoteService(t, "frp-client")
+	d := remoteServiceFixture(t, "frp-client")
 	for i := range d.Parameters {
 		if d.Parameters[i].ID == "relay" {
 			d.Parameters[i].Label = "Serveur relais FRP"
@@ -182,6 +202,7 @@ func TestInstalledFRPAcceptsMultipleRelaysWithoutReinstallation(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{"username": "dns-user", "password": "private-password"}}); err != nil {
 		t.Fatal(err)
 	}
+	registerFRPFixture(t, m)
 	before, err := os.ReadFile(m.serviceStatePath(d.ID))
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +261,7 @@ func TestAllBuiltinServicesUseAutomaticRestartPolicy(t *testing.T) {
 }
 
 func TestServiceRestartPolicyDefaultsAndValidation(t *testing.T) {
-	d := embeddedRemoteService(t, "cloudflared")
+	d := remoteServiceFixture(t, "cloudflared")
 	values := map[string]string{"token": "private-token"}
 	for _, policy := range []string{"", "no", "on-failure", "unless-stopped"} {
 		d.Containers[0].RestartPolicy = policy
@@ -263,7 +284,7 @@ func TestServiceRestartPolicyDefaultsAndValidation(t *testing.T) {
 
 func TestInstalledFRPHidesCAPathWithoutChangingItsSavedDeployment(t *testing.T) {
 	m, e, _ := catalogFixture(t)
-	d := embeddedRemoteService(t, "frp-client")
+	d := remoteServiceFixture(t, "frp-client")
 	d.SetupHint = "Ancienne indication de copie du certificat."
 	d.Containers[0].RestartPolicy = "no"
 	for i := range d.Parameters {
@@ -273,6 +294,7 @@ func TestInstalledFRPHidesCAPathWithoutChangingItsSavedDeployment(t *testing.T) 
 	if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{"username": "dns-user", "password": "private-password"}}); err != nil {
 		t.Fatal(err)
 	}
+	registerFRPFixture(t, m)
 	before, err := os.ReadFile(m.serviceStatePath(d.ID))
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +327,7 @@ func TestInstalledFRPHidesCAPathWithoutChangingItsSavedDeployment(t *testing.T) 
 }
 
 func TestHiddenServiceParameterRequiresUsableDefault(t *testing.T) {
-	d := embeddedRemoteService(t, "cloudflared")
+	d := remoteServiceFixture(t, "cloudflared")
 	d.Parameters[0].Hidden = true
 	if err := d.Validate(); err == nil {
 		t.Fatal("required secret hidden without a usable default")
@@ -314,7 +336,7 @@ func TestHiddenServiceParameterRequiresUsableDefault(t *testing.T) {
 
 func TestInstalledFRPCanResetHiddenCAWithoutLosingCredentials(t *testing.T) {
 	m, e, _ := catalogFixture(t)
-	d := embeddedRemoteService(t, "frp-client")
+	d := remoteServiceFixture(t, "frp-client")
 	// Reproduce the manifest and custom CA path saved before the image
 	// included its own certificate. Merely hiding the field must not rewrite it.
 	d.Containers[0].Environment["FRP_CA_FILE"] = "{{ca-file}}"
@@ -324,6 +346,7 @@ func TestInstalledFRPCanResetHiddenCAWithoutLosingCredentials(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	registerFRPFixture(t, m)
 	name := serviceName(d, d.Containers[0])
 	previous := e.members[name]
 	var selected ServiceDefinition
@@ -349,13 +372,27 @@ func TestInstalledFRPCanResetHiddenCAWithoutLosingCredentials(t *testing.T) {
 	if err != nil || s.Current.Parameters["password"] != "private-password" || s.Current.Parameters["username"] != "dns-user" {
 		t.Fatal("CA correction lost stored credentials", err)
 	}
+	work, err = PrepareServiceWork(selected, "configure", ServiceRequest{Confirm: true, ApplyDefinition: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Tasks.Run(t.Context(), "frp-client-apply-core-definition", work); err != nil {
+		t.Fatal(err)
+	}
+	adopted, err := m.loadServiceState(d.ID)
+	if err != nil || adopted.ID != s.ID || adopted.Current.Definition.Owner != coreServiceOwner || adopted.Current.Parameters["password"] != "private-password" {
+		t.Fatal("Core did not take over the existing FRP service", err)
+	}
+	if c := e.members[name]; slices.ContainsFunc(c.Config.Env, func(value string) bool { return strings.HasPrefix(value, "FRP_CA_FILE=") }) {
+		t.Fatal("Core manifest still overrides the CA bundled in the image")
+	}
 }
 
 func TestZeroTierAcceptsChangedPermissionsAndRecreateRestoresThem(t *testing.T) {
 	for _, mutation := range []string{"capability", "device", "entrypoint", "healthcheck"} {
 		t.Run(mutation, func(t *testing.T) {
 			m, e, _ := catalogFixture(t)
-			d := embeddedRemoteService(t, "zerotier")
+			d := remoteServiceFixture(t, "zerotier")
 			if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{"network-id": "0123456789abcdef"}}); err != nil {
 				t.Fatal(err)
 			}
@@ -388,13 +425,17 @@ func TestZeroTierAcceptsChangedPermissionsAndRecreateRestoresThem(t *testing.T) 
 
 func TestInstalledLNSGainsWebMetadataWithoutSpecChange(t *testing.T) {
 	m, _, _ := catalogFixture(t)
-	d := embeddedRemoteService(t, "lns")
+	d, err := decodeService(serviceFixture(t, "lns"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range d.Containers {
 		d.Containers[i].Web = nil
 	}
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
+	registerServiceFixture(t, m, "lns", "lns")
 	found := false
 	for _, s := range m.Services() {
 		if s.ID == "lns" {

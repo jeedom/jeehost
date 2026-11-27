@@ -16,20 +16,22 @@ renseignez les informations demandées et lancez l’installation.
 
 | Service | À quoi sert-il ? |
 | --- | --- |
-| Mosquitto | Échanger les messages MQTT utilisés par des équipements et plugins. |
-| Zigbee2MQTT | Gérer le réseau Zigbee utilisé par JeeZigbee. |
-| Z-Wave JS UI | Gérer le réseau Z-Wave utilisé par le plugin Z-Wave JS. |
-| Matter Server | Gérer les appareils Matter utilisés par le plugin JeeMatter. |
 | Redis | Fournir un stockage rapide aux applications qui en ont besoin. |
-| [LNS / ChirpStack](lns.md) | Gérer des équipements LoRaWAN. |
 | ZeroTier | Relier la machine à un réseau privé distant. |
 | Cloudflared | Relier un service à un tunnel Cloudflare. |
 | FRP — Accès distant Jeedom | Accéder à Jeedom avec les identifiants du service DNS Jeedom. |
 | VS Code | Modifier des fichiers depuis un navigateur. |
 
-Installez les services dont vous avez besoin.
-Pour Mosquitto, préparez d’abord le mode **Broker géré par Jeego**
-dans le plugin **MQTT Manager** de Jeedom.
+## Services fournis par les plugins
+
+Le plugin transmet à Jeego la description de son service, avec l’image et
+les réglages qu’il utilise. Une fois déclaré, le service apparaît dans
+**Services** de Jeego où sont accessibles son état et ses journaux.
+
+Pour **Mosquitto**, choisissez **Broker géré par Jeego** dans MQTT Manager et
+lancez la préparation de la configuration depuis le plugin.
+
+Pour **LNS**, lancez [le déploiement de ChirpStack](lns.md) depuis le plugin.
 
 Pour **Z-Wave JS UI**, sélectionnez le port du contrôleur ou l’adresse de la
 passerelle TCP dans le plugin Z-Wave JS. Le plugin prépare les paramètres MQTT
@@ -55,33 +57,23 @@ Jeego réutilise ce volume lors de la recréation du conteneur. Les journaux son
 disponibles dans **Services**.
 
 Pour appairer une prise Wi-Fi neuve en Bluetooth, démarrez BlueZ sur la box
-et vérifiez que l’adaptateur est disponible et allumé. Dans **Services**,
-ouvrez **Matter Server → Images et configuration**, renseignez le numéro
-d’adaptateur HCI, par exemple `0` pour `hci0`, et appliquez la configuration.
-Laissez le champ vide pour désactiver le Bluetooth. Le volume Matter est
-conservé lors de la recréation du conteneur.
+et vérifiez que l’adaptateur est disponible et allumé. Dans **JeeMatter →
+Configuration → Service Matter**, renseignez le numéro HCI, par exemple
+`0` pour `hci0`. Laissez le champ vide pour désactiver le Bluetooth.
 
-Si le champ n’apparaît pas sur une installation de test dont le service a été
-créé avant cette évolution, retirez puis réinstallez Matter Server depuis
-**Services** pour charger le catalogue actuel. Jeego réutilise le volume
-Matter existant.
+## FRP
 
-Pour **FRP**, renseignez votre utilisateur et votre mot de passe DNS, puis le
-ou les serveurs relais. Séparez-les par des virgules, dans l’ordre de préférence :
-`jeeprdfrp-01.eu.jeedom.link,jeeprdfrp-02.eu.jeedom.link`.
-L’image est publique : aucun compte GitHub n’est nécessaire.
-Arrêtez l’ancien accès DNS avant de démarrer ce client.
-Le certificat du relais est inclus dans l’image : aucun fichier à copier
-ni chemin de certificat à renseigner.
-Le client réessaie automatiquement après une panne réseau ou du relais,
-en passant au suivant dans la liste. Il conserve le relais actif après un
-redémarrage et reste sur un relais de secours tant qu’il fonctionne.
-Un refus d’autorisation arrête les tentatives, même après un redémarrage.
-Son état décrit le conteneur ; vérifiez aussi votre accès distant.
+Activez le **DNS Jeedom** dans la configuration réseau de Jeedom. Le Core
+transmet à Jeego la description du client Go, les identifiants DNS et les relais
+fournis par le Market. Le conteneur apparaît ensuite dans **Services** avec son
+état et ses journaux.
 
-Pour activer plusieurs relais sur un ancien service FRP, mettez à jour les
-serveurs, l’image client et Jeego. Dans **Images et configuration**, renseignez
-la liste des relais et cliquez sur **Appliquer la configuration**.
+Le certificat du relais est inclus dans l’image. Le client réessaie après une
+panne réseau ou du relais et passe au suivant dans l’ordre fourni par le Market.
+En cas de refus d’autorisation, le client arrête ses tentatives. Vérifiez
+l’accès distant depuis la configuration réseau de Jeedom.
+
+## Exploitation
 
 Les services redémarrent automatiquement après un reboot de la box.
 Un service arrêté volontairement reste arrêté.

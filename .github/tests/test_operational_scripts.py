@@ -815,7 +815,7 @@ class LNSService(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.manifest = json.loads((ROOT / 'internal/deploy/services/lns.json').read_text())
+        self.manifest = json.loads((ROOT / 'internal/deploy/testdata/plugin-lns.json').read_text())
         self.command = self.manifest['containers'][0]['command']
         self.data = self.root / 'postgres-data'
         self.data.mkdir()

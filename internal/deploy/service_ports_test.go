@@ -107,19 +107,20 @@ func TestServicePortRequestValidationAndLocalAccess(t *testing.T) {
 	if err := ValidateServiceRequest(d, "configure", ServiceRequest{Ports: map[string][]ServicePort{"app": {}}}); err == nil {
 		t.Fatal("host bindings accepted")
 	}
+	definition, _ := mqttFixture(t)
 	config := &MosquittoNetwork{Ports: []ServicePort{{Host: "1884", Container: 1883, Address: "0.0.0.0"}}}
-	if err := validateMosquittoNetwork(config); err != nil {
+	if err := validateMosquittoNetwork(definition, config); err != nil {
 		t.Fatal(err)
 	}
-	spec := mosquittoSpec(MosquittoState{Network: config})
+	spec := mosquittoSpec(definition, MosquittoState{Network: config})
 	bindings := spec.HostConfig.PortBindings
 	if len(bindings["1883/tcp"]) != 2 || bindings["1883/tcp"][1].HostIP != "127.0.0.1" || bindings["8883/tcp"][0].HostIP != "127.0.0.1" {
 		t.Fatal(bindings)
 	}
-	if err := validateMosquittoNetwork(&MosquittoNetwork{Ports: []ServicePort{{Host: "1883", Container: 9001}}}); err == nil {
+	if err := validateMosquittoNetwork(definition, &MosquittoNetwork{Ports: []ServicePort{{Host: "1883", Container: 9001}}}); err == nil {
 		t.Fatal("reserved local access redirected")
 	}
-	if err := validateMosquittoNetwork(&MosquittoNetwork{Ports: []ServicePort{}}); err != nil {
+	if err := validateMosquittoNetwork(definition, &MosquittoNetwork{Ports: []ServicePort{}}); err != nil {
 		t.Fatal("cannot remove editable bindings", err)
 	}
 }
@@ -134,7 +135,8 @@ func legacyBroker(t *testing.T) (*Manager, *brokerEngine) {
 		t.Fatal(err)
 	}
 	s.Network = nil
-	want := mosquittoSpec(s)
+	definition, _ := mqttFixture(t)
+	want := mosquittoSpec(definition, s)
 	e.broker.Config, e.broker.HostConfig = want.ContainerConfig, want.HostConfig
 	if err := atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
 		t.Fatal(err)

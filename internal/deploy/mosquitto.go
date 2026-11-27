@@ -21,18 +21,18 @@ import (
 const MosquittoName = "jeego-mosquitto"
 const MosquittoVolume = "jeego-mosquitto-data"
 
-var mqttServiceManifest = func() ServiceManifest {
-	data, err := serviceFiles.ReadFile("services/mosquitto.json")
-	if err != nil {
-		panic(err)
+const legacyMosquittoImage = "docker.io/library/eclipse-mosquitto:2.0"
+
+func legacyMosquittoDefinition() ServiceManifest {
+	return ServiceManifest{
+		SchemaVersion: 1, ID: "mosquitto", Name: "Mosquitto", Integration: "mqtt2",
+		SetupHint: "Mettez à jour MQTT Manager et ouvrez sa configuration pour déclarer le broker.",
+		Containers: []ServiceContainer{{
+			ID: "broker", Image: legacyMosquittoImage, Network: "bridge",
+			LocalPorts: []ServicePort{{Container: 1883, Host: "1883"}, {Container: 8883, Host: "8883"}},
+		}},
 	}
-	definition, err := decodeService(data)
-	if err != nil {
-		panic(err)
-	}
-	return definition
-}()
-var MosquittoImage = mqttServiceManifest.Containers[0].Image
+}
 
 const mqttData = "plugins/mqtt2/data"
 const mqttCertificates = "plugins/mqtt2/core/config"
@@ -48,6 +48,7 @@ type MosquittoChange struct {
 }
 
 type MosquittoState struct {
+	DefaultImage  string            `json:"default_image,omitempty"`
 	Network       *MosquittoNetwork `json:"network,omitempty"`
 	Removed       *bool             `json:"removed,omitempty"`
 	ImageHistory  []PreviousImage   `json:"image_history,omitempty"`
@@ -103,36 +104,41 @@ func (m *Manager) loadMosquitto() (MosquittoState, error) {
 		return s, err
 	}
 	if s.Reference == "" {
-		s.Reference = MosquittoImage
+		s.Reference = legacyMosquittoImage
 	}
-	if ref, err := ImageReference(MosquittoImage, s.Reference); err != nil || ref != s.Reference {
+	if s.DefaultImage != "" {
+		if ref, err := ImageReference(legacyMosquittoImage, s.DefaultImage); err != nil || ref != s.DefaultImage {
+			return s, errors.New("image par défaut Mosquitto invalide")
+		}
+	}
+	if ref, err := ImageReference(legacyMosquittoImage, s.Reference); err != nil || ref != s.Reference {
 		return s, errors.New("référence Mosquitto invalide")
 	}
-	if err := validateImageHistory(MosquittoImage, s.ImageHistory); err != nil {
+	if err := validateImageHistory(legacyMosquittoImage, s.ImageHistory); err != nil {
 		return s, err
 	}
-	if err := validateMosquittoNetwork(s.Network); err != nil {
+	if err := validateMosquittoNetwork(legacyMosquittoDefinition(), s.Network); err != nil {
 		return s, err
 	}
 	if change := s.Replacement; change != nil {
-		if err := validateMosquittoNetwork(change.Network); err != nil {
+		if err := validateMosquittoNetwork(legacyMosquittoDefinition(), change.Network); err != nil {
 			return s, err
 		}
 		if change.Reference == "" {
 			change.Reference = s.Reference
 		}
-		if ref, err := ImageReference(MosquittoImage, change.Reference); err != nil || ref != change.Reference {
+		if ref, err := ImageReference(legacyMosquittoImage, change.Reference); err != nil || ref != change.Reference {
 			return s, errors.New("référence du remplacement Mosquitto invalide")
 		}
 		ref, digest, ok := strings.Cut(change.PinnedImage, "@")
-		if !ok || ref != Repository(MosquittoImage) || !digestPattern.MatchString(digest) || !digestPattern.MatchString(change.ImageID) {
+		if !ok || ref != Repository(legacyMosquittoImage) || !digestPattern.MatchString(digest) || !digestPattern.MatchString(change.ImageID) {
 			return s, errors.New("remplacement Mosquitto invalide")
 		}
 	}
 	id, err := hex.DecodeString(s.ID)
 	jeedomID, jeedomErr := hex.DecodeString(s.JeedomID)
 	ref, digest, ok := strings.Cut(s.PinnedImage, "@")
-	if err != nil || jeedomErr != nil || len(id) != 16 || len(jeedomID) != 16 || s.SchemaVersion != 1 || !ok || ref != Repository(MosquittoImage) || !digestPattern.MatchString(digest) || !digestPattern.MatchString(s.ImageID) || (s.ContainerID != "" && !containerIDPattern.MatchString(s.ContainerID)) || !filepath.IsAbs(s.ConfigRoot) || filepath.Clean(s.ConfigRoot) == "/" {
+	if err != nil || jeedomErr != nil || len(id) != 16 || len(jeedomID) != 16 || s.SchemaVersion != 1 || !ok || ref != Repository(legacyMosquittoImage) || !digestPattern.MatchString(digest) || !digestPattern.MatchString(s.ImageID) || (s.ContainerID != "" && !containerIDPattern.MatchString(s.ContainerID)) || !filepath.IsAbs(s.ConfigRoot) || filepath.Clean(s.ConfigRoot) == "/" {
 		return s, errors.New("état Mosquitto invalide ; aucune ressource modifiée")
 	}
 	return s, nil
@@ -211,10 +217,8 @@ func checkMQTTConfig(root string, requireHeader bool) error {
 	return nil
 }
 
-func mosquittoSpec(s MosquittoState) docker.Create {
-	// Keep the legacy identity/state for MQTT2 installations; the complete
-	// container specification comes from the embedded service manifest.
-	d := mosquittoDefinition(s.Network)
+func mosquittoSpec(definition ServiceManifest, s MosquittoState) docker.Create {
+	d := mosquittoDefinition(definition, s.Network)
 	return serviceSpec(d, d.Containers[0], s.ID, s.PinnedImage, s.ConfigRoot, nil)
 }
 
@@ -222,7 +226,7 @@ func mosquittoSpec(s MosquittoState) docker.Create {
 // anciens montages MQTT2 sous /var/www/html et l’ancienne commande restent
 // acceptés : seule la cible du volume de données est contrôlée, inchangée.
 func validateMosquitto(c docker.Container, s MosquittoState) error {
-	return validateOwnedContainer(c, "conteneur", MosquittoName, s.ID, "mosquitto", s.PinnedImage, s.ImageID, s.ContainerID, mosquittoSpec(s).HostConfig.Mounts)
+	return validateOwnedContainer(c, "conteneur", MosquittoName, s.ID, "mosquitto", s.PinnedImage, s.ImageID, s.ContainerID, []docker.VolumeMount{{Type: "volume", Source: MosquittoVolume, Target: "/mosquitto/data"}})
 }
 
 func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
@@ -231,7 +235,11 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 
 // mosquittoStatus utilise le moteur partagé s’il est fourni, sans le fermer.
 func (m *Manager) mosquittoStatus(ctx context.Context, shared Engine) (r ServiceStatus) {
-	r = ServiceStatus{Name: "Mosquitto", Status: "not-installed", Image: MosquittoImage}
+	definition, definitionErr := m.loadServiceDefinition("mosquitto")
+	if definitionErr != nil {
+		definition = legacyMosquittoDefinition()
+	}
+	r = ServiceStatus{Name: definition.Name, Status: "not-installed", Image: definition.Containers[0].Image}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
 		if errors.Is(err, lock.ErrBusy) {
@@ -275,10 +283,10 @@ func (m *Manager) mosquittoStatus(ctx context.Context, shared Engine) (r Service
 	}
 	r.Installed, r.PinnedImage, r.Image = true, s.PinnedImage, s.Reference
 	if s.Network != nil {
-		r.Ports = editableServicePorts(mqttServiceManifest, nil, map[string][]ServicePort{"broker": s.Network.Ports})
+		r.Ports = editableServicePorts(definition, nil, map[string][]ServicePort{"broker": s.Network.Ports})
 	}
 	defer func() {
-		d := mosquittoDefinition(s.Network)
+		d := mosquittoDefinition(definition, s.Network)
 		containerID := ""
 		if containerErr == nil {
 			containerID = c.ID
@@ -367,6 +375,16 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if err != nil && !fresh {
 			return err
 		}
+		definition, definitionErr := m.loadServiceDefinition("mosquitto")
+		if definitionErr != nil {
+			if !errors.Is(definitionErr, os.ErrNotExist) {
+				return definitionErr
+			}
+			if fresh {
+				return errors.New("déclarez Mosquitto depuis le plugin MQTT Manager")
+			}
+			definition = legacyMosquittoDefinition()
+		}
 		if ports != nil && action != "install" && action != "configure" {
 			return errors.New("ports réservés à l’installation et à la configuration")
 		}
@@ -375,7 +393,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		}
 		targetNetwork := s.Network
 		if fresh || ports != nil {
-			bindings := mqttServiceManifest.Containers[0].Ports
+			bindings := definition.Containers[0].Ports
 			if s.Network != nil {
 				bindings = s.Network.Ports
 			}
@@ -383,7 +401,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if configured {
 				bindings = chosen
 			}
-			if _, err := serviceWithPorts(mqttServiceManifest, nil, ports); err != nil {
+			if _, err := serviceWithPorts(definition, nil, ports); err != nil {
 				return err
 			}
 			if fresh || configured {
@@ -394,8 +412,14 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			return errors.New("le choix de version est réservé à l’installation et à la mise à jour")
 		}
 		currentReference := s.Reference
-		if fresh {
-			currentReference = MosquittoImage
+		defaultImage := definition.Containers[0].Image
+		previousDefault := s.DefaultImage
+		if previousDefault == "" {
+			previousDefault = legacyMosquittoImage
+		}
+		applyDefault := action == "install" && defaultImage != previousDefault && s.Replacement == nil
+		if fresh || applyDefault {
+			currentReference = defaultImage
 		}
 		reference, err := ImageReference(currentReference, version)
 		if err != nil {
@@ -482,6 +506,16 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if !fresh && lookup == nil && (s.JeedomID != deployment.ID || s.ConfigRoot != root) {
 			return errors.New("retirez l’ancien conteneur Mosquitto avant de le rattacher à cette installation Jeedom")
 		}
+		if definition.Owner == "" && (lookup != nil || s.Replacement != nil || action != "start" && action != "restart") {
+			return errors.New("déclarez Mosquitto depuis le plugin MQTT Manager")
+		}
+		for _, mount := range definition.Containers[0].Mounts {
+			if mount.Type == "bind" && mount.enabled(nil) {
+				if err = validateServiceBindMount(root, mount.Source); err != nil {
+					return err
+				}
+			}
+		}
 		if !fresh && lookup == nil {
 			// A create response may have been lost after Docker created the exact
 			// target. Adopt its validated identity before checking volume consumers.
@@ -514,11 +548,11 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if err = atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
 				return err
 			}
-		} else if (fresh || action == "update" || reinstall) && s.Replacement == nil {
+		} else if (fresh || action == "update" || reinstall || applyDefault) && s.Replacement == nil {
 			if err = p.Step("Téléchargement de l’image Mosquitto pour linux/" + m.Arch); err != nil {
 				return err
 			}
-			target, image, err := m.pullPinnedImage(ctx, e, p, reference, Repository(MosquittoImage), "digest Mosquitto invalide", "image Mosquitto incompatible")
+			target, image, err := m.pullPinnedImage(ctx, e, p, reference, Repository(legacyMosquittoImage), "digest Mosquitto invalide", "image Mosquitto incompatible")
 			if err != nil {
 				return err
 			}
@@ -544,7 +578,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if action != "update" && action != "install" && action != "recreate" && action != "configure" {
 				return errors.New("remplacement Mosquitto en attente ; reprenez la mise à jour ou la recréation")
 			}
-			if err = m.prepareMosquittoNetwork(ctx, e, s, s.Replacement.Network, c, lookup == nil); err != nil {
+			if err = m.prepareMosquittoNetwork(ctx, e, definition, s, s.Replacement.Network, c, lookup == nil); err != nil {
 				return err
 			}
 			if lookup == nil {
@@ -562,12 +596,17 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			s.Replacement = nil
 		}
 
+		if fresh || reinstall || applyDefault || action == "install" && s.Reference == defaultImage {
+			s.DefaultImage = defaultImage
+		}
 		s.JeedomID, s.ConfigRoot = deployment.ID, root
 		if err = atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
 			return err
 		}
-		if err = m.prepareMosquittoNetwork(ctx, e, s, s.Network, c, lookup == nil); err != nil {
-			return err
+		if definition.Owner != "" {
+			if err = m.prepareMosquittoNetwork(ctx, e, definition, s, s.Network, c, lookup == nil); err != nil {
+				return err
+			}
 		}
 		if action == "recreate" && lookup == nil {
 			if err = e.Stop(ctx, c.ID); err != nil {
@@ -596,7 +635,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 			if err = p.Step("Création du conteneur Mosquitto avec configuration MQTT2 partagée en lecture seule"); err != nil {
 				return err
 			}
-			id, err := e.CreateContainer(ctx, MosquittoName, mosquittoSpec(s))
+			id, err := e.CreateContainer(ctx, MosquittoName, mosquittoSpec(definition, s))
 			if err != nil {
 				return err
 			}
