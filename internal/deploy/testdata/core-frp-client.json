@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "frp-client",
   "name": "FRP — Accès distant Jeedom",
-  "setup_hint": "Utilisez les identifiants du service DNS Jeedom et arrêtez l’ancien accès DNS avant de démarrer ce client. Indiquez les relais par ordre de préférence, séparés par des virgules. Le certificat est déjà inclus dans l’image.",
+  "setup_hint": "Activez le DNS Jeedom dans la configuration réseau de Jeedom. Le Core transmet les identifiants et les relais du Market. Le certificat est inclus dans l’image.",
   "parameters": [
     {
       "id": "username",

@@ -22,7 +22,7 @@ func registerServiceFixture(t *testing.T, m *Manager, plugin, id string) Service
 	if err := m.RegisterPluginService(plugin, id, serviceFixture(t, id)); err != nil {
 		t.Fatal(err)
 	}
-	definition, err := m.loadPluginService(id)
+	definition, err := m.loadServiceDefinition(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestPluginServiceDefinitionCanBeAppliedToExistingDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.ID != state.ID || current.Current.Definition.Plugin != "new_plugin" ||
+	if current.ID != state.ID || current.Current.Definition.Owner != "new_plugin" ||
 		current.Current.Members[0].Reference != "docker.io/library/redis:8" ||
 		len(engine.volumes) != 1 || !current.PreparedVolumes["data"] {
 		t.Fatalf("definition update did not preserve the deployment and its data: %+v", current)

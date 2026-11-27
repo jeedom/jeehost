@@ -35,7 +35,7 @@ type ServiceManifest struct {
 	Description   string             `json:"description,omitempty"`
 	SetupHint     string             `json:"setup_hint,omitempty"`
 	Integration   string             `json:"integration,omitempty"`
-	Plugin        string             `json:"plugin,omitempty"`
+	Owner         string             `json:"owner,omitempty"`
 	JeedomConfig  string             `json:"jeedom_config,omitempty"`
 	Parameters    []ServiceParameter `json:"parameters,omitempty"`
 	Containers    []ServiceContainer `json:"containers"`
@@ -168,7 +168,7 @@ func loadServiceManifests(dir string) ([]ServiceManifest, error) {
 		if err != nil {
 			return result, fmt.Errorf("description %s : %w", entry.Name(), err)
 		}
-		if seen[d.ID] || d.ID == "mosquitto" || d.Plugin != "" || d.Integration != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
+		if seen[d.ID] || d.ID == "mosquitto" || d.ID == frpServiceID || d.Owner != "" || d.Integration != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
 			return result, fmt.Errorf("identifiant réservé, dupliqué ou intégration privée : %s", d.ID)
 		}
 		seen[d.ID] = true
@@ -184,8 +184,8 @@ func (d ServiceManifest) Validate() error {
 	if d.Integration != "" && (d.ID != "mosquitto" || d.Integration != "mqtt2" || len(d.Containers) != 1 || len(d.Parameters) != 0) {
 		return bad()
 	}
-	if d.Plugin != "" {
-		if err := d.validatePlugin(); err != nil {
+	if d.Owner != "" {
+		if err := d.validateDeclaredService(); err != nil {
 			return err
 		}
 	}
@@ -307,7 +307,7 @@ func (d ServiceManifest) Validate() error {
 						hasJeedomMount = true
 						break
 					}
-					if d.Plugin != "" && d.pluginMount(mount) {
+					if d.Owner != "" && d.pluginMount(mount) {
 						break
 					}
 					if d.JeedomConfig == "plugins/zwavejs/data/store/settings.json" && mount.ReadOnly && mount.Source == "jeedom:plugins/zwavejs/core/config/config" {
@@ -541,7 +541,7 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 		} else if strings.HasPrefix(source, "jeedom:") {
 			source = filepath.Join(configRoot, strings.TrimPrefix(source, "jeedom:"))
 		}
-		if d.Plugin != "" && mount.Type == "bind" && mount.Source == "/run/dbus" {
+		if d.Owner != "" && mount.Type == "bind" && mount.Source == "/run/dbus" {
 			spec.HostConfig.SecurityOpt = []string{"no-new-privileges"}
 		}
 		m := docker.VolumeMount{Type: mount.Type, Source: source, Target: mount.Target, ReadOnly: mount.ReadOnly}

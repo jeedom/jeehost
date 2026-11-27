@@ -132,7 +132,7 @@ func mqttFixture(t *testing.T) (ServiceManifest, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition.Plugin = "mqtt2"
+	definition.Owner = "mqtt2"
 	return definition, data
 }
 

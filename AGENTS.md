@@ -71,9 +71,9 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, contrôle des labels pour les volumes gérés et mesure des volumes Docker montés par les conteneurs externes, hors montages hôte. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
-| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue machine Redis/ZeroTier/Cloudflared/FRP/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
+| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue machine Redis/ZeroTier/Cloudflared/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
 | `internal/deploy/service_catalog_builtin.go` | Décodage/validation unique des seuls JSON embarqués et copies profondes indépendantes pour chaque appelant ; aucune mémorisation des fichiers locaux. |
-| `internal/deploy/plugin_services.go` | Déclarations transmises par les plugins Jeedom, validation des montages et droits, persistance privée et protection de la propriété d’un service. |
+| `internal/deploy/service_registration.go` | Déclarations transmises par Jeedom pour ses plugins et le client FRP, validation des montages et droits, persistance privée et protection de la propriété d’un service. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
 | `internal/deploy/mosquitto_network.go` | Réseau privé MQTT2 et migration explicite des anciens brokers hôte ; accès locaux conservés et restauration après conflit de port. |
@@ -484,12 +484,12 @@ ou le frontend.
   La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
   confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
 - La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Les deux images précédentes sont conservées par digest et protégées du nettoyage ; une recréation sans changement d’image ne remplit pas l’historique. Le retour remplace le conteneur et conserve les données actuelles. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un service encore installé ou un plan de remplacement. Un service retiré conserve ses références pour reconnaître ses images, sans les réserver contre le nettoyage. Il ne supprime jamais de volume et ne force pas Docker.
-- L’API machine authentifiée enregistre les descriptions de plugins au format
+- L’API machine authentifiée enregistre les descriptions du Core et des plugins au format
   `ServiceManifest` dans le répertoire d’état privé. Les montages sont limités
   aux dossiers déclarés du plugin et à D-Bus en lecture seule avec un utilisateur
   non privilégié. Les descriptions machine et les plans déjà déployés gardent
-  leur propre source. `apply_definition: true` applique la description du
-  plugin lors de `update` ou `configure`, après confirmation et sous verrou.
+  leur propre source. `apply_definition: true` applique la description déclarée
+  lors de `update` ou `configure`, après confirmation et sous verrou.
 - Les déploiements existants sont distincts de ce catalogue : uniquement dans
   l’interface humaine, identifiés par ID et révision avant mutation. Ne jamais
   les convertir implicitement depuis Compose. Exclure les ressources Jeego et
@@ -738,16 +738,12 @@ web/API. Seule la révélation explicite d’une variable dans la fiche conteneu
 retourne sa valeur à la requête initiale authentifiée. Les champs UI secrets sont vides, masqués, omis à la configuration
 lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
 valeur obligatoire manquante est refusée après fusion sous verrou.
-`services/frp-client.json` utilise l'image publique GHCR, le réseau hôte, un
-utilisateur non privilégié et le certificat du relais embarqué dans l'image.
-Le paramètre historique `ca-file` est conservé pour l'API et les plans existants
-mais marqué `hidden` pour ne plus demander de chemin dans l'interface.
-Les nouvelles installations ne transmettent plus `FRP_CA_FILE` : le défaut de
-l'image choisit son certificat embarqué. Un plan ancien peut encore transmettre
-un chemin personnalisé devenu absent ; le corriger explicitement via `configure`
-avec `ca-file=/etc/ssl/certs/ca-certificates.crt` (normalisé par l'image vers son
-bundle embarqué), ou retirer puis réinstaller pour adopter la nouvelle description.
-Une lecture du catalogue ou une mise à jour d'image ne migre pas ce plan.
+Le Core livre `core/config/jeego-frp-client.json` et déclare `frp-client`
+avec l’identité `owner: core`. L’image publique GHCR utilise le réseau hôte,
+un utilisateur non privilégié et le certificat du relais embarqué. Le paramètre
+historique `ca-file` reste masqué pour conserver la lecture des anciens plans.
+Une action `configure` avec `apply_definition: true` adopte le certificat
+embarqué en conservant l’identité du service et les paramètres transmis par le Core.
 `ServiceParameter.Hidden` est une métadonnée de présentation : le filtre commun
 des formulaires l'applique sans branche par service. Pour les services installés,
 `Services()` reprend les libellés, `hidden`, `pattern` et le texte d'aide du

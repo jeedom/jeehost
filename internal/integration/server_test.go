@@ -71,6 +71,30 @@ func TestPluginServiceRegistrationRequiresMachineWriteAccess(t *testing.T) {
 	}
 }
 
+func TestFRPServiceCanOnlyBeDeclaredAsCore(t *testing.T) {
+	o, tasks := fixture(t, nil)
+	m := &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json"), Tasks: tasks}
+	o.Installation, o.Services = m, m.Services
+	h := New(o)
+	path := "/api/v1/services/frp-client"
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	definition := `,"definition":{"schema_version":1,"id":"frp-client","name":"FRP","containers":[{"id":"frpc","image":"ghcr.io/jeedom/frp-client:latest"}]}}`
+	if got := request(h, "GET", path, "", headers); got.Code != 404 {
+		t.Fatal(got.Code, got.Body)
+	}
+	for _, source := range []string{`"plugin":"third-party"`, `"plugin":"core"`, `"plugin":"other","owner":"core"`} {
+		if got := request(h, "POST", path+"/definition", "{"+source+definition, headers); got.Code != 400 {
+			t.Fatal(got.Code, got.Body)
+		}
+	}
+	if got := request(h, "POST", path+"/definition", `{"owner":"core"`+definition, headers); got.Code != 200 {
+		t.Fatal(got.Code, got.Body)
+	}
+	if got := request(h, "GET", path, "", headers); got.Code != 200 || !strings.Contains(got.Body.String(), `"status":"not-installed"`) {
+		t.Fatal(got.Code, got.Body)
+	}
+}
+
 func TestAllMachineRoutesRequireBearerAuthentication(t *testing.T) {
 	o, m := fixture(t, func(context.Context, *tasks.Progress) error { t.Fatal("unauthorized work launched"); return nil })
 	h := New(o)

@@ -36,8 +36,8 @@ func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) 
 	if !slices.Contains(genericServiceActions, action) {
 		return errors.New("action de service inconnue")
 	}
-	if r.ApplyDefinition && (d.Plugin == "" || d.Integration != "" || action != "update" && action != "configure") {
-		return errors.New("description de plugin réservée à la configuration et à la mise à jour")
+	if r.ApplyDefinition && (d.Owner == "" || d.Integration != "" || action != "update" && action != "configure") {
+		return errors.New("description déclarée réservée à la configuration et à la mise à jour")
 	}
 	if (r.Version != "" || len(r.Versions) > 0) && action != "install" && action != "update" {
 		return errors.New("version réservée à l’installation et à la mise à jour")
@@ -117,7 +117,7 @@ func serviceWithParameterMetadata(installed, current ServiceManifest) ServiceMan
 
 func (m *Manager) Services() []ServiceDefinition {
 	definitions, catalogErr := loadServiceManifests(m.ServiceCatalogPath)
-	registered, err := m.pluginServiceManifests()
+	registered, err := m.registeredServiceManifests()
 	catalogErr = errors.Join(catalogErr, err)
 	// The saved manifest remains authoritative for existing resources. Removing
 	// a local file must not make its deployed containers unmanageable.
@@ -125,7 +125,7 @@ func (m *Manager) Services() []ServiceDefinition {
 	for i, d := range definitions {
 		byID[d.ID] = i
 	}
-	pluginDefinitions := map[string]ServiceManifest{}
+	registeredDefinitions := map[string]ServiceManifest{}
 	for _, d := range registered {
 		if _, exists := byID[d.ID]; exists {
 			catalogErr = errors.Join(catalogErr, ErrServiceDefinitionConflict)
@@ -133,7 +133,7 @@ func (m *Manager) Services() []ServiceDefinition {
 		}
 		byID[d.ID] = len(definitions)
 		definitions = append(definitions, d)
-		pluginDefinitions[d.ID] = d
+		registeredDefinitions[d.ID] = d
 	}
 	if _, registered := byID["mosquitto"]; !registered {
 		if _, err := os.Lstat(m.mosquittoPath()); err == nil {
@@ -178,7 +178,7 @@ func (m *Manager) Services() []ServiceDefinition {
 	for _, d := range definitions {
 		service := ServiceDefinition{ID: d.ID, Name: d.Name, SetupHint: d.SetupHint, Definition: &d, Actions: slices.Clone(genericServiceActions)}
 		if d.Integration == "mqtt2" {
-			if d.Plugin == "" {
+			if d.Owner == "" {
 				service.Actions = []string{"start", "stop", "restart", "remove"}
 			}
 			service.Status = m.MosquittoStatus
@@ -211,7 +211,7 @@ func (m *Manager) Services() []ServiceDefinition {
 			service.Prepare = func(action string, r ServiceRequest) (tasks.Work, error) {
 				definition := d
 				if r.ApplyDefinition {
-					definition = pluginDefinitions[d.ID]
+					definition = registeredDefinitions[d.ID]
 				}
 				if err := ValidateServiceRequest(definition, action, r); err != nil {
 					return nil, err

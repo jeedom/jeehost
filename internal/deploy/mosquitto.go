@@ -235,7 +235,7 @@ func (m *Manager) MosquittoStatus(ctx context.Context) ServiceStatus {
 
 // mosquittoStatus utilise le moteur partagé s’il est fourni, sans le fermer.
 func (m *Manager) mosquittoStatus(ctx context.Context, shared Engine) (r ServiceStatus) {
-	definition, definitionErr := m.loadPluginService("mosquitto")
+	definition, definitionErr := m.loadServiceDefinition("mosquitto")
 	if definitionErr != nil {
 		definition = legacyMosquittoDefinition()
 	}
@@ -375,7 +375,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if err != nil && !fresh {
 			return err
 		}
-		definition, definitionErr := m.loadPluginService("mosquitto")
+		definition, definitionErr := m.loadServiceDefinition("mosquitto")
 		if definitionErr != nil {
 			if !errors.Is(definitionErr, os.ErrNotExist) {
 				return definitionErr
@@ -506,7 +506,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if !fresh && lookup == nil && (s.JeedomID != deployment.ID || s.ConfigRoot != root) {
 			return errors.New("retirez l’ancien conteneur Mosquitto avant de le rattacher à cette installation Jeedom")
 		}
-		if definition.Plugin == "" && (lookup != nil || s.Replacement != nil || action != "start" && action != "restart") {
+		if definition.Owner == "" && (lookup != nil || s.Replacement != nil || action != "start" && action != "restart") {
 			return errors.New("déclarez Mosquitto depuis le plugin MQTT Manager")
 		}
 		for _, mount := range definition.Containers[0].Mounts {
@@ -603,7 +603,7 @@ func (m *Manager) mosquittoWork(action, version, revert string, ports map[string
 		if err = atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
 			return err
 		}
-		if definition.Plugin != "" {
+		if definition.Owner != "" {
 			if err = m.prepareMosquittoNetwork(ctx, e, definition, s, s.Network, c, lookup == nil); err != nil {
 				return err
 			}

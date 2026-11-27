@@ -201,12 +201,24 @@ func (a *API) registerService(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Plugin     string          `json:"plugin"`
+		Owner      string          `json:"owner"`
 		Definition json.RawMessage `json:"definition"`
 	}
 	if !body(w, r, &input) {
 		return
 	}
-	if err := a.options.Installation.RegisterPluginService(input.Plugin, r.PathValue("service"), input.Definition); err != nil {
+	id := r.PathValue("service")
+	var err error
+	switch {
+	case input.Plugin != "" && input.Owner == "":
+		err = a.options.Installation.RegisterPluginService(input.Plugin, id, input.Definition)
+	case input.Plugin == "" && input.Owner == "core":
+		err = a.options.Installation.RegisterCoreService(id, input.Definition)
+	default:
+		fail(w, 400, "invalid_service_owner", "Propriétaire du service invalide")
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, lock.ErrBusy):
 			fail(w, 409, "busy", err.Error())
@@ -217,7 +229,7 @@ func (a *API) registerService(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	reply(w, 200, map[string]string{"id": r.PathValue("service")})
+	reply(w, 200, map[string]string{"id": id})
 }
 
 func (a *API) action(w http.ResponseWriter, r *http.Request) {
