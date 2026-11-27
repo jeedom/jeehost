@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
+const manifest=JSON.parse(await readFile('internal/deploy/testdata/mqtt2-mosquitto.json','utf8'));
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:['install','start','stop','restart','recreate','update','remove','revert']}];
 const digest='sha256:'+'a'.repeat(64),nextDigest='sha256:'+'b'.repeat(64);
 let core='ghcr.io/jeedom/core:4.6.2',broker='docker.io/library/eclipse-mosquitto:2.0',installed=false,cleaned=false,storageError=false,sharedOnly=false,tasks=[];

@@ -2,6 +2,7 @@
   "schema_version": 1,
   "id": "mosquitto",
   "name": "Mosquitto",
+  "setup_hint": "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration.",
   "integration": "mqtt2",
   "containers": [{
     "id": "broker",

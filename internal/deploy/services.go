@@ -36,6 +36,9 @@ func ValidateServiceRequest(d ServiceManifest, action string, r ServiceRequest) 
 	if !slices.Contains(genericServiceActions, action) {
 		return errors.New("action de service inconnue")
 	}
+	if r.ApplyDefinition && (d.Plugin == "" || d.Integration != "" || action != "update" && action != "configure") {
+		return errors.New("description de plugin réservée à la configuration et à la mise à jour")
+	}
 	if (r.Version != "" || len(r.Versions) > 0) && action != "install" && action != "update" {
 		return errors.New("version réservée à l’installation et à la mise à jour")
 	}
@@ -89,7 +92,7 @@ func PrepareServiceWork(service ServiceDefinition, action string, request Servic
 	if service.Prepare != nil {
 		return service.Prepare(action, request)
 	}
-	if len(request.Parameters) > 0 || request.Version != "" || len(request.Versions) > 0 || request.Image != "" || request.Container != "" || request.Ports != nil {
+	if request.ApplyDefinition || len(request.Parameters) > 0 || request.Version != "" || len(request.Versions) > 0 || request.Image != "" || request.Container != "" || request.Ports != nil {
 		return nil, errors.New("paramètres non pris en charge")
 	}
 	return service.Work(action), nil
@@ -114,11 +117,28 @@ func serviceWithParameterMetadata(installed, current ServiceManifest) ServiceMan
 
 func (m *Manager) Services() []ServiceDefinition {
 	definitions, catalogErr := loadServiceManifests(m.ServiceCatalogPath)
+	registered, err := m.pluginServiceManifests()
+	catalogErr = errors.Join(catalogErr, err)
 	// The saved manifest remains authoritative for existing resources. Removing
 	// a local file must not make its deployed containers unmanageable.
 	byID := map[string]int{}
 	for i, d := range definitions {
 		byID[d.ID] = i
+	}
+	pluginDefinitions := map[string]ServiceManifest{}
+	for _, d := range registered {
+		if _, exists := byID[d.ID]; exists {
+			catalogErr = errors.Join(catalogErr, ErrServiceDefinitionConflict)
+			continue
+		}
+		byID[d.ID] = len(definitions)
+		definitions = append(definitions, d)
+		pluginDefinitions[d.ID] = d
+	}
+	if _, registered := byID["mosquitto"]; !registered {
+		if _, err := os.Lstat(m.mosquittoPath()); err == nil {
+			definitions = append(definitions, legacyMosquittoDefinition())
+		}
 	}
 	entries, err := os.ReadDir(filepath.Join(filepath.Dir(m.StatePath), "services"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -156,9 +176,11 @@ func (m *Manager) Services() []ServiceDefinition {
 	}
 	result := make([]ServiceDefinition, 0, len(definitions)+1)
 	for _, d := range definitions {
-		service := ServiceDefinition{ID: d.ID, Name: d.Name, Definition: &d, Actions: slices.Clone(genericServiceActions)}
+		service := ServiceDefinition{ID: d.ID, Name: d.Name, SetupHint: d.SetupHint, Definition: &d, Actions: slices.Clone(genericServiceActions)}
 		if d.Integration == "mqtt2" {
-			service.SetupHint = "Dans MQTT Manager, choisissez « Broker géré par Jeego » puis préparez la configuration."
+			if d.Plugin == "" {
+				service.Actions = []string{"start", "stop", "restart", "remove"}
+			}
 			service.Status = m.MosquittoStatus
 			service.observe = m.mosquittoStatus
 			service.Work = m.MosquittoWork
@@ -187,10 +209,14 @@ func (m *Manager) Services() []ServiceDefinition {
 			service.observe = func(ctx context.Context, e Engine) ServiceStatus { return m.serviceStatus(ctx, e, d) }
 			service.Work = func(action string) tasks.Work { return m.ServiceWork(d, action, ServiceRequest{}) }
 			service.Prepare = func(action string, r ServiceRequest) (tasks.Work, error) {
-				if err := ValidateServiceRequest(d, action, r); err != nil {
+				definition := d
+				if r.ApplyDefinition {
+					definition = pluginDefinitions[d.ID]
+				}
+				if err := ValidateServiceRequest(definition, action, r); err != nil {
 					return nil, err
 				}
-				return m.ServiceWork(d, action, r), nil
+				return m.ServiceWork(definition, action, r), nil
 			}
 			service.ContainerLogs = func(ctx context.Context, member string) (logs.Snapshot, error) {
 				return m.ServiceLogSnapshot(ctx, d.ID, member)

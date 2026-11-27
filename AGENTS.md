@@ -71,9 +71,9 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
 | `internal/deploy/disk.go` | Mesure des volumes persistants via Docker en arrière-plan chaque minute avec un navigateur, cinq minutes au repos ; validité liée à la cadence du relevé, contrôle des labels pour les volumes gérés et mesure des volumes Docker montés par les conteneurs externes, hors montages hôte. |
 | `internal/deploy/services.go` | Catalogue commun UI/API, validation des requêtes, adaptation MQTT2 et conservation des descriptions installées. |
-| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue embarqué Mosquitto/Redis/LNS/ZeroTier/Cloudflared/FRP/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
+| `internal/deploy/service_catalog.go`, `internal/deploy/services/*.json` | Format JSON strict, catalogue machine Redis/ZeroTier/Cloudflared/FRP/VS Code et extensions locales, paramètres typés/secrets, interfaces web, ports et génération des spécifications Docker. |
 | `internal/deploy/service_catalog_builtin.go` | Décodage/validation unique des seuls JSON embarqués et copies profondes indépendantes pour chaque appelant ; aucune mémorisation des fichiers locaux. |
-| `internal/deploy/services/lns.json`, `docs/lns.md` | Pile ChirpStack v4 autonome à sept conteneurs ; configuration EU868, secrets persistants générés au premier démarrage PostgreSQL et accès gRPC/MQTT pour une future connexion Jeedom. |
+| `internal/deploy/plugin_services.go` | Déclarations transmises par les plugins Jeedom, validation des montages et droits, persistance privée et protection de la propriété d’un service. |
 | `internal/deploy/service_runtime.go` | Cycle de vie générique multi-conteneur : plans persistés, réseau privé, volumes, contrôle des ports, reprise, observation et journaux par conteneur. |
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
 | `internal/deploy/mosquitto_network.go` | Réseau privé MQTT2 et migration explicite des anciens brokers hôte ; accès locaux conservés et restauration après conflit de port. |
@@ -427,7 +427,7 @@ ou le frontend.
 | Besoin | Commencer par |
 | --- | --- |
 | Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
-| Ajouter un service associé | Ajouter un JSON dans `internal/deploy/services/` ou `/etc/jeego/services.d/` ; format dans `internal/deploy/service_catalog.go`, exemple dans `internal/deploy/testdata/redis-replica.json`. Le moteur, les routes et formulaires sont génériques. Ne pas ajouter de branche par identifiant ; `mqtt2` conserve uniquement l’intégration historique spécifique à MQTT Manager. |
+| Ajouter un service associé | Déclarer les services machine dans `internal/deploy/services/` ou `/etc/jeego/services.d/`. Un plugin fournit son JSON via `POST /api/v1/services/{id}/definition`. Le moteur, les routes et formulaires restent génériques ; l’intégration historique de MQTT2 maintient la compatibilité du stockage du broker. |
 | Étendre l’API machine | `internal/integration/server.go` et ses tests. Conserver les opérations métier partagées avec la CLI/web. |
 | Modifier hostname, NTP ou alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. Pour le hostname, préserver l’accès web via le nouveau nom dans `internal/web/server.go`. |
 | Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
@@ -484,9 +484,12 @@ ou le frontend.
   La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
   confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
 - La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Les deux images précédentes sont conservées par digest et protégées du nettoyage ; une recréation sans changement d’image ne remplit pas l’historique. Le retour remplace le conteneur et conserve les données actuelles. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un service encore installé ou un plan de remplacement. Un service retiré conserve ses références pour reconnaître ses images, sans les réserver contre le nettoyage. Il ne supprime jamais de volume et ne force pas Docker.
-- Un service ajouté au catalogue possède une image, des montages et des actions
-  définis côté Jeego. L’API n’accepte pas de spécification Docker ou commande
-  shell arbitraire fournie par le client.
+- L’API machine authentifiée enregistre les descriptions de plugins au format
+  `ServiceManifest` dans le répertoire d’état privé. Les montages sont limités
+  aux dossiers déclarés du plugin et à D-Bus en lecture seule avec un utilisateur
+  non privilégié. Les descriptions machine et les plans déjà déployés gardent
+  leur propre source. `apply_definition: true` applique la description du
+  plugin lors de `update` ou `configure`, après confirmation et sous verrou.
 - Les déploiements existants sont distincts de ce catalogue : uniquement dans
   l’interface humaine, identifiés par ID et révision avant mutation. Ne jamais
   les convertir implicitement depuis Compose. Exclure les ressources Jeego et

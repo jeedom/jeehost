@@ -83,7 +83,7 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 		return StorageReport{}, err
 	}
 	if err == nil {
-		repositories[imageRepository(MosquittoImage)] = true
+		repositories[imageRepository(broker.Reference)] = true
 		if !broker.isRemoved() {
 			protect(broker.ImageID, broker.PinnedImage)
 			for _, image := range broker.ImageHistory {

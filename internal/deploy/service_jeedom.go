@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/jeedom/jeego/internal/docker"
@@ -30,12 +31,35 @@ func (d ServiceManifest) hasSerialDevice() bool {
 	})
 }
 
+func (d ServiceManifest) usesJeedomStorage() bool {
+	return slices.ContainsFunc(d.Containers, func(c ServiceContainer) bool {
+		return slices.ContainsFunc(c.Mounts, func(m ServiceMount) bool {
+			return m.Type == "bind" && strings.HasPrefix(m.Source, "jeedom:")
+		})
+	})
+}
+
+func validateServiceBindMount(root, source string) error {
+	if relative, ok := strings.CutPrefix(source, "jeedom:"); ok {
+		source = filepath.Join(root, relative)
+		info, err := os.Stat(source)
+		if err != nil || !info.IsDir() {
+			return errors.New("dossier de données du service inaccessible")
+		}
+	}
+	actual, err := filepath.EvalSymlinks(source)
+	if err != nil || actual != source {
+		return errors.New("montage hôte absent ou lien symbolique : " + source)
+	}
+	return nil
+}
+
 func validSerialDevicePath(path string) bool {
 	return filepath.Clean(path) == path && (serialTTY.MatchString(path) || serialLink.MatchString(path))
 }
 
 func (p ServicePlan) validateHostResources() error {
-	if p.Definition.JeedomConfig != "" {
+	if p.Definition.usesJeedomStorage() {
 		if !filepath.IsAbs(p.JeedomRoot) || filepath.Clean(p.JeedomRoot) != p.JeedomRoot || p.JeedomRoot == "/" {
 			return errors.New("stockage du service invalide")
 		}
@@ -71,7 +95,7 @@ func serialDeviceGroup(path string) (string, error) {
 }
 
 func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, plan *ServicePlan, previous *ServicePlan) error {
-	if plan.Definition.JeedomConfig != "" {
+	if plan.Definition.usesJeedomStorage() {
 		state, err := LoadState(m.StatePath)
 		if err != nil {
 			return err
@@ -80,7 +104,7 @@ func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, pla
 		if err != nil {
 			return err
 		}
-		if previous == nil {
+		if previous == nil && plan.Definition.JeedomConfig != "" {
 			config := filepath.Join(root, plan.Definition.JeedomConfig)
 			resolved, err := filepath.EvalSymlinks(config)
 			if err != nil || resolved != config {
@@ -90,7 +114,7 @@ func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, pla
 			if err != nil || !info.Mode().IsRegular() {
 				return errors.New("configuration du service invalide")
 			}
-		} else if root != previous.JeedomRoot {
+		} else if previous != nil && root != previous.JeedomRoot {
 			return errors.New("stockage Jeedom modifié ; reconfigurez le service")
 		}
 		plan.JeedomRoot = root

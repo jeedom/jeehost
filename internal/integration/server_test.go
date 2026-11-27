@@ -46,6 +46,31 @@ func request(h http.Handler, method, path, body string, headers map[string]strin
 	return w
 }
 
+func TestPluginServiceRegistrationRequiresMachineWriteAccess(t *testing.T) {
+	o, tasks := fixture(t, nil)
+	m := &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json"), Tasks: tasks}
+	o.Installation, o.Services = m, m.Services
+	path := "/api/v1/services/third-party/definition"
+	data := `{"plugin":"other_plugin","definition":{"schema_version":1,"id":"third-party","name":"Third party","containers":[{"id":"app","image":"docker.io/library/redis:7"}]}}`
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	if got := request(New(o), "POST", path, data, nil); got.Code != 401 {
+		t.Fatal(got.Code, got.Body)
+	}
+	readOnly := o
+	readOnly.Snapshot = func() Snapshot { return Snapshot{Observation: true} }
+	if got := request(New(readOnly), "POST", path, data, headers); got.Code != 409 {
+		t.Fatal(got.Code, got.Body)
+	}
+	for range 2 {
+		if got := request(New(o), "POST", path, data, headers); got.Code != 200 {
+			t.Fatal(got.Code, got.Body)
+		}
+	}
+	if got := request(New(o), "GET", "/api/v1/services/catalog", "", headers); got.Code != 200 || !strings.Contains(got.Body.String(), `"id":"third-party"`) {
+		t.Fatal(got.Code, got.Body)
+	}
+}
+
 func TestAllMachineRoutesRequireBearerAuthentication(t *testing.T) {
 	o, m := fixture(t, func(context.Context, *tasks.Progress) error { t.Fatal("unauthorized work launched"); return nil })
 	h := New(o)
@@ -467,7 +492,7 @@ func TestManagementReportsAvailableImageUpdates(t *testing.T) {
 	broker := deploy.MosquittoState{
 		SchemaVersion: 1, ID: strings.Repeat("c", 32), JeedomID: strings.Repeat("d", 32),
 		ContainerID: strings.Repeat("e", 64), ImageID: "sha256:" + revision,
-		PinnedImage: deploy.Repository(deploy.MosquittoImage) + "@sha256:" + revision, ConfigRoot: root,
+		PinnedImage: "docker.io/library/eclipse-mosquitto" + "@sha256:" + revision, ConfigRoot: root,
 	}
 	if err := atomicfile.WriteJSON(filepath.Join(root, "mosquitto.json"), broker); err != nil {
 		t.Fatal(err)

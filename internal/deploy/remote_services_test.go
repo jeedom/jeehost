@@ -388,13 +388,17 @@ func TestZeroTierAcceptsChangedPermissionsAndRecreateRestoresThem(t *testing.T) 
 
 func TestInstalledLNSGainsWebMetadataWithoutSpecChange(t *testing.T) {
 	m, _, _ := catalogFixture(t)
-	d := embeddedRemoteService(t, "lns")
+	d, err := decodeService(serviceFixture(t, "lns"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range d.Containers {
 		d.Containers[i].Web = nil
 	}
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
+	registerServiceFixture(t, m, "lns", "lns")
 	found := false
 	for _, s := range m.Services() {
 		if s.ID == "lns" {

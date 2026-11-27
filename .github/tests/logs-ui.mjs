@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
+const manifest=JSON.parse(await readFile('internal/deploy/testdata/mqtt2-mosquitto.json','utf8'));
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:[]}];
 const errors=[],reads=[];
 let sequence=0,failure=false,delay=0,large=false,paged=false,exportFailure=false,exportDelay=0,exports=0;

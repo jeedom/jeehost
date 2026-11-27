@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-const manifest=JSON.parse(await readFile('internal/deploy/services/mosquitto.json','utf8'));
+const manifest=JSON.parse(await readFile('internal/deploy/testdata/mqtt2-mosquitto.json','utf8'));
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:['install','start','stop','restart','recreate','update','remove','revert'],setup_hint:'Préparez la configuration dans MQTT Manager.'}];
 let status='not-installed', installed=false, ready=false;
 let metrics={cpu_percent:2.5,cpu_count:2,memory_bytes:12*1024**2,memory_limit_bytes:96*1024**2,memory_percent:12.5}, disk={bytes:3*1024**2,sampled_at:new Date().toISOString()};

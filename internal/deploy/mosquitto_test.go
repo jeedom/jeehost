@@ -120,6 +120,22 @@ func (e *brokerEngine) RemoveContainer(context.Context, string) error {
 	return nil
 }
 
+const MosquittoImage = legacyMosquittoImage
+
+func mqttFixture(t *testing.T) (ServiceManifest, []byte) {
+	t.Helper()
+	data, err := os.ReadFile("testdata/mqtt2-mosquitto.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, err := parseService(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition.Plugin = "mqtt2"
+	return definition, data
+}
+
 func setupBroker(t *testing.T) (*Manager, *brokerEngine, State) {
 	t.Helper()
 	base := t.TempDir()
@@ -149,6 +165,10 @@ func setupBroker(t *testing.T) (*Manager, *brokerEngine, State) {
 		e.volumes[name] = docker.Volume{Name: name, Driver: "local", Labels: labels(s.ID, volumeRole(name)), Mountpoint: root}
 	}
 	m.Engine = func() (Engine, error) { return e, nil }
+	_, data := mqttFixture(t)
+	if err := m.RegisterPluginService("mqtt2", "mosquitto", data); err != nil {
+		t.Fatal(err)
+	}
 	return m, e, s
 }
 

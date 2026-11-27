@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
-const definitions=await Promise.all(['redis','lns'].map(async name=>{const definition=JSON.parse(await readFile('internal/deploy/services/'+name+'.json','utf8'));return {id:definition.id,name:definition.name,definition,actions:[]};}));
+const definitions=await Promise.all(['redis','lns'].map(async name=>{const definition=JSON.parse(await readFile(name==='lns'?'internal/deploy/testdata/plugin-lns.json':'internal/deploy/services/redis.json','utf8'));return {id:definition.id,name:definition.name,definition,actions:[]};}));
 const ids=Array.from({length:12},(_,i)=>(i+1).toString(16).repeat(64));
 let redisID=ids[1],fail=false,delay=0,environmentFail=false,environmentDelay=0;const reads=[],mutations=[],errors=[],environmentReads=[];
 const environmentNames=['PATH','PASSWORD','EMPTY','CUSTOM_SETTING'];

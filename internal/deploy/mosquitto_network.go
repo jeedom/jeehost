@@ -18,16 +18,15 @@ type MosquittoNetwork struct {
 	Ports []ServicePort `json:"ports"`
 }
 
-func validateMosquittoNetwork(network *MosquittoNetwork) error {
+func validateMosquittoNetwork(definition ServiceManifest, network *MosquittoNetwork) error {
 	if network == nil {
 		return nil
 	}
-	_, err := serviceWithPorts(mqttServiceManifest, nil, map[string][]ServicePort{"broker": network.Ports})
+	_, err := serviceWithPorts(definition, nil, map[string][]ServicePort{"broker": network.Ports})
 	return err
 }
 
-func mosquittoDefinition(network *MosquittoNetwork) ServiceManifest {
-	d := mqttServiceManifest
+func mosquittoDefinition(d ServiceManifest, network *MosquittoNetwork) ServiceManifest {
 	d.Containers = slices.Clone(d.Containers)
 	if network == nil {
 		d.Containers[0].Network = "host"
@@ -38,7 +37,7 @@ func mosquittoDefinition(network *MosquittoNetwork) ServiceManifest {
 	return d
 }
 
-func (m *Manager) prepareMosquittoNetwork(ctx context.Context, e Engine, state MosquittoState, target *MosquittoNetwork, current docker.Container, exists bool) error {
+func (m *Manager) prepareMosquittoNetwork(ctx context.Context, e Engine, definition ServiceManifest, state MosquittoState, target *MosquittoNetwork, current docker.Container, exists bool) error {
 	if target == nil {
 		return nil
 	}
@@ -49,14 +48,14 @@ func (m *Manager) prepareMosquittoNetwork(ctx context.Context, e Engine, state M
 	if !ok {
 		return errors.New("gestion des réseaux Docker indisponible")
 	}
-	if err := ensureServiceNetwork(ctx, n, serviceNetwork(mqttServiceManifest), state.ID, "service-mosquitto-network"); err != nil {
+	if err := ensureServiceNetwork(ctx, n, serviceNetwork(definition), state.ID, "service-mosquitto-network"); err != nil {
 		return err
 	}
 	existing := map[string]docker.Container{}
 	if exists {
 		existing[MosquittoName] = current
 	}
-	plan := ServicePlan{Definition: mosquittoDefinition(target)}
+	plan := ServicePlan{Definition: mosquittoDefinition(definition, target)}
 	// Host-network listeners cannot be probed while the old broker owns them.
 	// The complete replacement is already durable. Stop it briefly and restore
 	// it if any requested binding is unavailable, before removing its container.

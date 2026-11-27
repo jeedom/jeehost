@@ -89,6 +89,7 @@ func New(options Options) http.Handler {
 	route("/services/catalog", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Services()) }})
 	route("/services", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { reply(w, 200, a.options.Snapshot().Services) }, "POST": a.install})
 	route("/services/{service}", map[string]http.HandlerFunc{"GET": a.serviceStatus})
+	route("/services/{service}/definition", map[string]http.HandlerFunc{"POST": a.registerService})
 	route("/services/{service}/actions/{action}", map[string]http.HandlerFunc{"POST": a.action})
 	route("/services/{service}/logs", map[string]http.HandlerFunc{"GET": a.logs})
 	route("/tasks", map[string]http.HandlerFunc{"GET": a.taskList})
@@ -194,6 +195,31 @@ func (a *API) install(w http.ResponseWriter, r *http.Request) {
 	a.start(w, service, "install", request.ServiceRequest)
 }
 
+func (a *API) registerService(w http.ResponseWriter, r *http.Request) {
+	if !available(w, a.options.Installation != nil, "Gestion des services indisponible") || !a.allowServiceWrite(w) {
+		return
+	}
+	var input struct {
+		Plugin     string          `json:"plugin"`
+		Definition json.RawMessage `json:"definition"`
+	}
+	if !body(w, r, &input) {
+		return
+	}
+	if err := a.options.Installation.RegisterPluginService(input.Plugin, r.PathValue("service"), input.Definition); err != nil {
+		switch {
+		case errors.Is(err, lock.ErrBusy):
+			fail(w, 409, "busy", err.Error())
+		case errors.Is(err, deploy.ErrServiceDefinitionConflict):
+			fail(w, 409, "service_definition_conflict", err.Error())
+		default:
+			fail(w, 400, "invalid_service_definition", err.Error())
+		}
+		return
+	}
+	reply(w, 200, map[string]string{"id": r.PathValue("service")})
+}
+
 func (a *API) action(w http.ResponseWriter, r *http.Request) {
 	service, ok := a.service(w, r.PathValue("service"))
 	if !ok {
@@ -222,15 +248,8 @@ func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, act
 		fail(w, 400, "unsupported_action", "Action non prise en charge pour ce service")
 		return
 	}
-	if a.options.Snapshot().Observation {
-		fail(w, 409, "observation_only", "Jeego est en observation seule")
+	if !a.allowServiceWrite(w) {
 		return
-	}
-	if a.options.WriteAllowed != nil {
-		if err := a.options.WriteAllowed(); err != nil {
-			fail(w, 409, "operation_unavailable", err.Error())
-			return
-		}
 	}
 	work, err := deploy.PrepareServiceWork(service, action, request)
 	if err != nil {
@@ -238,6 +257,20 @@ func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, act
 		return
 	}
 	a.startTask(w, service.ID+"-"+action, work)
+}
+
+func (a *API) allowServiceWrite(w http.ResponseWriter) bool {
+	if a.options.Snapshot().Observation {
+		fail(w, 409, "observation_only", "Jeego est en observation seule")
+		return false
+	}
+	if a.options.WriteAllowed != nil {
+		if err := a.options.WriteAllowed(); err != nil {
+			fail(w, 409, "operation_unavailable", err.Error())
+			return false
+		}
+	}
+	return true
 }
 
 func (a *API) startTask(w http.ResponseWriter, kind string, work tasks.Work) {

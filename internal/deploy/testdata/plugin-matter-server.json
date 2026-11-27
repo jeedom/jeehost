@@ -14,6 +14,7 @@
   "containers": [{
     "id": "server",
     "image": "ghcr.io/matter-js/matterjs-server:latest",
+    "user": "1000:1000",
     "network": "host",
     "environment": {
       "BLUETOOTH_ADAPTER": "{{bluetooth-adapter}}",
