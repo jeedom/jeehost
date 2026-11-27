@@ -39,7 +39,16 @@ type Report struct {
 
 var imageVersionPattern = regexp.MustCompile(`^[0-9]{4}\.(0[1-9]|1[0-2])\.[1-9][0-9]*$`)
 
-func (m *Manager) Observe(ctx context.Context) (r Report) {
+func (m *Manager) Observe(ctx context.Context) Report {
+	return m.observe(ctx, true)
+}
+
+// ObserveHealth skips disk, stats and Core version reads between telemetry samples.
+func (m *Manager) ObserveHealth(ctx context.Context) Report {
+	return m.observe(ctx, false)
+}
+
+func (m *Manager) observe(ctx context.Context, details bool) (r Report) {
 	r = Report{SupervisionError: m.SupervisionError(), Enabled: m.Reason == "", Reason: m.Reason, ContainerStatus: "not-installed", CheckedAt: m.Now()}
 	defer func() { r.InstanceStatus = instanceStatus(r) }()
 	settings, e := LoadSettings(m.SettingsPath)
@@ -59,7 +68,9 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 		return r
 	}
 	r.State = &state
-	r.Disk = m.volumeResources(state.ID, map[string]string{HTMLVolume: "html", SQLVolume: "mysql"})
+	if details {
+		r.Disk = m.volumeResources(state.ID, map[string]string{HTMLVolume: "html", SQLVolume: "mysql"})
+	}
 	coreContext := ctx
 	// La lecture de version réutilise le client négocié et le conteneur déjà
 	// lus ; elle revalide l'état, le volume et le conteneur sous verrou partagé.
@@ -67,6 +78,9 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 	defer func() {
 		if core.engine != nil {
 			defer core.engine.Close()
+		}
+		if !details {
+			return
 		}
 		if r.ContainerStatus == "conflict" || r.ContainerStatus == "unavailable" {
 			r.Disk = nil
@@ -126,7 +140,7 @@ func (m *Manager) Observe(ctx context.Context) (r Report) {
 	if container.State.Restarting {
 		r.ContainerStatus = "restarting"
 	}
-	if container.State.Running && !container.State.Restarting && !container.State.Paused {
+	if details && container.State.Running && !container.State.Restarting && !container.State.Paused {
 		resources, err := engine.Stats(ctx, container.ID)
 		if err != nil {
 			r.ResourcesError = "Mesures CPU/RAM temporairement indisponibles"

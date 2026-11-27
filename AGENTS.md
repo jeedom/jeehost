@@ -107,6 +107,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/auth/root_access_linux.go` | Diagnostic local du premier accès : root verrouillé/sans mot de passe, sans exposer shadow ni modifier le compte ; utilisé par l’installation CLI. |
 | `internal/auth/recovery.go` | Demande de récupération éphémère liée au navigateur, appui physique bref et autorisation consommable une seule fois. |
 | `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification Luna par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
+| `internal/luna/ring_linux.go` | Anneau TM1929 de l’image Debian identifiée par le compatible exact `jeedom,luna`. La boucle de supervision pilote les six segments même sans navigateur. Cette détection est indépendante de celle du bouton de récupération. |
 | `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
 | `internal/web/recovery.go`, `sshkeys.go`, `frontend/src/controllers/access.ts` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
