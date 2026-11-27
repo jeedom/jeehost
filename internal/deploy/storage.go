@@ -78,22 +78,6 @@ func (m *Manager) storage(ctx context.Context) (StorageReport, error) {
 			protect(s.ImageChange.ImageID, s.ImageChange.Target)
 		}
 	}
-	broker, err := m.loadMosquitto()
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return StorageReport{}, err
-	}
-	if err == nil {
-		repositories[imageRepository(broker.Reference)] = true
-		if !broker.isRemoved() {
-			protect(broker.ImageID, broker.PinnedImage)
-			for _, image := range broker.ImageHistory {
-				protect(image.ImageID, image.PinnedImage)
-			}
-		}
-		if broker.Replacement != nil {
-			protect(broker.Replacement.ImageID, broker.Replacement.PinnedImage)
-		}
-	}
 	entries, readErr := os.ReadDir(filepath.Join(filepath.Dir(m.StatePath), "services"))
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return StorageReport{}, readErr

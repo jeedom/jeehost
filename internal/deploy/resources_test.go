@@ -75,27 +75,30 @@ func TestObserveReportsCalendarVersionFromJeedomContainer(t *testing.T) {
 func TestServiceResourcesOnlyReadRecognizedRunningContainer(t *testing.T) {
 	for _, scenario := range []string{"running", "stopped", "paused", "restarting", "foreign", "missing", "stats-error"} {
 		t.Run(scenario, func(t *testing.T) {
-			m, e, _ := setupBroker(t)
-			if err := runBroker(m, "install"); err != nil {
+			m, e, d := catalogFixture(t)
+			d.Containers = d.Containers[:1]
+			if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 				t.Fatal(err)
 			}
 			e.statsCalls = 0
+			c := e.members["jeego-stack-db"]
 			switch scenario {
 			case "stopped":
-				e.broker.State.Running = false
-				e.broker.State.Status = "exited"
+				c.State.Running = false
+				c.State.Status = "exited"
 			case "paused":
-				e.broker.State.Paused = true
+				c.State.Paused = true
 			case "restarting":
-				e.broker.State.Restarting = true
+				c.State.Restarting = true
 			case "foreign":
-				e.broker.Config.Labels = nil
+				c.Config.Labels = nil
 			case "missing":
-				e.broker = nil
+				c = docker.Container{}
 			case "stats-error":
 				e.statsErr = errors.New("metrics unavailable")
 			}
-			r := m.MosquittoStatus(context.Background())
+			e.members["jeego-stack-db"] = c
+			r := m.ServiceStatus(context.Background(), d)
 			if scenario == "running" {
 				if r.Status != "running" || r.Resources == nil || e.statsCalls != 1 {
 					t.Fatal(r, e.statsCalls)
@@ -112,22 +115,25 @@ func TestServiceResourcesOnlyReadRecognizedRunningContainer(t *testing.T) {
 }
 
 func TestServiceDiskExcludesSharedJeedomConfiguration(t *testing.T) {
-	m, e, _ := setupBroker(t)
-	if err := runBroker(m, "install"); err != nil {
+	m, e, d := catalogFixture(t)
+	d.Containers = d.Containers[:1]
+	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	state, err := m.loadMosquitto()
+	state, err := m.loadServiceState(d.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.disk.volumes = []docker.DiskVolume{measuredVolume(MosquittoVolume, state.ID, "mosquitto-data", 15), measuredVolume(HTMLVolume, state.JeedomID, "html", 1000)}
+	m.disk.volumes = []docker.DiskVolume{measuredVolume("jeego-stack-data", state.ID, "stack-data", 15), measuredVolume(HTMLVolume, "foreign", "html", 1000)}
 	m.disk.sampledAt = m.Now()
-	r := m.MosquittoStatus(context.Background())
+	r := m.ServiceStatus(context.Background(), d)
 	if r.Disk == nil || r.Disk.Bytes != 15 {
 		t.Fatal(r)
 	}
-	e.broker.Config.Labels = nil
-	if r = m.MosquittoStatus(context.Background()); r.Disk != nil {
+	c := e.members["jeego-stack-db"]
+	c.Config.Labels = nil
+	e.members["jeego-stack-db"] = c
+	if r = m.ServiceStatus(context.Background(), d); r.Disk != nil {
 		t.Fatal("foreign container disk reported", r)
 	}
 }

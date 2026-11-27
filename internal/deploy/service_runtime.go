@@ -22,6 +22,28 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
+type ServiceStatus struct {
+	Ports           map[string][]ServicePort `json:"ports,omitempty"`
+	ObservationBusy bool                     `json:"observation_busy,omitempty"`
+	Parameters      map[string]string        `json:"parameters,omitempty"`
+	Containers      []ServiceContainerStatus `json:"containers,omitempty"`
+	Pending         bool                     `json:"pending,omitempty"`
+	Removed         bool                     `json:"removed,omitempty"`
+	ImageHistory    []PreviousImage          `json:"image_history,omitempty"`
+	ID              string                   `json:"id"`
+	Name            string                   `json:"name"`
+	Status          string                   `json:"status"`
+	Image           string                   `json:"image"`
+	PinnedImage     string                   `json:"pinned_image,omitempty"`
+	PendingImage    string                   `json:"pending_image,omitempty"`
+	Installed       bool                     `json:"installed"`
+	ConfigReady     bool                     `json:"config_ready"`
+	Error           string                   `json:"error,omitempty"`
+	Resources       *docker.Resources        `json:"resources,omitempty"`
+	ResourcesError  string                   `json:"resources_error,omitempty"`
+	Disk            *DiskResources           `json:"disk,omitempty"`
+}
+
 type ServiceRequest struct {
 	ApplyDefinition bool                     `json:"apply_definition,omitempty"`
 	Ports           map[string][]ServicePort `json:"ports,omitempty"`
@@ -74,6 +96,22 @@ type serviceNetworkEngine interface {
 	CreateNetwork(context.Context, string, map[string]string) error
 }
 
+func (m *Manager) serviceEngine(ctx context.Context) (Engine, error) {
+	e, err := m.Engine()
+	if err != nil {
+		return nil, err
+	}
+	// Core registry credentials must never be sent to Docker Hub.
+	if client, ok := e.(*docker.Client); ok {
+		client.Auth = ""
+	}
+	if _, err = e.Negotiate(ctx); err != nil {
+		e.Close()
+		return nil, err
+	}
+	return e, nil
+}
+
 func (m *Manager) serviceStatePath(id string) string {
 	return filepath.Join(filepath.Dir(m.StatePath), "services", id+".json")
 }
@@ -81,7 +119,7 @@ func (p ServicePlan) validate(id string) error {
 	if err := p.Definition.Validate(); err != nil {
 		return err
 	}
-	if p.Definition.ID != id || p.Definition.Integration != "" || len(p.Members) != len(p.Definition.Containers) {
+	if p.Definition.ID != id || len(p.Members) != len(p.Definition.Containers) {
 		return errors.New("plan de service invalide")
 	}
 	if err := p.validateHostResources(); err != nil {
@@ -111,7 +149,7 @@ func (p ServicePlan) validate(id string) error {
 }
 func (m *Manager) loadServiceState(id string) (ServiceState, error) {
 	var s ServiceState
-	if !serviceKey.MatchString(id) || id == "jeedom" || id == "mosquitto" {
+	if !serviceKey.MatchString(id) || id == "jeedom" {
 		return s, errors.New("identifiant de service invalide")
 	}
 	if err := atomicfile.ReadJSON(m.serviceStatePath(id), &s); err != nil {
@@ -722,7 +760,7 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 
 // serviceStatus utilise le moteur partagé s’il est fourni, sans le fermer.
 func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceManifest) ServiceStatus {
-	r := ServiceStatus{ID: d.ID, Name: d.Name, Status: "not-installed", Image: d.Containers[0].Image, ConfigReady: true}
+	r := ServiceStatus{ID: d.ID, Name: d.Name, Status: "not-installed", Image: d.Containers[0].Image, ConfigReady: d.JeedomConfig == ""}
 	l, err := lock.AcquireRead(m.Tasks.LockPath)
 	if err != nil {
 		if errors.Is(err, lock.ErrBusy) {
@@ -737,11 +775,27 @@ func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceMan
 	defer cancel()
 	s, err := m.loadServiceState(d.ID)
 	if errors.Is(err, os.ErrNotExist) {
+		if d.JeedomConfig != "" {
+			plan := ServicePlan{Definition: d}
+			e := shared
+			if e == nil {
+				e, err = m.serviceEngine(ctx)
+				if err != nil {
+					r.Status, r.Error = "unavailable", err.Error()
+					return r
+				}
+				defer e.Close()
+			}
+			r.ConfigReady = m.prepareServiceHostResources(ctx, e, &plan, nil) == nil
+		}
 		return r
 	}
 	if err != nil {
 		r.Status, r.Error = "conflict", err.Error()
 		return r
+	}
+	if s.Current.Definition.JeedomConfig != "" {
+		r.ConfigReady = checkServiceConfig(s.Current.JeedomRoot, s.Current.Definition.JeedomConfig) == nil
 	}
 	r.Parameters = map[string]string{}
 	for _, parameter := range s.Current.Definition.Parameters {

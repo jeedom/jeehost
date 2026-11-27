@@ -46,7 +46,7 @@ func (m *Manager) loadExternalPlan() (externalPlan, error) {
 	var labels map[string]string
 	_ = json.Unmarshal(p.Original.Config["Labels"], &labels)
 	name := strings.TrimPrefix(p.Original.Name, "/")
-	if !containerIDPattern.MatchString(p.Original.ID) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(name) || name == ContainerName || name == MosquittoName || labels["io.jeego.managed"] != "" || labels[composeProjectLabel] != "" || !digestPattern.MatchString(p.Original.Image) || (p.NewID != "" && !containerIDPattern.MatchString(p.NewID)) {
+	if !containerIDPattern.MatchString(p.Original.ID) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(name) || name == ContainerName || labels["io.jeego.managed"] != "" || labels[composeProjectLabel] != "" || !digestPattern.MatchString(p.Original.Image) || (p.NewID != "" && !containerIDPattern.MatchString(p.NewID)) {
 		return p, errors.New("plan Docker invalide")
 	}
 	var spec struct {

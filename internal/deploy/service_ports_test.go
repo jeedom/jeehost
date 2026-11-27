@@ -3,15 +3,10 @@ package deploy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
-	"os"
-	"path/filepath"
-	"reflect"
 	"strconv"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/docker"
 )
 
@@ -107,174 +102,20 @@ func TestServicePortRequestValidationAndLocalAccess(t *testing.T) {
 	if err := ValidateServiceRequest(d, "configure", ServiceRequest{Ports: map[string][]ServicePort{"app": {}}}); err == nil {
 		t.Fatal("host bindings accepted")
 	}
-	definition, _ := mqttFixture(t)
-	config := &MosquittoNetwork{Ports: []ServicePort{{Host: "1884", Container: 1883, Address: "0.0.0.0"}}}
-	if err := validateMosquittoNetwork(definition, config); err != nil {
+	_, _, definition := catalogFixture(t)
+	app := &definition.Containers[1]
+	app.LocalPorts = []ServicePort{{Host: "8081", Container: 80}}
+	overrides := map[string][]ServicePort{"app": {{Host: "8082", Container: 80, Address: "0.0.0.0"}}}
+	configured, err := serviceWithPorts(definition, nil, overrides)
+	if err != nil {
 		t.Fatal(err)
 	}
-	spec := mosquittoSpec(definition, MosquittoState{Network: config})
-	bindings := spec.HostConfig.PortBindings
-	if len(bindings["1883/tcp"]) != 2 || bindings["1883/tcp"][1].HostIP != "127.0.0.1" || bindings["8883/tcp"][0].HostIP != "127.0.0.1" {
+	bindings := serviceSpec(configured, configured.Containers[1], "instance", "test-image", "", nil).HostConfig.PortBindings
+	if len(bindings["80/tcp"]) != 2 || bindings["80/tcp"][1].HostIP != "127.0.0.1" || bindings["80/tcp"][1].HostPort != "8081" {
 		t.Fatal(bindings)
 	}
-	if err := validateMosquittoNetwork(definition, &MosquittoNetwork{Ports: []ServicePort{{Host: "1883", Container: 9001}}}); err == nil {
+	if _, err := serviceWithPorts(definition, nil, map[string][]ServicePort{"app": {{Host: "8081", Container: 90}}}); err == nil {
 		t.Fatal("reserved local access redirected")
-	}
-	if err := validateMosquittoNetwork(definition, &MosquittoNetwork{Ports: []ServicePort{}}); err != nil {
-		t.Fatal("cannot remove editable bindings", err)
-	}
-}
-
-func legacyBroker(t *testing.T) (*Manager, *brokerEngine) {
-	m, e, _ := setupBroker(t)
-	if err := runBroker(m, "install"); err != nil {
-		t.Fatal(err)
-	}
-	s, err := m.loadMosquitto()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Network = nil
-	definition, _ := mqttFixture(t)
-	want := mosquittoSpec(definition, s)
-	e.broker.Config, e.broker.HostConfig = want.ContainerConfig, want.HostConfig
-	if err := atomicfile.WriteJSON(m.mosquittoPath(), s); err != nil {
-		t.Fatal(err)
-	}
-	return m, e
-}
-
-func TestMosquittoNetworkMigrationIsExplicitAndResumable(t *testing.T) {
-	m, e := legacyBroker(t)
-	oldID := e.broker.ID
-	if status := m.MosquittoStatus(context.Background()); status.Containers[0].Network != "host" {
-		t.Fatal(status)
-	}
-	if err := runBroker(m, "install"); err != nil || e.broker.ID != oldID || e.broker.HostConfig.NetworkMode != "host" {
-		t.Fatal("implicit migration", err)
-	}
-	if _, err := m.Tasks.Run(context.Background(), "mosquitto-configure", m.mosquittoWork("configure", "", "", map[string][]ServicePort{})); err != nil || e.broker.HostConfig.NetworkMode != "host" {
-		t.Fatal("omitting broker ports migrated networking", err)
-	}
-	if err := runBroker(m, "update"); err != nil || e.broker.HostConfig.NetworkMode != "host" {
-		t.Fatal("image update migrated networking", err)
-	}
-	before, err := m.loadMosquitto()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ports := map[string][]ServicePort{"broker": {{Host: "1884", Container: 1883, Address: "0.0.0.0"}}}
-	e.createFailure = true
-	_, err = m.Tasks.Run(context.Background(), "mosquitto-configure", m.mosquittoWork("configure", "", "", ports))
-	if err == nil {
-		t.Fatal("failure not exercised")
-	}
-	pending, err := m.loadMosquitto()
-	if err != nil || pending.Network == nil || pending.Network.Ports[0].Host != "1884" {
-		t.Fatal(pending, err)
-	}
-	e.createFailure = false
-	if err := runBroker(m, "recreate"); err != nil {
-		t.Fatal(err)
-	}
-	after, err := m.loadMosquitto()
-	if err != nil || after.Network == nil || after.ID != before.ID || !reflect.DeepEqual(before.ImageHistory, after.ImageHistory) || after.PinnedImage != before.PinnedImage || len(e.volumeRemoves) != 0 {
-		t.Fatal(after, err)
-	}
-	if e.broker.HostConfig.NetworkMode != "jeego-mosquitto" || e.broker.HostConfig.PortBindings["1883/tcp"][0].HostPort != "1884" || len(e.broker.HostConfig.PortBindings["8883/tcp"]) != 1 {
-		t.Fatal(e.broker.HostConfig)
-	}
-	if err := runBroker(m, "install"); err != nil || e.broker.HostConfig.PortBindings["1883/tcp"][0].HostPort != "1884" {
-		t.Fatal("MQTT2 install reset ports", err)
-	}
-}
-
-func TestMosquittoMigrationPortConflictRestoresLegacyBroker(t *testing.T) {
-	m, e := legacyBroker(t)
-	oldID := e.broker.ID
-	m.CheckServicePorts = func(ServicePlan, map[string]docker.Container) error { return errors.New("port occupied") }
-	_, err := m.Tasks.Run(context.Background(), "mosquitto-configure", m.mosquittoWork("configure", "", "", map[string][]ServicePort{"broker": {{Host: "1884", Container: 1883}}}))
-	if err == nil || e.broker == nil || e.broker.ID != oldID || !e.broker.State.Running || e.broker.HostConfig.NetworkMode != "host" {
-		t.Fatal("legacy broker not restored", err, e.broker)
-	}
-	if err := runBroker(m, "remove"); err != nil {
-		t.Fatal(err)
-	}
-	s, err := m.loadMosquitto()
-	if err != nil || s.Replacement != nil || s.ContainerID != "" {
-		t.Fatal(s, err)
-	}
-}
-
-func TestMosquittoMigrationAdoptsLostCreateResponse(t *testing.T) {
-	m, e := legacyBroker(t)
-	e.loseCreateResponse = true
-	_, err := m.Tasks.Run(context.Background(), "mosquitto-configure", m.mosquittoWork("configure", "", "", map[string][]ServicePort{"broker": {{Host: "1884", Container: 1883}}}))
-	if err == nil || e.broker == nil {
-		t.Fatal("failure not exercised", err)
-	}
-	created := e.broker.ID
-	if err := runBroker(m, "recreate"); err != nil {
-		t.Fatal(err)
-	}
-	// Recreate may explicitly replace a successfully adopted container; it must
-	// retain the chosen network and never reject its own data-volume consumer.
-	s, err := m.loadMosquitto()
-	if err != nil || s.Network == nil || s.Network.Ports[0].Host != "1884" || created == "" || !e.broker.State.Running {
-		t.Fatal(s, err)
-	}
-}
-
-func TestMosquittoBridgeRejectsHostBoundListenerBeforeStopping(t *testing.T) {
-	m, e := legacyBroker(t)
-	s, err := m.loadMosquitto()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(s.ConfigRoot, "plugins/mqtt2/data/mosquitto.conf"), []byte(mqttConfigHeader+"listener 1883 127.0.0.1\n"), 0640); err != nil {
-		t.Fatal(err)
-	}
-	stops := e.stops
-	_, err = m.Tasks.Run(context.Background(), "mosquitto-configure", m.mosquittoWork("configure", "", "", map[string][]ServicePort{"broker": {}}))
-	if err == nil || e.stops != stops || !e.broker.State.Running {
-		t.Fatal("incompatible listener interrupted broker", err)
-	}
-}
-
-func TestLegacyMosquittoAcceptsDockerEmptyPortBindings(t *testing.T) {
-	m, e := legacyBroker(t)
-	// Docker inspect serializes a host-network broker's empty port bindings as
-	// an object. JSON decoding creates a non-nil empty map, unlike our spec.
-	if err := json.Unmarshal([]byte(`{"PortBindings":{}}`), &e.broker.HostConfig); err != nil {
-		t.Fatal(err)
-	}
-	s, err := m.loadMosquitto()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := validateMosquitto(*e.broker, s); err != nil {
-		t.Fatal("valid pre-0.15.2 broker rejected", err)
-	}
-	if status := m.MosquittoStatus(context.Background()); status.Status != "running" || status.Error != "" {
-		t.Fatal(status)
-	}
-	if err := runBroker(m, "restart"); err != nil {
-		t.Fatal(err)
-	}
-	if e.broker.HostConfig.NetworkMode != "host" {
-		t.Fatal("restart migrated the broker")
-	}
-	// Une dérive des ports n’est pas une preuve d’appartenance : elle est
-	// acceptée, et l’absence de `network` garde le broker hôte sans migration.
-	e.broker.HostConfig.PortBindings["1883/tcp"] = []docker.PortBinding{{HostIP: "0.0.0.0", HostPort: "1884"}}
-	if err := validateMosquitto(*e.broker, s); err != nil {
-		t.Fatal("port drift rejected", err)
-	}
-	if err := runBroker(m, "restart"); err != nil {
-		t.Fatal(err)
-	}
-	if after, err := m.loadMosquitto(); err != nil || after.Network != nil || e.broker.HostConfig.NetworkMode != "host" {
-		t.Fatal("port drift migrated the legacy broker", err)
 	}
 }
 

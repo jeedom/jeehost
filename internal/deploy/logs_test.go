@@ -22,28 +22,35 @@ func (e *logEngine) LogSnapshot(_ context.Context, id string, _ bool) (logs.Snap
 }
 
 func TestLogSnapshotsValidateManagedContainersAndLock(t *testing.T) {
-	for _, source := range []string{"jeedom", "mosquitto"} {
+	for _, source := range []string{"jeedom", "service"} {
 		t.Run(source, func(t *testing.T) {
 			var m *Manager
 			var e *logEngine
 			var corrupt func()
+			var read func() (logs.Snapshot, error)
 			if source == "jeedom" {
 				manager, f := fixture(t)
 				m = manager
 				run(t, m)
 				e = &logEngine{Engine: f}
 				corrupt = func() { f.container.Config.Labels["io.jeego.installation"] = "foreign"; f.container.ID = "foreign" }
+				read = func() (logs.Snapshot, error) { return m.LogSnapshot(t.Context(), "jeedom") }
 			} else {
-				manager, f, _ := setupBroker(t)
+				manager, f, d := catalogFixture(t)
 				m = manager
-				if err := runBroker(m, "install"); err != nil {
+				if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 					t.Fatal(err)
 				}
 				e = &logEngine{Engine: f}
-				corrupt = func() { f.broker.ID = "foreign"; f.broker.Config.Labels = map[string]string{} }
+				corrupt = func() {
+					c := f.members["jeego-stack-app"]
+					c.Config.Labels = nil
+					f.members["jeego-stack-app"] = c
+				}
+				read = func() (logs.Snapshot, error) { return m.ServiceLogSnapshot(t.Context(), d.ID, "app") }
 			}
 			m.Engine = func() (Engine, error) { return e, nil }
-			out, err := m.LogSnapshot(context.Background(), source)
+			out, err := read()
 			if err != nil || out.Logs != "container output" || e.calls != 1 || e.lastID == "" {
 				t.Fatal(out, err, e.calls)
 			}
@@ -51,13 +58,13 @@ func TestLogSnapshotsValidateManagedContainersAndLock(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = m.LogSnapshot(context.Background(), source)
+			_, err = read()
 			l.Close()
 			if !errors.Is(err, lock.ErrBusy) || e.calls != 1 {
 				t.Fatal("read did not exclude mutation", err)
 			}
 			corrupt()
-			if _, err = m.LogSnapshot(context.Background(), source); err == nil || e.calls != 1 {
+			if _, err = read(); err == nil || e.calls != 1 {
 				t.Fatal("foreign logs exposed", err)
 			}
 			if _, err = m.LogSnapshot(context.Background(), "other"); err == nil {

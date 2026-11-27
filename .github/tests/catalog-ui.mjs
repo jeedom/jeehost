@@ -105,10 +105,7 @@ try {
  await page.click('#tab-services');await multi.locator(':scope > .service-bottom > .service-maintenance > summary').click();await portInput(multi,'app','host').fill('8091');await page.waitForTimeout(2200);assert.equal(await portInput(multi,'app','host').inputValue(),'8091');
  for(const width of [1280,375]){await page.setViewportSize({width,height:1000});await page.screenshot({path:'/tmp/jeego-ui/catalog-services-'+width+'.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'layout at '+width);}
  await multi.getByText('Retirer le service',{exact:true}).click();await page.waitForFunction(()=>!document.querySelector('[data-service="stack"]'));
- // The same editor migrates an existing host-network broker explicitly.
- states.get('mosquitto').containers[0].network='host';delete states.get('mosquitto').ports;
- await page.reload();await page.waitForSelector('#service-mosquitto');const broker=page.locator('#service-mosquitto');await broker.locator('summary').click();
- assert.equal(await broker.locator('.service-ports').textContent(),'Réseau hôte');assert.equal(await broker.getByText('Appliquer les ports fera passer ce conteneur du réseau hôte au réseau privé.').isVisible(),true);
+ const broker=page.locator('#service-mosquitto');await broker.locator('summary').click();
  await portInput(broker,'broker','host').fill('1884');await broker.getByText('Appliquer la configuration',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#service-mosquitto .service-ports').textContent.includes('1884'));
  assert.equal(calls.at(-1).body.ports.broker[0].host,'1884');assert.match(await broker.locator('.service-ports').textContent(),/127.0.0.1:1883/,'local MQTT2 access preserved');
  const redisCard=page.locator('#service-redis');await redisCard.locator('summary').click();for(let i=0;i<2;i++)await redisCard.locator('.service-port-remove').first().click();

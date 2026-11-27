@@ -85,7 +85,7 @@ func ValidateExternalRequest(action string, r ExternalRequest) error {
 
 func externalProtected(c docker.Container) bool {
 	name := strings.TrimPrefix(c.Name, "/")
-	return name == ContainerName || name == MosquittoName || c.Config.Labels["io.jeego.managed"] != ""
+	return name == ContainerName || c.Config.Labels["io.jeego.managed"] != ""
 }
 
 func externalControlled(c docker.Container) bool {
@@ -565,7 +565,7 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 	for _, c := range items {
 		name := c.Config.Labels[composeServiceLabel]
 		definition, ok := config.Services[name]
-		if !ok || name == "" || strings.HasPrefix(name, "-") || definition.ContainerName == ContainerName || definition.ContainerName == MosquittoName || definition.Labels["io.jeego.managed"] != "" {
+		if !ok || name == "" || strings.HasPrefix(name, "-") || definition.ContainerName == ContainerName || definition.Labels["io.jeego.managed"] != "" {
 			return errors.New("service Compose absent ou réservé à Jeego")
 		}
 		counts[name]++

@@ -13,7 +13,7 @@ import (
 // LogSnapshot only exposes known containers after checking their ownership.
 // The read lock also excludes replacement/removal for the duration of the read.
 func (m *Manager) LogSnapshot(ctx context.Context, source string, before ...string) (logs.Snapshot, error) {
-	if source != "jeedom" && source != "mosquitto" {
+	if source != "jeedom" {
 		return logs.Snapshot{}, errors.New("source de journaux Docker inconnue")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -28,28 +28,15 @@ func (m *Manager) LogSnapshot(ctx context.Context, source string, before ...stri
 		return logs.Snapshot{}, err
 	}
 	defer e.Close()
-	name := ContainerName
-	if source == "mosquitto" {
-		name = MosquittoName
-	}
-	c, err := e.Container(ctx, name)
+	c, err := e.Container(ctx, ContainerName)
 	if err != nil {
 		return logs.Snapshot{}, err
 	}
-	if source == "mosquitto" {
-		s, loadErr := m.loadMosquitto()
-		if loadErr != nil {
-			return logs.Snapshot{}, loadErr
-		}
-		err = validateMosquitto(c, s)
-	} else {
-		s, loadErr := LoadState(m.StatePath)
-		if loadErr != nil {
-			return logs.Snapshot{}, loadErr
-		}
-		err = m.validateContainer(c, s)
-	}
+	s, err := LoadState(m.StatePath)
 	if err != nil {
+		return logs.Snapshot{}, err
+	}
+	if err := m.validateContainer(c, s); err != nil {
 		return logs.Snapshot{}, err
 	}
 	return readDockerLogs(ctx, e, c, before)

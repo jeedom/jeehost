@@ -564,10 +564,7 @@ func TestServiceLockContentionIsNotAServiceError(t *testing.T) {
 	if status.Status != "busy" || !status.ObservationBusy || status.Error != "" {
 		t.Fatal(status)
 	}
-	broker := m.MosquittoStatus(context.Background())
-	if broker.Status != "busy" || !broker.ObservationBusy || broker.Error != "" {
-		t.Fatal(broker)
-	}
+
 }
 func TestRemovedServiceRefusesImplicitRecreation(t *testing.T) {
 	m, e, d := catalogFixture(t)

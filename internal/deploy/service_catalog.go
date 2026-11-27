@@ -34,7 +34,6 @@ type ServiceManifest struct {
 	Name          string             `json:"name"`
 	Description   string             `json:"description,omitempty"`
 	SetupHint     string             `json:"setup_hint,omitempty"`
-	Integration   string             `json:"integration,omitempty"`
 	Owner         string             `json:"owner,omitempty"`
 	JeedomConfig  string             `json:"jeedom_config,omitempty"`
 	Parameters    []ServiceParameter `json:"parameters,omitempty"`
@@ -168,7 +167,7 @@ func loadServiceManifests(dir string) ([]ServiceManifest, error) {
 		if err != nil {
 			return result, fmt.Errorf("description %s : %w", entry.Name(), err)
 		}
-		if seen[d.ID] || d.ID == "mosquitto" || d.ID == frpServiceID || d.Owner != "" || d.Integration != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
+		if seen[d.ID] || d.Owner != "" || d.JeedomConfig != "" || d.hasSerialDevice() {
 			return result, fmt.Errorf("identifiant réservé, dupliqué ou intégration privée : %s", d.ID)
 		}
 		seen[d.ID] = true
@@ -181,15 +180,12 @@ func (d ServiceManifest) Validate() error {
 	if d.SchemaVersion != 1 || !serviceKey.MatchString(d.ID) || (d.ID == "jeedom" || d.ID == "catalog-error") || d.Name == "" || len(d.Name) > 80 || len(d.Description) > 1000 || len(d.SetupHint) > 1000 || len(d.Containers) < 1 || len(d.Containers) > 16 || len(d.Parameters) > 32 {
 		return bad()
 	}
-	if d.Integration != "" && (d.ID != "mosquitto" || d.Integration != "mqtt2" || len(d.Containers) != 1 || len(d.Parameters) != 0) {
-		return bad()
-	}
 	if d.Owner != "" {
 		if err := d.validateDeclaredService(); err != nil {
 			return err
 		}
 	}
-	if d.JeedomConfig != "" && (d.Integration != "" || !jeedomServiceConfig.MatchString(d.JeedomConfig)) {
+	if d.JeedomConfig != "" && !jeedomServiceConfig.MatchString(d.JeedomConfig) {
 		return bad()
 	}
 	hasJeedomMount := false
@@ -307,13 +303,7 @@ func (d ServiceManifest) Validate() error {
 						hasJeedomMount = true
 						break
 					}
-					if d.Owner != "" && d.pluginMount(mount) {
-						break
-					}
-					if d.JeedomConfig == "plugins/zwavejs/data/store/settings.json" && mount.ReadOnly && mount.Source == "jeedom:plugins/zwavejs/core/config/config" {
-						break
-					}
-					if d.Integration != "mqtt2" || !mount.ReadOnly || !slices.Contains([]string{"jeedom:plugins/mqtt2/data", "jeedom:plugins/mqtt2/core/config"}, mount.Source) {
+					if !d.pluginMount(mount) {
 						return bad()
 					}
 				} else if !filepath.IsAbs(mount.Source) || filepath.Clean(mount.Source) != mount.Source || strings.ContainsAny(mount.Source, "\x00\r\n") {
@@ -456,17 +446,11 @@ func expandService(value string, values map[string]string) string {
 	return serviceVariable.ReplaceAllStringFunc(value, func(match string) string { return values[match[2:len(match)-2]] })
 }
 func serviceName(d ServiceManifest, c ServiceContainer) string {
-	if d.Integration == "mqtt2" {
-		return MosquittoName
-	}
 	return "jeego-" + d.ID + "-" + c.ID
 }
 func serviceVolume(d ServiceManifest, key string) string { return "jeego-" + d.ID + "-" + key }
 func serviceNetwork(d ServiceManifest) string            { return "jeego-" + d.ID }
 func serviceRole(d ServiceManifest, c ServiceContainer) string {
-	if d.Integration == "mqtt2" {
-		return "mosquitto"
-	}
 	return "service-" + d.ID + "-" + c.ID
 }
 func serviceVolumeRole(d ServiceManifest, key string) string { return d.ID + "-" + key }

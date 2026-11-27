@@ -53,7 +53,6 @@ type Manager struct {
 	StartDocker                           func(context.Context) error
 	HostMaintenance                       provision.Maintainer
 	BootID                                func() (string, error)
-	PrepareServiceData                    func(string) error
 	APIURL                                string
 	ServiceCatalogPath                    string
 	CheckServicePorts                     func(ServicePlan, map[string]docker.Container) error

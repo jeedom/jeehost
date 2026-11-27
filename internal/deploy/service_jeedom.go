@@ -17,12 +17,13 @@ import (
 const serialDeviceParameter = "serial-device"
 
 var jeedomServiceConfig = regexp.MustCompile(`^plugins/[a-z][a-z0-9_-]*/data/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(yaml|yml|json|conf)$`)
+var serialTarget = regexp.MustCompile(`^/dev/[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 var serialTTY = regexp.MustCompile(`^/dev/(tty(USB|ACM|S|AMA|AML|mxc)[0-9]+|ttyLuna-Zigbee|S2)$`)
 var serialLink = regexp.MustCompile(`^/dev/serial/by-(id|path)/[A-Za-z0-9_.:+-]+$`)
 
 func isSerialDeviceTemplate(device docker.DeviceMapping) bool {
 	return device.PathOnHost == "{{serial-device}}" && device.CgroupPermissions == "rw" &&
-		(device.PathInContainer == "/dev/zigbee" || device.PathInContainer == "/dev/zwave")
+		serialTarget.MatchString(device.PathInContainer)
 }
 
 func (d ServiceManifest) hasSerialDevice() bool {
@@ -94,6 +95,36 @@ func serialDeviceGroup(path string) (string, error) {
 	return strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Gid), 10), nil
 }
 
+func checkServiceConfig(root, path string) error {
+	config := filepath.Join(root, path)
+	resolved, err := filepath.EvalSymlinks(config)
+	if err != nil || resolved != config {
+		return errors.New("préparez la configuration du service dans le plugin Jeedom")
+	}
+	info, err := os.Stat(config)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("configuration du service invalide")
+	}
+	return nil
+}
+
+func jeedomHTMLRoot(ctx context.Context, e Engine, s State) (string, error) {
+	if s.Phase != "ready" || s.Reset != nil || s.ImageChange != nil || s.HostChange != nil {
+		return "", errors.New("terminez d’abord l’installation ou la maintenance Jeedom")
+	}
+	v, err := e.Volume(ctx, HTMLVolume)
+	if err != nil {
+		return "", err
+	}
+	if err = validateResetVolume(v, s.ID, HTMLVolume); err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) == "/" {
+		return "", errors.New("stockage Jeedom inaccessible")
+	}
+	return filepath.Clean(v.Mountpoint), nil
+}
+
 func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, plan *ServicePlan, previous *ServicePlan) error {
 	if plan.Definition.usesJeedomStorage() {
 		state, err := LoadState(m.StatePath)
@@ -105,14 +136,8 @@ func (m *Manager) prepareServiceHostResources(ctx context.Context, e Engine, pla
 			return err
 		}
 		if previous == nil && plan.Definition.JeedomConfig != "" {
-			config := filepath.Join(root, plan.Definition.JeedomConfig)
-			resolved, err := filepath.EvalSymlinks(config)
-			if err != nil || resolved != config {
-				return errors.New("préparez la configuration du service dans le plugin Jeedom")
-			}
-			info, err := os.Stat(config)
-			if err != nil || !info.Mode().IsRegular() {
-				return errors.New("configuration du service invalide")
+			if err := checkServiceConfig(root, plan.Definition.JeedomConfig); err != nil {
+				return err
 			}
 		} else if previous != nil && root != previous.JeedomRoot {
 			return errors.New("stockage Jeedom modifié ; reconfigurez le service")
