@@ -4,11 +4,17 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors=[],calls=[];
+let batteryReads=0, machineType='Luna';
 let failed=false,empty=false,delayed=false,legacy=false,oneInterface=false,batteryAvailable=true;
 const server=createServer(async(req,res)=>{
  const json=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
- if(req.url==='/api/v1/status'){json({version:'0.19.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:'Luna',docker:{state:'available'},resources:batteryAvailable?{battery_percent:0}:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/status'){json({version:'0.19.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:machineType,docker:{state:'available'},resources:batteryAvailable?{battery_percent:0}:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}
+ if(req.url==='/api/v1/host/battery'){
+  batteryReads++;
+  json({gauge:batteryAvailable?{capacity:'0',current_now:'-235000',temp:'274',time_to_empty_now:'5400',cycle_count:'0'}:{},
+   charger:{online:'1',status:'Charging',model_name:'BQ25895',voltage_now:'3900000'}});return;
+ }
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url.startsWith('/api/v1/metrics?')){
@@ -35,7 +41,23 @@ try{
  await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
  await page.click('#tab-accueil');await page.waitForSelector('#host-battery:visible');
  assert.equal(await page.textContent('#host-battery'),'Batterie · 0 %');
- batteryAvailable=false;await page.waitForSelector('#host-battery',{state:'hidden'});
+ assert.equal(batteryReads,0,'details are read on demand');
+ const batteryDialog=page.getByRole('dialog',{name:'Batterie de la Luna'});
+ await page.focus('#host-battery');await page.keyboard.press('Enter');
+ await batteryDialog.getByText('−235 mA',{exact:true}).or(batteryDialog.getByText('-235 mA',{exact:true})).waitFor();
+ for(const text of ['0 %','27,4 °C','1 h 30 min','Connectée','3,9 V']) await batteryDialog.getByText(text,{exact:true}).waitFor();
+ await page.keyboard.press('Escape');await batteryDialog.waitFor({state:'hidden'});
+ assert.equal(await page.locator('#host-battery').evaluate(n=>document.activeElement===n),true);
+ batteryAvailable=false;await page.waitForFunction(()=>document.getElementById('host-battery').textContent==='Batterie');
+ await page.setViewportSize({width:320,height:700});await page.click('#host-battery');
+ await batteryDialog.getByText('Aucune mesure disponible.').waitFor();
+ await batteryDialog.getByText('Connectée',{exact:true}).waitFor();
+ assert.equal(await batteryDialog.evaluate(n=>n.scrollWidth<=n.clientWidth),true,'battery details fit on mobile');
+ await batteryDialog.getByRole('button',{name:'Actualiser'}).click();await batteryDialog.getByText('BQ25895').waitFor();
+ assert.equal(batteryReads,3);
+ await batteryDialog.getByRole('button',{name:'Fermer'}).click();
+ machineType='DIY';await page.waitForSelector('#host-battery',{state:'hidden'});
+ await page.setViewportSize({width:1280,height:1000});
  await page.click('#tab-historique');await page.waitForFunction(()=>document.getElementById('metrics-cpu-value').textContent!=='—');
  assert.equal(await page.locator('#panel-historique canvas').count(),6);
  assert.equal(await page.locator('#host-battery').isVisible(),false);

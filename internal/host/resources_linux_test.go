@@ -95,3 +95,29 @@ func TestMalformedHostCountersNeverProducePlausibleMeasurements(t *testing.T) {
 		}
 	}
 }
+
+func TestLunaBatteryDetailsWithIndependentSupplies(t *testing.T) {
+	root := t.TempDir()
+	c := &Controller{Root: root}
+	const supplies = "sys/class/power_supply/"
+	hardwareFixture(t, root, supplies+"bq25890-charger-0/online", "1\n")
+	if _, ok := c.Battery(); ok {
+		t.Fatal("unidentified host exposed Luna battery details")
+	}
+	hardwareFixture(t, root, "sys/firmware/devicetree/base/compatible", "jeedom,luna\x00rockchip,rk3328\x00")
+	details, ok := c.Battery()
+	if !ok || len(details.Gauge) != 0 || details.Charger["online"] != "1" {
+		t.Fatal("charger without gauge", details)
+	}
+	hardwareFixture(t, root, supplies+"bq27546-1/capacity", "0\n")
+	hardwareFixture(t, root, supplies+"bq27546-1/current_now", "-125000\n")
+	details, _ = c.Battery()
+	if len(details.Gauge) != 2 || details.Gauge["capacity"] != "0" || details.Gauge["current_now"] != "-125000" {
+		t.Fatal("partial gauge", details)
+	}
+	hardwareFixture(t, root, supplies+"bq27546-2/capacity", "80\n")
+	details, _ = c.Battery()
+	if len(details.Gauge) != 0 || details.Charger["online"] != "1" {
+		t.Fatal("ambiguous gauge", details)
+	}
+}

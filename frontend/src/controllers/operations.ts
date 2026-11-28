@@ -524,8 +524,8 @@ function renderHost(h: API.HostInfo) {
   meter('disk-meter', diskPercent);
   const r = h.resources;
   const battery = r?.battery_percent;
-  el('host-battery').hidden = !isFiniteNumber(battery);
-  setText(el('host-battery'), isFiniteNumber(battery) ? 'Batterie · ' + number(battery, 0) + ' %' : '');
+  el('host-battery').hidden = h.machine_type !== 'Luna' && !isFiniteNumber(battery);
+  setText(el('host-battery'), isFiniteNumber(battery) ? 'Batterie · ' + number(battery, 0) + ' %' : 'Batterie');
   const cpuPercent = r?.cpu_percent, memoryBytes = r?.memory_bytes, memoryPercent = r?.memory_percent;
   const cpu = isFiniteNumber(cpuPercent), memory = isFiniteNumber(memoryBytes);
   setText(el('host-cpu'), cpu ? number(cpuPercent) + ' %' : '—');
