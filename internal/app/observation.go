@@ -17,7 +17,7 @@ func lunaRingState(report deploy.Report) luna.RingState {
 	case report.State != nil && report.State.Recovery.Suspended:
 		return luna.SolidRed
 	case report.State == nil || (report.State.Phase == "planned" && report.State.ImageID == ""):
-		return luna.SolidBlue
+		return luna.JeegoStarting
 	default:
 		return luna.BlinkGreen
 	}

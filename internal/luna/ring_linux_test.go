@@ -89,7 +89,31 @@ func testRing(t *testing.T) *Ring {
 
 func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 	r := testRing(t)
-	r.Show(SolidBlue, slog.Default())
+	r.Show(SolidGreen, slog.Default()) // A service restart can begin with all six LEDs lit.
+	r.Show(JeegoStarting, slog.Default())
+	for i := range segments {
+		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
+		if i >= 3 {
+			if got, err := os.ReadFile(filepath.Join(dir, "brightness")); err != nil || string(got) != "0" {
+				t.Fatalf("boot ring%d brightness = %q, err %v", i, got, err)
+			}
+			continue
+		}
+		trigger := "none"
+		if i == 2 {
+			trigger = "timer"
+		}
+		for attr, want := range map[string]string{"multi_intensity": "8 8 0", "trigger": trigger} {
+			if got, err := os.ReadFile(filepath.Join(dir, attr)); err != nil || string(got) != want {
+				t.Fatalf("boot ring%d/%s = %q, want %q, err %v", i, attr, got, want, err)
+			}
+		}
+		if i < 2 {
+			if got, err := os.ReadFile(filepath.Join(dir, "brightness")); err != nil || string(got) != "50" {
+				t.Fatalf("boot ring%d brightness = %q, err %v", i, got, err)
+			}
+		}
+	}
 	for _, tc := range []struct{ percent, fixed int }{
 		{0, 0}, {16, 0}, {17, 1}, {33, 1}, {34, 2}, {50, 3}, {67, 4}, {84, 5}, {99, 5}, {100, 5},
 	} {

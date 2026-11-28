@@ -58,7 +58,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if paths == DefaultPaths() {
 		ring = luna.DetectRing()
 		defer ring.Close()
-		ring.Show(luna.SolidBlue, logger)
+		ring.Show(luna.JeegoStarting, logger)
 	}
 	loaded := config.Load(paths.Config)
 	m := tasks.New(paths.StateDir, paths.RuntimeDir)
@@ -388,7 +388,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			return
 		}
 		state := lunaRingState(report)
-		if state == luna.SolidBlue {
+		if state == luna.JeegoStarting {
 			if pullTicker == nil {
 				pullTicker = time.NewTicker(2 * time.Second)
 				pullTicks = pullTicker.C

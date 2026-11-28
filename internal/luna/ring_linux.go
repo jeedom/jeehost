@@ -24,6 +24,9 @@ const (
 	SolidOrange
 	BlinkBlue
 	BlinkOrange
+	SolidYellow
+	BlinkYellow
+	JeegoStarting
 )
 
 // base is the latest supervision frame, even while a button gesture or a
@@ -54,7 +57,11 @@ func (r *Ring) Show(state RingState, logger *slog.Logger) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.base = wholeRing(state)
+	if state == JeegoStarting {
+		r.base = progressFrame(2, SolidYellow, BlinkYellow)
+	} else {
+		r.base = wholeRing(state)
+	}
 	r.render(logger)
 }
 
@@ -192,19 +199,22 @@ func (r *Ring) ShowPull(percent int, logger *slog.Logger) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	current := max(0, min(99, percent)) * segments / 100
-	var frame [segments]RingState
+	r.base = progressFrame(current, SolidGreen, BlinkGreen)
+	r.render(logger)
+}
+
+func progressFrame(current int, solid, blink RingState) (frame [segments]RingState) {
 	for i := range frame {
 		switch {
 		case i < current:
-			frame[i] = SolidGreen
+			frame[i] = solid
 		case i == current:
-			frame[i] = BlinkGreen
+			frame[i] = blink
 		default:
 			frame[i] = RingOff
 		}
 	}
-	r.base = frame
-	r.render(logger)
+	return frame
 }
 
 func (r *Ring) show(frame [segments]RingState, logger *slog.Logger) {
@@ -241,6 +251,8 @@ func setSegment(dir string, state RingState) error {
 	switch state {
 	case SolidBlue:
 		color = "0 0 8"
+	case SolidYellow, BlinkYellow:
+		color = "8 8 0"
 	case SolidOrange:
 		color = "8 3 0"
 	case SolidViolet:
@@ -251,7 +263,7 @@ func setSegment(dir string, state RingState) error {
 	if err := write("multi_intensity", color); err != nil {
 		return err
 	}
-	if state == BlinkGreen {
+	if state == BlinkGreen || state == BlinkYellow {
 		return write("trigger", "timer")
 	}
 	if err := write("trigger", "none"); err != nil {

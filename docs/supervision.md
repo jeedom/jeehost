@@ -22,14 +22,17 @@ les couleurs de l’anneau permettent de suivre le démarrage.
 
 | Anneau | Signification |
 | --- | --- |
-| Jaune clignotant | Le noyau a initialisé l’anneau. Debian démarre. |
-| Jaune fixe | Sur les images qui gèrent ce signal, Debian arrive au lancement de Jeego. Si l’anneau reste jaune, consultez `journalctl -b -u jeego.service`. |
-| Bleu fixe | Jeego a pris la main. Il prépare ou vérifie l’installation de Jeedom. |
+| LED 0 jaune clignotante | Le noyau a initialisé l’anneau. Debian démarre. |
+| LED 0 jaune fixe, LED 1 jaune clignotante | Debian arrive au lancement de Jeego. Si l’anneau reste à cette étape, consultez `journalctl -b -u jeego.service`. |
+| LED 0 et 1 jaunes fixes, LED 2 jaune clignotante | Jeego a pris la main. Il prépare ou vérifie l’installation de Jeedom. |
 | Un segment vert clignote, les suivants sont éteints | Jeego installe une image Jeedom absente. Pour chaque sixième accompli, le segment devient vert fixe et le suivant clignote. |
 | Six segments verts qui clignotent ensemble | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. |
 | Vert fixe | Jeedom répond et son contrôle de santé a réussi. |
 | Rouge fixe | Jeedom reste indisponible et Jeego a suspendu les relances. Consultez **Événements**. |
 | Éteint | Vous avez demandé l’arrêt de Jeedom. |
+
+Pendant les trois étapes jaunes, les autres LED restent éteintes. Les deux premières
+étapes dépendent de la version de l’image Debian installée.
 
 La progression estime le téléchargement et la décompression de toutes les couches.
 Chaque phase représente la moitié de l’avancement. Les tailles du manifeste servent
