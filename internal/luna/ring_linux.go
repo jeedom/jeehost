@@ -18,6 +18,7 @@ const (
 	SolidGreen
 	SolidRed
 	RingOff
+	SolidBlue
 )
 
 // The observation loop owns the ring. While blinking, one worker owns the
@@ -143,7 +144,10 @@ func setSegment(dir string, state RingState) error {
 		return write("brightness", "0")
 	}
 	color := "0 8 0"
-	if state == SolidRed {
+	switch state {
+	case SolidBlue:
+		color = "0 0 8"
+	case SolidRed:
 		color = "8 0 0"
 	}
 	if err := write("multi_intensity", color); err != nil {

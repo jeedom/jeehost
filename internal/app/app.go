@@ -58,7 +58,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if paths == DefaultPaths() {
 		ring = luna.DetectRing()
 		defer ring.StopBlink()
-		ring.Show(luna.BlinkGreen, logger)
+		ring.Show(luna.SolidBlue, logger)
 	}
 	loaded := config.Load(paths.Config)
 	m := tasks.New(paths.StateDir, paths.RuntimeDir)
@@ -356,27 +356,27 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			pullTicker.Stop()
 		}
 	}()
-	showPull := func() {
+	showPull := func() bool {
 		if percent, active := m.RunningImagePull(); active {
 			ring.ShowPull(percent, logger)
-		} else {
-			ring.Show(luna.BlinkGreen, logger)
+			return true
 		}
+		return false
 	}
 	showRing := func(report deploy.Report) {
 		if ring == nil {
 			return
 		}
 		state := lunaRingState(report)
-		if state == luna.BlinkGreen && (report.State == nil || report.State.Phase == "planned" && report.State.ImageID == "") {
+		if state == luna.SolidBlue {
 			if pullTicker == nil {
 				pullTicker = time.NewTicker(2 * time.Second)
 				pullTicks = pullTicker.C
 			}
-			showPull()
-			return
-		}
-		if pullTicker != nil {
+			if showPull() {
+				return
+			}
+		} else if pullTicker != nil {
 			pullTicker.Stop()
 			pullTicker, pullTicks = nil, nil
 		}
@@ -480,6 +480,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 			}
 			return nil
 		case <-pullTicks:
+			// Only a fresh deployment observation decides what follows a pull.
 			showPull()
 			continue
 		case <-viewers.wake:
