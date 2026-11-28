@@ -20,7 +20,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/host/hardware'){
   hardwareReads++;
   if(hardwareError){json({error:'Inventaire temporairement indisponible'},503);return;}
-  json({machine_type:'Luna',model:'Rockchip RK3328 EVB',cpu:'Rockchip RK3328',cpu_count:4,frequency_mhz:1200,min_frequency_mhz:408,max_frequency_mhz:1512,memory_bytes:2*1024**3,swap_bytes:0,kernel:'6.12-fixture',architecture:'arm64',uptime_seconds:90061,checked_at:new Date().toISOString(),disks:[{name:'/dev/mmcblk0',bytes:32*1024**3}],usb:usbConnected?[{name:'Radio <script>unsafe</script>',port:'1-2.3',bus:'1',address:'4',vendor_id:'10c4',product_id:'ea60',speed_mbps:'12',devices:['/dev/ttyUSB0']}]:[]});return;
+  json({machine_type:'Luna',model:'Rockchip RK3328 EVB',cpu:'Rockchip RK3328',cpu_count:4,frequency_mhz:1200,min_frequency_mhz:408,max_frequency_mhz:1512,memory_bytes:2*1024**3,swap_bytes:0,kernel:'6.12-fixture',architecture:'arm64',uptime_seconds:90061,checked_at:new Date().toISOString(),disks:[{name:'/dev/mmcblk0',bytes:32*1024**3}],radios:usbConnected?[{name:'Zigbee',device:'/dev/ttyUSB0'},{name:'Port Z-Wave',device:'/dev/ttyS1'},{name:'LoRa SX1302',device:'/dev/spidev0.0',eui:'0011223344556677'}]:[],usb:usbConnected?[{name:'Radio <script>unsafe</script>',port:'1-2.3',bus:'1',address:'4',vendor_id:'10c4',product_id:'ea60',speed_mbps:'12',devices:['/dev/ttyUSB0']}]:[]});return;
  }
  if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){
   const needsSetup=!chronyInstalled||!timeEnabled||otherTimeServices.length>0;
@@ -109,7 +109,9 @@ try{
  assert.match(await page.textContent('#hardware-content'),/1[\s\u202f]?512 MHz/);
  assert.match(await page.textContent('#hardware-content'),/32 Gio/);
  assert.match(await page.textContent('#hardware-content'),/Port 1-2.3 · bus 1 · adresse 4 · 12 Mbit/);
- assert.match(await page.textContent('#hardware-content'),/ttyUSB0/);
+ const radios=page.locator('#hardware-content section').filter({has:page.getByRole('heading',{name:'Radios intégrées'})});
+ assert.deepEqual(await radios.locator('dt').allTextContents(),['Zigbee','Port Z-Wave','LoRa SX1302']);
+ assert.deepEqual(await radios.locator('dd').allTextContents(),['/dev/ttyUSB0','/dev/ttyS1','/dev/spidev0.0 · EUI 0011223344556677']);
  assert.equal(await page.locator('#hardware-content script').count(),0,'USB strings cannot inject HTML');
  await page.screenshot({path:'/tmp/jeego-ui/hardware-desktop.png'});
  await page.setViewportSize({width:375,height:900});
@@ -118,6 +120,7 @@ try{
  usbConnected=false;await page.click('#hardware-refresh');
  await page.waitForFunction(()=>document.getElementById('hardware-content').textContent.includes('Aucun périphérique USB'));
  assert.doesNotMatch(await page.textContent('#hardware-content'),/ttyUSB0/,'refresh removes disconnected devices');
+ assert.equal(await radios.count(),0,'no empty or stale radio section');
  hardwareError=true;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-error:visible');
  assert.equal(await page.locator('#hardware-content .hardware-section').count(),0,'old hardware does not hide an inventory failure');
  hardwareError=false;await page.click('#hardware-refresh');await page.waitForSelector('#hardware-content .hardware-section');
