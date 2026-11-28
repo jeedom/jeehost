@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestRingTransitionsAndPartialWrite(t *testing.T) {
@@ -31,10 +33,8 @@ func TestRingTransitionsAndPartialWrite(t *testing.T) {
 		}
 	}
 	show := func(state RingState) { ring.Show(state, slog.Default()) }
-	show(BlinkGreen)
-	check("multi_intensity", "0 8 0")
-	check("trigger", "timer")
 	show(SolidGreen)
+	check("multi_intensity", "0 8 0")
 	check("trigger", "none")
 	check("brightness", "50\n")
 	// A late or lost segment must not leave part of the ring in the wrong color.
@@ -53,14 +53,14 @@ func TestRingTransitionsAndPartialWrite(t *testing.T) {
 	check("trigger", "none")
 	show(RingOff)
 	check("brightness", "0")
-	show(BlinkGreen)
-	check("trigger", "timer")
+	show(SolidGreen)
+	check("trigger", "none")
 	// A subsequent observation of the same state leaves external adjustments alone.
 	attr := filepath.Join(segment(0), "multi_intensity")
 	if err := os.WriteFile(attr, []byte("1 2 3"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	show(BlinkGreen)
+	show(SolidGreen)
 	if got, err := os.ReadFile(attr); err != nil || string(got) != "1 2 3" {
 		t.Fatalf("unchanged observation rewrote the ring: %q, %v", got, err)
 	}
@@ -106,25 +106,40 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 			}
 		}
 	}
-	// The last blinking segment must rejoin the whole ring's timer phase.
-	lastTrigger := filepath.Join(r.dir, "luna:rgb:ring5", "trigger")
-	if err := os.WriteFile(lastTrigger, []byte("stale"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, state := range []RingState{BlinkGreen, SolidGreen} {
-		r.Show(state, slog.Default())
-		if state == BlinkGreen {
-			if data, err := os.ReadFile(lastTrigger); err != nil || string(data) != "timer" {
-				t.Fatal(string(data), err)
+	synctest.Test(t, func(t *testing.T) {
+		defer r.StopBlink()
+		checkAll := func(brightness string) {
+			t.Helper()
+			synctest.Wait()
+			for i := range segments {
+				dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
+				for attr, want := range map[string]string{"trigger": "none", "brightness": brightness, "multi_intensity": "0 8 0"} {
+					if got, err := os.ReadFile(filepath.Join(dir, attr)); err != nil || string(got) != want {
+						t.Fatalf("ring%d/%s = %q, want %q, err %v", i, attr, got, want, err)
+					}
+				}
 			}
 		}
-		for _, actual := range r.applied {
-			if actual != state {
-				t.Fatal(r.applied)
-			}
+		r.Show(BlinkGreen, slog.Default())
+		checkAll("50")
+		time.Sleep(500 * time.Millisecond)
+		checkAll("0")
+		r.Show(BlinkGreen, slog.Default()) // Another observation must preserve the phase.
+		checkAll("0")
+		time.Sleep(500 * time.Millisecond)
+		checkAll("50")
+		time.Sleep(500 * time.Millisecond)
+		checkAll("0")
+		r.Show(SolidGreen, slog.Default())
+		time.Sleep(time.Second)
+		checkAll("50")
+
+		r.Show(BlinkGreen, slog.Default())
+		r.ShowPull(50, slog.Default())
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if r.applied != [segments]RingState{SolidGreen, SolidGreen, SolidGreen, BlinkGreen, RingOff, RingOff} {
+			t.Fatalf("pull interrupted by a stale blink: %v", r.applied)
 		}
-	}
-	if data, err := os.ReadFile(lastTrigger); err != nil || string(data) != "none" {
-		t.Fatal(string(data), err)
-	}
+	})
 }
