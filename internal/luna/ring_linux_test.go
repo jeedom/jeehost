@@ -33,6 +33,10 @@ func TestRingTransitionsAndPartialWrite(t *testing.T) {
 		}
 	}
 	show := func(state RingState) { ring.Show(state, slog.Default()) }
+	show(SolidBlue)
+	check("multi_intensity", "0 0 8")
+	check("trigger", "none")
+	check("brightness", "50\n")
 	show(SolidGreen)
 	check("multi_intensity", "0 8 0")
 	check("trigger", "none")
@@ -79,6 +83,7 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 			}
 		}
 	}
+	r.Show(SolidBlue, slog.Default())
 	for _, tc := range []struct{ percent, fixed int }{
 		{0, 0}, {16, 0}, {17, 1}, {33, 1}, {34, 2}, {50, 3}, {67, 4}, {84, 5}, {99, 5}, {100, 5},
 	} {
@@ -94,6 +99,11 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 				t.Fatalf("%d%% ring%d = %v, want %v", tc.percent, i, state, want)
 			}
 			dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
+			if want != RingOff {
+				if color, err := os.ReadFile(filepath.Join(dir, "multi_intensity")); err != nil || string(color) != "0 8 0" {
+					t.Fatalf("ring%d pull color = %q, err %v", i, color, err)
+				}
+			}
 			attr, value := "trigger", "timer"
 			if want == SolidGreen {
 				value = "none"

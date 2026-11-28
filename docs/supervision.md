@@ -18,12 +18,15 @@ Un arrêt demandé avec **Arrêter** reste respecté, même en mode Auto.
 ## Anneau de la Luna
 
 Sur la Luna équipée de l’image Debian Jeego avec le voyant de démarrage,
-l’anneau clignote en jaune pendant le démarrage de Linux. Jeego prend ensuite le relais.
+les couleurs de l’anneau permettent de suivre le démarrage.
 
 | Anneau | Signification |
 | --- | --- |
+| Jaune clignotant | Le noyau a initialisé l’anneau. Debian démarre. |
+| Jaune fixe | Sur les images qui gèrent ce signal, Debian arrive au lancement de Jeego. Si l’anneau reste jaune, consultez `journalctl -b -u jeego.service`. |
+| Bleu fixe | Jeego a pris la main. Il prépare ou vérifie l’installation de Jeedom. |
 | Un segment vert clignote, les suivants sont éteints | Jeego installe une image Jeedom absente. Pour chaque sixième accompli, le segment devient vert fixe et le suivant clignote. |
-| Six segments verts qui clignotent ensemble | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. Ce signal apparaît aussi pendant la préparation de l’installation. |
+| Six segments verts qui clignotent ensemble | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. |
 | Vert fixe | Jeedom répond et son contrôle de santé a réussi. |
 | Rouge fixe | Jeedom reste indisponible et Jeego a suspendu les relances. Consultez **Événements**. |
 | Éteint | Vous avez demandé l’arrêt de Jeedom. |
