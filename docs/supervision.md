@@ -23,7 +23,7 @@ l’anneau clignote en jaune pendant le démarrage de Linux. Jeego prend ensuite
 | Anneau | Signification |
 | --- | --- |
 | Un segment vert clignote, les suivants sont éteints | Jeego installe une image Jeedom absente. Pour chaque sixième accompli, le segment devient vert fixe et le suivant clignote. |
-| Six segments verts clignotants | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. Ce signal apparaît aussi pendant la préparation de l’installation. |
+| Six segments verts qui clignotent ensemble | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. Ce signal apparaît aussi pendant la préparation de l’installation. |
 | Vert fixe | Jeedom répond et son contrôle de santé a réussi. |
 | Rouge fixe | Jeedom reste indisponible et Jeego a suspendu les relances. Consultez **Événements**. |
 | Éteint | Vous avez demandé l’arrêt de Jeedom. |

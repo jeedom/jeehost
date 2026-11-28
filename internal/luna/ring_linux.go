@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 const segments = 6
@@ -19,11 +20,13 @@ const (
 	RingOff
 )
 
-// Ring is driven only by the service observation loop.
+// The observation loop owns the ring. While blinking, one worker owns the
+// output between observations and is joined before any other display starts.
 type Ring struct {
 	dir       string
 	applied   [segments]RingState
 	lastError string
+	stopBlink func()
 }
 
 func DetectRing() *Ring {
@@ -34,16 +37,66 @@ func DetectRing() *Ring {
 }
 
 func (r *Ring) Show(state RingState, logger *slog.Logger) {
+	if r == nil {
+		return
+	}
+	if state == BlinkGreen && r.stopBlink != nil {
+		return
+	}
+	r.StopBlink()
+	if state != BlinkGreen {
+		r.showAll(state, logger)
+		return
+	}
+
+	// Start in a known phase, including the segment that blinked on its
+	// own during the Docker pull. All subsequent edges share one clock.
+	r.showAll(SolidGreen, logger)
+	stop, done := make(chan struct{}), make(chan struct{})
+	r.stopBlink = func() {
+		close(stop)
+		<-done
+	}
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		next := RingOff
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				r.showAll(next, logger)
+				if next == RingOff {
+					next = SolidGreen
+				} else {
+					next = RingOff
+				}
+			}
+		}
+	}()
+}
+
+func (r *Ring) StopBlink() {
+	if r != nil && r.stopBlink != nil {
+		r.stopBlink()
+		r.stopBlink = nil
+	}
+}
+
+func (r *Ring) showAll(state RingState, logger *slog.Logger) {
 	var frame [segments]RingState
 	for i := range frame {
 		frame[i] = state
 	}
-	r.show(frame, logger, true)
+	r.show(frame, logger)
 }
 
 // The last segment keeps blinking until the pull ends; all solid green is
 // reserved for a healthy Jeedom, including when Docker reports all layers done.
 func (r *Ring) ShowPull(percent int, logger *slog.Logger) {
+	r.StopBlink()
 	current := max(0, min(99, percent)) * segments / 100
 	var frame [segments]RingState
 	for i := range frame {
@@ -56,16 +109,15 @@ func (r *Ring) ShowPull(percent int, logger *slog.Logger) {
 			frame[i] = RingOff
 		}
 	}
-	r.show(frame, logger, false)
+	r.show(frame, logger)
 }
 
-func (r *Ring) show(frame [segments]RingState, logger *slog.Logger, wholeRing bool) {
+func (r *Ring) show(frame [segments]RingState, logger *slog.Logger) {
 	if r == nil || r.applied == frame {
 		return
 	}
 	for i, state := range frame {
-		// Restart the timers together when returning to the whole-ring signal.
-		if !wholeRing && r.applied[i] == state {
+		if r.applied[i] == state {
 			continue
 		}
 		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))

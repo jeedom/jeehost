@@ -57,6 +57,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	var ring *luna.Ring
 	if paths == DefaultPaths() {
 		ring = luna.DetectRing()
+		defer ring.StopBlink()
 		ring.Show(luna.BlinkGreen, logger)
 	}
 	loaded := config.Load(paths.Config)
