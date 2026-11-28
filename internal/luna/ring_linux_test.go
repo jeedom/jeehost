@@ -65,3 +65,66 @@ func TestRingTransitionsAndPartialWrite(t *testing.T) {
 		t.Fatalf("unchanged observation rewrote the ring: %q, %v", got, err)
 	}
 }
+
+func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
+	r := &Ring{dir: t.TempDir()}
+	for i := range segments {
+		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for attr, value := range map[string]string{"max_brightness": "50", "multi_intensity": "8 8 0", "brightness": "0", "trigger": "timer"} {
+			if err := os.WriteFile(filepath.Join(dir, attr), []byte(value), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tc := range []struct{ percent, fixed int }{
+		{0, 0}, {16, 0}, {17, 1}, {33, 1}, {34, 2}, {50, 3}, {67, 4}, {84, 5}, {99, 5}, {100, 5},
+	} {
+		r.ShowPull(tc.percent, slog.Default())
+		for i, state := range r.applied {
+			want := RingOff
+			if i < tc.fixed {
+				want = SolidGreen
+			} else if i == tc.fixed {
+				want = BlinkGreen
+			}
+			if state != want {
+				t.Fatalf("%d%% ring%d = %v, want %v", tc.percent, i, state, want)
+			}
+			dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
+			attr, value := "trigger", "timer"
+			if want == SolidGreen {
+				value = "none"
+			} else if want == RingOff {
+				attr, value = "brightness", "0"
+			}
+			data, err := os.ReadFile(filepath.Join(dir, attr))
+			if err != nil || string(data) != value {
+				t.Fatal(i, attr, string(data), err)
+			}
+		}
+	}
+	// The last blinking segment must rejoin the whole ring's timer phase.
+	lastTrigger := filepath.Join(r.dir, "luna:rgb:ring5", "trigger")
+	if err := os.WriteFile(lastTrigger, []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []RingState{BlinkGreen, SolidGreen} {
+		r.Show(state, slog.Default())
+		if state == BlinkGreen {
+			if data, err := os.ReadFile(lastTrigger); err != nil || string(data) != "timer" {
+				t.Fatal(string(data), err)
+			}
+		}
+		for _, actual := range r.applied {
+			if actual != state {
+				t.Fatal(r.applied)
+			}
+		}
+	}
+	if data, err := os.ReadFile(lastTrigger); err != nil || string(data) != "none" {
+		t.Fatal(string(data), err)
+	}
+}

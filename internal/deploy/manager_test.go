@@ -166,6 +166,9 @@ func (f *fakeEngine) Pull(_ context.Context, _, _ string, report func(string) er
 	f.pulled = true
 	return nil
 }
+func (f *fakeEngine) PullInstall(ctx context.Context, ref, arch string, report func(string, int) error) error {
+	return f.Pull(ctx, ref, arch, func(message string) error { return report(message, 25) })
+}
 func (f *fakeEngine) InspectImage(_ context.Context, ref string) (docker.Image, error) {
 	var d docker.Image
 	if !f.pulled {
@@ -508,5 +511,26 @@ func TestFreshInstallResolvesVersionEvenWhenAnImageIsCached(t *testing.T) {
 	run(t, m)
 	if engine.resolveCalls != 1 || stateOf(t, m).PinnedImage == "" {
 		t.Fatal("fresh installation skipped version resolution")
+	}
+}
+
+func TestInstallImageProgressVisibleAcrossProcessesOnlyForMissingImage(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		m, f := fixture(t)
+		f.pulled = cached
+		reader := &tasks.Manager{Dir: m.Tasks.Dir, LockPath: m.Tasks.LockPath}
+		var seen []int
+		m.Tasks.OnStep = func(_ string) {
+			if pc, ok := reader.RunningImagePull(); ok {
+				seen = append(seen, pc)
+			}
+		}
+		run(t, m)
+		if cached && len(seen) != 0 || !cached && (len(seen) != 2 || seen[0] != 0 || seen[1] != 25) {
+			t.Fatalf("cached=%v: %v", cached, seen)
+		}
+		if _, ok := reader.RunningImagePull(); ok {
+			t.Fatal("finished task retained")
+		}
 	}
 }

@@ -25,6 +25,7 @@ type Engine interface {
 	Resolve(context.Context, string) (docker.Distribution, error)
 	ResolvePlatform(context.Context, string, string) (docker.Manifest, error)
 	Pull(context.Context, string, string, func(string) error) error
+	PullInstall(context.Context, string, string, func(string, int) error) error
 	InspectImage(context.Context, string) (docker.Image, error)
 	Volume(context.Context, string) (docker.Volume, error)
 	CreateVolume(context.Context, string, map[string]string) error
@@ -244,10 +245,10 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if e = m.CheckSpace(info.DockerRootDir); e != nil {
 				return e
 			}
-			if e = p.Step("Téléchargement de l'image épinglée " + state.PinnedImage); e != nil {
+			if e = p.ImagePull("Téléchargement de l'image épinglée "+state.PinnedImage, 0); e != nil {
 				return e
 			}
-			if e = engine.Pull(ctx, state.PinnedImage, m.Arch, p.Update); e != nil {
+			if e = engine.PullInstall(ctx, state.PinnedImage, m.Arch, p.ImagePull); e != nil {
 				return e
 			}
 			image, e = engine.InspectImage(ctx, state.PinnedImage)

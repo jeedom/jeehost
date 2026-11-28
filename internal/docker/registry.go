@@ -38,9 +38,14 @@ type registryReader struct {
 	client                                      *http.Client
 	host, repository, username, password, token string
 	identityToken                               string
+	layerSizes                                  map[string]int64
 }
 
 func (c *Client) ResolvePlatform(ctx context.Context, ref, arch string) (Manifest, error) {
+	return c.resolvePlatform(ctx, ref, arch, nil)
+}
+
+func (c *Client) resolvePlatform(ctx context.Context, ref, arch string, sizes map[string]int64) (Manifest, error) {
 	c, err := c.withRegistryAuth(ctx, ref)
 	if err != nil {
 		return Manifest{}, err
@@ -60,7 +65,7 @@ func (c *Client) ResolvePlatform(ctx context.Context, ref, arch string) (Manifes
 	if host == "docker.io" {
 		host = "registry-1.docker.io"
 	}
-	r := registryReader{client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, host: host, repository: repository}
+	r := registryReader{client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, host: host, repository: repository, layerSizes: sizes}
 	if c.Auth != "" {
 		b, _ := base64.URLEncoding.DecodeString(c.Auth)
 		var auth registryCredentials
@@ -198,6 +203,10 @@ func (r *registryReader) resolve(ctx context.Context, selector, arch string, dep
 			Platform Platform
 		}
 		Config struct{ Digest string }
+		Layers []struct {
+			Digest string
+			Size   int64
+		}
 	}
 	if json.Unmarshal(b, &doc) != nil || doc.SchemaVersion != 2 {
 		return Manifest{}, errors.New("manifeste distant invalide")
@@ -243,6 +252,13 @@ func (r *registryReader) resolve(ctx context.Context, selector, arch string, dep
 	}
 	if json.Unmarshal(config, &platform) != nil || platform.OS != "linux" || platform.Architecture != arch {
 		return Manifest{}, fmt.Errorf("manifeste incompatible avec linux/%s", arch)
+	}
+	if r.layerSizes != nil && len(doc.Layers) <= 1024 {
+		for _, layer := range doc.Layers {
+			if layer.Size > 0 && sha256Digest.MatchString(layer.Digest) {
+				r.layerSizes[layer.Digest[7:19]] = layer.Size
+			}
+		}
 	}
 	return Manifest{Digest: digest, ConfigDigest: doc.Config.Digest, Version: ImageVersion(platform.Config.Labels)}, nil
 }

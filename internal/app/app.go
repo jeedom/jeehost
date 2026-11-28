@@ -346,6 +346,41 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := installation.ResumeReset(serviceCtx); err != nil && !errors.Is(err, lock.ErrBusy) {
 		logger.Error("Reprise du reset suspendue", "error", err)
 	}
+	// The first-boot installer runs in a separate CLI process. Sample its task
+	// at the Docker reporting cadence without running health or metrics probes.
+	var pullTicker *time.Ticker
+	var pullTicks <-chan time.Time
+	defer func() {
+		if pullTicker != nil {
+			pullTicker.Stop()
+		}
+	}()
+	showPull := func() {
+		if percent, active := m.RunningImagePull(); active {
+			ring.ShowPull(percent, logger)
+		} else {
+			ring.Show(luna.BlinkGreen, logger)
+		}
+	}
+	showRing := func(report deploy.Report) {
+		if ring == nil {
+			return
+		}
+		state := lunaRingState(report)
+		if state == luna.BlinkGreen && (report.State == nil || report.State.Phase == "planned" && report.State.ImageID == "") {
+			if pullTicker == nil {
+				pullTicker = time.NewTicker(2 * time.Second)
+				pullTicks = pullTicker.C
+			}
+			showPull()
+			return
+		}
+		if pullTicker != nil {
+			pullTicker.Stop()
+			pullTicker, pullTicks = nil, nil
+		}
+		ring.Show(state, logger)
+	}
 	var schedule observationSchedule
 	lastHistoryCleanup := time.Now()
 	var hostInspector host.Inspector
@@ -381,13 +416,13 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		}
 		if !plan.metrics {
 			if ring != nil && plan.supervision {
-				ring.Show(lunaRingState(installation.ObserveHealth(ctx)), logger)
+				showRing(installation.ObserveHealth(ctx))
 			}
 			return ctx.Err()
 		}
 		h := hostInspector.Inspect(ctx, paths.StateDir)
 		deployment := installation.Observe(ctx)
-		ring.Show(lunaRingState(deployment), logger)
+		showRing(deployment)
 		catalog, services := installation.ObserveServiceCatalog(ctx)
 		external := installation.ObserveExternal(ctx)
 		if err := metricStore.Append(metricFrame(time.Now(), h, deployment, services, external, networkReport)); err != nil {
@@ -443,6 +478,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 				return err
 			}
 			return nil
+		case <-pullTicks:
+			showPull()
+			continue
 		case <-viewers.wake:
 			// A returning viewer refreshes telemetry in this same goroutine,
 			// without moving safety deadlines or emitting an extra watchdog pulse.

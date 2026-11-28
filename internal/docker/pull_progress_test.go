@@ -19,7 +19,7 @@ func progressEvent(id, status string, current, total int64) pullEvent {
 
 func TestPullProgressTracksParallelLayersAndThrottlesWrites(t *testing.T) {
 	var messages []string
-	p := newPullProgress(func(message string) error { messages = append(messages, message); return nil })
+	p := newPullProgress(func(message string, _ int) error { messages = append(messages, message); return nil })
 	now := time.Unix(100, 0)
 	p.update(progressEvent("aaaaaaaaaaaa", "Downloading", 10<<20, 20<<20))
 	if err := p.flush(now, false); err != nil {
@@ -50,7 +50,7 @@ func TestPullProgressTracksParallelLayersAndThrottlesWrites(t *testing.T) {
 }
 
 func TestPullProgressDoesNotLeakRegistryTextOrInventMissingPercentages(t *testing.T) {
-	p := newPullProgress(func(string) error { return nil })
+	p := newPullProgress(func(string, int) error { return nil })
 	p.update(progressEvent("private-secret", "Downloading", 1, 2))
 	p.update(progressEvent("aaaaaaaaaaaa", "https://registry/?token=secret", 1, 2))
 	if p.latest != "" || len(p.layers) != 0 {
@@ -124,5 +124,50 @@ func TestPullProgressPersistenceFailureAbortsDownload(t *testing.T) {
 	})
 	if err := c.Pull(context.Background(), "ghcr.io/jeedom/core@"+testPullDigest, "arm64", func(string) error { return want }); !errors.Is(err, want) {
 		t.Fatal(err)
+	}
+}
+
+func TestImagePullPercentWeightsDownloadAndExtractionAcrossLayers(t *testing.T) {
+	var percent int
+	p := newPullProgress(func(_ string, x int) error { percent = x; return nil })
+	const small, large = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+	p.layers[small], p.layers[large] = pullLayer{size: 100}, pullLayer{size: 900}
+	check := func(event pullEvent, want int) {
+		t.Helper()
+		p.update(event)
+		if err := p.flush(time.Now(), true); err != nil || percent != want {
+			t.Fatalf("%s: got %d, want %d: %v", event.Status, percent, want, err)
+		}
+	}
+	check(progressEvent(small, "Already exists", 0, 0), 10)
+	check(progressEvent(large, "Downloading", 400, 900), 30)
+	check(progressEvent("sha256:"+strings.Repeat("b", 64), "Downloading", 100, 900), 30)
+	check(progressEvent(large, "Download complete", 0, 0), 55)
+	check(progressEvent(large, "Extracting", 1000, 2000), 77)
+	check(progressEvent(large, "Pull complete", 0, 0), 99)
+	if len(p.layers) != 2 {
+		t.Fatal("duplicate layer", p.layers)
+	}
+}
+
+func TestImagePullWithoutManifestOrByteTotals(t *testing.T) {
+	var result int
+	p := newPullProgress(func(_ string, pc int) error { result = pc; return nil })
+	p.update(progressEvent("aaaaaaaaaaaa", "Already exists", 0, 0))
+	p.flush(time.Now(), true)
+	if result != 0 {
+		t.Fatal("cached layer alone", result)
+	}
+	p.update(progressEvent("bbbbbbbbbbbb", "Pulling fs layer", 0, 0))
+	p.update(progressEvent("cccccccccccc", "Pulling fs layer", 0, 0))
+	p.update(progressEvent("bbbbbbbbbbbb", "Download complete", 0, 0))
+	p.flush(time.Now(), true)
+	if result != 50 {
+		t.Fatal("fallback to completed phases", result)
+	}
+	p.update(progressEvent("dddddddddddd", "Downloading", 0, 400))
+	p.flush(time.Now(), true)
+	if result != 50 {
+		t.Fatal("late layer regressed progress", result)
 	}
 }
