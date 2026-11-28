@@ -870,7 +870,11 @@ après rechargement du navigateur.
   sans jeton ni mot de passe.
 - Le compatible exact `jeedom,luna` identifie l’image Debian native pour la 4G, la batterie et l’anneau.
   La récupération native exige en plus un lecteur ouvert sur gpio-keys. Seul un
-  appui bref entièrement postérieur à la demande est admissible.
+  appui bref entièrement postérieur à la demande est admissible. L’anneau est violet fixe
+  pendant cette attente. Dans `internal/luna/input_linux.go`, le relâchement sélectionne
+  la tâche hôte de redémarrage (5 à moins de 10 s) ou d’arrêt (10 à moins de 30 s).
+  Après 30 s ou perte du flux physique, le geste est annulé. Les indications temporaires
+  de l’anneau préservent le dernier état de supervision et la progression du téléchargement.
   Sur le firmware d’usine, la détection automatique exige le modèle RK3328 EVB et les deux valeurs `compatible` relevées,
   plus l'empreinte exacte du script constructeur Luna connu. Les propriétés Rockchip
   sont génériques et ne suffisent jamais seules. Le profil root explicite reste

@@ -45,6 +45,8 @@ type recoveryRequest struct {
 type Recovery struct {
 	Sessions  *Manager
 	Available func() bool
+	// OnWaiting receives the physical confirmation deadline, or zero when the wait ends.
+	OnWaiting func(time.Time)
 	// Logger records requests and approvals, never tokens or passwords.
 	Logger    *slog.Logger
 	now       func() time.Time
@@ -78,6 +80,9 @@ func (r *Recovery) prune(now time.Time) {
 func (r *Recovery) end(now time.Time) {
 	pending := min(max(now.Sub(r.request.Started), 0), RecoveryLifetime+RecoveryGrantLifetime)
 	r.nextStart = now.Add(recoveryCooldownFactor * pending)
+	if !r.request.Approved && r.OnWaiting != nil {
+		r.OnWaiting(time.Time{})
+	}
 	r.request = nil
 }
 func (r *Recovery) log(message string, args ...any) {
@@ -114,6 +119,9 @@ func (r *Recovery) Start(peer string) (string, RecoveryStatus, error) {
 	// A press already in progress was refused above: an appui started before
 	// this request can never approve it.
 	r.request = &recoveryRequest{ID: digest(token), RecoveryStatus: s, Account: r.account(), Started: now}
+	if r.OnWaiting != nil {
+		r.OnWaiting(s.Expires)
+	}
 	r.log("Demande de récupération physique créée ; en attente d’un appui court", "peer", peer)
 	return token, s, nil
 }
@@ -193,6 +201,9 @@ func (r *Recovery) PhysicalPress(pressed, released time.Time) {
 }
 
 func (r *Recovery) approve(when time.Time) {
+	if r.OnWaiting != nil {
+		r.OnWaiting(time.Time{})
+	}
 	r.request.Approved = true
 	r.request.Expires = when.Add(RecoveryGrantLifetime)
 	r.log("Demande de récupération physique approuvée par un appui court")

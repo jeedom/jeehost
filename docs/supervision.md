@@ -36,6 +36,22 @@ Chaque phase représente la moitié de l’avancement. Les tailles du manifeste 
 de poids lorsqu’elles sont disponibles. Les six segments passent au vert fixe
 quand le contrôle de santé de Jeedom réussit.
 
+### Bouton Alimentation sur l’image Debian Jeego
+
+Pour redémarrer ou éteindre la Luna, maintenez **Alimentation** et relâchez
+quand les six voyants clignotent dans la couleur voulue.
+
+| Durée de l’appui au relâchement | Anneau pendant l’appui | Action |
+| --- | --- | --- |
+| Moins de 1 s | Violet fixe si une récupération est en attente | Confirme la [récupération du mot de passe root](authentication.md#mot-de-passe-oublié) en cours. Sans demande, aucune action. |
+| De 1 à moins de 5 s | Affichage courant | Aucune action. |
+| De 5 à moins de 10 s | Bleu clignotant | Redémarrage de la Luna. |
+| De 10 à moins de 30 s | Orange clignotant | Arrêt propre de la Luna. |
+| À partir de 30 s | Retour à l’affichage courant | Geste annulé. Vous pouvez relâcher. |
+
+Les actions sur l’hôte suivent les mêmes règles que dans l’interface Jeego.
+L’anneau continue de suivre la santé de Jeedom en arrière-plan.
+
 ## En cas de problème
 
 Lisez le message affiché et consultez les [journaux](logs.md).

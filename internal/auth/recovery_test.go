@@ -447,3 +447,40 @@ func TestNativePhysicalPressBelongsToCurrentRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecoveryWaitingIndicator(t *testing.T) {
+	m, _ := New(&recoveryBackend{password: "old-password"}, "", "box", nil)
+	defer m.Close()
+	r := NewRecovery(m, func() bool { return true })
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	var deadline time.Time
+	r.OnWaiting = func(until time.Time) { deadline = until }
+	for _, action := range []string{"cancel", "expire", "approve"} {
+		token, s, err := r.Start("peer")
+		if err != nil || deadline != s.Expires || deadline.IsZero() {
+			t.Fatal(action, deadline, err)
+		}
+		if err := r.Cancel(token, "wrong"); err == nil || deadline != s.Expires {
+			t.Fatal("invalid cancel affected indication")
+		}
+		switch action {
+		case "cancel":
+			if err := r.Cancel(token, s.CSRF); err != nil {
+				t.Fatal(err)
+			}
+		case "expire":
+			now = now.Add(RecoveryLifetime)
+			if _, err := r.Status(token); !errors.Is(err, ErrRecovery) {
+				t.Fatal(err)
+			}
+		case "approve":
+			now = now.Add(500 * time.Millisecond)
+			r.PhysicalPress(now.Add(-time.Millisecond), now)
+		}
+		if !deadline.IsZero() {
+			t.Fatal(action, deadline)
+		}
+		now = now.Add(time.Hour)
+	}
+}

@@ -46,22 +46,42 @@ func openPowerKey() (*os.File, error) {
 		f.Close()
 		return nil, fmt.Errorf("périphérique du bouton Luna indisponible")
 	}
+	// EVIOCSCLOCKID = _IOW('E', 0xa0, int) on amd64 and arm64.
+	// An NTP correction during a hold must never turn a reboot into a shutdown.
+	const evSetClockID = 0x400445a0
+	if err := unix.IoctlSetPointerInt(int(f.Fd()), evSetClockID, unix.CLOCK_MONOTONIC); err != nil {
+		f.Close()
+		return nil, err
+	}
 	return f, nil
+}
+
+type PowerGestures struct {
+	ShortPress func(pressed, released time.Time)
+	Indicate   func(RingState)
+	Power      func(action string)
 }
 
 // Start probes synchronously so the existing startup password policy sees the
 // actual availability. Retry if the driver probes late or the input disappears.
-func (in *Input) Start(ctx context.Context, approve func(time.Time, time.Time), logger *slog.Logger) {
+func (in *Input) Start(ctx context.Context, gestures PowerGestures, logger *slog.Logger) <-chan struct{} {
 	f, err := openPowerKey()
 	in.ready.Store(err == nil)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		var lastError string
 		for {
 			if f != nil {
 				lastError = ""
 				file := f
 				stop := context.AfterFunc(ctx, func() { file.Close() })
-				err = readPowerKey(f, approve)
+				var ts unix.Timespec
+				now := time.Now()
+				if err = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err == nil {
+					// Translate evdev times into Go's monotonic time domain.
+					err = readPowerKey(ctx, f, now.Add(-time.Duration(ts.Nano())), gestures)
+				}
 				in.ready.Store(false)
 				stop()
 				f.Close()
@@ -82,18 +102,66 @@ func (in *Input) Start(ctx context.Context, approve func(time.Time, time.Time), 
 			in.ready.Store(err == nil)
 		}
 	}()
+	return done
 }
 
 // struct input_event uses a 64-bit timeval on the supported amd64/arm64 hosts.
-// evdev timestamps default to CLOCK_REALTIME and survive delayed reads.
+// The device uses CLOCK_MONOTONIC, including for events buffered before a read.
 type inputEvent struct {
 	Seconds, Micros int64
 	Type, Code      uint16
 	Value           int32
 }
 
-func readPowerKey(r io.Reader, approve func(time.Time, time.Time)) error {
+const (
+	rebootHold   = 5 * time.Second
+	poweroffHold = 10 * time.Second
+	cancelHold   = 30 * time.Second
+)
+
+// Show the selection while the key is held. Joining on release or input loss
+// prevents a late timer from painting over the next gesture.
+func indicateHold(pressed time.Time, indicate func(RingState)) func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		var indicated bool
+		defer func() {
+			if indicated {
+				indicate(0)
+			}
+		}()
+		for _, threshold := range []struct {
+			at    time.Duration
+			state RingState
+		}{
+			{rebootHold, BlinkBlue}, {poweroffHold, BlinkOrange}, {cancelHold, 0},
+		} {
+			timer := time.NewTimer(time.Until(pressed.Add(threshold.at)))
+			select {
+			case <-stop:
+				timer.Stop()
+				return
+			case <-timer.C:
+				indicate(threshold.state)
+				indicated = threshold.state != 0
+			}
+		}
+	}()
+	return func() { close(stop); <-done }
+}
+
+func readPowerKey(ctx context.Context, r io.Reader, origin time.Time, gestures PowerGestures) error {
 	var pressed time.Time
+	var stopHints func()
+	clear := func() {
+		if stopHints != nil {
+			stopHints()
+			stopHints = nil
+		}
+		pressed = time.Time{}
+	}
+	defer clear()
 	var dropped bool
 	var event inputEvent
 	for {
@@ -103,7 +171,8 @@ func readPowerKey(r io.Reader, approve func(time.Time, time.Time)) error {
 		if event.Type == unix.EV_SYN {
 			switch event.Code {
 			case 3: // SYN_DROPPED: discard the incomplete gesture.
-				pressed, dropped = time.Time{}, true
+				clear()
+				dropped = true
 			case 0: // SYN_REPORT: await a fresh press.
 				dropped = false
 			}
@@ -113,16 +182,33 @@ func readPowerKey(r io.Reader, approve func(time.Time, time.Time)) error {
 		if dropped || event.Type != unix.EV_KEY || event.Code != 100 {
 			continue
 		}
-		when := time.Unix(event.Seconds, event.Micros*1000)
+		when := origin.Add(time.Duration(event.Seconds)*time.Second + time.Duration(event.Micros)*time.Microsecond)
+		age := time.Since(when)
 		switch event.Value {
 		case 1:
-			if pressed.IsZero() {
+			if pressed.IsZero() && ctx.Err() == nil && age >= 0 && age < time.Second {
 				pressed = when
+				stopHints = indicateHold(pressed, gestures.Indicate)
 			}
 		case 0:
-			if !pressed.IsZero() {
-				approve(pressed, when)
-				pressed = time.Time{}
+			start := pressed
+			clear()
+			if start.IsZero() || age < 0 || age >= time.Second || ctx.Err() != nil {
+				continue
+			}
+			held := when.Sub(start)
+			switch {
+			case held <= 0 || held >= cancelHold:
+				continue
+			case held < time.Second:
+				// Refresh the wall-clock portion for the browser's grant expiry.
+				released := time.Now()
+				released = released.Add(-released.Sub(when))
+				gestures.ShortPress(released.Add(-held), released)
+			case held >= poweroffHold:
+				gestures.Power("poweroff")
+			case held >= rebootHold:
+				gestures.Power("reboot")
 			}
 		}
 	}

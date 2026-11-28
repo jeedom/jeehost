@@ -57,7 +57,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	var ring *luna.Ring
 	if paths == DefaultPaths() {
 		ring = luna.DetectRing()
-		defer ring.StopBlink()
+		defer ring.Close()
 		ring.Show(luna.SolidBlue, logger)
 	}
 	loaded := config.Load(paths.Config)
@@ -187,6 +187,15 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		s := snapshot()
 		return !cellularManager.Blocked() && !s.Observation && s.Installation.Enabled && s.Host.Docker.State == "available"
 	}
+	hostController := host.NewController()
+	var inputDone <-chan struct{}
+	defer func() {
+		cancel()
+		if inputDone != nil {
+			<-inputDone
+		}
+		m.Wait()
+	}()
 	var recovery *auth.Recovery
 	var keys *sshkeys.Manager
 	if paths == DefaultPaths() {
@@ -206,7 +215,20 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		recovery = auth.NewRecovery(sessions, available)
 		recovery.Logger = logger
 		if input != nil {
-			input.Start(serviceCtx, recovery.PhysicalPress, logger)
+			recovery.OnWaiting = func(until time.Time) { ring.RecoveryWaiting(until, logger) }
+			inputDone = input.Start(serviceCtx, luna.PowerGestures{
+				ShortPress: recovery.PhysicalPress,
+				Indicate:   func(state luna.RingState) { ring.Gesture(state, logger) },
+				Power: func(action string) {
+					if snapshot().Observation || updates.Status().WorkerActive() {
+						logger.Warn("Action du bouton Luna indisponible en observation ou pendant la mise à jour", "action", action)
+						return
+					}
+					if _, err := m.Start(serviceCtx, "host-"+action, m.PowerWork(action, hostController.Power)); err != nil {
+						logger.Warn("Action du bouton Luna refusée", "action", action, "error", err)
+					}
+				},
+			}, logger)
 		}
 		root, err := user.LookupId("0")
 		if err == nil {
@@ -225,7 +247,6 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		state, err := deploy.LoadState(installation.StatePath)
 		return !errors.Is(err, os.ErrNotExist) && (err != nil || state.Phase != "ready" || state.ImageChange != nil || state.HostChange != nil || state.Reset != nil)
 	}
-	hostController := host.NewController()
 	logAccess := logaccess.New(logaccess.Catalog{Host: hostController, Installation: installation})
 	installChrony := provision.DefaultMaintainer().EnsureChrony
 	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Logs: logAccess, InstallChrony: installChrony})
@@ -313,7 +334,6 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		if cellularDone != nil {
 			<-cellularDone
 		}
-		m.Wait()
 	}()
 	probeAddress := listener.Addr().(*net.TCPAddr)
 	probeIP := probeAddress.IP
