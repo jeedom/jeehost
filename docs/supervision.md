@@ -22,19 +22,38 @@ les couleurs de l’anneau permettent de suivre le démarrage.
 
 | Anneau | Signification |
 | --- | --- |
-| Jaune clignotant | Le noyau a initialisé l’anneau. Debian démarre. |
-| Jaune fixe | Sur les images qui gèrent ce signal, Debian arrive au lancement de Jeego. Si l’anneau reste jaune, consultez `journalctl -b -u jeego.service`. |
-| Bleu fixe | Jeego a pris la main. Il prépare ou vérifie l’installation de Jeedom. |
+| LED 0 jaune clignotante | Le noyau a initialisé l’anneau. Debian démarre. |
+| LED 0 jaune fixe, LED 1 jaune clignotante | Debian arrive au lancement de Jeego. Si l’anneau reste à cette étape, consultez `journalctl -b -u jeego.service`. |
+| LED 0 et 1 jaunes fixes, LED 2 jaune clignotante | Jeego a pris la main. Il prépare ou vérifie l’installation de Jeedom. |
 | Un segment vert clignote, les suivants sont éteints | Jeego installe une image Jeedom absente. Pour chaque sixième accompli, le segment devient vert fixe et le suivant clignote. |
 | Six segments verts qui clignotent ensemble | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. |
 | Vert fixe | Jeedom répond et son contrôle de santé a réussi. |
 | Rouge fixe | Jeedom reste indisponible et Jeego a suspendu les relances. Consultez **Événements**. |
 | Éteint | Vous avez demandé l’arrêt de Jeedom. |
 
+Pendant les trois étapes jaunes, les autres LED restent éteintes. Les deux premières
+étapes dépendent de la version de l’image Debian installée.
+
 La progression estime le téléchargement et la décompression de toutes les couches.
 Chaque phase représente la moitié de l’avancement. Les tailles du manifeste servent
 de poids lorsqu’elles sont disponibles. Les six segments passent au vert fixe
 quand le contrôle de santé de Jeedom réussit.
+
+### Bouton Alimentation sur l’image Debian Jeego
+
+Pour redémarrer ou éteindre la Luna, maintenez **Alimentation** et relâchez
+quand les six voyants clignotent dans la couleur voulue.
+
+| Durée de l’appui au relâchement | Anneau pendant l’appui | Action |
+| --- | --- | --- |
+| Moins de 1 s | Violet fixe si une récupération est en attente | Confirme la [récupération du mot de passe root](authentication.md#mot-de-passe-oublié) en cours. Sans demande, aucune action. |
+| De 1 à moins de 5 s | Affichage courant | Aucune action. |
+| De 5 à moins de 10 s | Bleu clignotant | Redémarrage de la Luna. |
+| De 10 à moins de 30 s | Orange clignotant | Arrêt propre de la Luna. |
+| À partir de 30 s | Retour à l’affichage courant | Geste annulé. Vous pouvez relâcher. |
+
+Les actions sur l’hôte suivent les mêmes règles que dans l’interface Jeego.
+L’anneau continue de suivre la santé de Jeedom en arrière-plan.
 
 ## En cas de problème
 

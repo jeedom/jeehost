@@ -70,7 +70,8 @@ func TestRingTransitionsAndPartialWrite(t *testing.T) {
 	}
 }
 
-func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
+func testRing(t *testing.T) *Ring {
+	t.Helper()
 	r := &Ring{dir: t.TempDir()}
 	for i := range segments {
 		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
@@ -83,7 +84,36 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 			}
 		}
 	}
-	r.Show(SolidBlue, slog.Default())
+	return r
+}
+
+func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
+	r := testRing(t)
+	r.Show(SolidGreen, slog.Default()) // A service restart can begin with all six LEDs lit.
+	r.Show(JeegoStarting, slog.Default())
+	for i := range segments {
+		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
+		if i >= 3 {
+			if got, err := os.ReadFile(filepath.Join(dir, "brightness")); err != nil || string(got) != "0" {
+				t.Fatalf("boot ring%d brightness = %q, err %v", i, got, err)
+			}
+			continue
+		}
+		trigger := "none"
+		if i == 2 {
+			trigger = "timer"
+		}
+		for attr, want := range map[string]string{"multi_intensity": "8 8 0", "trigger": trigger} {
+			if got, err := os.ReadFile(filepath.Join(dir, attr)); err != nil || string(got) != want {
+				t.Fatalf("boot ring%d/%s = %q, want %q, err %v", i, attr, got, want, err)
+			}
+		}
+		if i < 2 {
+			if got, err := os.ReadFile(filepath.Join(dir, "brightness")); err != nil || string(got) != "50" {
+				t.Fatalf("boot ring%d brightness = %q, err %v", i, got, err)
+			}
+		}
+	}
 	for _, tc := range []struct{ percent, fixed int }{
 		{0, 0}, {16, 0}, {17, 1}, {33, 1}, {34, 2}, {50, 3}, {67, 4}, {84, 5}, {99, 5}, {100, 5},
 	} {
@@ -117,7 +147,7 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 		}
 	}
 	synctest.Test(t, func(t *testing.T) {
-		defer r.StopBlink()
+		defer r.Close()
 		checkAll := func(brightness string) {
 			t.Helper()
 			synctest.Wait()
@@ -151,5 +181,55 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 		if r.applied != [segments]RingState{SolidGreen, SolidGreen, SolidGreen, BlinkGreen, RingOff, RingOff} {
 			t.Fatalf("pull interrupted by a stale blink: %v", r.applied)
 		}
+	})
+}
+
+func TestRecoveryAndGestureRingPriority(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := testRing(t)
+		defer r.Close()
+		logger := slog.Default()
+		check := func(state RingState, color string) {
+			t.Helper()
+			synctest.Wait()
+			if r.applied != wholeRing(state) {
+				t.Fatalf("ring = %v, want %v", r.applied, state)
+			}
+			for i := range segments {
+				data, err := os.ReadFile(filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i), "multi_intensity"))
+				if err != nil || string(data) != color {
+					t.Fatalf("ring%d = %q: %v", i, data, err)
+				}
+			}
+		}
+		r.Show(BlinkGreen, logger)
+		r.RecoveryWaiting(time.Now().Add(2*time.Minute), logger)
+		r.ShowPull(50, logger)
+		check(SolidViolet, "6 0 8")
+		r.Gesture(BlinkBlue, logger)
+		check(SolidBlue, "0 0 8")
+		time.Sleep(500 * time.Millisecond)
+		check(RingOff, "0 0 8")
+		r.Gesture(BlinkOrange, logger)
+		check(SolidOrange, "8 3 0")
+		time.Sleep(500 * time.Millisecond)
+		check(RingOff, "8 3 0")
+		r.Gesture(0, logger)
+		check(SolidViolet, "6 0 8")
+		time.Sleep(119 * time.Second)
+		synctest.Wait()
+		if r.applied != [segments]RingState{SolidGreen, SolidGreen, SolidGreen, BlinkGreen, RingOff, RingOff} {
+			t.Fatal("progress after timeout", r.applied)
+		}
+		r.RecoveryWaiting(time.Now().Add(time.Minute), logger)
+		r.RecoveryWaiting(time.Time{}, logger)
+		r.Show(BlinkGreen, logger)
+		r.RecoveryWaiting(time.Now().Add(2*time.Minute), logger)
+		time.Sleep(time.Minute)
+		check(SolidViolet, "6 0 8") // The previous request cannot clear this one.
+		r.RecoveryWaiting(time.Time{}, logger)
+		check(SolidGreen, "0 8 0")
+		time.Sleep(500 * time.Millisecond)
+		check(RingOff, "0 8 0")
 	})
 }

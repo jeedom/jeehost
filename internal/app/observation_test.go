@@ -17,8 +17,8 @@ func TestLunaRingFollowsJeedom(t *testing.T) {
 		state  *deploy.State
 		want   luna.RingState
 	}{
-		{"absent", nil, luna.SolidBlue},
-		{"absent", &deploy.State{Phase: "planned"}, luna.SolidBlue},
+		{"absent", nil, luna.JeegoStarting},
+		{"absent", &deploy.State{Phase: "planned"}, luna.JeegoStarting},
 		{"absent", &deploy.State{Phase: "planned", ImageID: "cached-image"}, luna.BlinkGreen},
 		{"starting", auto, luna.BlinkGreen},
 		{"healthy", auto, luna.SolidGreen},
