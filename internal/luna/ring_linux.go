@@ -252,7 +252,7 @@ func setSegment(dir string, state RingState) error {
 	case SolidBlue:
 		color = "0 0 8"
 	case SolidYellow, BlinkYellow:
-		color = "8 8 0"
+		color = "12 5 0"
 	case SolidOrange:
 		color = "8 3 0"
 	case SolidViolet:

@@ -103,7 +103,7 @@ func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 		if i == 2 {
 			trigger = "timer"
 		}
-		for attr, want := range map[string]string{"multi_intensity": "8 8 0", "trigger": trigger} {
+		for attr, want := range map[string]string{"multi_intensity": "12 5 0", "trigger": trigger} {
 			if got, err := os.ReadFile(filepath.Join(dir, attr)); err != nil || string(got) != want {
 				t.Fatalf("boot ring%d/%s = %q, want %q, err %v", i, attr, got, want, err)
 			}
