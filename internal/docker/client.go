@@ -231,6 +231,30 @@ func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
 	return d, e
 }
 func (c *Client) Pull(ctx context.Context, ref, arch string, report func(string) error) error {
+	var progress *pullProgress
+	if report != nil {
+		progress = newPullProgress(func(message string, _ int) error { return report(message) })
+	}
+	return c.pull(ctx, ref, arch, progress)
+}
+
+// PullInstall adds the overall download and extraction estimate for a missing
+// Jeedom image. Registry metadata is optional; Docker can also use a local mirror.
+func (c *Client) PullInstall(ctx context.Context, ref, arch string, report func(string, int) error) error {
+	progress := newPullProgress(report)
+	sizes := make(map[string]int64)
+	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	_, err := c.resolvePlatform(lookup, ref, arch, sizes)
+	cancel()
+	if err == nil {
+		for id, size := range sizes {
+			progress.layers[id] = pullLayer{size: size}
+		}
+	}
+	return c.pull(ctx, ref, arch, progress)
+}
+
+func (c *Client) pull(ctx context.Context, ref, arch string, progress *pullProgress) error {
 	c, e := c.withRegistryAuth(ctx, ref)
 	if e != nil {
 		return e
@@ -244,7 +268,6 @@ func (c *Client) Pull(ctx context.Context, ref, arch string, report func(string)
 	defer r.Body.Close()
 	// Docker reports registry failures inside an HTTP 200 progress stream.
 	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<20))
-	progress := newPullProgress(report)
 	for {
 		var item struct {
 			pullEvent

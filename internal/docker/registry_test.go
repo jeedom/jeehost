@@ -37,7 +37,7 @@ func TestRegistryResolvesPlatformManifestAndVerifiesContent(t *testing.T) {
 	amd := []byte(`{"os":"linux","architecture":"amd64","config":{"Labels":{"org.opencontainers.image.version":"2026.11.3","private":"example"}}}`)
 	arm := []byte(`{"os":"linux","architecture":"arm64","variant":"v8"}`)
 	manifest := func(config []byte) []byte {
-		b, _ := json.Marshal(map[string]any{"schemaVersion": 2, "config": map[string]string{"digest": blobDigest(config)}})
+		b, _ := json.Marshal(map[string]any{"schemaVersion": 2, "config": map[string]string{"digest": blobDigest(config)}, "layers": []any{map[string]any{"digest": blobDigest(append([]byte("layer"), config...)), "size": 12345}}})
 		return b
 	}
 	amdManifest, armManifest := manifest(amd), manifest(arm)
@@ -72,6 +72,7 @@ func TestRegistryResolvesPlatformManifestAndVerifiesContent(t *testing.T) {
 	defer srv.Close()
 	r := registryReader{client: srv.Client(), host: strings.TrimPrefix(srv.URL, "https://"), repository: "jeedom/core"}
 	for _, arch := range []string{"amd64", "arm64"} {
+		r.layerSizes = make(map[string]int64)
 		m, err := r.resolve(context.Background(), "current", arch, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -82,6 +83,14 @@ func TestRegistryResolvesPlatformManifestAndVerifiesContent(t *testing.T) {
 		}
 		if (arch == "amd64" && m.Version != "2026.11.3") || (arch == "arm64" && m.Version != "") {
 			t.Fatal("unexpected OCI image version", m.Version)
+		}
+		cfg := amd
+		if arch == "arm64" {
+			cfg = arm
+		}
+		id := blobDigest(append([]byte("layer"), cfg...))[7:19]
+		if len(r.layerSizes) != 1 || r.layerSizes[id] != 12345 {
+			t.Fatal("incorrect layer weights", r.layerSizes)
 		}
 		if m.Digest != blobDigest(want) || m.IndexDigest != blobDigest(current) || m.Digest == m.ConfigDigest {
 			t.Fatal("mixed digest kinds", m)

@@ -86,7 +86,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/container_details.go`, `internal/web/container_details.go` | Lecture privée au clic par ID Docker complet, sous verrou partagé et délai de cinq secondes, sans cache, tâche ni extension de l’API machine. |
 | `internal/docker/snapshot.go` | Configuration complète pour recréer un conteneur indépendant, volumes anonymes réutilisés et filtrage des métadonnées réseau dynamiques. |
 | `internal/docker/registry.go` | Résolution des références et manifestes par plateforme. |
-| `internal/docker/pull_progress.go` | Traduction des événements de téléchargement/extraction en progression lisible. |
+| `internal/docker/pull_progress.go` | Progression par couche et estimation globale du téléchargement et de l’extraction de l’image Jeedom. |
 | `internal/docker/storage.go` | Mesure `/system/df` et suppression d’une image par ID sans force ni suppression des parents. |
 | `internal/docker/stats.go` | Statistiques CPU et mémoire des conteneurs. |
 | `internal/docker/stats_history.go` | Compteurs CPU partagés entre les clients éphémères du même moteur pour les lectures `one-shot` ; historique concurrent borné à 512 conteneurs, expiration après six minutes pour couvrir la collecte au repos. |
@@ -108,7 +108,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/auth/recovery.go` | Demande de récupération éphémère liée au navigateur, appui physique bref et autorisation consommable une seule fois. |
 | `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification des images Debian Luna par le compatible `jeedom,luna`. Sur le système d’usine, identification par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
 | `internal/luna/input_linux.go` | Lecteur evdev de l’entrée physique gpio-keys de l’image Debian, appui sur Alimentation daté par le noyau. |
-| `internal/luna/ring_linux.go` | Anneau TM1929 de l’image Debian identifiée par le compatible exact `jeedom,luna`. La boucle de supervision pilote les six segments même sans navigateur. Cette détection est indépendante de celle du bouton de récupération. |
+| `internal/luna/ring_linux.go` | Anneau TM1929 de l’image Debian identifiée par le compatible exact `jeedom,luna`. Le service pilote les six segments même sans navigateur et suit la progression de la tâche `install-full`, y compris lorsque la CLI effectue le téléchargement. Cette détection est indépendante de celle du bouton de récupération. |
 | `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
 | `internal/web/recovery.go`, `sshkeys.go`, `frontend/src/controllers/access.ts` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |

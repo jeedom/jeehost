@@ -23,6 +23,10 @@ func sameHistoryFile(current, previous os.FileInfo) bool {
 
 func cloneTask(t Task) Task {
 	t.Logs = slices.Clone(t.Logs)
+	if t.ImagePullPercent != nil {
+		percent := *t.ImagePullPercent
+		t.ImagePullPercent = &percent
+	}
 	if t.FinishedAt != nil {
 		finished := *t.FinishedAt
 		t.FinishedAt = &finished

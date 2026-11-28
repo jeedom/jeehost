@@ -8,6 +8,8 @@ import (
 	"strconv"
 )
 
+const segments = 6
+
 type RingState uint8
 
 const (
@@ -20,7 +22,7 @@ const (
 // Ring is driven only by the service observation loop.
 type Ring struct {
 	dir       string
-	applied   RingState
+	applied   [segments]RingState
 	lastError string
 }
 
@@ -32,23 +34,51 @@ func DetectRing() *Ring {
 }
 
 func (r *Ring) Show(state RingState, logger *slog.Logger) {
-	if r == nil || state == r.applied {
+	var frame [segments]RingState
+	for i := range frame {
+		frame[i] = state
+	}
+	r.show(frame, logger, true)
+}
+
+// The last segment keeps blinking until the pull ends; all solid green is
+// reserved for a healthy Jeedom, including when Docker reports all layers done.
+func (r *Ring) ShowPull(percent int, logger *slog.Logger) {
+	current := max(0, min(99, percent)) * segments / 100
+	var frame [segments]RingState
+	for i := range frame {
+		switch {
+		case i < current:
+			frame[i] = SolidGreen
+		case i == current:
+			frame[i] = BlinkGreen
+		default:
+			frame[i] = RingOff
+		}
+	}
+	r.show(frame, logger, false)
+}
+
+func (r *Ring) show(frame [segments]RingState, logger *slog.Logger, wholeRing bool) {
+	if r == nil || r.applied == frame {
 		return
 	}
-	// A partial update must be repaired even if the next observation returns
-	// to the previous state. A late driver probe is retried on the next cycle.
-	r.applied = 0
-	for i := 0; i < 6; i++ {
+	for i, state := range frame {
+		// Restart the timers together when returning to the whole-ring signal.
+		if !wholeRing && r.applied[i] == state {
+			continue
+		}
 		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
 		if err := setSegment(dir, state); err != nil {
+			r.applied[i] = 0
 			if !errors.Is(err, os.ErrNotExist) && err.Error() != r.lastError {
 				logger.Warn("Anneau Luna indisponible", "error", err)
 				r.lastError = err.Error()
 			}
 			return
 		}
+		r.applied[i] = state
 	}
-	r.applied = state
 	r.lastError = ""
 }
 
