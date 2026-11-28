@@ -15,20 +15,22 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 )
 
 type Task struct {
-	SchemaVersion    int        `json:"schema_version"`
-	ID               string     `json:"id"`
-	Kind             string     `json:"kind"`
-	Status           string     `json:"status"`
-	StartedAt        time.Time  `json:"started_at"`
-	FinishedAt       *time.Time `json:"finished_at,omitempty"`
-	Step             string     `json:"step"`
-	Logs             []string   `json:"logs"`
-	Error            string     `json:"error,omitempty"`
-	ImagePullPercent *int       `json:"image_pull_percent,omitempty"`
+	RegistryUnavailable bool       `json:"registry_unavailable,omitempty"`
+	SchemaVersion       int        `json:"schema_version"`
+	ID                  string     `json:"id"`
+	Kind                string     `json:"kind"`
+	Status              string     `json:"status"`
+	StartedAt           time.Time  `json:"started_at"`
+	FinishedAt          *time.Time `json:"finished_at,omitempty"`
+	Step                string     `json:"step"`
+	Logs                []string   `json:"logs"`
+	Error               string     `json:"error,omitempty"`
+	ImagePullPercent    *int       `json:"image_pull_percent,omitempty"`
 }
 
 type Manager struct {
@@ -119,24 +121,38 @@ func (m *Manager) List() ([]Task, error) {
 	return result, errors.Join(problems...)
 }
 
-// RunningImagePull observes the installer in either process. An abandoned task
-// cannot keep the progress display alive after its owner releases the lock.
-func (m *Manager) RunningImagePull() (int, bool) {
-	l, err := lock.AcquireRead(m.LockPath)
-	if err == nil {
-		l.Close()
-		return 0, false
-	}
-	if !errors.Is(err, lock.ErrBusy) {
-		return 0, false
-	}
+type ImageInstallStatus struct {
+	TaskID              string
+	Percent             int
+	Pulling             bool
+	RegistryUnavailable bool
+	OtherFailure        bool
+}
+
+// InstallImageStatus includes the preceding failure while a retry is starting.
+// A new pull at zero percent is not evidence that the registry is reachable again.
+func (m *Manager) InstallImageStatus() (status ImageInstallStatus) {
 	items, _ := m.List()
 	for _, task := range items {
-		if task.Status == "running" && task.Kind == "install-full" && task.ImagePullPercent != nil {
-			return *task.ImagePullPercent, true
+		if task.Kind != "install-full" {
+			continue
+		}
+		if task.Status != "running" {
+			status.RegistryUnavailable = task.RegistryUnavailable && status.Percent == 0
+			status.OtherFailure = status.TaskID == "" && task.Status == "failed" && !task.RegistryUnavailable
+			return status
+		}
+		status.TaskID = task.ID
+		if task.ImagePullPercent != nil {
+			l, err := lock.AcquireRead(m.LockPath)
+			if err == nil {
+				l.Close()
+			} else if errors.Is(err, lock.ErrBusy) {
+				status.Percent, status.Pulling = *task.ImagePullPercent, true
+			}
 		}
 	}
-	return 0, false
+	return status
 }
 
 func (m *Manager) Recover() error {
@@ -280,6 +296,7 @@ func (m *Manager) execute(ctx context.Context, p *Progress, work Work) (result T
 		p.task.Status = "succeeded"
 		if resultErr != nil {
 			p.task.Status, p.task.Error = "failed", resultErr.Error()
+			p.task.RegistryUnavailable = errors.Is(resultErr, docker.ErrRegistryUnavailable)
 		}
 		resultErr = errors.Join(resultErr, atomicfile.WriteJSON(p.path, p.task))
 		if resultErr != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/lock"
 )
 
@@ -227,4 +228,38 @@ func TestTaskEventsAreDurableAndSkipTransientProgress(t *testing.T) {
 	if _, err = m.Run(context.Background(), "cellular-reconcile", func(context.Context, *Progress) error { return errors.New("Internet 4G non confirmé") }); err == nil || len(events) != 1 || events[0].Status != "failed" {
 		t.Fatal(events, err)
 	}
+}
+
+func TestRegistryIndicatorSurvivesRetryUntilActualProgress(t *testing.T) {
+	m := manager(t)
+	check := func(pct int, active, failed bool) {
+		t.Helper()
+		status := m.InstallImageStatus()
+		p, a, f := status.Percent, status.Pulling, status.RegistryUnavailable
+		if p != pct || a != active || f != failed {
+			t.Fatalf("status %d %v %v, want %d %v %v", p, a, f, pct, active, failed)
+		}
+	}
+	ctx := context.Background()
+	_, err := m.Run(ctx, "install-full", func(context.Context, *Progress) error { return docker.ErrRegistryUnavailable })
+	if !errors.Is(err, docker.ErrRegistryUnavailable) {
+		t.Fatal(err)
+	}
+	check(0, false, true)
+	_, err = m.Run(ctx, "install-full", func(_ context.Context, p *Progress) error {
+		check(0, false, true)
+		if err := p.ImagePull("début", 0); err != nil {
+			return err
+		}
+		check(0, true, true)
+		if err := p.ImagePull("réception", 12); err != nil {
+			return err
+		}
+		check(12, true, false)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(0, false, false)
 }

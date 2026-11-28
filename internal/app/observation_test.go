@@ -7,6 +7,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func TestLunaRingFollowsJeedom(t *testing.T) {
@@ -128,4 +129,29 @@ func TestViewersShareAnExpiringLeaseAndBoundedWakeups(t *testing.T) {
 	if len(v.wake) != 1 || len(v.wakeDisk) != 1 {
 		t.Fatal("concurrent viewers lost or multiplied wakeups")
 	}
+}
+
+func TestLunaCableAndRegistryDuringInstall(t *testing.T) {
+	var wait lunaDownloadWait
+	pull := tasks.ImageInstallStatus{TaskID: "first", Percent: 24, Pulling: true}
+	check := func(base luna.RingState, offline bool, status tasks.ImageInstallStatus, want luna.RingState) {
+		t.Helper()
+		if got := wait.display(base, offline, status); got != want {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	check(luna.JeegoStarting, false, pull, 0)
+	check(luna.JeegoStarting, true, pull, luna.NetworkOffline)
+	check(luna.JeegoStarting, false, pull, luna.NetworkOffline)
+	check(luna.JeegoStarting, false, tasks.ImageInstallStatus{RegistryUnavailable: true}, luna.RegistryUnavailable)
+	pull.TaskID = "retry"
+	pull.Percent = 0
+	pull.RegistryUnavailable = true
+	check(luna.JeegoStarting, false, pull, luna.RegistryUnavailable)
+	pull.Percent = 1
+	pull.RegistryUnavailable = false
+	check(luna.JeegoStarting, false, pull, 0)
+	check(luna.SolidGreen, true, pull, luna.NetworkOffline)
+	check(luna.SolidGreen, false, pull, luna.SolidGreen)
+	check(luna.SolidRed, false, pull, luna.SolidRed)
 }

@@ -27,12 +27,16 @@ les couleurs de l’anneau permettent de suivre le démarrage.
 | LED 0 et 1 jaunes fixes, LED 2 jaune clignotante | Jeego a pris la main. Il prépare ou vérifie l’installation de Jeedom. |
 | Un segment vert clignote, les suivants sont éteints | Jeego installe une image Jeedom absente. Pour chaque sixième accompli, le segment devient vert fixe et le suivant clignote. |
 | Six segments verts qui clignotent ensemble | L’image est disponible. Jeego attend que Jeedom démarre ou redevienne opérationnel. |
+| Deux flashs orange sur tout l’anneau, puis une pause | Jeego ne détecte aucune connexion locale utilisable en Ethernet, Wi-Fi client ou 4G. |
+| Tout l’anneau alterne rouge et orange | La connexion locale est présente, mais le registre de l’image Jeedom est injoignable pendant l’installation. Le signal persiste entre les tentatives. |
 | Vert fixe | Jeedom répond et son contrôle de santé a réussi. |
 | Rouge fixe | Jeedom reste indisponible et Jeego a suspendu les relances. Consultez **Événements**. |
 | Éteint | Vous avez demandé l’arrêt de Jeedom. |
 
 Pendant les trois étapes jaunes, les autres LED restent éteintes. Les deux premières
 étapes dépendent de la version de l’image Debian installée.
+
+Après une coupure pendant le téléchargement, le double flash continue pendant la reprise. Les segments verts reviennent dès que la progression avance.
 
 La progression estime le téléchargement et la décompression de toutes les couches.
 Chaque phase représente la moitié de l’avancement. Les tailles du manifeste servent

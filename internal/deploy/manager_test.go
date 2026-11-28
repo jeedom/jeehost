@@ -521,15 +521,15 @@ func TestInstallImageProgressVisibleAcrossProcessesOnlyForMissingImage(t *testin
 		reader := &tasks.Manager{Dir: m.Tasks.Dir, LockPath: m.Tasks.LockPath}
 		var seen []int
 		m.Tasks.OnStep = func(_ string) {
-			if pc, ok := reader.RunningImagePull(); ok {
-				seen = append(seen, pc)
+			if status := reader.InstallImageStatus(); status.Pulling {
+				seen = append(seen, status.Percent)
 			}
 		}
 		run(t, m)
 		if cached && len(seen) != 0 || !cached && (len(seen) != 2 || seen[0] != 0 || seen[1] != 25) {
 			t.Fatalf("cached=%v: %v", cached, seen)
 		}
-		if _, ok := reader.RunningImagePull(); ok {
+		if reader.InstallImageStatus().Pulling {
 			t.Fatal("finished task retained")
 		}
 	}

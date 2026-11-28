@@ -27,6 +27,8 @@ const (
 	SolidYellow
 	BlinkYellow
 	JeegoStarting
+	NetworkOffline
+	RegistryUnavailable
 )
 
 // base is the latest supervision frame, even while a button gesture or a
@@ -109,6 +111,22 @@ func wholeRing(state RingState) (frame [segments]RingState) {
 	return frame
 }
 
+type ringStep struct {
+	color    RingState
+	duration time.Duration
+}
+
+const blink = 500 * time.Millisecond
+const flash = 200 * time.Millisecond
+
+var animations = map[RingState][]ringStep{
+	BlinkGreen:          {{SolidGreen, blink}, {RingOff, blink}},
+	BlinkOrange:         {{SolidOrange, blink}, {RingOff, blink}},
+	BlinkBlue:           {{SolidBlue, blink}, {RingOff, blink}},
+	NetworkOffline:      {{SolidOrange, flash}, {RingOff, flash}, {SolidOrange, flash}, {RingOff, 1400 * time.Millisecond}},
+	RegistryUnavailable: {{SolidRed, blink}, {SolidOrange, blink}},
+}
+
 // All callers hold mu. A blinking worker owns the output until it is joined.
 func (r *Ring) render(logger *slog.Logger) {
 	frame := r.base
@@ -117,27 +135,20 @@ func (r *Ring) render(logger *slog.Logger) {
 	} else if !r.recoveryUntil.IsZero() {
 		frame = wholeRing(SolidViolet)
 	}
-	var color RingState
-	if frame == wholeRing(frame[0]) {
-		switch frame[0] {
-		case BlinkGreen:
-			color = SolidGreen
-		case BlinkBlue:
-			color = SolidBlue
-		case BlinkOrange:
-			color = SolidOrange
-		}
+	pattern := animations[frame[0]]
+	if frame != wholeRing(frame[0]) {
+		pattern = nil
 	}
-	if color != 0 && r.blinking == color {
+	if len(pattern) > 0 && r.blinking == frame[0] {
 		return
 	}
 	r.stopWorker()
-	if color == 0 {
+	if len(pattern) == 0 {
 		r.show(frame, logger)
 		return
 	}
-	r.blinking = color
-	r.show(wholeRing(color), logger)
+	r.blinking = frame[0]
+	r.show(wholeRing(pattern[0].color), logger)
 	stop, done := make(chan struct{}), make(chan struct{})
 	r.stopBlink = func() {
 		close(stop)
@@ -145,20 +156,17 @@ func (r *Ring) render(logger *slog.Logger) {
 	}
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		next := RingOff
+		i := 0
+		timer := time.NewTimer(pattern[i].duration)
+		defer timer.Stop()
 		for {
 			select {
 			case <-stop:
 				return
-			case <-ticker.C:
-				r.show(wholeRing(next), logger)
-				if next == RingOff {
-					next = color
-				} else {
-					next = RingOff
-				}
+			case <-timer.C:
+				i = (i + 1) % len(pattern)
+				r.show(wholeRing(pattern[i].color), logger)
+				timer.Reset(pattern[i].duration)
 			}
 		}
 	}()
