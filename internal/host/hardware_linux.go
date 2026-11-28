@@ -15,22 +15,23 @@ import (
 // Hardware is read only when the user opens machine information. No subprocess,
 // USB probing, disk scan or serial-device open is needed to inspect sysfs.
 type Hardware struct {
-	MachineType     string         `json:"machine_type"`
-	Model           string         `json:"model,omitempty"`
-	CPU             string         `json:"cpu,omitempty"`
-	CPUCount        int            `json:"cpu_count"`
-	FrequencyMHz    float64        `json:"frequency_mhz,omitempty"`
-	MinFrequencyMHz float64        `json:"min_frequency_mhz,omitempty"`
-	MaxFrequencyMHz float64        `json:"max_frequency_mhz,omitempty"`
-	MemoryBytes     uint64         `json:"memory_bytes"`
-	SwapBytes       uint64         `json:"swap_bytes"`
-	Kernel          string         `json:"kernel,omitempty"`
-	Architecture    string         `json:"architecture"`
-	UptimeSeconds   float64        `json:"uptime_seconds"`
-	Disks           []HardwareDisk `json:"disks"`
-	USB             []USBDevice    `json:"usb"`
-	Warnings        []string       `json:"warnings,omitempty"`
-	CheckedAt       time.Time      `json:"checked_at"`
+	MachineType     string          `json:"machine_type"`
+	Model           string          `json:"model,omitempty"`
+	CPU             string          `json:"cpu,omitempty"`
+	CPUCount        int             `json:"cpu_count"`
+	FrequencyMHz    float64         `json:"frequency_mhz,omitempty"`
+	MinFrequencyMHz float64         `json:"min_frequency_mhz,omitempty"`
+	MaxFrequencyMHz float64         `json:"max_frequency_mhz,omitempty"`
+	MemoryBytes     uint64          `json:"memory_bytes"`
+	SwapBytes       uint64          `json:"swap_bytes"`
+	Kernel          string          `json:"kernel,omitempty"`
+	Architecture    string          `json:"architecture"`
+	UptimeSeconds   float64         `json:"uptime_seconds"`
+	Disks           []HardwareDisk  `json:"disks"`
+	Radios          []HardwareRadio `json:"radios,omitempty"`
+	USB             []USBDevice     `json:"usb"`
+	Warnings        []string        `json:"warnings,omitempty"`
+	CheckedAt       time.Time       `json:"checked_at"`
 }
 type HardwareDisk struct {
 	Name      string `json:"name"`
@@ -284,8 +285,17 @@ func (c *Controller) Hardware() Hardware {
 					}
 				}
 			}
+			if kind == "Luna" {
+				if radio, ok := lunaUSBRadio(physical, device); ok {
+					h.Radios = append(h.Radios, radio)
+					device.Name = radio.Name + " · " + device.Name
+				}
+			}
 		}
 		h.USB = append(h.USB, device)
+	}
+	if kind == "Luna" {
+		h.addLunaBoardRadios(c.Root)
 	}
 	return h
 }

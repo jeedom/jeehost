@@ -2086,6 +2086,11 @@ function renderHardware(h: API.HostHardware) {
   }
   if (!h.disks?.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Aucun disque détecté.'; disks.append(p); }
   sections.push(disks);
+  if (h.radios?.length) {
+    sections.push(hardwareSection('Radios intégrées', h.radios.map(radio => [
+      radio.name, radio.eui ? radio.device + ' · EUI ' + radio.eui : radio.device
+    ])));
+  }
   const usb = hardwareSection('Périphériques USB',[]);
   for (const device of h.usb || []) {
     const p = document.createElement('p'); p.className = 'hardware-device';

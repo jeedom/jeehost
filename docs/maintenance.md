@@ -2,6 +2,13 @@
 
 Téléchargez une [sauvegarde Jeedom](backups.md) avant une intervention importante.
 
+## Radios de la Luna
+
+Dans **Hôte → Informations machine**, la section **Radios intégrées** indique le
+port du Zigbee et celui du Bluetooth LE. La ligne **Port Z-Wave** identifie
+l’interface série dédiée. Le concentrateur LoRa apparaît avec son EUI lorsque
+le relais Luna a lu cet identifiant sur le matériel. **Actualiser** relit l’inventaire.
+
 ## Jeedom et ses plugins
 
 Mettez à jour Jeedom et ses plugins depuis l’interface Jeedom.

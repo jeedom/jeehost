@@ -275,6 +275,7 @@ export interface HostHardware {
   uptime_seconds: number;
   disks: HostHardwareDisk[];
   usb: HostUSBDevice[];
+  radios?: {name: string; device: string; eui?: string}[];
   warnings?: string[];
   checked_at: string;
 }
