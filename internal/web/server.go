@@ -180,6 +180,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
 	mux.HandleFunc("POST /api/v1/host/eeprom/{action}", a.eepromMaintenance)
 	mux.HandleFunc("GET /api/v1/host/hardware", a.hostHardware)
+	mux.HandleFunc("GET /api/v1/host/battery", a.hostBattery)
 	mux.HandleFunc("GET /api/v1/containers/{id}/info", a.containerDetails)
 	mux.HandleFunc("POST /api/v1/containers/{id}/environment/reveal", a.containerEnvironmentValue)
 	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)

@@ -15,6 +15,18 @@ func (a *API) hostHardware(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, a.options.Host.Hardware())
 }
 
+func (a *API) hostBattery(w http.ResponseWriter, r *http.Request) {
+	if !a.hostAllowed(w, false) {
+		return
+	}
+	details, ok := a.options.Host.Battery()
+	if !ok {
+		fail(w, http.StatusNotFound, "informations batterie réservées à la Luna")
+		return
+	}
+	reply(w, http.StatusOK, details)
+}
+
 func (a *API) hostAllowed(w http.ResponseWriter, mutate bool) bool {
 	if a.options.Host == nil {
 		fail(w, 409, "gestion de l’hôte indisponible")

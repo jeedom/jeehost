@@ -255,6 +255,11 @@ export interface HostTimeStatus {
   error?: string;
 }
 
+export interface HostBatteryDetails {
+  gauge: Record<string, string>;
+  charger: Record<string, string>;
+}
+
 export interface HostHardware {
   machine_type: string;
   model?: string;

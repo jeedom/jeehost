@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {onMounted} from 'vue';
 import AppHeader from './components/AppHeader.vue';
+import BatteryInfo from './components/BatteryInfo.vue';
 import AppNavigation from './components/AppNavigation.vue';
 import LoginPanel from './components/LoginPanel.vue';
 import PasswordDialog from './components/PasswordDialog.vue';
@@ -38,7 +39,7 @@ onMounted(() => {
     <div id="app-content" :hidden="!session.authenticated">
 <div id="network-pending" class="activity notice" role="status" hidden><strong id="network-pending-title">Vérifiez le nouvel accès</strong><p id="network-countdown"></p><p id="network-confirm-error" class="notice error" role="alert" hidden></p><a id="network-link" data-icon="mdiOpenInNew" class="button-link" href="#" hidden>Ouvrir la nouvelle adresse</a><div class="update-actions"><button id="network-confirm" data-icon="mdiCheck" type="button">Confirmer cet accès</button><button id="network-cancel" data-icon="mdiUndo" type="button" class="secondary">Revenir aux anciens réglages</button></div></div>
       <AppNavigation />
-    <section class="intro"><div><h1 id="view-title" tabindex="-1">{{ navigation.title.value }}</h1></div><div class="intro-actions"><span id="host-battery" class="pill neutral" v-show="navigation.active.value === 'accueil'" hidden></span><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" :hidden="navigation.active.value !== 'services'" data-icon="mdiPlus" class="button-link secondary" type="button" disabled>Ajouter un service</button></div></section>
+    <section class="intro"><div><h1 id="view-title" tabindex="-1">{{ navigation.title.value }}</h1></div><div class="intro-actions"><BatteryInfo :active="navigation.active.value === 'accueil'" /><span class="pill" id="manager-state">Connexion…</span><button id="services-add-open" :hidden="navigation.active.value !== 'services'" data-icon="mdiPlus" class="button-link secondary" type="button" disabled>Ajouter un service</button></div></section>
     <div id="error" class="notice error" role="alert" hidden></div>
     <div id="warnings" class="notice" role="status" hidden></div>
     <div id="operation-banner" class="operation-banner" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><strong id="operation-title"></strong><p id="operation-step"></p></div><a href="#evenements">Voir le suivi <span aria-hidden="true">↗</span></a></div>

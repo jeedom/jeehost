@@ -23,6 +23,8 @@ h2 { font-size: 17px; font-weight: 650; line-height: 1.4; margin: 0 0 8px; }
 .muted,.hint { color: var(--muted); font-size: 12px; margin: 0; }
 .hint { font-size: 11px; }
 .pill { display: inline-block; font-size: 11px; border-radius: 20px; background: var(--soft); color: var(--green); padding: 5px 11px; white-space: nowrap; font-weight: 650; }
+#host-battery { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); cursor: pointer; font-family: inherit; }
+#host-battery:hover { color: var(--ink); border-color: var(--muted); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 .cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; }
