@@ -41,6 +41,42 @@ type registryReader struct {
 	layerSizes                                  map[string]int64
 }
 
+// The local Engine can time out before it reports the remote error. Only then
+// check the registry endpoint, without credentials, redirects or a background poll.
+func confirmRegistryTimeout(ctx context.Context, ref string, failure error) error {
+	if !errors.Is(failure, errEngineTimeout) || ctx.Err() != nil {
+		return failure
+	}
+	host, _, ok := strings.Cut(ref, "/")
+	if !ok {
+		return failure
+	}
+	if host == "docker.io" {
+		host = "registry-1.docker.io"
+	}
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	endpoint := url.URL{Scheme: "https", Host: host, Path: "/v2/"}
+	req, err := http.NewRequestWithContext(probe, http.MethodHead, endpoint.String(), nil)
+	if err != nil {
+		return failure
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() == nil {
+			return ErrRegistryUnavailable
+		}
+		return failure
+	}
+	res.Body.Close()
+	switch res.StatusCode {
+	case 502, 503, 504:
+		return ErrRegistryUnavailable
+	}
+	return failure // Even a private registry's auth challenge proves reachability.
+}
+
 func (c *Client) ResolvePlatform(ctx context.Context, ref, arch string) (Manifest, error) {
 	return c.resolvePlatform(ctx, ref, arch, nil)
 }

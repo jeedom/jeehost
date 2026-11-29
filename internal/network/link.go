@@ -3,6 +3,8 @@ package network
 import (
 	"context"
 	"math"
+	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -90,4 +92,48 @@ func readWirelessLink(output string, i *Interface) {
 			i.RxMbps = bitrateMbps(value)
 		}
 	}
+}
+
+// LocalUplink samples carrier and addresses without testing Internet or starting a Wi-Fi scan.
+// PPP is a real cellular data link even when sysfs lists it as a virtual interface.
+func (m *Manager) LocalUplink(ctx context.Context) (bool, error) {
+	entries, err := os.ReadDir(m.path("/sys/class/net"))
+	if err != nil {
+		return false, err
+	}
+	var uncertain error
+	for _, entry := range entries {
+		name := entry.Name()
+		base := "/sys/class/net/" + name + "/"
+		if !m.supportedInterface(name) && m.read(base+"type") != "512" {
+			continue
+		} // ARPHRD_PPP
+		if m.read(base+"carrier") != "1" && m.read(base+"operstate") != "up" {
+			continue
+		}
+		addresses, err := m.Addresses(name)
+		if err != nil {
+			uncertain = err
+			continue
+		}
+		for _, address := range addresses {
+			prefix, err := netip.ParsePrefix(address)
+			if err != nil || !usable(prefix.Addr()) {
+				continue
+			}
+			if m.wireless(name) {
+				// Only a station associated to an AP provides an upstream link.
+				link, err := m.Run(ctx, "iw", "dev", name, "link")
+				if err != nil {
+					uncertain = err
+					break
+				}
+				if !strings.HasPrefix(strings.TrimSpace(link), "Connected to ") {
+					break
+				}
+			}
+			return true, nil
+		}
+	}
+	return false, uncertain
 }

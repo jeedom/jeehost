@@ -367,40 +367,42 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	if err := installation.ResumeReset(serviceCtx); err != nil && !errors.Is(err, lock.ErrBusy) {
 		logger.Error("Reprise du reset suspendue", "error", err)
 	}
-	// The first-boot installer runs in a separate CLI process. Sample its task
-	// at the Docker reporting cadence without running health or metrics probes.
-	var pullTicker *time.Ticker
-	var pullTicks <-chan time.Time
-	defer func() {
-		if pullTicker != nil {
-			pullTicker.Stop()
+	// Only native Luna hardware needs the fast link and installation display.
+	var ringTicks <-chan time.Time
+	if ring != nil {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		ringTicks = ticker.C
+	}
+	baseRing := luna.JeegoStarting
+	offline := false
+	sampleLink := func() {
+		ctx, cancel := context.WithTimeout(serviceCtx, time.Second)
+		defer cancel()
+		if online, err := networkManager.LocalUplink(ctx); err == nil {
+			offline = !online
 		}
-	}()
-	showPull := func() bool {
-		if percent, active := m.RunningImagePull(); active {
-			ring.ShowPull(percent, logger)
-			return true
+	}
+	if ring != nil {
+		sampleLink()
+	}
+	var interrupted lunaDownloadWait
+	refreshRing := func() {
+		var install tasks.ImageInstallStatus
+		if baseRing == luna.JeegoStarting {
+			install = m.InstallImageStatus()
 		}
-		return false
+		if state := interrupted.display(baseRing, offline, install); state != 0 {
+			ring.Show(state, logger)
+		} else {
+			ring.ShowPull(install.Percent, logger)
+		}
 	}
 	showRing := func(report deploy.Report) {
-		if ring == nil {
-			return
+		if ring != nil {
+			baseRing = lunaRingState(report)
+			refreshRing()
 		}
-		state := lunaRingState(report)
-		if state == luna.JeegoStarting {
-			if pullTicker == nil {
-				pullTicker = time.NewTicker(2 * time.Second)
-				pullTicks = pullTicker.C
-			}
-			if showPull() {
-				return
-			}
-		} else if pullTicker != nil {
-			pullTicker.Stop()
-			pullTicker, pullTicks = nil, nil
-		}
-		ring.Show(state, logger)
 	}
 	var schedule observationSchedule
 	lastHistoryCleanup := time.Now()
@@ -499,9 +501,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 				return err
 			}
 			return nil
-		case <-pullTicks:
-			// Only a fresh deployment observation decides what follows a pull.
-			showPull()
+		case <-ringTicks:
+			sampleLink()
+			refreshRing()
 			continue
 		case <-viewers.wake:
 			// A returning viewer refreshes telemetry in this same goroutine,

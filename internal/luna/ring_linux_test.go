@@ -233,3 +233,32 @@ func TestRecoveryAndGestureRingPriority(t *testing.T) {
 		check(RingOff, "0 8 0")
 	})
 }
+
+func TestFaultPatternsOnWholeRing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := testRing(t)
+		defer r.Close()
+		check := func(after time.Duration, want RingState) {
+			t.Helper()
+			time.Sleep(after)
+			synctest.Wait()
+			if r.applied != wholeRing(want) {
+				t.Fatalf("frame %v, want %v", r.applied, want)
+			}
+		}
+		r.Show(NetworkOffline, slog.Default())
+		check(0, SolidOrange)
+		check(200*time.Millisecond, RingOff)
+		r.Show(NetworkOffline, slog.Default())
+		check(200*time.Millisecond, SolidOrange)
+		check(200*time.Millisecond, RingOff)
+		check(time.Second, RingOff)
+		check(400*time.Millisecond, SolidOrange)
+		r.Show(RegistryUnavailable, slog.Default())
+		check(0, SolidRed)
+		check(500*time.Millisecond, SolidOrange)
+		check(500*time.Millisecond, SolidRed)
+		r.Show(SolidGreen, slog.Default())
+		check(time.Second, SolidGreen)
+	})
+}

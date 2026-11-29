@@ -111,3 +111,34 @@ func TestWiFiZeroPercentIsKnown(t *testing.T) {
 		t.Fatal(i)
 	}
 }
+
+func TestLocalUplinkFollowsCarrierWiFiAndPPP(t *testing.T) {
+	m, _ := fixture(t)
+	m.Addresses = func(string) ([]string, error) { return []string{"2001:db8::1/64"}, nil }
+	check := func(want bool) {
+		t.Helper()
+		got, err := m.LocalUplink(context.Background())
+		if err != nil || got != want {
+			t.Fatalf("uplink %v, %v (want %v)", got, err, want)
+		}
+	}
+	writeFixture(t, m, "/sys/class/net/docker0/carrier", "1")
+	check(false)
+	writeFixture(t, m, "/sys/class/net/eth0/carrier", "1")
+	check(true)
+	writeFixture(t, m, "/sys/class/net/eth0/carrier", "0")
+	writeFixture(t, m, "/sys/class/net/wlan0/device/present", "1")
+	writeFixture(t, m, "/sys/class/net/wlan0/wireless/present", "1")
+	writeFixture(t, m, "/sys/class/net/wlan0/carrier", "1")
+	m.Run = func(context.Context, string, ...string) (string, error) {
+		return "Connected to 00:11:22:33:44:55 (on wlan0)", nil
+	}
+	check(true)
+	m.Run = func(context.Context, string, ...string) (string, error) { return "Not connected.", nil }
+	check(false)
+	writeFixture(t, m, "/sys/class/net/ppp0/type", "512")
+	writeFixture(t, m, "/sys/class/net/ppp0/carrier", "1")
+	check(true)
+	m.Addresses = func(string) ([]string, error) { return []string{"fe80::1/64"}, nil }
+	check(false)
+}

@@ -18,6 +18,21 @@ import (
 	"time"
 )
 
+// ErrRegistryUnavailable is safe to persist. Daemon messages may contain signed URLs.
+var ErrRegistryUnavailable = errors.New("registre d’images injoignable")
+
+func registryConnectionFailure(message string) bool {
+	message = strings.ToLower(message)
+	for _, cause := range []string{"no such host", "temporary failure in name resolution", "server misbehaving", "i/o timeout", "tls handshake timeout", "context deadline exceeded", "client.timeout exceeded", "connection refused", "connection reset by peer", "network is unreachable", "no route to host", "502 bad gateway", "503 service unavailable", "504 gateway timeout"} {
+		if strings.Contains(message, cause) {
+			return true
+		}
+	}
+	return false
+}
+
+var errEngineTimeout = errors.New("délai de réponse du moteur Docker dépassé")
+
 var ErrNotFound = errors.New("ressource Docker introuvable")
 
 type Version struct{ Version, APIVersion, MinAPIVersion, Os, Arch string }
@@ -148,7 +163,18 @@ func (c *Client) do(ctx context.Context, method, path string, body any, accepted
 	}
 	response, e := c.HTTP.Do(req)
 	if e != nil {
+		if errors.Is(e, context.DeadlineExceeded) {
+			return nil, errEngineTimeout
+		}
 		return nil, errors.New("moteur Docker local inaccessible ou délai dépassé")
+	}
+	if response.StatusCode >= 400 && (strings.HasPrefix(path, c.API+"/distribution/") || strings.HasPrefix(path, c.API+"/images/create?")) {
+		var detail struct{ Message string }
+		_ = json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&detail)
+		if registryConnectionFailure(detail.Message) || response.StatusCode == 502 || response.StatusCode == 503 || response.StatusCode == 504 {
+			response.Body.Close()
+			return nil, ErrRegistryUnavailable
+		}
 	}
 	if response.StatusCode == 404 {
 		response.Body.Close()
@@ -223,7 +249,7 @@ func (c *Client) Resolve(ctx context.Context, ref string) (Distribution, error) 
 		return d, e
 	}
 	e = c.json(ctx, "GET", c.API+"/distribution/"+url.PathEscape(ref)+"/json", nil, &d)
-	return d, e
+	return d, confirmRegistryTimeout(ctx, ref, e)
 }
 func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
 	var d Image
@@ -251,7 +277,7 @@ func (c *Client) PullInstall(ctx context.Context, ref, arch string, report func(
 			progress.layers[id] = pullLayer{size: size}
 		}
 	}
-	return c.pull(ctx, ref, arch, progress)
+	return confirmRegistryTimeout(ctx, ref, c.pull(ctx, ref, arch, progress))
 }
 
 func (c *Client) pull(ctx context.Context, ref, arch string, progress *pullProgress) error {
@@ -282,6 +308,9 @@ func (c *Client) pull(ctx context.Context, ref, arch string, progress *pullProgr
 			return errors.New("téléchargement Docker interrompu ou réponse invalide")
 		}
 		if item.Error != "" || item.ErrorDetail.Message != "" {
+			if registryConnectionFailure(item.Error) || registryConnectionFailure(item.ErrorDetail.Message) {
+				return ErrRegistryUnavailable
+			}
 			return errors.New("téléchargement de l'image refusé ; vérifiez le registre et l'espace disque")
 		}
 		progress.update(item.pullEvent)

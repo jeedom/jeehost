@@ -6,6 +6,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func lunaRingState(report deploy.Report) luna.RingState {
@@ -21,6 +22,38 @@ func lunaRingState(report deploy.Report) luna.RingState {
 	default:
 		return luna.BlinkGreen
 	}
+}
+
+// Remember the last observed pull when a cable is unplugged. Reconnecting
+// alone, or seeing the same counter, does not mean any new bytes arrived.
+type lunaDownloadWait struct {
+	waiting bool
+	taskID  string
+	percent int
+}
+
+// A zero display requests the normal per-segment progress frame.
+func (w *lunaDownloadWait) display(base luna.RingState, offline bool, install tasks.ImageInstallStatus) luna.RingState {
+	if offline {
+		w.waiting = base == luna.JeegoStarting
+		w.taskID, w.percent = install.TaskID, install.Percent
+		return luna.NetworkOffline
+	}
+	if base != luna.JeegoStarting || install.OtherFailure {
+		w.waiting = false
+		return base
+	}
+	if install.RegistryUnavailable {
+		return luna.RegistryUnavailable
+	}
+	if w.waiting && (!install.Pulling || install.Percent == 0 || (install.TaskID == w.taskID && install.Percent <= w.percent)) {
+		return luna.NetworkOffline
+	}
+	w.waiting = false
+	if install.Pulling {
+		return 0
+	}
+	return base
 }
 
 const (

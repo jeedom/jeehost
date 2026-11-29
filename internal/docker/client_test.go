@@ -210,3 +210,33 @@ func TestVolumeDeletionNeverForcesAnInUseVolume(t *testing.T) {
 		t.Fatal("busy volume deletion accepted")
 	}
 }
+
+func TestRegistryConnectivityErrorsInDaemonResponses(t *testing.T) {
+	for _, tc := range []struct {
+		message     string
+		unavailable bool
+	}{
+		{"dial tcp: lookup registry.example: no such host", true},
+		{"Get https://private.invalid/?token=secret: i/o timeout", true},
+		{"unexpected status 503 Service Unavailable", true},
+		{"unauthorized: authentication required", false},
+		{"manifest unknown", false},
+		{"failed to register layer: no space left on device", false},
+	} {
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/distribution/") {
+				w.WriteHeader(500)
+				json.NewEncoder(w).Encode(map[string]string{"message": tc.message})
+			} else {
+				json.NewEncoder(w).Encode(map[string]any{"errorDetail": map[string]string{"message": tc.message}})
+			}
+		})
+		_, resolveErr := c.Resolve(context.Background(), "registry.example/test:v1")
+		pullErr := c.pull(context.Background(), "registry.example/test:v1", "arm64", nil)
+		for _, err := range []error{resolveErr, pullErr} {
+			if err == nil || errors.Is(err, ErrRegistryUnavailable) != tc.unavailable || strings.Contains(err.Error(), "secret") {
+				t.Fatalf("%q: %v", tc.message, err)
+			}
+		}
+	}
+}
