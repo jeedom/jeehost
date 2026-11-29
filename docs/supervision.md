@@ -38,6 +38,13 @@ Pendant les trois étapes jaunes, les autres LED restent éteintes. Les deux pre
 
 Après une coupure, le double flash continue pendant la reprise. Une erreur registre d’une tentative observée hors ligne est ignorée. Les segments verts reviennent dès que la progression avance. Si une nouvelle tentative échoue à joindre le registre, l’anneau alterne rouge et orange.
 
+Au premier démarrage d’une Luna, le DNS et la mise à l’heure par chrony peuvent
+arriver après le branchement du câble. Si Docker échoue à résoudre le nom du
+registre ou indique que son certificat TLS n’est pas encore valide, Jeego peut
+retenter la lecture du manifeste après 2, 4, 8 puis 16 secondes. Une coupure
+locale confirmée rend la main au service de première installation. Si l’erreur
+persiste, elle figure dans le journal de la tâche.
+
 La progression estime le téléchargement et la décompression de toutes les couches.
 Chaque phase représente la moitié de l’avancement. Les tailles du manifeste servent
 de poids lorsqu’elles sont disponibles. Les six segments passent au vert fixe

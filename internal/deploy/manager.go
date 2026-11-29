@@ -15,6 +15,8 @@ import (
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -63,6 +65,7 @@ type Manager struct {
 	Diagnostic                            func(string)
 	ImageUpdatesReady                     func() bool
 	automaticImages                       map[string]docker.Manifest
+	installUplink                         func(context.Context) (bool, error)
 	supervision                           *supervisionStatus
 	disk                                  *diskSampler
 }
@@ -73,7 +76,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
 	}
-	return &Manager{ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+	manager := &Manager{ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
 		Engine: func() (Engine, error) {
 			auth, e := RegistryAuth(RegistryAuthPath)
 			if e != nil {
@@ -84,6 +87,34 @@ func New(m *tasks.Manager, reason string) *Manager {
 			c.StatsHistory = stats
 			return c, nil
 		}, EnsureDocker: provision.Default().Ensure, CheckSpace: checkSpace, CheckPort: checkPort, ExtraBinds: binds, PollInterval: 2 * time.Second, Now: func() time.Time { return time.Now().UTC() }, StartDocker: startDocker, BootID: currentBootID}
+	if luna.DefaultButton().NativeBoard() {
+		manager.installUplink = network.New(m).LocalUplink
+	}
+	return manager
+}
+
+// On a freshly flashed Luna, carrier can come up before DNS and chrony are ready.
+// Keep the same install task while retrying only the read-only manifest lookup.
+func (m *Manager) resolveInstallManifest(ctx context.Context, engine Engine, image string) (docker.Distribution, error) {
+	manifest, err := engine.Resolve(ctx, image)
+	for _, delay := range [...]time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second} {
+		if m.installUplink == nil || !(errors.Is(err, docker.ErrRegistryDNS) || errors.Is(err, docker.ErrRegistryCertificateNotYetValid)) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return docker.Distribution{}, ctx.Err()
+		case <-time.After(delay):
+		}
+		linkCtx, cancel := context.WithTimeout(ctx, time.Second)
+		online, linkErr := m.installUplink(linkCtx)
+		cancel()
+		if !online && linkErr == nil {
+			break
+		}
+		manifest, err = engine.Resolve(ctx, image)
+	}
+	return manifest, err
 }
 
 // connectEngine negotiates before handing ownership to the caller. Failed
@@ -208,7 +239,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if e = p.Step("Résolution du manifeste pour linux/" + m.Arch); e != nil {
 				return e
 			}
-			manifest, e := engine.Resolve(ctx, settings.Image)
+			manifest, e := m.resolveInstallManifest(ctx, engine, settings.Image)
 			if e != nil {
 				return e
 			}

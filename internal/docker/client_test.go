@@ -213,15 +213,19 @@ func TestVolumeDeletionNeverForcesAnInUseVolume(t *testing.T) {
 
 func TestRegistryConnectivityErrorsInDaemonResponses(t *testing.T) {
 	for _, tc := range []struct {
-		message     string
-		unavailable bool
+		message string
+		want    error
 	}{
-		{"dial tcp: lookup registry.example: no such host", true},
-		{"Get https://private.invalid/?token=secret: i/o timeout", true},
-		{"unexpected status 503 Service Unavailable", true},
-		{"unauthorized: authentication required", false},
-		{"manifest unknown", false},
-		{"failed to register layer: no space left on device", false},
+		{"dial tcp: lookup registry.example: no such host", ErrRegistryDNS},
+		{"dial tcp: lookup ghcr.io on 127.0.0.53:53: server misbehaving", ErrRegistryDNS},
+		{"tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-04-13T19:39:13Z is before 2026-10-08T00:00:00Z", ErrRegistryCertificateNotYetValid},
+		{"x509: certificate has expired or is not yet valid: current time 2026-11-29T10:00:00Z is after 2026-10-08T00:00:00Z", nil},
+		{"tls: failed to verify certificate: x509: certificate signed by unknown authority", nil},
+		{"Get https://private.invalid/?token=secret: i/o timeout", ErrRegistryUnavailable},
+		{"unexpected status 503 Service Unavailable", ErrRegistryUnavailable},
+		{"unauthorized: authentication required", nil},
+		{"manifest unknown", nil},
+		{"failed to register layer: no space left on device", nil},
 	} {
 		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(r.URL.Path, "/distribution/") {
@@ -234,7 +238,7 @@ func TestRegistryConnectivityErrorsInDaemonResponses(t *testing.T) {
 		_, resolveErr := c.Resolve(context.Background(), "registry.example/test:v1")
 		pullErr := c.pull(context.Background(), "registry.example/test:v1", "arm64", nil)
 		for _, err := range []error{resolveErr, pullErr} {
-			if err == nil || errors.Is(err, ErrRegistryUnavailable) != tc.unavailable || strings.Contains(err.Error(), "secret") {
+			if err == nil || errors.Is(err, ErrRegistryUnavailable) != (tc.want != nil) || (tc.want != nil && !errors.Is(err, tc.want)) || strings.Contains(err.Error(), "secret") {
 				t.Fatalf("%q: %v", tc.message, err)
 			}
 		}

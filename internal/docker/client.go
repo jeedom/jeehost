@@ -21,14 +21,25 @@ import (
 // ErrRegistryUnavailable is safe to persist. Daemon messages may contain signed URLs.
 var ErrRegistryUnavailable = errors.New("registre d’images injoignable")
 
-func registryConnectionFailure(message string) bool {
+var ErrRegistryDNS = fmt.Errorf("%w : résolution DNS impossible", ErrRegistryUnavailable)
+var ErrRegistryCertificateNotYetValid = fmt.Errorf("%w : certificat TLS pas encore valide à l’heure de l’hôte", ErrRegistryUnavailable)
+
+func registryConnectionError(message string) error {
 	message = strings.ToLower(message)
-	for _, cause := range []string{"no such host", "temporary failure in name resolution", "server misbehaving", "i/o timeout", "tls handshake timeout", "context deadline exceeded", "client.timeout exceeded", "connection refused", "connection reset by peer", "network is unreachable", "no route to host", "502 bad gateway", "503 service unavailable", "504 gateway timeout"} {
+	if strings.Contains(message, "x509: certificate has expired or is not yet valid: current time ") && strings.Contains(message, " is before ") {
+		return ErrRegistryCertificateNotYetValid
+	}
+	for _, cause := range []string{"no such host", "temporary failure in name resolution", "server misbehaving"} {
 		if strings.Contains(message, cause) {
-			return true
+			return ErrRegistryDNS
 		}
 	}
-	return false
+	for _, cause := range []string{"i/o timeout", "tls handshake timeout", "context deadline exceeded", "client.timeout exceeded", "connection refused", "connection reset by peer", "network is unreachable", "no route to host", "502 bad gateway", "503 service unavailable", "504 gateway timeout"} {
+		if strings.Contains(message, cause) {
+			return ErrRegistryUnavailable
+		}
+	}
+	return nil
 }
 
 var errEngineTimeout = errors.New("délai de réponse du moteur Docker dépassé")
@@ -171,7 +182,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any, accepted
 	if response.StatusCode >= 400 && (strings.HasPrefix(path, c.API+"/distribution/") || strings.HasPrefix(path, c.API+"/images/create?")) {
 		var detail struct{ Message string }
 		_ = json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&detail)
-		if registryConnectionFailure(detail.Message) || response.StatusCode == 502 || response.StatusCode == 503 || response.StatusCode == 504 {
+		if err := registryConnectionError(detail.Message); err != nil {
+			response.Body.Close()
+			return nil, err
+		}
+		if response.StatusCode == 502 || response.StatusCode == 503 || response.StatusCode == 504 {
 			response.Body.Close()
 			return nil, ErrRegistryUnavailable
 		}
@@ -308,8 +323,10 @@ func (c *Client) pull(ctx context.Context, ref, arch string, progress *pullProgr
 			return errors.New("téléchargement Docker interrompu ou réponse invalide")
 		}
 		if item.Error != "" || item.ErrorDetail.Message != "" {
-			if registryConnectionFailure(item.Error) || registryConnectionFailure(item.ErrorDetail.Message) {
-				return ErrRegistryUnavailable
+			for _, message := range []string{item.ErrorDetail.Message, item.Error} {
+				if err := registryConnectionError(message); err != nil {
+					return err
+				}
 			}
 			return errors.New("téléchargement de l'image refusé ; vérifiez le registre et l'espace disque")
 		}
