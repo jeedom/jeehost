@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
@@ -23,13 +25,14 @@ import (
 var Unit []byte
 
 type Installer struct {
-	BinaryPath string
-	UnitPath   string
-	ConfigPath string
-	StateDir   string
-	RuntimeDir string
-	Executable string
-	Command    func(context.Context, string, ...string) error
+	BinaryPath   string
+	UnitPath     string
+	ConfigPath   string
+	StateDir     string
+	RuntimeDir   string
+	Executable   string
+	ReuseRunning bool // install full may retry while Jeego is supervising the box.
+	Command      func(context.Context, string, ...string) error
 	// Restart redémarre jeego.service ; nil passe par Command.
 	Restart func(context.Context) error
 }
@@ -149,7 +152,8 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 			return errors.New("binaire vide")
 		}
 		current, _ := os.ReadFile(i.BinaryPath)
-		if !bytes.Equal(current, binary) {
+		binaryChanged := !bytes.Equal(current, binary)
+		if binaryChanged {
 			if err := atomicfile.Write(i.BinaryPath, binary, 0755); err != nil {
 				return err
 			}
@@ -158,7 +162,11 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 			return err
 		}
 		current, _ = os.ReadFile(i.UnitPath)
-		if !bytes.Equal(current, Unit) {
+		if bytes.Equal(current, Unit) {
+			if i.ReuseRunning && !newConfig && !binaryChanged && runningInstalledService(ctx, i.BinaryPath) {
+				return p.Step("Service Jeego déjà installé, activé et actif")
+			}
+		} else {
 			if err := atomicfile.Write(i.UnitPath, Unit, 0644); err != nil {
 				return err
 			}
@@ -186,4 +194,32 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 		}
 		return p.Step("Service installé, activé au démarrage et actif")
 	})
+}
+
+// A matching file on disk can still belong to a different generation than
+// systemd's process (for example after an interrupted binary replacement).
+func runningInstalledService(ctx context.Context, path string) bool {
+	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "jeego.service",
+		"--property=ActiveState,UnitFileState,NeedDaemonReload,MainPID").Output()
+	if err != nil {
+		return false
+	}
+	properties := make(map[string]string)
+	for line := range strings.SplitSeq(string(out), "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		properties[key] = value
+	}
+	pid, err := strconv.Atoi(properties["MainPID"])
+	if err != nil || pid <= 0 || properties["ActiveState"] != "active" ||
+		properties["UnitFileState"] != "enabled" || properties["NeedDaemonReload"] != "no" {
+		return false
+	}
+	installed, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	running, err := os.Stat(filepath.Join("/proc", strconv.Itoa(pid), "exe"))
+	return err == nil && os.SameFile(installed, running)
 }

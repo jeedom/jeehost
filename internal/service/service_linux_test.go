@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,42 @@ func TestInstallFixedBinaryAndPreserveExistingConfiguration(t *testing.T) {
 	if task, err := i.Install(context.Background(), c); err == nil || task.Status != "failed" {
 		t.Fatal("startup failure recorded as success", task, err)
 	}
+}
+
+func TestFullInstallKeepsCurrentDaemon(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("PATH", d)
+	t.Setenv("JEEGO_TEST_PID", strconv.Itoa(os.Getpid()))
+	show := "#!/bin/sh\nprintf '%s\\n' ActiveState=active UnitFileState=enabled NeedDaemonReload=no MainPID=$JEEGO_TEST_PID\n"
+	if err := os.WriteFile(filepath.Join(d, "systemctl"), []byte(show), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// /proc/self/exe points at the actual running test process, as on the host.
+	i := Installer{BinaryPath: "/proc/self/exe", Executable: "/proc/self/exe", UnitPath: filepath.Join(d, "jeego.service"),
+		ConfigPath: filepath.Join(d, "config.json"), StateDir: filepath.Join(d, "state"), RuntimeDir: filepath.Join(d, "run"), ReuseRunning: true}
+	c := config.Default()
+	if err := config.Save(i.ConfigPath, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(i.UnitPath, Unit, 0644); err != nil {
+		t.Fatal(err)
+	}
+	restarts := 0
+	i.Command = func(context.Context, string, ...string) error { return nil }
+	i.Restart = func(context.Context) error { restarts++; return nil }
+	check := func(want int) {
+		t.Helper()
+		if _, err := i.Install(context.Background(), c); err != nil || restarts != want {
+			t.Fatalf("restarts %d, want %d: %v", restarts, want, err)
+		}
+	}
+	check(0)
+	if err := os.WriteFile(i.UnitPath, []byte("old unit"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	t.Setenv("JEEGO_TEST_PID", "0")
+	check(2)
 }
 
 func TestRestartWaitsLongerThanUnitStartTimeout(t *testing.T) {

@@ -143,14 +143,26 @@ func TestLunaCableAndRegistryDuringInstall(t *testing.T) {
 	check(luna.JeegoStarting, false, pull, 0)
 	check(luna.JeegoStarting, true, pull, luna.NetworkOffline)
 	check(luna.JeegoStarting, false, pull, luna.NetworkOffline)
-	check(luna.JeegoStarting, false, tasks.ImageInstallStatus{RegistryUnavailable: true}, luna.RegistryUnavailable)
+	old := tasks.ImageInstallStatus{FailedTaskID: "first", RegistryUnavailable: true}
+	check(luna.JeegoStarting, false, old, luna.NetworkOffline)
+	check(luna.JeegoStarting, true, old, luna.NetworkOffline)
+	check(luna.JeegoStarting, false, old, luna.NetworkOffline)
 	pull.TaskID = "retry"
 	pull.Percent = 0
 	pull.RegistryUnavailable = true
+	pull.FailedTaskID = "first"
+	check(luna.JeegoStarting, false, pull, luna.NetworkOffline)
+	check(luna.JeegoStarting, false, tasks.ImageInstallStatus{FailedTaskID: "retry", RegistryUnavailable: true}, luna.RegistryUnavailable)
+	pull.TaskID = "third"
+	pull.FailedTaskID = "retry"
 	check(luna.JeegoStarting, false, pull, luna.RegistryUnavailable)
 	pull.Percent = 1
 	pull.RegistryUnavailable = false
 	check(luna.JeegoStarting, false, pull, 0)
+	check(luna.JeegoStarting, true, pull, luna.NetworkOffline)
+	pull.Percent++
+	check(luna.JeegoStarting, false, pull, 0)
+	check(luna.JeegoStarting, false, tasks.ImageInstallStatus{FailedTaskID: "third", RegistryUnavailable: true}, luna.RegistryUnavailable)
 	check(luna.SolidGreen, true, pull, luna.NetworkOffline)
 	check(luna.SolidGreen, false, pull, luna.SolidGreen)
 	check(luna.SolidRed, false, pull, luna.SolidRed)

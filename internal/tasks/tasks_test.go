@@ -232,19 +232,21 @@ func TestTaskEventsAreDurableAndSkipTransientProgress(t *testing.T) {
 
 func TestRegistryIndicatorSurvivesRetryUntilActualProgress(t *testing.T) {
 	m := manager(t)
+	var failedID string
 	check := func(pct int, active, failed bool) {
 		t.Helper()
 		status := m.InstallImageStatus()
 		p, a, f := status.Percent, status.Pulling, status.RegistryUnavailable
-		if p != pct || a != active || f != failed {
+		if p != pct || a != active || f != failed || status.FailedTaskID != failedID {
 			t.Fatalf("status %d %v %v, want %d %v %v", p, a, f, pct, active, failed)
 		}
 	}
 	ctx := context.Background()
-	_, err := m.Run(ctx, "install-full", func(context.Context, *Progress) error { return docker.ErrRegistryUnavailable })
+	first, err := m.Run(ctx, "install-full", func(context.Context, *Progress) error { return docker.ErrRegistryUnavailable })
 	if !errors.Is(err, docker.ErrRegistryUnavailable) {
 		t.Fatal(err)
 	}
+	failedID = first.ID
 	check(0, false, true)
 	_, err = m.Run(ctx, "install-full", func(_ context.Context, p *Progress) error {
 		check(0, false, true)
@@ -261,5 +263,6 @@ func TestRegistryIndicatorSurvivesRetryUntilActualProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	failedID = ""
 	check(0, false, false)
 }

@@ -315,7 +315,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if warning := auth.RootAccessWarning("/etc/shadow"); warning != "" {
 			fmt.Fprintln(stderr, warning)
 		}
-		if _, err := service.DefaultInstaller().Install(ctx, c); err != nil {
+		installer := service.DefaultInstaller()
+		installer.ReuseRunning = args[1] == "full"
+		if _, err := installer.Install(ctx, c); err != nil {
 			return err
 		}
 		active, err := config.Read(config.DefaultPath)

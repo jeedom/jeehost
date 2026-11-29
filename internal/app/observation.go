@@ -27,9 +27,10 @@ func lunaRingState(report deploy.Report) luna.RingState {
 // Remember the last observed pull when a cable is unplugged. Reconnecting
 // alone, or seeing the same counter, does not mean any new bytes arrived.
 type lunaDownloadWait struct {
-	waiting bool
-	taskID  string
-	percent int
+	waiting       bool
+	taskID        string
+	failedOffline string
+	percent       int
 }
 
 // A zero display requests the normal per-segment progress frame.
@@ -37,13 +38,17 @@ func (w *lunaDownloadWait) display(base luna.RingState, offline bool, install ta
 	if offline {
 		w.waiting = base == luna.JeegoStarting
 		w.taskID, w.percent = install.TaskID, install.Percent
+		w.failedOffline = install.FailedTaskID
 		return luna.NetworkOffline
 	}
-	if base != luna.JeegoStarting || install.OtherFailure {
+	// A retry inherits the previous failure until the first bytes arrive.
+	// Ignore both a finished failure and an in-flight attempt seen offline.
+	freshFailure := install.FailedTaskID != "" && install.FailedTaskID != w.failedOffline && install.FailedTaskID != w.taskID
+	if base != luna.JeegoStarting || (freshFailure && install.OtherFailure) {
 		w.waiting = false
 		return base
 	}
-	if install.RegistryUnavailable {
+	if freshFailure && install.RegistryUnavailable {
 		return luna.RegistryUnavailable
 	}
 	if w.waiting && (!install.Pulling || install.Percent == 0 || (install.TaskID == w.taskID && install.Percent <= w.percent)) {
@@ -51,6 +56,9 @@ func (w *lunaDownloadWait) display(base luna.RingState, offline bool, install ta
 	}
 	w.waiting = false
 	if install.Pulling {
+		if install.TaskID == w.taskID {
+			w.taskID = "" // This same attempt resumed and can now report a new failure.
+		}
 		return 0
 	}
 	return base

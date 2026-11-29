@@ -123,6 +123,7 @@ func (m *Manager) List() ([]Task, error) {
 
 type ImageInstallStatus struct {
 	TaskID              string
+	FailedTaskID        string
 	Percent             int
 	Pulling             bool
 	RegistryUnavailable bool
@@ -138,6 +139,9 @@ func (m *Manager) InstallImageStatus() (status ImageInstallStatus) {
 			continue
 		}
 		if task.Status != "running" {
+			if task.Status == "failed" {
+				status.FailedTaskID = task.ID
+			}
 			status.RegistryUnavailable = task.RegistryUnavailable && status.Percent == 0
 			status.OtherFailure = status.TaskID == "" && task.Status == "failed" && !task.RegistryUnavailable
 			return status

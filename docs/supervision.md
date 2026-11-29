@@ -36,7 +36,7 @@ les couleurs de l’anneau permettent de suivre le démarrage.
 Pendant les trois étapes jaunes, les autres LED restent éteintes. Les deux premières
 étapes dépendent de la version de l’image Debian installée.
 
-Après une coupure pendant le téléchargement, le double flash continue pendant la reprise. Les segments verts reviennent dès que la progression avance.
+Après une coupure, le double flash continue pendant la reprise. Une erreur registre d’une tentative observée hors ligne est ignorée. Les segments verts reviennent dès que la progression avance. Si une nouvelle tentative échoue à joindre le registre, l’anneau alterne rouge et orange.
 
 La progression estime le téléchargement et la décompression de toutes les couches.
 Chaque phase représente la moitié de l’avancement. Les tailles du manifeste servent
