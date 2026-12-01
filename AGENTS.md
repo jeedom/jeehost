@@ -358,6 +358,7 @@ L’API machine annonce `retention_supported` dans `GET /api/v1/logs/sources`. L
 Le panneau **Journaux → Conservation** utilise les GET/POST web privés de
 `/api/v1/logs/retention`. La durée (heures) et le plafond (Mio) sont
 enregistrés dans `journal-retention.json` avant application.
+Le seuil `MaxLevelStore` vaut `notice` par défaut. Les anciens clients peuvent omettre `level` pour garder le seuil actuel. `POST /api/v1/logs/retention/verbose` accepte un booléen `enabled`. Le serveur fixe l’échéance UTC, la conserve au redémarrage et retire le drop-in temporaire de `/run/systemd/journald.conf.d/` à l’expiration (`internal/service/journal_verbose_linux.go`).
 Un changement de politique redémarre journald, transfère le journal temporaire
 sur disque, puis déclenche sa rotation. Enregistrer le résultat après les
 commandes pour reprendre une application interrompue. Le fichier séparé

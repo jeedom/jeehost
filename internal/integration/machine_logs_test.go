@@ -158,7 +158,15 @@ func TestMachineLogSnapshotBoundsRedactedPages(t *testing.T) {
 	}
 }
 
-type testJournal struct{ settings service.JournalRetention }
+type testJournal struct {
+	settings service.JournalRetention
+	verbose  bool
+}
+
+func (j *testJournal) SetVerbose(_ context.Context, enabled bool) error {
+	j.verbose = enabled
+	return nil
+}
 
 func (j *testJournal) Status(editable bool) (service.JournalRetentionStatus, error) {
 	return service.JournalRetentionStatus{JournalRetention: j.settings, Editable: editable}, nil
@@ -204,6 +212,17 @@ func TestMachineJournalRetention(t *testing.T) {
 		if w := request(h, "POST", path, tc.body, tc.auth); w.Code != tc.code {
 			t.Fatal(tc, w.Code, w.Body)
 		}
+	}
+	for _, tc := range []struct {
+		body string
+		code int
+	}{{"{}", 400}, {`{"enabled":true,"hours":2}`, 400}, {`{"enabled":true}`, 200}} {
+		if w := request(h, "POST", path+"/verbose", tc.body, auth); w.Code != tc.code {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	if !j.verbose {
+		t.Fatal("verbose not enabled")
 	}
 	observation = true
 	if w := request(h, "POST", path, `{"hours":168,"max_mib":128}`, auth); w.Code != 409 {

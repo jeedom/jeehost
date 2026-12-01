@@ -153,6 +153,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
 	mux.HandleFunc("GET /api/v1/logs/retention", a.journalRetention)
 	mux.HandleFunc("POST /api/v1/logs/retention", a.journalRetention)
+	mux.HandleFunc("POST /api/v1/logs/retention/verbose", a.journalVerbose)
 	mux.HandleFunc("POST /api/v1/logs/level", a.setLogLevel)
 	mux.HandleFunc("GET /api/v1/logs/download", a.downloadLogs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)

@@ -124,7 +124,38 @@ func (a *API) journalRetention(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	status, err := policy.Status(a.hostMutationBlock() == "")
+	a.journalStatus(w)
+}
+func (a *API) journalVerbose(w http.ResponseWriter, r *http.Request) {
+	if !a.hostAllowed(w, true) {
+		return
+	}
+	policy := a.options.Journal
+	if policy == nil {
+		fail(w, 409, "Conservation indisponible sur cette installation")
+		return
+	}
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !readBody(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil {
+		fail(w, 400, "Activation requise")
+		return
+	}
+	ctx, cancel := context.WithTimeout(a.options.Context, 24*time.Second)
+	defer cancel()
+	if err := policy.SetVerbose(ctx, *input.Enabled); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	a.journalStatus(w)
+}
+
+func (a *API) journalStatus(w http.ResponseWriter) {
+	status, err := a.options.Journal.Status(a.hostMutationBlock() == "")
 	if err != nil {
 		fail(w, http.StatusConflict, err.Error())
 		return

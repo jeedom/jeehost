@@ -488,12 +488,10 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 	if err := service.Notify("READY=1\nSTATUS=Interface disponible ; observation de l'hôte active"); err != nil {
 		return err
 	}
-	if journal != nil && !loaded.Observation {
-		go func() {
-			if err := journal.Ensure(serviceCtx); err != nil && serviceCtx.Err() == nil {
-				logger.Error("Application des réglages des journaux système impossible", "error", err)
-			}
-		}()
+	if journal != nil {
+		go journal.Run(serviceCtx, loaded.Observation, func(err error) {
+			logger.Error("Application des réglages des journaux système impossible", "error", err)
+		})
 	}
 	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
 	cellularDone = make(chan struct{})

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/config"
@@ -23,6 +24,7 @@ MaxFileSec=%s
 SystemMaxUse=%dM
 SystemKeepFree=512M
 RuntimeMaxUse=32M
+MaxLevelStore=%s
 `
 
 const journalSyslog = `# Géré par Jeego. Le journal système est conservé dans journald.
@@ -30,12 +32,20 @@ const journalSyslog = `# Géré par Jeego. Le journal système est conservé dan
 ForwardToSyslog=no
 `
 
+const defaultJournalLevel = "notice"
+
 type JournalRetention struct {
-	Hours  int `json:"hours"`
-	MaxMiB int `json:"max_mib"`
+	Level  string `json:"level,omitempty"`
+	Hours  int    `json:"hours"`
+	MaxMiB int    `json:"max_mib"`
 }
 
 func (s JournalRetention) Validate() error {
+	switch s.Level {
+	case "", "debug", "info", "notice", "warning", "err":
+	default:
+		return errors.New("niveau de conservation du journal invalide")
+	}
 	if s.Hours < 1 || s.Hours > 168 {
 		return errors.New("la durée doit être comprise entre 1 et 168 heures")
 	}
@@ -52,46 +62,57 @@ func (s JournalRetention) dropIn() string {
 		}
 		return fmt.Sprintf("%dh", hours)
 	}
-	return fmt.Sprintf(retentionTemplate, duration(s.Hours), duration(min(s.Hours, 24)), s.MaxMiB)
+	if s.Level == "" {
+		s.Level = defaultJournalLevel
+	}
+	return fmt.Sprintf(retentionTemplate, duration(s.Hours), duration(min(s.Hours, 24)), s.MaxMiB, s.Level)
 }
 
 type JournalPolicy struct {
-	dir, stateDir string
-	run           func(context.Context, string, ...string) error
-	mu            sync.Mutex
+	dir, stateDir, runtimeDir string
+	changed                   chan struct{}
+	run                       func(context.Context, string, ...string) error
+	mu                        sync.Mutex
 }
 
 func NewJournalPolicy() *JournalPolicy {
-	return &JournalPolicy{dir: journalConfigDir, stateDir: config.DefaultStateDir, run: RunCommand}
+	return &JournalPolicy{dir: journalConfigDir, stateDir: config.DefaultStateDir, run: RunCommand, runtimeDir: "/run/systemd/journald.conf.d", changed: make(chan struct{}, 1)}
 }
 
-func (p *JournalPolicy) Settings() (JournalRetention, error) {
-	var saved JournalRetention
+type journalState struct {
+	JournalRetention
+	VerboseUntil *time.Time `json:"verbose_until,omitempty"`
+}
+
+func (p *JournalPolicy) readState() (journalState, error) {
+	var saved journalState
 	err := atomicfile.ReadJSON(filepath.Join(p.stateDir, "journal-retention.json"), &saved)
 	if errors.Is(err, os.ErrNotExist) {
-		return JournalRetention{Hours: 168, MaxMiB: 128}, nil
+		return journalState{JournalRetention: JournalRetention{Hours: 168, MaxMiB: 128, Level: defaultJournalLevel}}, nil
 	}
 	if err != nil {
 		return saved, err
 	}
-	return saved, saved.Validate()
-}
-
-// At startup use the last requested settings, including an interrupted apply.
-func (p *JournalPolicy) Ensure(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	saved, err := p.Settings()
-	if err != nil {
-		return err
+	if saved.Level == "" {
+		saved.Level = defaultJournalLevel
 	}
-	return p.apply(ctx, saved)
+	return saved, saved.Validate()
 }
 
 func (p *JournalPolicy) Save(ctx context.Context, settings JournalRetention) error {
 	if err := settings.Validate(); err != nil {
 		return err
 	}
+	return p.change(ctx, func(state *journalState) {
+		// Previous API clients only send duration and size.
+		if settings.Level == "" {
+			settings.Level = state.Level
+		}
+		state.JournalRetention = settings
+	})
+}
+
+func (p *JournalPolicy) change(ctx context.Context, edit func(*journalState)) error {
 	if !p.mu.TryLock() {
 		return lock.ErrBusy
 	}
@@ -103,47 +124,73 @@ func (p *JournalPolicy) Save(ctx context.Context, settings JournalRetention) err
 	if info != nil && info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("la configuration de rétention est gérée par un lien local")
 	}
-	// Persist the intent first. A failed reload can be retried with the same input.
-	if err := atomicfile.WriteJSON(filepath.Join(p.stateDir, "journal-retention.json"), settings); err != nil {
+	state, err := p.readState()
+	if err != nil {
 		return err
 	}
-	return p.apply(ctx, settings)
+	previous := state
+	edit(&state)
+	// Persist changes before applying them. A repeated request can still retry
+	// a failed reload without writing the same settings to flash again.
+	if state != previous {
+		if err := atomicfile.WriteJSON(filepath.Join(p.stateDir, "journal-retention.json"), state); err != nil {
+			return err
+		}
+	}
+	select {
+	case p.changed <- struct{}{}:
+	default:
+	}
+	active := state.verboseActive(time.Now())
+	if err := p.apply(ctx, state, active); err != nil {
+		return err
+	}
+	if !active && state.VerboseUntil != nil {
+		return p.clearDeadline(state)
+	}
+	return nil
+}
+
+func (p *JournalPolicy) clearDeadline(state journalState) error {
+	state.VerboseUntil = nil
+	return atomicfile.WriteJSON(filepath.Join(p.stateDir, "journal-retention.json"), state)
 }
 
 type JournalRetentionStatus struct {
 	JournalRetention
-	Pending  bool `json:"pending"`
-	Editable bool `json:"editable"`
+	VerboseUntil *time.Time `json:"verbose_until,omitempty"`
+	Pending      bool       `json:"pending"`
+	Editable     bool       `json:"editable"`
 }
 
 func (p *JournalPolicy) Status(editable bool) (JournalRetentionStatus, error) {
-	settings, err := p.Settings()
+	state, err := p.readState()
 	if err != nil {
 		return JournalRetentionStatus{}, errors.New("Réglages de conservation illisibles")
 	}
-	pending, err := p.Pending(settings)
-	if err != nil {
+	applied, err := os.ReadFile(filepath.Join(p.stateDir, "journal-retention.applied"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return JournalRetentionStatus{}, errors.New("État de la conservation illisible")
 	}
-	return JournalRetentionStatus{settings, pending, editable}, nil
+	return JournalRetentionStatus{JournalRetention: state.JournalRetention, VerboseUntil: state.VerboseUntil, Pending: string(applied) != state.policy(state.verboseActive(time.Now())), Editable: editable}, nil
 }
 
-func (p *JournalPolicy) Pending(settings JournalRetention) (bool, error) {
-	applied, err := os.ReadFile(filepath.Join(p.stateDir, "journal-retention.applied"))
-	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
+func (s journalState) policy(active bool) string {
+	policy := s.dropIn() + journalSyslog
+	if active {
+		policy += journalVerbose
 	}
-	return string(applied) != settings.dropIn()+journalSyslog, err
+	return policy
 }
 
-func (p *JournalPolicy) apply(ctx context.Context, settings JournalRetention) error {
-	journalRetention := settings.dropIn()
+func (p *JournalPolicy) apply(ctx context.Context, state journalState, active bool) error {
+	journalRetention := state.dropIn()
 	appliedPath := filepath.Join(p.stateDir, "journal-retention.applied")
 	applied, err := os.ReadFile(appliedPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	policy := journalRetention + journalSyslog
+	policy := state.policy(active)
 	pending := string(applied) != policy
 	for _, dropIn := range []struct{ name, contents string }{
 		{"40-jeego-retention.conf", journalRetention},
@@ -170,7 +217,11 @@ func (p *JournalPolicy) apply(ctx context.Context, settings JournalRetention) er
 		}
 		pending = true
 	}
-	if !pending {
+	verboseChanged, err := p.syncVerboseDropIn(active, appliedPath)
+	if err != nil {
+		return err
+	}
+	if !pending && !verboseChanged {
 		return nil
 	}
 	if err := p.run(ctx, "systemctl", "restart", "systemd-journald.service"); err != nil {

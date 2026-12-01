@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jeedom/jeego/internal/atomicfile"
 )
 
 func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testing.T) {
@@ -40,11 +43,11 @@ func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testin
 		return nil
 	}
 	policy := &JournalPolicy{dir: dir, stateDir: stateDir, run: run}
-	if err := policy.Ensure(t.Context()); !errors.Is(err, rotationErr) {
+	if _, err := policy.reconcile(t.Context(), false); !errors.Is(err, rotationErr) {
 		t.Fatalf("expected first apply to fail: %v", err)
 	}
 	for range 2 {
-		if err := policy.Ensure(t.Context()); err != nil {
+		if _, err := policy.reconcile(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -62,7 +65,7 @@ func TestJournalPolicyRespectsLocalMask(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := &JournalPolicy{dir: root, stateDir: root, run: func(context.Context, string, ...string) error { return nil }}
-	if err := policy.Ensure(t.Context()); err != nil {
+	if _, err := policy.reconcile(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if target, err := os.Readlink(path); err != nil || target != "/dev/null" {
@@ -75,7 +78,7 @@ func TestJournalPolicyRespectsLocalMask(t *testing.T) {
 
 func TestCustomJournalRetentionPersistsAndCanRetry(t *testing.T) {
 	root := t.TempDir()
-	settings := JournalRetention{Hours: 6, MaxMiB: 137}
+	settings := JournalRetention{Hours: 6, MaxMiB: 137, Level: "notice"}
 	var calls int
 	p := JournalPolicy{dir: filepath.Join(root, "etc"), stateDir: filepath.Join(root, "state"), run: func(context.Context, string, ...string) error {
 		calls++
@@ -87,17 +90,17 @@ func TestCustomJournalRetentionPersistsAndCanRetry(t *testing.T) {
 	if err := p.Save(t.Context(), settings); err == nil {
 		t.Fatal("failed apply reported success")
 	}
-	if pending, err := p.Pending(settings); err != nil || !pending {
-		t.Fatal(pending, err)
+	if status, err := p.Status(true); err != nil || !status.Pending {
+		t.Fatal(status, err)
 	}
-	if saved, err := p.Settings(); err != nil || saved != settings {
+	if saved, err := p.Status(true); err != nil || saved.JournalRetention != settings {
 		t.Fatal(saved, err)
 	}
-	if err := p.Ensure(t.Context()); err != nil {
+	if _, err := p.reconcile(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
-	if pending, err := p.Pending(settings); err != nil || pending {
-		t.Fatal(pending, err)
+	if status, err := p.Status(true); err != nil || status.Pending {
+		t.Fatal(status, err)
 	}
 	data, err := os.ReadFile(filepath.Join(p.dir, "40-jeego-retention.conf"))
 	if err != nil || !strings.Contains(string(data), "MaxRetentionSec=6h\nMaxFileSec=6h\nSystemMaxUse=137M\n") {
@@ -109,12 +112,112 @@ func TestCustomJournalRetentionPersistsAndCanRetry(t *testing.T) {
 	if err := p.Save(t.Context(), settings); err != nil || calls != 4 {
 		t.Fatal(calls, err)
 	}
-	for _, bad := range []JournalRetention{{0, 128}, {169, 128}, {24, 7}, {24, 4097}} {
+	for _, bad := range []JournalRetention{{Hours: 0, MaxMiB: 128}, {Hours: 169, MaxMiB: 128}, {Hours: 24, MaxMiB: 7}, {Hours: 24, MaxMiB: 4097}, {Hours: 24, MaxMiB: 128, Level: "trace"}} {
 		if err := p.Save(t.Context(), bad); err == nil {
 			t.Fatal("accepted", bad)
 		}
 	}
-	if saved, err := p.Settings(); err != nil || saved != settings {
+	if saved, err := p.Status(true); err != nil || saved.JournalRetention != settings {
 		t.Fatal(saved, err)
+	}
+}
+
+func TestJournalVerboseSurvivesRestartAndRestoresLatestLevel(t *testing.T) {
+	root := t.TempDir()
+	p := &JournalPolicy{dir: filepath.Join(root, "etc"), runtimeDir: filepath.Join(root, "run"), stateDir: root, run: func(context.Context, string, ...string) error { return nil }}
+	stateFile := filepath.Join(root, "journal-retention.json")
+	if err := os.WriteFile(stateFile, []byte(`{"hours":36,"max_mib":137}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := p.Status(true)
+	if status.Level != "notice" || status.Hours != 36 {
+		t.Fatal(status)
+	}
+	if err := p.SetVerbose(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	status, _ = p.Status(true)
+	until := status.VerboseUntil
+	if until == nil || time.Until(*until) < 59*time.Minute || time.Until(*until) > time.Hour {
+		t.Fatal(status)
+	}
+	if err := p.SetVerbose(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Save(t.Context(), JournalRetention{Hours: 36, MaxMiB: 137, Level: "warning"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Save(t.Context(), JournalRetention{Hours: 24, MaxMiB: 100}); err != nil {
+		t.Fatal(err)
+	}
+	status, _ = p.Status(true)
+	if status.Level != "warning" || status.VerboseUntil == nil || !status.VerboseUntil.Equal(*until) {
+		t.Fatal(status)
+	}
+	override := filepath.Join(p.runtimeDir, "41-jeego-verbose.conf")
+	if err := os.Remove(override); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.reconcile(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(override); string(data) != journalVerbose {
+		t.Fatal("temporary override not resumed")
+	}
+	// Resume the same worker with a nearly elapsed deadline and wait for real expiry.
+	state, err := p.readState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now().UTC().Add(150 * time.Millisecond)
+	state.VerboseUntil = &end
+	if err := atomicfile.WriteJSON(stateFile, state); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); p.Run(ctx, false, func(err error) { t.Error(err) }) }()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(4 * time.Second); ; {
+		status, err = p.Status(true)
+		if err == nil && status.VerboseUntil == nil && !status.Pending {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("deadline did not restore policy", status, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(override); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(p.dir, "40-jeego-retention.conf")); !strings.Contains(string(data), "MaxLevelStore=warning\n") {
+		t.Fatal(string(data))
+	}
+}
+
+func TestJournalVerboseEarlyStopRetriesAfterRestart(t *testing.T) {
+	root := t.TempDir()
+	failReload := false
+	p := &JournalPolicy{dir: filepath.Join(root, "etc"), runtimeDir: filepath.Join(root, "run"), stateDir: root, run: func(context.Context, string, ...string) error {
+		if failReload {
+			return errors.New("reload failed")
+		}
+		return nil
+	}}
+	if err := p.SetVerbose(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	failReload = true
+	if err := p.SetVerbose(t.Context(), false); err == nil {
+		t.Fatal("expected failure")
+	}
+	failReload = false
+	if _, err := p.reconcile(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	status, err := p.Status(false)
+	if err != nil || status.VerboseUntil != nil || status.Pending || status.Level != "notice" {
+		t.Fatal(status, err)
 	}
 }

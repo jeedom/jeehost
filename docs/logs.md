@@ -18,6 +18,18 @@ Dans **Journaux → Conservation**, réglez la durée de **1 heure à 7 jours** 
 plafond du journal persistant de **8 à 4 096 Mio**, par pas de 1 Mio. Les
 valeurs par défaut sont **7 jours** et **128 Mio**. Enregistrer applique les
 limites à journald et peut libérer immédiatement des archives anciennes.
+Le **Niveau minimal enregistré** s’applique aux messages reçus par journald.
+Par défaut, **Notifications importantes** (`notice`) conserve les notifications,
+avertissements et erreurs. Les messages d’information et de débogage ne sont
+alors plus écrits dans le journal système. Le choix du niveau vaut aussi pour
+les installations mises à jour.
+
+Pour un dépannage, **Activer pour 1 heure** conserve tous les niveaux reçus.
+L’heure de fin s’affiche dans Jeego et dans **Logs → Machine → Conservation**
+de Jeedom. **Arrêter maintenant** rétablit le seuil permanent immédiatement.
+Après un redémarrage, Jeego reprend la durée restante. Le niveau d’émission
+de chaque service et les journaux propres aux conteneurs Docker restent indépendants.
+
 Une source très bavarde, comme NetworkManager, peut raccourcir l’historique.
 Journald vise à préserver **512 Mio** d’espace libre sur le volume du journal.
 Le journal temporaire dans `/run` est limité à **32 Mio**.
