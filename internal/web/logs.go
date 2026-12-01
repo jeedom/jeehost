@@ -69,3 +69,28 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, result)
 }
+
+func (a *API) setLogLevel(w http.ResponseWriter, r *http.Request) {
+	if !a.hostAllowed(w, true) {
+		return
+	}
+	if a.options.LogLevels == nil {
+		fail(w, http.StatusConflict, "réglages de journalisation indisponibles")
+		return
+	}
+	var body struct {
+		Level logs.Level `json:"level"`
+	}
+	if !readBody(w, r, &body) {
+		return
+	}
+	if !body.Level.Valid() {
+		fail(w, http.StatusBadRequest, "niveau de journalisation invalide")
+		return
+	}
+	if err := a.options.LogLevels.Set(body.Level); err != nil {
+		fail(w, http.StatusConflict, "enregistrement du niveau de journalisation impossible")
+		return
+	}
+	reply(w, http.StatusOK, body)
+}

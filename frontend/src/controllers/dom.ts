@@ -242,6 +242,9 @@ interface Elements {
   'logs-download': HTMLElementTagNameMap['button'];
   'logs-download-error': HTMLElementTagNameMap['p'];
   'logs-error': HTMLElementTagNameMap['p'];
+  'logs-level': HTMLElementTagNameMap['select'];
+  'logs-level-control': HTMLElementTagNameMap['div'];
+  'logs-level-error': HTMLElementTagNameMap['p'];
   'logs-live': HTMLElementTagNameMap['input'];
   'logs-mode': HTMLElementTagNameMap['span'];
   'logs-older': HTMLElementTagNameMap['button'];

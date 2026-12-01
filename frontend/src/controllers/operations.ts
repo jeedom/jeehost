@@ -51,6 +51,10 @@ let logsGeneration = 0;
 let logsFollow = true;
 let logsLoaded = false;
 let logsBefore: string | undefined;
+let logLevel: API.LogLevel | undefined;
+let logLevelEditable = false;
+let logLevelRevision = 0;
+let savingLogLevel: API.LogLevel | undefined;
 let historyScrollTop: number | undefined;
 let historyBusy = false;
 let resetState: API.DeployState | null = null;
@@ -288,6 +292,7 @@ async function refresh() {
   if (refreshing || document.hidden || !session.authenticated) return;
   refreshing = true;
   const scheduleRevision = hostRebootScheduleRevision;
+  const levelRevision = savingLogLevel ? -1 : logLevelRevision;
   try {
     const s = await request<API.WebStatus>('/api/v1/status');
     if (document.hidden || !session.authenticated) return;
@@ -318,6 +323,9 @@ async function refresh() {
     renderServices(s);
     const wasSelected = !!el('logs-source').value;
     renderLogSources(s.log_sources ?? []);
+    logLevelEditable = !s.observation;
+    if (levelRevision === logLevelRevision) logLevel = s.log_level;
+    renderLogLevel();
     if (!wasSelected && el('logs-source').value && activeTab === 'logs') void refreshLogs();
     renderContainerImageUpdates(s);
     renderStorage(s);
@@ -669,9 +677,41 @@ function resetLogsSource() {
   setText(el('logs-output'), 'Chargement…');
   el('logs-truncated').hidden = true;
   el('logs-error').hidden = true;
+  el('logs-level-error').hidden = true;
   setText(el('logs-updated'), '');
   renderLogsMode();
+  renderLogLevel();
 }
+function renderLogLevel() {
+  const level = el('logs-source').value === 'jeego' ? logLevel : undefined;
+  const select = el('logs-level');
+  el('logs-level-control').hidden = !level;
+  if (!level) return;
+  select.value = savingLogLevel ?? level;
+  select.disabled = !!savingLogLevel || !logLevelEditable;
+}
+el('logs-level').addEventListener('change', async () => {
+  const level = el('logs-level').value as API.LogLevel;
+  if (el('logs-source').value !== 'jeego' || !logLevel || !level || savingLogLevel || !logLevelEditable) return;
+  savingLogLevel = level;
+  const revision = ++logLevelRevision;
+  el('logs-level-error').hidden = true;
+  renderLogLevel();
+  try {
+    const saved = await post<{level: API.LogLevel}>('/api/v1/logs/level', {level});
+    if (revision === logLevelRevision) logLevel = saved.level;
+  } catch (error) {
+    if (revision === logLevelRevision && el('logs-source').value === 'jeego') {
+      setText(el('logs-level-error'), errorMessage(error));
+      el('logs-level-error').hidden = false;
+    }
+  } finally {
+    if (revision === logLevelRevision) {
+      savingLogLevel = undefined;
+      renderLogLevel();
+    }
+  }
+});
 function openServiceLogs(source: string) {
   el('logs-source').value = source;
   el('logs-live').checked = true;
@@ -985,7 +1025,7 @@ function updatePolling() {
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
- else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordRequest.cancel();passwordAccounts=null; }
+ else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logLevel=undefined;savingLogLevel=undefined;logLevelRevision++;renderLogLevel();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordRequest.cancel();passwordAccounts=null; }
 });
 session.ready.then(authenticated => { if (authenticated) {csrf=session.csrf;updatePolling();logsTabChanged();} });
 

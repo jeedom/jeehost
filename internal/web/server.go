@@ -25,6 +25,7 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logaccess"
+	"github.com/jeedom/jeego/internal/logs"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/provision"
@@ -63,6 +64,7 @@ type Status struct {
 	Services        []deploy.ServiceStatus     `json:"services,omitempty"`
 	DockerServices  deploy.ExternalReport      `json:"docker_services"`
 	LogSources      []logaccess.Source         `json:"log_sources"`
+	LogLevel        logs.Level                 `json:"log_level,omitempty"`
 }
 
 type Options struct {
@@ -85,6 +87,7 @@ type Options struct {
 	Host          *host.Controller
 	Reboot        *host.RebootScheduler
 	Logs          *logaccess.Access
+	LogLevels     *logs.Levels
 }
 
 type UpdateActions interface {
@@ -146,6 +149,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/status", a.status)
 	mux.HandleFunc("GET /api/v1/metrics", a.metricsHistory)
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
+	mux.HandleFunc("POST /api/v1/logs/level", a.setLogLevel)
 	mux.HandleFunc("GET /api/v1/logs/download", a.downloadLogs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)
 	mux.HandleFunc("GET /api/v1/jeedom/accounts", a.accounts)
@@ -377,6 +381,9 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		s.Cellular = &r
 	}
 	s.LogSources = a.options.Logs.Sources(s.Services, s.DockerServices)
+	if a.options.LogLevels != nil {
+		s.LogLevel = a.options.LogLevels.Get()
+	}
 	reply(w, 200, s)
 }
 
