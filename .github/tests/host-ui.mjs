@@ -7,6 +7,12 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let hardwareReads=0,hardwareError=false,usbConnected=true;
+let rebootSchedule={enabled:false,frequency:'daily',day:0,time:'03:00'};
+const rebootSchedulePath='/api/v1/host/reboot-schedule';
+const rebootScheduleReport=settings=>({
+ settings, editable:!observation, timezone:zone,
+ next_at:settings.enabled?'2026-10-31T'+settings.time+':00+01:00':undefined
+});
 let chronyInstalled=false,timeEnabled=false,timeSynchronized=false,otherTimeServices=['systemd-timesyncd.service'],timeSetupCount=0;
 let now=Date.parse('2026-10-22T12:30:00Z');
 const server=createServer(async(req,res)=>{
@@ -14,6 +20,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json(tasks);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
+ if(req.url===rebootSchedulePath&&req.method==='GET'){json(rebootScheduleReport(rebootSchedule));return;}
  if(req.url==='/api/v1/status'){
   json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
  }
@@ -28,6 +35,8 @@ const server=createServer(async(req,res)=>{
  }
  if(req.method==='POST'&&req.url.startsWith('/api/v1/host/')){
   assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
+  if(req.url===rebootSchedulePath+'/preview'){json(rebootScheduleReport(body));return;}
+  if(req.url===rebootSchedulePath){rebootSchedule=body;json(rebootScheduleReport(rebootSchedule));return;}
   if(req.url==='/api/v1/host/hostname'){
    if(body.hostname.includes(' ')){json({error:'Nom d’hôte invalide'},400);return;}
    if(body.hostname==='blocked'){tasks=[{id:'hostname-failed',kind:'host-hostname-configure',status:'failed',step:'Configuration du nom',error:'Service hostname indisponible',logs:[],started_at:new Date().toISOString()}];}
@@ -194,6 +203,39 @@ try{
  await page.screenshot({path:'/tmp/jeego-ui/host-time-mobile.png',fullPage:true});
  hostname='a'.repeat(63);await page.waitForFunction(()=>document.getElementById('hostname').textContent.length===63);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'long hostname fits mobile');
+ const schedule=page.locator('.reboot-schedule');
+ const scheduleToggle=schedule.getByRole('switch');
+ const scheduleSave=schedule.getByRole('button',{name:'Enregistrer',exact:true});
+ await scheduleToggle.check();
+ assert.equal(await schedule.getByLabel('Jour de la semaine').count(),0);
+ await schedule.getByRole('radio',{name:'Chaque semaine'}).check();
+ await schedule.getByLabel('Jour de la semaine').selectOption('2');
+ await schedule.getByRole('radio',{name:'Chaque mois'}).check();
+ await schedule.getByLabel('Jour du mois').selectOption('31');
+ await schedule.getByLabel('Heure',{exact:true}).fill('04:20');
+ await page.waitForFunction(()=>document.querySelector('.reboot-schedule-footer strong').textContent.includes('04:20'));
+ assert.match(await schedule.textContent(),/dernier jour du mois/);
+ assert.equal(rebootSchedule.enabled,false,'preview never saves the draft');
+ for(const width of [320,1280]){
+  await page.setViewportSize({width,height:900});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'reboot schedule fits '+width);
+  await schedule.screenshot({path:'/tmp/jeego-ui/reboot-schedule-'+width+'.png'});
+ }
+ await scheduleSave.click();
+ await page.waitForFunction(()=>document.querySelector('.reboot-schedule-footer p').textContent==='Prochain redémarrage');
+ assert.deepEqual(rebootSchedule,{enabled:true,frequency:'monthly',day:31,time:'04:20'});
+ await page.reload();
+ await page.waitForSelector('#reboot-schedule-monthday');
+ assert.equal(await schedule.getByLabel('Jour du mois').inputValue(),'31','saved schedule survives reload');
+ await schedule.getByLabel('Heure',{exact:true}).fill('');
+ await scheduleToggle.uncheck();
+ const disabledSaved=page.waitForResponse(response=>response.url().endsWith(rebootSchedulePath)&&response.request().method()==='POST');
+ await scheduleSave.click();
+ await disabledSaved;
+ await page.waitForFunction(()=>document.querySelector('.reboot-schedule-footer strong').textContent==='Aucun redémarrage planifié');
+ assert.equal(rebootSchedule.enabled,false);
+ assert.equal(rebootSchedule.time,'04:20','disabling preserves the last valid time');
+ await page.setViewportSize({width:375,height:900});
  const beforePower=actions.length;
  confirmations.once(d=>d.dismiss());await page.click('#host-reboot');assert.equal(actions.length,beforePower,'cancelled confirmation sends nothing');
  confirmations.once(d=>d.accept());await page.click('#host-reboot');
@@ -209,5 +251,5 @@ try{
  confirmations.once(d=>d.accept());await page.click('#host-poweroff');
  await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Arrêt de l’hôte programmé'));
  assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'poweroff',confirm:true}]);
- assert.deepEqual(errors,[]);console.log('Host web: hostname edits, polling, validation/task failures, retry, concurrency, host clock/timezone, NTP edits, sync failure, power confirmations, pending reboot, observation and mobile layout passed.');
+ assert.deepEqual(errors,[]);console.log('Host web: hostname, polling, NTP, reboot schedule, power confirmations, observation and mobile layout passed.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

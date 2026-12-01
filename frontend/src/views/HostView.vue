@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import HostRebootSchedule from '../components/HostRebootSchedule.vue';
+
 defineProps({active: String});
 </script>
 
@@ -54,6 +56,7 @@ defineProps({active: String});
 <section class="activity" aria-labelledby="power-title">
         <div class="section-head"><div><h2 id="power-title">Arrêt et redémarrage</h2></div><div class="update-actions"><button id="host-reboot" data-icon="mdiRestart" class="secondary" disabled>Redémarrer la machine</button><button id="host-poweroff" data-icon="mdiPower" class="secondary danger" disabled>Arrêter la machine</button></div></div>
         <p id="power-message" class="muted" role="status" hidden></p><div id="power-error" class="notice error" role="alert" hidden></div>
+        <HostRebootSchedule :active="active === 'hote'" />
       </section>
 </div>
 <div class="settings-stack">

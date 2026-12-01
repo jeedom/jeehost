@@ -27,6 +27,21 @@ export interface WebStatus {
   log_sources?: LogSource[];
 }
 
+export interface HostRebootSchedule {
+  enabled: boolean;
+  frequency: 'daily' | 'weekly' | 'monthly';
+  day: number;
+  time: string;
+}
+
+export interface HostRebootScheduleStatus {
+  settings: HostRebootSchedule;
+  next_at?: string;
+  timezone?: string;
+  clock_error?: string;
+  editable: boolean;
+}
+
 export interface LogSource {
   id: string;
   label: string;

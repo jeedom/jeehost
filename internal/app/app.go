@@ -240,16 +240,19 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		logger.Warn("Purge des métriques impossible", "error", err)
 	}
 	eepromManager := eeprom.New(m)
-	eepromManager.Blocked = func() bool {
+	hostMaintenanceBlocked := func() bool {
 		if cellularManager.Blocked() {
 			return true
 		}
 		state, err := deploy.LoadState(installation.StatePath)
 		return !errors.Is(err, os.ErrNotExist) && (err != nil || state.Phase != "ready" || state.ImageChange != nil || state.HostChange != nil || state.Reset != nil)
 	}
+	eepromManager.Blocked = hostMaintenanceBlocked
+	rebootScheduler := host.NewRebootScheduler(hostController, m)
+	rebootScheduler.Blocked = hostMaintenanceBlocked
 	logAccess := logaccess.New(logaccess.Catalog{Host: hostController, Installation: installation})
 	installChrony := provision.DefaultMaintainer().EnsureChrony
-	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Logs: logAccess, InstallChrony: installChrony})
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, InstallChrony: installChrony})
 	if err != nil {
 		return err
 	}
@@ -484,6 +487,15 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		networkManager.RunMonitor(serviceCtx, cellularManager.Tick)
 	}()
 	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
+	rebootScheduleDone := make(chan struct{})
+	go func() {
+		defer close(rebootScheduleDone)
+		rebootScheduler.Run(serviceCtx, func(err error) { logger.Warn("Redémarrage planifié indisponible", "error", err) })
+	}()
+	defer func() {
+		cancel()
+		<-rebootScheduleDone
+	}()
 	go eepromManager.RunChecks(serviceCtx, func(err error) {
 		if !errors.Is(err, lock.ErrBusy) {
 			logger.Warn("Vérification EEPROM différée", "error", err)

@@ -58,6 +58,18 @@ des anciennes images proposées. Ce nettoyage conserve vos données.
 
 Le suivi des interventions se trouve dans **Événements**.
 
+## Redémarrer la box automatiquement
+
+Dans **Hôte → Arrêt et redémarrage**, activez **Redémarrage planifié**.
+Choisissez une fréquence quotidienne, hebdomadaire ou mensuelle, puis
+enregistrez. Jeego affiche la prochaine échéance à l’heure de la box.
+Si vous choisissez le 31, le redémarrage a lieu le dernier jour des mois
+plus courts.
+
+Jeedom est temporairement indisponible au redémarrage. Si Jeego est arrêté
+ou qu’une opération bloque le redémarrage à l’heure prévue, il attend la
+prochaine échéance.
+
 ## EEPROM des Raspberry Pi
 
 Sur un Raspberry Pi compatible, **Hôte** affiche une carte EEPROM : version et

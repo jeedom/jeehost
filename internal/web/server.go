@@ -82,6 +82,7 @@ type Options struct {
 	Network       *network.Manager
 	Cellular      *cellular.Manager
 	Host          *host.Controller
+	Reboot        *host.RebootScheduler
 	Logs          *logaccess.Access
 }
 
@@ -184,6 +185,9 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/containers/{id}/info", a.containerDetails)
 	mux.HandleFunc("POST /api/v1/containers/{id}/environment/reveal", a.containerEnvironmentValue)
 	mux.HandleFunc("POST /api/v1/host/power", a.hostPower)
+	mux.HandleFunc("GET /api/v1/host/reboot-schedule", a.hostRebootSchedule)
+	mux.HandleFunc("POST /api/v1/host/reboot-schedule", a.hostRebootSchedule)
+	mux.HandleFunc("POST /api/v1/host/reboot-schedule/preview", a.hostRebootSchedulePreview)
 	mux.HandleFunc("POST /api/v1/host/hostname", a.hostHostnameConfigure)
 	mux.HandleFunc("GET /api/v1/host/time", a.hostTime)
 	mux.HandleFunc("POST /api/v1/host/time/setup", a.hostTimeSetup)

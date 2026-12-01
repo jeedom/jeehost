@@ -124,6 +124,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/image_updates.go` | Contrôle global des images et réglages automatiques par cible depuis le web root, protégés par les tâches/verrous communs. |
 | `internal/host/hardware_linux.go` | Type de machine, inventaire matériel à la demande via procfs/sysfs : CPU/fréquences, RAM/swap, disques et USB avec ports et nœuds Linux ; aucun processus ni sondage actif. |
 | `internal/web/host.go` | Inventaire matériel privé et routes de changement du nom d’hôte, d’arrêt/redémarrage, état de l’heure, configuration NTP/fuseau et synchronisation. |
+| `frontend/src/components/HostRebootSchedule.vue` | Réglage du redémarrage planifié dans Hôte et aperçu de l’échéance calculée par la box. |
 | `internal/web/network.go` | Routes réseau et Wi-Fi, confirmation depuis le nouvel accès, annulation et scan. |
 | `internal/web/reset.go` | Route de reset avec confirmation et identité de l’installation. |
 | `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine. |
@@ -352,6 +353,7 @@ même instant déjà affichées, avec une lecture en flux bornée.
 | `internal/host/logs_linux.go` | Lecture de journalctl à arguments fixes, sortie bornée sans CombinedOutput, délai et annulation liés à la requête. |
 | `internal/host/resources_linux.go` | Échantillonnage CPU/RAM de l’hôte à partir de `/proc`. |
 | `internal/host/control_linux.go` | Contrôleur injectable de commandes hôte ; arrêt/redémarrage normal programmé par systemd. |
+| `internal/host/reboot_schedule.go` | Planification du redémarrage à l’heure locale, sous le verrou commun, avec persistance de la tentative avant la demande à systemd. |
 | `internal/host/hostname_linux.go` | Validation du hostname, application immédiate/persistante avec hostnamectl, mise à jour ciblée de `/etc/hosts` et restauration en cas d’échec. |
 | `internal/host/time_linux.go` | Gestion Chrony uniquement : inventaire passif, activation explicite avec désactivation des concurrents, réglages NTP/fuseau et synchronisation confirmée par une nouvelle référence Chrony puis waitsync. Repli sur les fichiers système pour le fuseau. |
 | `internal/network/types.go` | Requêtes, validation IP/Wi-Fi, états privés et rapports publics, exécution bornée des commandes réseau. |
@@ -415,6 +417,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/run/jeego/service.lock`, `/run/jeego/operation.lock` | Unicité du service et exclusion des opérations. |
 | `/run/jeego/control.sock` | Accès local réservé à root, utilisé notamment par `jeego status` ; `internal/app` et `internal/cli`. |
 | `/run/jeego/host-power-pending.json` | Demande d’arrêt temporaire, effacée avec `/run` au reboot ; `internal/tasks/power.go`. |
+| `/var/lib/jeego/host-reboot-schedule.json` | Fréquence, réglages et dernière date de tentative du redémarrage planifié ; `internal/host/reboot_schedule.go`. |
 | `/var/run/docker.sock` | API du moteur local ; `internal/docker`. |
 
 Les noms des conteneurs et volumes gérés sont définis dans

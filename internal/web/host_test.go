@@ -211,3 +211,69 @@ func TestHardwareReadIsAvailableInObservationWithoutCommands(t *testing.T) {
 		t.Fatal("inventory can be cached")
 	}
 }
+
+func TestHostRebootSchedulePreviewAndSave(t *testing.T) {
+	root := t.TempDir()
+	for _, path := range []string{"etc", "run/systemd/system"} {
+		if err := os.MkdirAll(filepath.Join(root, path), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/usr/share/zoneinfo/Etc/UTC", filepath.Join(root, "etc/localtime")); err != nil {
+		t.Fatal(err)
+	}
+	manager := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	controller := &host.Controller{Root: root}
+	observation := false
+	handler, err := newTestHandler(t, Options{
+		Tasks: manager, Host: controller, Reboot: host.NewRebootScheduler(controller, manager),
+		Snapshot: func() Status { return Status{Host: host.Info{Systemd: true}, Observation: observation} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/session", nil))
+	var session struct {
+		Token string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &session); err != nil || session.Token == "" {
+		t.Fatal(w.Body, err)
+	}
+	call := func(method, suffix, body, token string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://localhost/api/v1/host/reboot-schedule"+suffix, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Jeego-CSRF", token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: %d %s", method, suffix, w.Code, w.Body)
+		}
+		return w
+	}
+	const plan = `{"enabled":true,"frequency":"monthly","day":31,"time":"03:00"}`
+	call("POST", "", plan, "", 403)
+	call("POST", "", `{"enabled":true,"frequency":"monthly","day":32,"time":"03:00"}`, session.Token, 400)
+	w = call("POST", "/preview", plan, session.Token, 200)
+	if !strings.Contains(w.Body.String(), `"next_at"`) {
+		t.Fatal(w.Body)
+	}
+	w = call("GET", "", "", "", 200)
+	if !strings.Contains(w.Body.String(), `"enabled":false`) {
+		t.Fatal("preview was persisted", w.Body)
+	}
+	observation = true
+	call("POST", "", plan, session.Token, 409)
+	observation = false
+	call("POST", "", plan, session.Token, 200)
+	w = call("GET", "", "", "", 200)
+	if !strings.Contains(w.Body.String(), `"enabled":true,"frequency":"monthly","day":31`) {
+		t.Fatal("plan was not persisted", w.Body)
+	}
+	call("POST", "", strings.Replace(plan, "true", "false", 1), session.Token, 200)
+	w = call("GET", "", "", "", 200)
+	if strings.Contains(w.Body.String(), `"next_at"`) {
+		t.Fatal("disabled plan still has an occurrence", w.Body)
+	}
+}

@@ -1392,6 +1392,8 @@ el('docker-services').addEventListener('click',async event => {
 });
 
 Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-setup':'Activation de Chrony','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
+kinds['host-reboot-scheduled'] = 'Redémarrage planifié de l’hôte';
+kinds['host-reboot-schedule-configure'] = 'Configuration du redémarrage planifié';
 let hostHostnameDirty = false;
 let clockSample: {time: number; received: number; zone: string} | null = null;
 let hostTimeReport: API.HostTimeStatus | null = null;

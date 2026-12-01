@@ -69,6 +69,30 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,
 .automatic-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .automatic-toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
 .automatic-update p { margin: 4px 0; overflow-wrap: anywhere; }
+.reboot-schedule { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.reboot-schedule-head { flex-wrap: wrap; gap: 4px 12px; }
+.reboot-schedule-head h3 { margin: 0; font-size: 15px; }
+.reboot-schedule-head .hint { margin: 4px 0 0; }
+.reboot-schedule-toggle { flex-shrink: 0; }
+.reboot-schedule-toggle input { appearance: none; width: 36px; height: 22px; border: 1px solid var(--field-line); border-radius: 20px; background: var(--surface); cursor: inherit; }
+.reboot-schedule-toggle input::before { content: ""; display: block; width: 14px; height: 14px; margin: 3px; border-radius: 50%; background: var(--muted); }
+.reboot-schedule-toggle input:checked { background: var(--brand); border-color: var(--brand); }
+.reboot-schedule-toggle input:checked::before { margin-left: 17px; background: var(--color-on-primary); }
+.reboot-schedule-toggle input:disabled { opacity: .55; cursor: default; }
+.reboot-schedule-frequency { border: 0; margin: 10px 0 0; padding: 0; min-width: 0; }
+.reboot-schedule-frequency legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 600; }
+.reboot-schedule-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: var(--surface); border-radius: var(--radius-control); padding: 4px; }
+.reboot-schedule-options label { position: relative; margin: 0; }
+.reboot-schedule-options input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.reboot-schedule-options span { display: grid; place-items: center; min-height: 36px; border-radius: var(--radius-control); text-align: center; padding: 4px; }
+.reboot-schedule-options input:checked + span { color: var(--green); background: var(--soft); }
+.reboot-schedule-options input:focus-visible + span,.reboot-schedule-toggle input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.reboot-schedule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 0 12px; }
+.reboot-schedule-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
+.reboot-schedule-footer p { margin: 0; }
+@media (pointer: coarse) {
+  .reboot-schedule-options span { min-height: 44px; }
+}
 #update-message a { color: var(--green); text-underline-offset: 3px; }
 .update-actions select,.instance-toolbar select { max-width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-control); padding: 10px 12px; background: var(--paper); color: var(--ink); font: 600 12px system-ui; cursor: pointer; }
 select:disabled { opacity: .55; cursor: default; }
