@@ -7,7 +7,7 @@ const manifest=JSON.parse(await readFile('internal/deploy/testdata/mqtt2-mosquit
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:[]}];
 const errors=[],reads=[];
 let sequence=0,failure=false,delay=0,large=false,paged=false,exportFailure=false,exportDelay=0,exports=0;
-let retention={hours:168,max_mib:128,editable:true,pending:false};
+let retention={hours:168,max_mib:128,level:'notice',editable:true,pending:false};
 const exportZip=Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==','base64');
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
@@ -19,9 +19,15 @@ const server=createServer(async(req,res)=>{
   if(req.method==='POST'){
    assert.equal(req.headers['x-jeego-csrf'],'test');
    let body=''; for await(const chunk of req) body+=chunk;
-   const {hours,max_mib}=JSON.parse(body);
-   retention={...retention,hours,max_mib};
+   const {hours,max_mib,level}=JSON.parse(body);
+   retention={...retention,hours,max_mib,level};
   }
+  json(retention);return;
+ }
+ if(url.pathname==='/api/v1/logs/retention/verbose'){
+  assert.equal(req.method,'POST');assert.equal(req.headers['x-jeego-csrf'],'test');
+  let body=''; for await(const chunk of req) body+=chunk;
+  retention.verbose_until=JSON.parse(body).enabled ? new Date(Date.now()+3600000).toISOString() : undefined;
   json(retention);return;
  }
  if(url.pathname==='/api/v1/logs/download'){
@@ -78,8 +84,16 @@ try{
  await drawer.locator('#journal-size').fill('7');
  assert.equal(await save.isEnabled(),false);
  await drawer.locator('#journal-size').fill('137');
+ await drawer.getByLabel('Niveau minimal enregistré').selectOption('warning');
+ await drawer.getByRole('button',{name:'Activer pour 1 heure'}).click();
+ await drawer.getByRole('button',{name:'Arrêter maintenant'}).waitFor();
+ assert.equal(retention.level,'notice','temporary logging preserves the saved level');
+ assert.equal(await drawer.getByLabel('Niveau minimal enregistré').inputValue(),'warning');
+ await drawer.getByRole('button',{name:'Arrêter maintenant'}).click();
+ await drawer.getByRole('button',{name:'Activer pour 1 heure'}).waitFor();
  await save.click();
  await drawer.waitFor({state:'hidden'});
+ assert.equal(retention.level,'warning');
  assert.equal(retention.hours,36);
  assert.equal(retention.max_mib,137);
  // A real download, duplicate click protection, explicit failure and retry.

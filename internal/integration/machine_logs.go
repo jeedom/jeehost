@@ -15,6 +15,7 @@ import (
 type journalPolicy interface {
 	Status(bool) (service.JournalRetentionStatus, error)
 	Save(context.Context, service.JournalRetention) error
+	SetVerbose(context.Context, bool) error
 }
 
 func (a *API) machineLogRoutes(route func(string, map[string]http.HandlerFunc)) {
@@ -24,6 +25,7 @@ func (a *API) machineLogRoutes(route func(string, map[string]http.HandlerFunc)) 
 	route("/logs/sources", map[string]http.HandlerFunc{"GET": a.logSources})
 	if a.options.Journal != nil {
 		route("/logs/retention", map[string]http.HandlerFunc{"GET": a.logRetention, "POST": a.logRetention})
+		route("/logs/retention/verbose", map[string]http.HandlerFunc{"POST": a.logVerbose})
 	}
 	route("/logs/excerpt", map[string]http.HandlerFunc{"GET": a.logExcerpt})
 	route("/logs/archive", map[string]http.HandlerFunc{"GET": a.logArchive})
@@ -59,6 +61,34 @@ func (a *API) logRetention(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.logRetentionStatus(w)
+}
+
+func (a *API) logVerbose(w http.ResponseWriter, r *http.Request) {
+	if !a.settingsWritable(w) {
+		return
+	}
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !body(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil {
+		fail(w, 400, "invalid_request", "Activation requise")
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+	ctx, cancel := context.WithTimeout(a.options.Context, 24*time.Second)
+	defer cancel()
+	if err := a.options.Journal.SetVerbose(ctx, *input.Enabled); err != nil {
+		fail(w, 409, "operation_conflict", err.Error())
+		return
+	}
+	a.logRetentionStatus(w)
+}
+
+func (a *API) logRetentionStatus(w http.ResponseWriter) {
 	code, _ := a.settingsWriteBlock()
 	status, err := a.options.Journal.Status(code == "")
 	if err != nil {
