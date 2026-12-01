@@ -130,7 +130,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine. |
 | `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
-| `internal/logs/levels.go` | Seuil d’émission des logs Jeego appliqué à chaud et enregistré dans `log-levels.json`. |
+| `internal/logs/levels.go` | Logger Jeego, seuil fourni par la politique de conservation et priorités journald. |
 | `internal/service/journal_linux.go` | Stockage persistant, limite du journal système et coupure du transfert vers syslog, appliqués au démarrage et après mise à jour de Jeego. |
 | `internal/deploy/logs.go` | Lecture des journaux du conteneur Jeedom reconnu, sous verrou partagé. |
 | `internal/deploy/log_export_linux.go` | Collecte groupée des conteneurs reconnus et fichiers `log/` Jeedom, sous verrou ; ouvertures par FD avec `openat`/`O_NOFOLLOW`, sans configuration ni liens. |
@@ -349,8 +349,8 @@ Les routes existantes activent la pagination avec `paged=1` et acceptent le
 natifs. Docker utilise sa borne temporelle inclusive et compte les entrées au
 même instant déjà affichées, avec une lecture en flux bornée.
 
-Le niveau d’émission par défaut de Jeego est Erreur. Le changement passe par la
-route web authentifiée et protégée par CSRF. Les messages reçoivent une priorité
+Le logger de Jeego suit le seuil de conservation dès le démarrage et pendant
+la journalisation détaillée temporaire. Les messages reçoivent une priorité
 journald explicite. Les lecteurs et exports continuent de lire toutes les entrées
 disponibles. L’installation standard pose les limites de journald après READY.
 L’API machine annonce `retention_supported` dans `GET /api/v1/logs/sources`. Les routes machine et web de conservation partagent la même politique journald et le même verrou.

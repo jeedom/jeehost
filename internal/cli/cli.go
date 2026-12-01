@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -227,12 +228,13 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		switch args[0] {
 		case "run":
-			levels, err := logs.OpenLevels(p.StateDir)
-			logger := levels.Logger(stderr, os.Getenv("JOURNAL_STREAM") != "")
+			journal, err := service.OpenJournalPolicy(p.StateDir)
+			logger := logs.NewLogger(stderr, os.Getenv("JOURNAL_STREAM") != "", journal)
+			slog.SetDefault(logger)
 			if err != nil {
-				logger.Error("Réglages de journalisation illisibles, niveau Erreur appliqué", "error", err)
+				logger.Error("Réglages de conservation illisibles, niveau Notifications importantes appliqué", "error", err)
 			}
-			return app.Run(ctx, *p, logger, levels)
+			return app.Run(ctx, *p, logger, journal)
 		case "status":
 			return status(ctx, p.RuntimeDir, out)
 		}

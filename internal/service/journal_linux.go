@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeego/internal/logs"
 )
 
 const journalConfigDir = "/etc/systemd/journald.conf.d"
@@ -34,6 +36,11 @@ ForwardToSyslog=no
 
 const defaultJournalLevel = "notice"
 
+var journalLevels = map[string]slog.Level{
+	"debug": slog.LevelDebug, "info": slog.LevelInfo, "notice": logs.LevelNotice,
+	"warning": slog.LevelWarn, "err": slog.LevelError,
+}
+
 type JournalRetention struct {
 	Level  string `json:"level,omitempty"`
 	Hours  int    `json:"hours"`
@@ -41,9 +48,7 @@ type JournalRetention struct {
 }
 
 func (s JournalRetention) Validate() error {
-	switch s.Level {
-	case "", "debug", "info", "notice", "warning", "err":
-	default:
+	if _, ok := journalLevels[s.Level]; s.Level != "" && !ok {
 		return errors.New("niveau de conservation du journal invalide")
 	}
 	if s.Hours < 1 || s.Hours > 168 {
@@ -73,10 +78,36 @@ type JournalPolicy struct {
 	changed                   chan struct{}
 	run                       func(context.Context, string, ...string) error
 	mu                        sync.Mutex
+	emission                  atomic.Pointer[journalState]
 }
 
-func NewJournalPolicy() *JournalPolicy {
-	return &JournalPolicy{dir: journalConfigDir, stateDir: config.DefaultStateDir, run: RunCommand, runtimeDir: "/run/systemd/journald.conf.d", changed: make(chan struct{}, 1)}
+// OpenJournalPolicy loads the emission threshold before the first daemon log.
+func OpenJournalPolicy(stateDir string) (*JournalPolicy, error) {
+	p := &JournalPolicy{dir: journalConfigDir, stateDir: stateDir, run: RunCommand, runtimeDir: "/run/systemd/journald.conf.d", changed: make(chan struct{}, 1)}
+	state, err := p.readState()
+	if err == nil {
+		p.setEmission(state)
+	}
+	return p, err
+}
+
+func (p *JournalPolicy) setEmission(state journalState) {
+	if !state.verboseActive(time.Now()) {
+		state.VerboseUntil = nil
+	}
+	p.emission.Store(&state)
+}
+
+// Level implements slog.Leveler without disk access or waiting on a journald reload.
+func (p *JournalPolicy) Level() slog.Level {
+	state := p.emission.Load()
+	if state == nil {
+		return journalLevels[defaultJournalLevel]
+	}
+	if state.VerboseUntil != nil && state.verboseActive(time.Now()) {
+		return slog.LevelDebug
+	}
+	return journalLevels[state.Level]
 }
 
 type journalState struct {
@@ -137,6 +168,7 @@ func (p *JournalPolicy) change(ctx context.Context, edit func(*journalState)) er
 			return err
 		}
 	}
+	p.setEmission(state)
 	select {
 	case p.changed <- struct{}{}:
 	default:

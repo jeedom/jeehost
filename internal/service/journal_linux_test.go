@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/logs"
 )
 
 func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testing.T) {
@@ -122,6 +124,34 @@ func TestCustomJournalRetentionPersistsAndCanRetry(t *testing.T) {
 	}
 }
 
+func TestDaemonEmissionUsesConservationOnUpgradeAndRestart(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "log-levels.json"), []byte(`{"jeego":"error"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := OpenJournalPolicy(root)
+	if err != nil || p.Level() != logs.LevelNotice {
+		t.Fatalf("upgrade threshold: %v, %v", p.Level(), err)
+	}
+	p.dir, p.runtimeDir = filepath.Join(root, "etc"), filepath.Join(root, "run")
+	p.run = func(context.Context, string, ...string) error { return nil }
+	for _, setting := range []struct {
+		stored string
+		want   slog.Level
+	}{
+		{"info", slog.LevelInfo}, {"debug", slog.LevelDebug}, {"err", slog.LevelError},
+		{"notice", logs.LevelNotice}, {"warning", slog.LevelWarn},
+	} {
+		if err := p.Save(t.Context(), JournalRetention{Hours: 24, MaxMiB: 128, Level: setting.stored}); err != nil {
+			t.Fatal(err)
+		}
+		restarted, err := OpenJournalPolicy(root)
+		if err != nil || p.Level() != setting.want || restarted.Level() != setting.want {
+			t.Fatalf("setting %s: live %v, restarted %v, err %v", setting.stored, p.Level(), restarted.Level(), err)
+		}
+	}
+}
+
 func TestJournalVerboseSurvivesRestartAndRestoresLatestLevel(t *testing.T) {
 	root := t.TempDir()
 	p := &JournalPolicy{dir: filepath.Join(root, "etc"), runtimeDir: filepath.Join(root, "run"), stateDir: root, run: func(context.Context, string, ...string) error { return nil }}
@@ -149,6 +179,10 @@ func TestJournalVerboseSurvivesRestartAndRestoresLatestLevel(t *testing.T) {
 	}
 	if err := p.Save(t.Context(), JournalRetention{Hours: 24, MaxMiB: 100}); err != nil {
 		t.Fatal(err)
+	}
+	restarted, err := OpenJournalPolicy(root)
+	if err != nil || p.Level() != slog.LevelDebug || restarted.Level() != slog.LevelDebug {
+		t.Fatalf("verbose threshold: live %v, restarted %v, err %v", p.Level(), restarted.Level(), err)
 	}
 	status, _ = p.Status(true)
 	if status.Level != "warning" || status.VerboseUntil == nil || !status.VerboseUntil.Equal(*until) {
@@ -188,6 +222,9 @@ func TestJournalVerboseSurvivesRestartAndRestoresLatestLevel(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	if got := p.Level(); got != slog.LevelWarn {
+		t.Fatalf("expired verbose threshold: %v", got)
+	}
 	if _, err := os.Stat(override); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
@@ -211,6 +248,9 @@ func TestJournalVerboseEarlyStopRetriesAfterRestart(t *testing.T) {
 	failReload = true
 	if err := p.SetVerbose(t.Context(), false); err == nil {
 		t.Fatal("expected failure")
+	}
+	if got := p.Level(); got != logs.LevelNotice {
+		t.Fatalf("early stop continued emitting debug during retry: %v", got)
 	}
 	failReload = false
 	if _, err := p.reconcile(t.Context(), true); err != nil {

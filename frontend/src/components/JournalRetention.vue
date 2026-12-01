@@ -151,7 +151,7 @@ watch([() => props.active, () => session.generation], close);
         <h2 id="journal-retention-title">Conservation des journaux</h2>
         <button type="button" class="secondary icon-button" data-icon="mdiClose" aria-label="Fermer" @click="close"></button>
       </header>
-      <p class="muted">Ces réglages s’appliquent à l’ensemble du journal système de la box.</p>
+      <p class="muted">Ces réglages s’appliquent au journal système de la box, y compris aux messages de Jeego.</p>
       <p v-if="busy && !saved" role="status">Lecture des réglages…</p>
       <fieldset v-if="saved" :disabled="busy || switching || !saved.editable">
         <label for="journal-duration">Durée maximale</label>

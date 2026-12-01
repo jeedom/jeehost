@@ -7,31 +7,30 @@ import (
 	"testing"
 )
 
-func TestEmissionLevelAppliesImmediatelyAndPersists(t *testing.T) {
-	stateDir := t.TempDir()
-	levels, err := OpenLevels(stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestJournalPrioritiesAndEmissionThreshold(t *testing.T) {
 	var out bytes.Buffer
-	logger := levels.Logger(&out, true)
-	logger.Info("dropped info")
-	logger.Warn("dropped warning")
-	logger.Error("visible error")
-	if got := out.String(); !strings.HasPrefix(got, "<3>") || !strings.Contains(got, "visible error") || strings.Contains(got, "dropped") {
-		t.Fatalf("default output: %q", got)
+	var threshold slog.LevelVar
+	logger := NewLogger(&out, true, &threshold).With("subsystem", "jeego")
+	threshold.Set(slog.LevelDebug)
+	for _, entry := range []struct {
+		level  slog.Level
+		prefix string
+	}{
+		{slog.LevelDebug, "<7>"}, {slog.LevelInfo, "<6>"}, {LevelNotice, "<5>"},
+		{slog.LevelWarn, "<4>"}, {slog.LevelError, "<3>"}, {slog.LevelError + 4, "<2>"},
+	} {
+		out.Reset()
+		logger.Log(t.Context(), entry.level, "message")
+		if !strings.HasPrefix(out.String(), entry.prefix) {
+			t.Fatalf("level %v: got %q, want prefix %q", entry.level, out.String(), entry.prefix)
+		}
 	}
-	if err := levels.Set(Critical); err != nil {
-		t.Fatal(err)
-	}
+	threshold.Set(LevelNotice)
 	out.Reset()
-	logger.Error("dropped error")
-	logger.Log(t.Context(), slog.LevelError+4, "visible critical")
-	if got := out.String(); !strings.HasPrefix(got, "<2>") || !strings.Contains(got, "visible critical") || strings.Contains(got, "dropped") {
-		t.Fatalf("output after update: %q", got)
-	}
-	reopened, err := OpenLevels(stateDir)
-	if err != nil || reopened.Get() != Critical {
-		t.Fatalf("saved threshold: %v, %v", reopened.Get(), err)
+	logger.Debug("debug")
+	logger.Info("info")
+	logger.Warn("warning")
+	if got := out.String(); !strings.HasPrefix(got, "<4>") || strings.Count(got, "\n") != 1 {
+		t.Fatalf("notice threshold: %q", got)
 	}
 }

@@ -38,6 +38,7 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/v1/status'){
   json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},log_sources:[
     {id:'system',label:'Système · toutes les unités'},
+    {id:'jeego',label:'Jeego'},
     {id:'kernel',label:'Système · noyau'},
     {id:'network',label:'Réseau et secours 4G'},
     {id:'docker',label:'Moteur Docker'},
@@ -68,6 +69,10 @@ try{
  await page.waitForFunction(()=>document.getElementById('logs-output')?.textContent.startsWith('system '));
  assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
  assert.equal(await page.locator('#logs-output script').count(),0);
+ await page.locator('#logs-source').selectOption('jeego');
+ await page.waitForFunction(()=>document.getElementById('logs-output')?.textContent.startsWith('jeego '));
+ assert.equal(await page.locator('.logs-toolbar select').count(),1,'Jeego has only the shared conservation settings');
+ await page.locator('#logs-source').selectOption('system');
  // Custom retention is independent of the selected log source.
  const conservation=page.getByRole('button',{name:'Conservation',exact:true});
  const drawer=page.getByRole('dialog',{name:'Conservation des journaux'});
