@@ -8,27 +8,27 @@ du lecteur, Jeego ajoute les entrées précédentes au-dessus sans déplacer la
 position de lecture. **Revenir au direct** affiche les dernières entrées.
 Le bouton de journaux d’un service ouvre directement la bonne source.
 
-**Niveau de journalisation** règle les prochains messages émis par le service
-Jeego. Le changement s’applique immédiatement et reste enregistré sur la box.
-Le niveau **Erreur** est utilisé par défaut et conserve les messages critiques.
-
 ## Stockage des journaux système
 
 Dans **Journaux → Conservation**, réglez la durée de **1 heure à 7 jours** et le
 plafond du journal persistant de **8 à 4 096 Mio**, par pas de 1 Mio. Les
 valeurs par défaut sont **7 jours** et **128 Mio**. Enregistrer applique les
 limites à journald et peut libérer immédiatement des archives anciennes.
-Le **Niveau minimal enregistré** s’applique aux messages reçus par journald.
+Le **Niveau minimal enregistré** règle à la fois les messages que Jeego émet et
+ceux que journald conserve pour l’ensemble de la box. Jeego applique ce seuil
+dès le démarrage et le met à jour immédiatement après un changement.
 Par défaut, **Notifications importantes** (`notice`) conserve les notifications,
 avertissements et erreurs. Les messages d’information et de débogage ne sont
 alors plus écrits dans le journal système. Le choix du niveau vaut aussi pour
-les installations mises à jour.
+les installations mises à jour. Il remplace l’ancien réglage propre à Jeego.
 
-Pour un dépannage, **Activer pour 1 heure** conserve tous les niveaux reçus.
+Pour un dépannage, **Activer pour 1 heure** autorise les messages de débogage
+de Jeego et conserve tous les niveaux reçus par journald.
 L’heure de fin s’affiche dans Jeego et dans **Logs → Machine → Conservation**
 de Jeedom. **Arrêter maintenant** rétablit le seuil permanent immédiatement.
-Après un redémarrage, Jeego reprend la durée restante. Le niveau d’émission
-de chaque service et les journaux propres aux conteneurs Docker restent indépendants.
+Après un redémarrage, Jeego reprend la durée restante. Les autres services,
+comme NetworkManager, gardent leurs propres niveaux d’émission. Les journaux
+des conteneurs Docker suivent leurs propres règles de rotation.
 
 Une source très bavarde, comme NetworkManager, peut raccourcir l’historique.
 Journald vise à préserver **512 Mio** d’espace libre sur le volume du journal.

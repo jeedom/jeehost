@@ -26,7 +26,6 @@ export interface WebStatus {
   services?: DeployServiceStatus[];
   docker_services: DeployExternalReport;
   log_sources?: LogSource[];
-  log_level?: LogLevel;
 }
 
 export interface HostRebootSchedule {
@@ -52,7 +51,6 @@ export interface LogSource {
   group?: string;
 }
 
-export type LogLevel = 'critical' | 'error' | 'warning' | 'info' | 'debug';
 
 export interface TasksTask {
   schema_version: number;

@@ -49,7 +49,7 @@ func DefaultPaths() Paths {
 	return Paths{config.DefaultPath, config.DefaultStateDir, config.DefaultRuntimeDir}
 }
 
-func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.Levels) error {
+func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service.JournalPolicy) error {
 	l, err := lock.Acquire(filepath.Join(paths.RuntimeDir, "service.lock"))
 	if err != nil {
 		return fmt.Errorf("une seule instance du service est autorisée : %w", err)
@@ -255,11 +255,10 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 	rebootScheduler.Blocked = hostMaintenanceBlocked
 	logAccess := logaccess.New(logaccess.Catalog{Host: hostController, Installation: installation})
 	installChrony := provision.DefaultMaintainer().EnsureChrony
-	var journal *service.JournalPolicy
-	if paths == DefaultPaths() && os.Geteuid() == 0 {
-		journal = service.NewJournalPolicy()
+	if paths != DefaultPaths() || os.Geteuid() != 0 {
+		journal = nil
 	}
-	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, LogLevels: logLevels, Journal: journal, InstallChrony: installChrony})
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, Journal: journal, InstallChrony: installChrony})
 	if err != nil {
 		return err
 	}
@@ -493,7 +492,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 			logger.Error("Application des réglages des journaux système impossible", "error", err)
 		})
 	}
-	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
+	logger.Log(ctx, logs.LevelNotice, "Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
 	cellularDone = make(chan struct{})
 	go func() {
 		defer close(cellularDone)

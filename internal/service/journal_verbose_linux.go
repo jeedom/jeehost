@@ -96,6 +96,7 @@ func (p *JournalPolicy) reconcile(ctx context.Context, observation bool) (time.D
 	if err != nil {
 		return 0, err
 	}
+	p.setEmission(state)
 	if observation && state.VerboseUntil == nil {
 		return 0, nil
 	}
