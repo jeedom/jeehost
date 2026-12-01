@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/jeedom/jeego/internal/buildinfo"
 	"github.com/jeedom/jeego/internal/config"
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/logs"
 	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
@@ -227,7 +227,12 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		switch args[0] {
 		case "run":
-			return app.Run(ctx, *p, slog.New(slog.NewTextHandler(stderr, nil)))
+			levels, err := logs.OpenLevels(p.StateDir)
+			logger := levels.Logger(stderr, os.Getenv("JOURNAL_STREAM") != "")
+			if err != nil {
+				logger.Error("Réglages de journalisation illisibles, niveau Erreur appliqué", "error", err)
+			}
+			return app.Run(ctx, *p, logger, levels)
 		case "status":
 			return status(ctx, p.RuntimeDir, out)
 		}

@@ -48,7 +48,7 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	go func() { done <- Run(ctx, p, logger) }()
+	go func() { done <- Run(ctx, p, logger, nil) }()
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	deadline := time.Now().Add(8 * time.Second)
 	for {
@@ -69,7 +69,7 @@ func TestRunServesAndRejectsSecondInstance(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if err := Run(ctx, p, logger); err == nil {
+	if err := Run(ctx, p, logger, nil); err == nil {
 		t.Fatal("second instance started")
 	}
 	redirectClient := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -152,7 +152,7 @@ func TestInvalidHTTPSCertificateDoesNotReplaceLastGoodConfiguration(t *testing.T
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if err = Run(context.Background(), paths, logger); err == nil {
+	if err = Run(context.Background(), paths, logger, nil); err == nil {
 		t.Fatal("invalid custom certificate accepted")
 	}
 	saved, err := config.Read(paths.Config + ".last-good")

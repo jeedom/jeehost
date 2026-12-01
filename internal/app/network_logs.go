@@ -17,7 +17,7 @@ func networkTaskEvents(logger *slog.Logger) func(tasks.Event) {
 		}
 		attrs := []any{"subsystem", subsystem, "task", event.Kind, "task_id", event.ID, "status", event.Status}
 		if event.Status == "failed" || event.Status == "interrupted" {
-			logger.Warn(event.Message, attrs...)
+			logger.Error(event.Message, attrs...)
 		} else {
 			logger.Info(event.Message, attrs...)
 		}

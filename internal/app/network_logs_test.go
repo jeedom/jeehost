@@ -33,7 +33,7 @@ func TestNetworkTaskJournalUsesPublicMessagesAndFiltersOtherTasks(t *testing.T) 
 		}
 		level := "INFO"
 		if i >= 2 {
-			level = "WARN"
+			level = "ERROR"
 		}
 		if entry["subsystem"] != "network" || entry["level"] != level || entry["time"] == "" || entry["task_id"] == nil {
 			t.Fatal(entry)
@@ -56,7 +56,7 @@ func TestJeedomTaskJournalIncludesRecoveryAndBootKeyFailures(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatal(err)
 		}
-		if entry["subsystem"] != "jeedom" || entry["level"] != "WARN" || entry["task_id"] != "recovery" {
+		if entry["subsystem"] != "jeedom" || entry["level"] != "ERROR" || entry["task_id"] != "recovery" {
 			t.Fatal(entry)
 		}
 	}

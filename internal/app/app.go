@@ -26,6 +26,7 @@ import (
 	"github.com/jeedom/jeego/internal/integration"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logaccess"
+	"github.com/jeedom/jeego/internal/logs"
 	"github.com/jeedom/jeego/internal/luna"
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
@@ -48,7 +49,7 @@ func DefaultPaths() Paths {
 	return Paths{config.DefaultPath, config.DefaultStateDir, config.DefaultRuntimeDir}
 }
 
-func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
+func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.Levels) error {
 	l, err := lock.Acquire(filepath.Join(paths.RuntimeDir, "service.lock"))
 	if err != nil {
 		return fmt.Errorf("une seule instance du service est autorisée : %w", err)
@@ -254,7 +255,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	rebootScheduler.Blocked = hostMaintenanceBlocked
 	logAccess := logaccess.New(logaccess.Catalog{Host: hostController, Installation: installation})
 	installChrony := provision.DefaultMaintainer().EnsureChrony
-	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, InstallChrony: installChrony})
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, LogLevels: logLevels, InstallChrony: installChrony})
 	if err != nil {
 		return err
 	}
@@ -478,6 +479,13 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	}
 	if err := service.Notify("READY=1\nSTATUS=Interface disponible ; observation de l'hôte active"); err != nil {
 		return err
+	}
+	if paths == DefaultPaths() && !loaded.Observation && os.Geteuid() == 0 {
+		go func() {
+			if err := service.EnsureJournalRetention(serviceCtx); err != nil && serviceCtx.Err() == nil {
+				logger.Error("Application de la rétention des journaux système impossible", "error", err)
+			}
+		}()
 	}
 	logger.Info("Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
 	cellularDone = make(chan struct{})
