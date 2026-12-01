@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -10,12 +11,14 @@ import (
 
 	"github.com/jeedom/jeego/internal/cellular"
 	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
 type SettingsOptions struct {
 	Host          *host.Controller
+	Reboot        *host.RebootScheduler
 	Network       *network.Manager
 	Cellular      *cellular.Manager
 	InstallChrony func(context.Context, func(string) error) error
@@ -28,6 +31,7 @@ func (a *API) settingsRoutes(route func(string, map[string]http.HandlerFunc)) {
 	route("/host/time", map[string]http.HandlerFunc{"GET": a.hostTime, "POST": a.hostTimeConfigure})
 	route("/host/time/setup", map[string]http.HandlerFunc{"POST": a.hostTimeSetup})
 	route("/host/time/sync", map[string]http.HandlerFunc{"POST": a.hostTimeSync})
+	route("/host/reboot-schedule", map[string]http.HandlerFunc{"GET": a.hostRebootSchedule, "POST": a.hostRebootScheduleConfigure})
 	route("/network/status", map[string]http.HandlerFunc{"GET": a.networkStatus})
 	route("/network/pending", map[string]http.HandlerFunc{"GET": a.networkPending})
 	route("/network/apply", map[string]http.HandlerFunc{"POST": a.networkApply})
@@ -41,16 +45,22 @@ func (a *API) settingsRoutes(route func(string, map[string]http.HandlerFunc)) {
 	route("/cellular/{action}", map[string]http.HandlerFunc{"POST": a.cellularAction})
 }
 
-func (a *API) settingsWritable(w http.ResponseWriter) bool {
+func (a *API) settingsWriteBlock() (code, message string) {
 	if a.options.Snapshot().Observation {
-		fail(w, 409, "observation_only", "Jeego est en observation seule")
-		return false
+		return "observation_only", "Jeego est en observation seule"
 	}
 	if check := a.options.Settings.WriteAllowed; check != nil {
 		if err := check(); err != nil {
-			fail(w, 409, "operation_unavailable", err.Error())
-			return false
+			return "operation_unavailable", err.Error()
 		}
+	}
+	return "", ""
+}
+
+func (a *API) settingsWritable(w http.ResponseWriter) bool {
+	if code, message := a.settingsWriteBlock(); code != "" {
+		fail(w, 409, code, message)
+		return false
 	}
 	return true
 }
@@ -141,6 +151,56 @@ func (a *API) hostTimeSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.startTask(w, "host-time-sync", a.options.Settings.Host.SyncTimeWork())
+}
+
+func (a *API) hostRebootSchedule(w http.ResponseWriter, _ *http.Request) {
+	scheduler := a.options.Settings.Reboot
+	if !available(w, scheduler != nil, "Planification du redémarrage indisponible") {
+		return
+	}
+	status, err := scheduler.Status(nil)
+	if err != nil {
+		fail(w, 503, "settings_unavailable", err.Error())
+		return
+	}
+	code, _ := a.settingsWriteBlock()
+	reply(w, 200, struct {
+		host.RebootScheduleStatus
+		Editable bool `json:"editable"`
+	}{status, code == "" && a.options.Snapshot().Host.Systemd})
+}
+
+func (a *API) hostRebootScheduleConfigure(w http.ResponseWriter, r *http.Request) {
+	scheduler := a.options.Settings.Reboot
+	if !available(w, scheduler != nil, "Planification du redémarrage indisponible") || !a.settingsWritable(w) {
+		return
+	}
+	var request struct {
+		host.RebootSchedule
+		Enabled *bool `json:"enabled"`
+	}
+	if !body(w, r, &request) {
+		return
+	}
+	if request.Enabled == nil {
+		fail(w, 400, "invalid_request", "État d’activation de la planification requis")
+		return
+	}
+	settings := request.RebootSchedule
+	settings.Enabled = *request.Enabled
+	if err := settings.Validate(); err != nil {
+		fail(w, 400, "invalid_request", err.Error())
+		return
+	}
+	if err := scheduler.Save(a.options.Context, settings); err != nil {
+		if errors.Is(err, lock.ErrBusy) {
+			fail(w, 409, "busy", err.Error())
+		} else {
+			fail(w, 409, "operation_unavailable", err.Error())
+		}
+		return
+	}
+	a.hostRebootSchedule(w, r)
 }
 
 func (a *API) networkAvailable(w http.ResponseWriter) bool {

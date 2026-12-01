@@ -16,6 +16,7 @@ import (
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -44,6 +45,55 @@ func request(h http.Handler, method, path, body string, headers map[string]strin
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+func TestHostRebootScheduleMachineAPI(t *testing.T) {
+	options, manager := fixture(t, nil)
+	root := t.TempDir()
+	for _, path := range []string{"etc", "run/systemd/system"} {
+		if err := os.MkdirAll(filepath.Join(root, path), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/usr/share/zoneinfo/Etc/UTC", filepath.Join(root, "etc/localtime")); err != nil {
+		t.Fatal(err)
+	}
+	scheduler := host.NewRebootScheduler(&host.Controller{Root: root}, manager)
+	options.Settings.Reboot = scheduler
+	observation := false
+	options.Snapshot = func() Snapshot { return Snapshot{Host: host.Info{Systemd: true}, Observation: observation} }
+	handler := New(options)
+	path := "/api/v1/host/reboot-schedule"
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	input := `{"enabled":true,"frequency":"weekly","day":7,"time":"04:00"}`
+	if got := request(handler, "POST", path, input, nil); got.Code != 401 {
+		t.Fatal(got.Code, got.Body)
+	}
+	if got := request(handler, "POST", path, `{"enabled":true,"frequency":"weekly","day":0,"time":"04:00"}`, headers); got.Code != 400 {
+		t.Fatal(got.Code, got.Body)
+	}
+	got := request(handler, "POST", path, input, headers)
+	var report struct {
+		host.RebootScheduleStatus
+		Editable bool `json:"editable"`
+	}
+	if err := json.Unmarshal(got.Body.Bytes(), &report); got.Code != 200 || err != nil ||
+		!report.Editable || !report.Settings.Enabled || report.Settings.Day != 7 || report.NextAt == nil {
+		t.Fatal(got.Code, got.Body, err)
+	}
+	saved, err := scheduler.Status(nil)
+	if err != nil || saved.Settings != report.Settings {
+		t.Fatal("le planning doit être enregistré dans le planificateur commun", saved, err)
+	}
+
+	observation = true
+	if got := request(handler, "POST", path, input, headers); got.Code != 409 {
+		t.Fatal(got.Code, got.Body)
+	}
+	got = request(handler, "GET", path, "", headers)
+	if err := json.Unmarshal(got.Body.Bytes(), &report); got.Code != 200 || err != nil || report.Editable || !report.Settings.Enabled {
+		t.Fatal(got.Code, got.Body, err)
+	}
 }
 
 func TestPluginServiceRegistrationRequiresMachineWriteAccess(t *testing.T) {
