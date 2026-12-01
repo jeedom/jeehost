@@ -71,6 +71,13 @@ func (m *Manager) PrimaryInternet(context.Context) (bool, error) {
 	return r.Online, nil
 }
 
+// PrimaryRoute checks for a default route on Ethernet or client Wi-Fi without
+// probing the Internet. Hotspots and local-only interfaces are excluded.
+func (m *Manager) PrimaryRoute(ctx context.Context) (bool, error) {
+	links, err := m.uplinkInventory(ctx, false)
+	return len(links) > 0, err
+}
+
 func (m *Manager) priorityFailure(revision uint64, err error) {
 	m.uplinkMu.Lock()
 	if revision != m.uplinkRevision {

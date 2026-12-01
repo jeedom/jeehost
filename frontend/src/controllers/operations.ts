@@ -1193,7 +1193,7 @@ async function networkPost(path: string, body: object) {
 el('network-internet-check').addEventListener('change', async () => {
   const control = el('network-internet-check');
   const enabled = control.checked;
-  if (!enabled && cellularReport?.phase === 'fallback' && !await confirmAction('Suspendre le secours 4G en cours ? Votre accès à la box peut être interrompu.')) {
+  if (!enabled && cellularReport?.phase === 'fallback' && !await confirmAction('Désactiver la vérification Internet ? Si une route Ethernet ou Wi-Fi client est présente, elle reprend la priorité même sans accès Internet.')) {
     renderNetwork({});
     return;
   }
@@ -2171,13 +2171,12 @@ function renderCellular(s: Partial<API.WebStatus>) {
   cellularReport=r;
   const settings=r.settings;
   el('cellular-panel').hidden=false;
-  const checksDisabled = !!networkReport?.priority?.checks_disabled;
   const states: Record<string, string>={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',suspended:'Secours suspendu',connecting:'Connexion 4G en cours',standby:'4G prête en secours',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
   setText(el('cellular-state'),states[r.phase] || 'État indisponible');
   const modems=r.modems || [];
   const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
   const detail=selected?[selected.operator,settings?.enabled&&selected.state==='connected'&&isFiniteNumber(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
-  setText(el('cellular-reason'),r.reason || (checksDisabled ? 'Réactivez le contrôle Internet pour utiliser le secours 4G.' : detail));
+  setText(el('cellular-reason'),r.reason || detail);
   cellularOptions('cellular-modem',modems.map(d=>[d.path,[d.manufacturer,d.model].filter(Boolean).join(' ') || d.path]),settings?.modem);
   if (settings&&!cellularInitialized) {
     el('cellular-apn').value=settings.apn || '';el('cellular-username').value=settings.username || '';
@@ -2193,7 +2192,7 @@ function renderCellular(s: Partial<API.WebStatus>) {
   for (const input of el('cellular-panel').querySelectorAll<FormControl>('input,select,button')) input.disabled=!!busy;
   el('cellular-refresh').disabled=cellularBusy;
   el('cellular-install').disabled=busy||!r.available;
-  el('cellular-save').disabled=busy||!r.available||checksDisabled;
+  el('cellular-save').disabled=busy||!r.available;
   el('cellular-disable').disabled=busy||!settings;
   const latest=taskNotice(s.tasks || [],t=>t.kind.startsWith('cellular-'),'cellular-message',cellularBusy);
   const error=cellularActionError || (!cellularBusy && taskFailed(latest)?latest.error || 'Opération 4G en échec.':'');

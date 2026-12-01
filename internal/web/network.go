@@ -8,7 +8,6 @@ import (
 
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/tasks"
 )
 
 func (a *API) networkAvailable(w http.ResponseWriter, mutate bool) bool {
@@ -35,30 +34,15 @@ func (a *API) networkInternetCheck(w http.ResponseWriter, r *http.Request) {
 	if !a.networkAvailable(w, true) {
 		return
 	}
-	var body struct {
-		Enabled *bool `json:"enabled"`
-	}
+	var body network.InternetCheckSettings
 	if !readBody(w, r, &body) {
 		return
 	}
-	if body.Enabled == nil {
-		fail(w, 400, "Indiquez si le contrôle Internet doit être activé")
+	if err := body.Validate(); err != nil {
+		fail(w, 400, err.Error())
 		return
 	}
-	a.startTask(w, "network-internet-check", func(ctx context.Context, p *tasks.Progress) error {
-		if err := a.options.Network.SetInternetCheck(*body.Enabled); err != nil {
-			return err
-		}
-		if *body.Enabled {
-			return p.Step("Contrôle Internet activé")
-		}
-		if a.options.Cellular != nil {
-			if err := a.options.Cellular.SuspendInternet(ctx); err != nil {
-				return err
-			}
-		}
-		return p.Step("Contrôle Internet désactivé")
-	})
+	a.startTask(w, network.InternetCheckTask, a.options.Network.InternetCheckWork(*body.Enabled))
 }
 
 func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {

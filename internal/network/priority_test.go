@@ -20,6 +20,8 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 		writeFixture(t, m, "/proc/sys/net/ipv4/conf/"+name+"/rp_filter", "2")
 	}
 	online := map[string]bool{"eth0": true, "wlan0": true}
+	disconnected := map[string]bool{}
+	wifiMode := "infrastructure"
 	metrics := map[string]int{"eth0": 100, "wlan0": 600}
 	priorities := map[string]uplinkPriorities{"eth0": {100, 100, 100, 100}, "wlan0": {600, 600, 600, 600}}
 	now := time.Now()
@@ -46,6 +48,9 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 			return fmt.Sprintf(`[{"metric":%d}]`, metrics[nic]), nil
 		}
 		if strings.Contains(line, "GENERAL.STATE") {
+			if disconnected[nic] {
+				return "GENERAL.STATE:30 (disconnected)\nGENERAL.TYPE:ethernet", nil
+			}
 			kind, id, path := "ethernet", oldUUID, "/org/freedesktop/NetworkManager/Devices/1"
 			if nic == "wlan0" {
 				kind = "wifi"
@@ -55,7 +60,7 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 			return "GENERAL.STATE:100 (connected)\nGENERAL.TYPE:" + kind + "\nGENERAL.CON-UUID:" + id + "\nGENERAL.DBUS-PATH:" + path + "\nIP4.DNS[1]:192.168.1.1", nil
 		}
 		if strings.Contains(line, "--fields ipv4.method,") {
-			return profileReply(args[8], map[string]string{"ipv4.method": "auto", "802-11-wireless.mode": "infrastructure"}), nil
+			return profileReply(args[8], map[string]string{"ipv4.method": "auto", "802-11-wireless.mode": wifiMode}), nil
 		}
 		if strings.Contains(line, "device modify") {
 			for i, v := range args {
@@ -90,6 +95,15 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 	if history, err := m.Tasks.List(); err != nil || len(history) != 0 {
 		t.Fatal("correct priorities created a startup activity", history, err)
 	}
+	disconnected["eth0"], wifiMode = true, "ap"
+	if primary, err := m.PrimaryRoute(context.Background()); err != nil || primary {
+		t.Fatal("a hotspot is not a primary route", primary, err)
+	}
+	wifiMode = "infrastructure"
+	if primary, err := m.PrimaryRoute(context.Background()); err != nil || !primary {
+		t.Fatal("a client Wi-Fi route should be detected", primary, err)
+	}
+	disconnected["eth0"] = false
 	before := len(calls)
 	tick()
 	for _, call := range calls[before:] {

@@ -18,7 +18,6 @@ const server=createServer(async(req,res)=>{
   assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
   if(req.url==='/api/v1/network/internet-check'){
    internetCheckEnabled=body.enabled;
-   mobile={...mobile,phase:internetCheckEnabled?'standby':'suspended'};
   }
   if(req.url==='/api/v1/network/setup') setup=needReboot?{...setup,installed:true,phase:'awaiting-reboot',can_install:false,pending_reboot:true,reason:'NetworkManager est préparé ; redémarrez la machine.'}:{installed:true,active:true,ready:true,phase:'ready',reason:''};
   if(req.url==='/api/v1/network/setup/cancel') setup={installed:true,active:false,ready:false,can_install:true,reboot_required:false,phase:'required',reason:'Activez NetworkManager.'};
@@ -55,7 +54,7 @@ try {
  const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];const confirmations=await observeConfirmations(page);
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#reseau');
- await page.waitForFunction(()=>!document.getElementById('network-manager-install').disabled);
+ await page.waitForFunction(()=>document.getElementById('network-manager-install')?.disabled===false);
  assert.equal(calls.length,0,'observation never installs packages');
  assert.equal(await page.isDisabled('#network-apply'),true);
  assert.equal(await page.isDisabled('#cellular-install'),true,'4G waits for the network stack');
@@ -107,13 +106,13 @@ try {
  await page.click('#network-internet-check');
  await page.waitForFunction(()=>document.getElementById('network-priority').textContent==='Contrôle Internet désactivé');
  assert.deepEqual(calls.at(-1),{path:'/api/v1/network/internet-check',body:{enabled:false}});
- assert.match(dialogs.at(-1),/Suspendre le secours 4G/);
+ assert.match(dialogs.at(-1),/Désactiver la vérification Internet/);
  assert.equal(await page.isChecked('#network-internet-check'),false);
- assert.equal(await page.isDisabled('#cellular-save'),true);
- assert.equal(await page.textContent('#cellular-state'),'Secours suspendu');
+ await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
+ assert.equal(await page.textContent('#cellular-state'),'Connexion Internet sur la 4G');
  assert.match(await page.textContent('#connections-list'),/192\.168\.1\.10/);
  await page.click('#network-internet-check');
- await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
+ await page.waitForFunction(()=>document.getElementById('network-internet-check').checked && !document.getElementById('network-internet-check').disabled);
  assert.deepEqual(calls.at(-1),{path:'/api/v1/network/internet-check',body:{enabled:true}});
  await page.click('#cellular-save');await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
  assert.equal(calls.at(-1).body.pin,undefined);assert.equal(calls.at(-1).body.password,undefined);

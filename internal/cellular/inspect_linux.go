@@ -182,11 +182,8 @@ func (m *Manager) Refresh(ctx context.Context) Report {
 		}
 	}
 	if s != nil && s.Enabled {
-		enabled, err := m.internetCheckEnabled()
-		if err != nil {
+		if _, err := m.internetCheckEnabled(); err != nil {
 			r.Phase, r.Reason = "error", err.Error()
-		} else if !enabled {
-			r.Phase, r.Reason = "suspended", ""
 		}
 	}
 	m.mu.Lock()

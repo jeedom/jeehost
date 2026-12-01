@@ -19,7 +19,7 @@ defineProps({active: String});
         </div>
         <p id="network-message" class="hint" role="status" hidden></p><div id="network-error" class="notice error" role="alert" hidden></div>
         <label class="automatic-toggle"><input id="network-internet-check" type="checkbox" checked disabled aria-describedby="network-internet-check-hint"><span>Vérifier l’accès Internet</span></label>
-        <p id="network-internet-check-hint" class="hint">Sur un réseau isolé, désactivez ce contrôle. Ethernet reste prioritaire sur le Wi-Fi et le secours 4G est suspendu.</p>
+        <p id="network-internet-check-hint" class="hint">Sans contrôle Internet, Jeego privilégie Ethernet, puis le Wi-Fi client selon les routes disponibles. La 4G reste disponible en secours.</p>
         <label class="network-label" for="network-interface">Connexion à configurer</label><select id="network-interface"></select>
         <p id="network-hotspot-note" class="hint" hidden>La connexion du hotspot se règle dans Hotspot Wi-Fi.</p>
         <p id="network-summary" class="network-summary muted" hidden></p>

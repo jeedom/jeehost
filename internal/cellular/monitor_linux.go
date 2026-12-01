@@ -37,13 +37,9 @@ func (m *Manager) Tick(ctx context.Context) {
 		}
 		return
 	}
-	enabled, err := m.internetCheckEnabled()
+	checksInternet, err := m.internetCheckEnabled()
 	if err != nil {
 		m.note("error", err.Error())
-		return
-	}
-	if !enabled {
-		m.tickSuspended(ctx, s)
 		return
 	}
 	if s.PINPending {
@@ -54,7 +50,13 @@ func (m *Manager) Tick(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var ok bool
-	if m.PrimaryInternet != nil {
+	if !checksInternet {
+		if m.PrimaryRoute == nil {
+			m.note("error", "état des routes principales indisponible")
+			return
+		}
+		ok, err = m.PrimaryRoute(ctx)
+	} else if m.PrimaryInternet != nil {
 		ok, err = m.PrimaryInternet(ctx)
 	} else {
 		var dns []string
@@ -69,21 +71,26 @@ func (m *Manager) Tick(ctx context.Context) {
 	}
 	now := m.Now()
 	m.mu.Lock()
-	if ok {
+	want := s.Fallback
+	switch {
+	case !checksInternet:
+		m.failures, m.healthySince = 0, time.Time{}
+		m.internetFailures, m.internetHealthySince, m.internetCheckedAt = 0, time.Time{}, time.Time{}
+		want = !ok
+	case ok:
 		m.failures = 0
 		if m.healthySince.IsZero() {
 			m.healthySince = now
 		}
-	} else {
+		if now.Sub(m.healthySince) >= 2*time.Minute {
+			want = false
+		}
+	default:
 		m.failures++
 		m.healthySince = time.Time{}
-	}
-	want := s.Fallback
-	if m.failures >= 3 {
-		want = true
-	}
-	if !m.healthySince.IsZero() && now.Sub(m.healthySince) >= 2*time.Minute {
-		want = false
+		if m.failures >= 3 {
+			want = true
+		}
 	}
 	retry := m.lastAttempt.IsZero() || now.Sub(m.lastAttempt) >= time.Minute
 	m.mu.Unlock()
@@ -92,7 +99,7 @@ func (m *Manager) Tick(ctx context.Context) {
 		m.note("error", err.Error())
 		return
 	}
-	if device == "" {
+	if checksInternet && device == "" {
 		recovery, err := m.loadInternetRecovery(s.UUID)
 		if err != nil {
 			m.note("error", err.Error())
@@ -105,7 +112,7 @@ func (m *Manager) Tick(ctx context.Context) {
 			return
 		}
 	}
-	if want && device != "" {
+	if checksInternet && want && device != "" {
 		internetErr := m.checkInternet(ctx, device)
 		failures, stable := m.observeInternet(s.UUID, internetErr == nil)
 		if internetErr != nil {
@@ -134,7 +141,7 @@ func (m *Manager) Tick(ctx context.Context) {
 	// Recheck opt-in and configuration under the shared lock before any command.
 	task, err := m.Tasks.StartWhen(serviceCtx, "cellular-reconcile", func() (bool, error) {
 		enabled, err := m.internetCheckEnabled()
-		if err != nil || !enabled {
+		if err != nil || enabled != checksInternet {
 			return false, err
 		}
 		current, err := m.load()
@@ -151,6 +158,13 @@ func (m *Manager) Tick(ctx context.Context) {
 		current, err := m.load()
 		if err != nil || current == nil {
 			return err
+		}
+		if !checksInternet {
+			primary, err := m.PrimaryRoute(ctx)
+			if err != nil {
+				return err
+			}
+			want = !primary
 		}
 		ds, err := m.modems(ctx)
 		if err != nil {
@@ -177,7 +191,7 @@ func (m *Manager) Tick(ctx context.Context) {
 				return errors.New("interface 4G indisponible après connexion")
 			}
 		}
-		if want {
+		if checksInternet && want {
 			if err := m.checkInternet(ctx, active); err != nil {
 				return err
 			}
@@ -209,6 +223,13 @@ func (m *Manager) Tick(ctx context.Context) {
 		m.lastAttempt = now
 		m.mu.Unlock()
 	}
+}
+
+func (m *Manager) internetCheckEnabled() (bool, error) {
+	if m.InternetCheckEnabled == nil {
+		return true, nil
+	}
+	return m.InternetCheckEnabled()
 }
 
 // Check the IP interface, which may differ from the modem's control device.

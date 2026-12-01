@@ -1,15 +1,26 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeego/internal/tasks"
 )
 
-type internetCheckSettings struct {
+const InternetCheckTask = "network-internet-check"
+
+type InternetCheckSettings struct {
 	Enabled *bool `json:"enabled"`
+}
+
+func (s InternetCheckSettings) Validate() error {
+	if s.Enabled == nil {
+		return errors.New("indiquez si le contrôle Internet doit être activé")
+	}
+	return nil
 }
 
 func (m *Manager) internetCheckPath() string {
@@ -17,7 +28,7 @@ func (m *Manager) internetCheckPath() string {
 }
 
 func (m *Manager) InternetCheckEnabled() (bool, error) {
-	var settings internetCheckSettings
+	var settings InternetCheckSettings
 	err := atomicfile.ReadJSON(m.internetCheckPath(), &settings)
 	if errors.Is(err, os.ErrNotExist) {
 		return true, nil
@@ -39,7 +50,7 @@ func (m *Manager) SetInternetCheck(enabled bool) error {
 	if current, err := m.InternetCheckEnabled(); err == nil && current == enabled {
 		return nil
 	}
-	if err := atomicfile.WriteJSON(m.internetCheckPath(), internetCheckSettings{Enabled: &enabled}); err != nil {
+	if err := atomicfile.WriteJSON(m.internetCheckPath(), InternetCheckSettings{Enabled: &enabled}); err != nil {
 		return errors.New("enregistrement du contrôle Internet impossible")
 	}
 	m.uplinkRevision++
@@ -50,4 +61,16 @@ func (m *Manager) SetInternetCheck(enabled bool) error {
 	m.uplinks = nil
 	m.priority = PriorityReport{}
 	return nil
+}
+
+func (m *Manager) InternetCheckWork(enabled bool) tasks.Work {
+	return func(_ context.Context, p *tasks.Progress) error {
+		if err := m.SetInternetCheck(enabled); err != nil {
+			return err
+		}
+		if enabled {
+			return p.Step("Contrôle Internet activé")
+		}
+		return p.Step("Contrôle Internet désactivé")
+	}
 }
