@@ -9,13 +9,22 @@ import (
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeego/internal/service"
 )
+
+type journalPolicy interface {
+	Status(bool) (service.JournalRetentionStatus, error)
+	Save(context.Context, service.JournalRetention) error
+}
 
 func (a *API) machineLogRoutes(route func(string, map[string]http.HandlerFunc)) {
 	if a.options.Logs == nil {
 		return
 	}
 	route("/logs/sources", map[string]http.HandlerFunc{"GET": a.logSources})
+	if a.options.Journal != nil {
+		route("/logs/retention", map[string]http.HandlerFunc{"GET": a.logRetention, "POST": a.logRetention})
+	}
 	route("/logs/excerpt", map[string]http.HandlerFunc{"GET": a.logExcerpt})
 	route("/logs/archive", map[string]http.HandlerFunc{"GET": a.logArchive})
 }
@@ -25,7 +34,38 @@ func (a *API) logSources(w http.ResponseWriter, _ *http.Request) {
 		a.options.ManagementActivity()
 	}
 	s := a.options.Snapshot()
-	reply(w, 200, map[string]any{"items": a.options.Logs.Sources(s.Services, s.Docker)})
+	reply(w, 200, map[string]any{"items": a.options.Logs.Sources(s.Services, s.Docker), "retention_supported": a.options.Journal != nil})
+}
+
+func (a *API) logRetention(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		if !a.settingsWritable(w) {
+			return
+		}
+		var settings service.JournalRetention
+		if !body(w, r, &settings) {
+			return
+		}
+		if err := settings.Validate(); err != nil {
+			fail(w, 400, "invalid_request", err.Error())
+			return
+		}
+		// Journald may take longer than the ordinary machine API write deadline.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+		ctx, cancel := context.WithTimeout(a.options.Context, 24*time.Second)
+		defer cancel()
+		if err := a.options.Journal.Save(ctx, settings); err != nil {
+			fail(w, 409, "operation_conflict", err.Error())
+			return
+		}
+	}
+	code, _ := a.settingsWriteBlock()
+	status, err := a.options.Journal.Status(code == "")
+	if err != nil {
+		fail(w, 503, "settings_unavailable", err.Error())
+		return
+	}
+	reply(w, 200, status)
 }
 
 func (a *API) logExcerpt(w http.ResponseWriter, r *http.Request) {
