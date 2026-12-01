@@ -286,11 +286,12 @@ func TestConfigurationSecretsAndOwnedProfile(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
-func TestLocalNetworkSuspendsActiveFallbackAndResumesIt(t *testing.T) {
+func TestLocalNetworkKeepsCellularAvailableWithoutProbes(t *testing.T) {
 	m, f := setup(t)
 	ctx := context.Background()
-	enabled := true
+	enabled, primaryRoute := true, false
 	m.InternetCheckEnabled = func() (bool, error) { return enabled, nil }
+	m.PrimaryRoute = func(context.Context) (bool, error) { return primaryRoute, nil }
 	configure(t, m, f)
 	f.primaryOnline = false
 	for range 3 {
@@ -301,8 +302,6 @@ func TestLocalNetworkSuspendsActiveFallbackAndResumesIt(t *testing.T) {
 		t.Fatal("expected active fallback", err)
 	}
 
-	// A persisted policy may be read before the web task has disconnected the
-	// modem, for example on restart after an interrupted save.
 	enabled = false
 	probe := m.Probe
 	m.Probe = func(context.Context, string, []string) bool {
@@ -311,28 +310,40 @@ func TestLocalNetworkSuspendsActiveFallbackAndResumesIt(t *testing.T) {
 	}
 	firstCall := len(f.calls)
 	tick(m)
-	tick(m)
 	s, err := m.load()
-	if err != nil || s == nil || !s.Enabled || s.Fallback || s.NeedsApply || f.active || s.Request != before.Request {
-		t.Fatal("expected disconnected fallback with its settings preserved", err)
+	if err != nil || s == nil || !s.Enabled || !s.Fallback || s.NeedsApply || !f.active || s.Request != before.Request {
+		t.Fatal("the sole uplink must remain active", err)
 	}
-	if r := m.Refresh(ctx); r.Phase != "suspended" {
+	if r := m.Refresh(ctx); r.Phase != "fallback" {
 		t.Fatal(r)
 	}
 	calls := strings.Join(f.calls[firstCall:], "\n")
-	if strings.Count(calls, "connection down uuid "+s.UUID) != 1 || strings.Contains(calls, "connection up") {
-		t.Fatal("only the owned profile should have been disconnected", calls)
+	if strings.Contains(calls, "connection down") || strings.Contains(calls, "connection up") || strings.Contains(calls, "device reapply") {
+		t.Fatal("applying the policy must not touch the sole uplink", calls)
 	}
-	if _, err := m.Tasks.Run(ctx, "cellular-configure", m.ConfigureWork(before.Request)); err == nil {
-		t.Fatal("configuration brought the modem up with Internet checks disabled")
+
+	f.advance(time.Minute)
+	primaryRoute = true
+	tick(m)
+	if !f.active || m.Status().Phase != "standby" {
+		t.Fatal("a local primary route must return the 4G to standby")
+	}
+
+	f.advance(time.Minute)
+	primaryRoute, f.active = false, false
+	tick(m)
+	if !f.active || m.Status().Phase != "fallback" {
+		t.Fatal("the sole uplink must reconnect without an Internet probe")
 	}
 
 	enabled = true
 	m.Probe = probe
 	f.primaryOnline = true
 	tick(m)
+	f.advance(2 * time.Minute)
+	tick(m)
 	if !f.active || m.Status().Phase != "standby" {
-		t.Fatal("saved backup did not resume")
+		t.Fatal("the usual Internet-based preference did not resume")
 	}
 }
 

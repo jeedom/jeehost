@@ -36,10 +36,8 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		if m.Blocked != nil && m.Blocked() {
 			return errors.New("opération réseau ou mise à jour en cours")
 		}
-		if enabled, err := m.internetCheckEnabled(); err != nil {
+		if _, err := m.internetCheckEnabled(); err != nil {
 			return err
-		} else if !enabled {
-			return errors.New("activez le contrôle Internet avant de configurer le secours 4G")
 		}
 		explicitPIN := r.PIN != ""
 		if err := r.Validate(); err != nil {
@@ -130,7 +128,7 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		m.mu.Unlock()
 		m.note("standby", "")
 		m.Refresh(ctx)
-		return p.Step("Secours 4G activé ; surveillance Internet indépendante du navigateur")
+		return p.Step("Secours 4G activé")
 	}
 }
 func hash(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }

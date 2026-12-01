@@ -181,6 +181,7 @@ L’API machine expose les opérations de réglage existantes sous `/api/v1` :
 | `POST /host/time/setup`, `POST /host/time/sync` | Préparation explicite de Chrony et synchronisation forcée, corps `{}`. |
 | `GET/POST /host/reboot-schedule` | Lecture et enregistrement du planning commun à Core UI et Jeego ; champs `enabled`, `frequency`, `day` et `time`. |
 | `GET /network/status`, `GET /network/pending` | Relevé réseau ou seule transaction publique courante (`pending` vaut `null` au repos). |
+| `POST /network/internet-check` | Corps `{"enabled":true}` ou `{"enabled":false}`. Change le contrôle Internet commun aux interfaces Jeego et Core UI. Sans sondes, la 4G configurée prend le relais en l’absence de route Ethernet ou Wi-Fi client. |
 | `POST /network/apply` | Requête réseau existante : IPv4/DNS, Wi-Fi client et actions hotspot. |
 | `POST /network/confirm`, `POST /network/cancel` | Corps `{"id":"…","local_ip":"…"}` pour confirmer, `{"id":"…"}` pour rétablir. |
 | `POST /network/setup`, `POST /network/setup/cancel`, `POST /hotspot/install` | Préparations explicites et annulation de la préparation réseau, corps `{}`. |

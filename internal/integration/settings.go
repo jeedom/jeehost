@@ -33,6 +33,7 @@ func (a *API) settingsRoutes(route func(string, map[string]http.HandlerFunc)) {
 	route("/host/time/sync", map[string]http.HandlerFunc{"POST": a.hostTimeSync})
 	route("/host/reboot-schedule", map[string]http.HandlerFunc{"GET": a.hostRebootSchedule, "POST": a.hostRebootScheduleConfigure})
 	route("/network/status", map[string]http.HandlerFunc{"GET": a.networkStatus})
+	route("/network/internet-check", map[string]http.HandlerFunc{"POST": a.networkInternetCheck})
 	route("/network/pending", map[string]http.HandlerFunc{"GET": a.networkPending})
 	route("/network/apply", map[string]http.HandlerFunc{"POST": a.networkApply})
 	route("/network/confirm", map[string]http.HandlerFunc{"POST": a.networkConfirm})
@@ -214,6 +215,21 @@ func (a *API) networkStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
 	reply(w, 200, a.options.Settings.Network.Inspect(ctx))
+}
+
+func (a *API) networkInternetCheck(w http.ResponseWriter, r *http.Request) {
+	if !a.networkAvailable(w) || !a.settingsWritable(w) {
+		return
+	}
+	var settings network.InternetCheckSettings
+	if !body(w, r, &settings) {
+		return
+	}
+	if err := settings.Validate(); err != nil {
+		fail(w, 400, "invalid_request", err.Error())
+		return
+	}
+	a.startTask(w, network.InternetCheckTask, a.options.Settings.Network.InternetCheckWork(*settings.Enabled))
 }
 
 func (a *API) networkPending(w http.ResponseWriter, r *http.Request) {

@@ -154,6 +154,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	networkManager.CanResumeSetup = func() bool { return !loaded.Observation }
 	cellularManager := cellular.New(m)
 	cellularManager.PrimaryInternet = networkManager.PrimaryInternet
+	cellularManager.PrimaryRoute = networkManager.PrimaryRoute
+	cellularManager.InternetCheckEnabled = networkManager.InternetCheckEnabled
 	networkManager.Diagnostic = func(reason string) {
 		logger.Warn("Contrôle réseau à vérifier", "subsystem", "network", "reason", reason)
 	}

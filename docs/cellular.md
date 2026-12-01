@@ -13,10 +13,11 @@ Il faut un modem compatible et une carte SIM avec un forfait de données.
 La bascule se fait après plusieurs contrôles en échec.
 Jeego revient à la connexion prioritaire après **deux minutes d’accès stable**.
 Certaines applications peuvent devoir se reconnecter.
-Quand le contrôle Internet est désactivé dans les réglages réseau, le secours
-est suspendu et les réglages du modem sont conservés.
+Quand le contrôle Internet est désactivé, la 4G prend le relais dès qu’Ethernet
+et le Wi-Fi client n’ont plus de route par défaut. Une box équipée uniquement
+d’un hotspot Wi-Fi et d’une 4G configurée continue à utiliser la 4G.
 
-Si le modem reste connecté sans Internet, Jeego tente jusqu’à trois reconnexions
+Avec le contrôle Internet actif, si le modem reste connecté sans Internet, Jeego tente jusqu’à trois reconnexions
 espacées. Si l’erreur persiste, vérifiez le modem puis enregistrez de nouveau le secours.
 
 Après une erreur de PIN, vérifiez le code avant de réessayer.

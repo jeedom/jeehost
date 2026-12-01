@@ -17,6 +17,7 @@ import (
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -93,6 +94,44 @@ func TestHostRebootScheduleMachineAPI(t *testing.T) {
 	got = request(handler, "GET", path, "", headers)
 	if err := json.Unmarshal(got.Body.Bytes(), &report); got.Code != 200 || err != nil || report.Editable || !report.Settings.Enabled {
 		t.Fatal(got.Code, got.Body, err)
+	}
+}
+
+func TestNetworkInternetCheckMachineAPI(t *testing.T) {
+	options, manager := fixture(t, nil)
+	options.Settings.Network = network.New(manager)
+	observation := false
+	options.Snapshot = func() Snapshot { return Snapshot{Observation: observation} }
+	handler := New(options)
+	path := "/api/v1/network/internet-check"
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	set := func(body string) *httptest.ResponseRecorder { return request(handler, "POST", path, body, headers) }
+
+	if got := request(handler, "POST", path, `{"enabled":false}`, nil); got.Code != 401 {
+		t.Fatal(got.Code, got.Body)
+	}
+	if got := set(`{}`); got.Code != 400 {
+		t.Fatal(got.Code, got.Body)
+	}
+	observation = true
+	if got := set(`{"enabled":false}`); got.Code != 409 {
+		t.Fatal(got.Code, got.Body)
+	}
+	observation = false
+	for _, test := range []struct {
+		body     string
+		disabled bool
+	}{{`{"enabled":false}`, true}, {`{"enabled":true}`, false}} {
+		got := set(test.body)
+		var task tasks.Task
+		if err := json.Unmarshal(got.Body.Bytes(), &task); got.Code != 202 || err != nil ||
+			task.Kind != network.InternetCheckTask || got.Header().Get("Location") != "/api/v1/tasks/"+task.ID {
+			t.Fatal(got.Code, got.Body, err)
+		}
+		manager.Wait()
+		if report := options.Settings.Network.PriorityStatus(); report.ChecksDisabled != test.disabled || report.Error != "" {
+			t.Fatal(report)
+		}
 	}
 }
 
