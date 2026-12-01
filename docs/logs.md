@@ -1,6 +1,6 @@
 # Consulter les journaux
 
-L’onglet **Logs** aide à comprendre un problème.
+L’onglet **Journaux** aide à comprendre un problème.
 Choisissez la source : Jeego, Jeedom, système, service ou **Réseau et secours 4G**.
 
 Les nouvelles lignes apparaissent automatiquement. En remontant jusqu’en haut
@@ -14,7 +14,7 @@ Le niveau **Erreur** est utilisé par défaut et conserve les messages critiques
 
 ## Stockage des journaux système
 
-Dans **Logs → Conservation**, réglez la durée de **1 heure à 7 jours** et le
+Dans **Journaux → Conservation**, réglez la durée de **1 heure à 7 jours** et le
 plafond du journal persistant de **8 à 4 096 Mio**, par pas de 1 Mio. Les
 valeurs par défaut sont **7 jours** et **128 Mio**. Enregistrer applique les
 limites à journald et peut libérer immédiatement des archives anciennes.
