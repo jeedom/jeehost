@@ -154,7 +154,6 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 	networkManager.CanResumeSetup = func() bool { return !loaded.Observation }
 	cellularManager := cellular.New(m)
 	cellularManager.PrimaryInternet = networkManager.PrimaryInternet
-	cellularManager.InternetCheckEnabled = networkManager.InternetCheckEnabled
 	networkManager.Diagnostic = func(reason string) {
 		logger.Warn("Contrôle réseau à vérifier", "subsystem", "network", "reason", reason)
 	}
@@ -273,7 +272,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger) error {
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services, Updates: updates,
 		Installation: installation, Logs: logAccess, Metrics: metricStore, ManagementActivity: viewers.visit, ManagementWebPort: loaded.Config.Web.Port,
 		Settings: integration.SettingsOptions{
-			Host: hostController, Network: networkManager, Cellular: cellularManager,
+			Host: hostController, Reboot: rebootScheduler, Network: networkManager, Cellular: cellularManager,
 			InstallChrony: installChrony, WriteAllowed: updateWriteAllowed, WebAddress: loaded.Config.Web.Address,
 		},
 		Snapshot: func() integration.Snapshot {
