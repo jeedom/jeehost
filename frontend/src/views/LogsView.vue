@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import JournalRetention from '../components/JournalRetention.vue';
 defineProps({active: String});
 </script>
 
 <template>
 <div id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" :hidden="active !== 'logs'">
       <section class="activity logs-panel" aria-labelledby="logs-title">
-        <div class="section-head"><div><h2 id="logs-title">Système et conteneurs</h2></div><div class="update-actions"><button id="logs-download" data-icon="mdiDownload" type="button" title="ZIP incluant les logs internes de Jeedom · 5 Mo maximum par fichier · données sensibles masquées au mieux">Télécharger tous les logs</button><button id="logs-refresh" data-icon="mdiRefresh" class="secondary" type="button">Actualiser</button></div></div>
+        <div class="section-head"><div><h2 id="logs-title">Système et conteneurs</h2></div><div class="update-actions"><JournalRetention :active="active === 'logs'"/><button id="logs-download" data-icon="mdiDownload" type="button" title="ZIP incluant les logs internes de Jeedom · 5 Mo maximum par fichier · données sensibles masquées au mieux">Télécharger tous les logs</button><button id="logs-refresh" data-icon="mdiRefresh" class="secondary" type="button">Actualiser</button></div></div>
         <div class="logs-toolbar">
           <div><label for="logs-source">Source</label><select id="logs-source"></select></div>
           <div id="logs-level-control" hidden>

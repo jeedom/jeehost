@@ -7,6 +7,7 @@ const manifest=JSON.parse(await readFile('internal/deploy/testdata/mqtt2-mosquit
 const catalog=[{id:manifest.id,name:manifest.name,definition:manifest,actions:[]}];
 const errors=[],reads=[];
 let sequence=0,failure=false,delay=0,large=false,paged=false,exportFailure=false,exportDelay=0,exports=0;
+let retention={hours:168,max_mib:128,editable:true,pending:false};
 const exportZip=Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==','base64');
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
@@ -14,6 +15,15 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(url.pathname==='/api/v1/backups'){json({backups:[]});return;}
  if(url.pathname==='/api/v1/tasks'){json([]);return;}
+ if(url.pathname==='/api/v1/logs/retention'){
+  if(req.method==='POST'){
+   assert.equal(req.headers['x-jeego-csrf'],'test');
+   let body=''; for await(const chunk of req) body+=chunk;
+   const {hours,max_mib}=JSON.parse(body);
+   retention={...retention,hours,max_mib};
+  }
+  json(retention);return;
+ }
  if(url.pathname==='/api/v1/logs/download'){
   exports++;await new Promise(r=>setTimeout(r,exportDelay));
   if(exportFailure){json({error:'Une opération est en cours, réessayez.'},409);return;}
@@ -46,12 +56,32 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage({viewport:{width:1280,height:1050}});
+ const page=await browser.newPage({locale:'fr-FR',viewport:{width:1280,height:1050}});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#logs');
- await page.waitForFunction(()=>document.getElementById('logs-output').textContent.startsWith('system '));
+ await page.waitForFunction(()=>document.getElementById('logs-output')?.textContent.startsWith('system '));
  assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
  assert.equal(await page.locator('#logs-output script').count(),0);
+ // Custom retention is independent of the selected log source.
+ const conservation=page.getByRole('button',{name:'Conservation',exact:true});
+ const drawer=page.getByRole('dialog',{name:'Conservation des journaux'});
+ const save=drawer.getByRole('button',{name:'Enregistrer',exact:true});
+ await conservation.click();
+ await drawer.locator('#journal-size').waitFor();
+ assert.equal(await drawer.locator('#journal-size').inputValue(),'128');
+ assert.equal(await drawer.locator('#journal-duration').inputValue(),'7');
+ assert.equal(await save.isEnabled(),false);
+ await drawer.getByLabel('Unité de durée').selectOption('hours');
+ await drawer.locator('#journal-duration').fill('169');
+ assert.equal(await save.isEnabled(),false);
+ await drawer.locator('#journal-duration').fill('36');
+ await drawer.locator('#journal-size').fill('7');
+ assert.equal(await save.isEnabled(),false);
+ await drawer.locator('#journal-size').fill('137');
+ await save.click();
+ await drawer.waitFor({state:'hidden'});
+ assert.equal(retention.hours,36);
+ assert.equal(retention.max_mib,137);
  // A real download, duplicate click protection, explicit failure and retry.
  exportDelay=300;
  const downloaded=page.waitForEvent('download');
@@ -129,6 +159,14 @@ try{
  assert.equal(await page.isVisible('#logs-download'),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile fits viewport');
  await page.screenshot({path:'/tmp/jeego-ui/logs-mobile.png',fullPage:true});
+ await conservation.click();
+ await drawer.locator('#journal-size').waitFor();
+ assert.equal(await drawer.locator('#journal-size').inputValue(),'137');
+ assert.equal(await drawer.getByLabel('Unité de durée').inputValue(),'hours');
+ assert.equal(await drawer.locator('#journal-duration').inputValue(),'36');
+ assert.ok(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth),'drawer fits mobile viewport');
+ await page.keyboard.press('Escape');
+ await drawer.waitFor({state:'hidden'});
  await page.check('#logs-live');
  await page.click('#tab-evenements');
  const hidden=reads.length;await page.waitForTimeout(2400);assert.equal(reads.length,hidden,'no polling outside logs tab');
@@ -139,5 +177,5 @@ try{
  await page.evaluate(()=>window.JeegoAuth.lock('Session expirée'));
  await page.waitForTimeout(1500);assert.equal(lateDownloads,0,'revoked session must cancel export');
  assert.deepEqual(errors,[]);
- console.log('Logs UI passed: ZIP download, duplicate clicks, export failure/retry/revocation, live updates, frozen reading, cancellation, bounded DOM and mobile layout.');
+ console.log('Logs UI passed: fine-grained retention, ZIP download, duplicate clicks, export failure/retry/revocation, live updates, frozen reading, cancellation, bounded DOM and mobile layout.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

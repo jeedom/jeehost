@@ -29,6 +29,7 @@ import (
 	"github.com/jeedom/jeego/internal/metrics"
 	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/provision"
+	"github.com/jeedom/jeego/internal/service"
 	"github.com/jeedom/jeego/internal/sshkeys"
 	"github.com/jeedom/jeego/internal/tasks"
 	"github.com/jeedom/jeego/internal/update"
@@ -87,6 +88,7 @@ type Options struct {
 	Host          *host.Controller
 	Reboot        *host.RebootScheduler
 	Logs          *logaccess.Access
+	Journal       *service.JournalPolicy
 	LogLevels     *logs.Levels
 }
 
@@ -149,6 +151,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/status", a.status)
 	mux.HandleFunc("GET /api/v1/metrics", a.metricsHistory)
 	mux.HandleFunc("GET /api/v1/logs", a.logs)
+	mux.HandleFunc("GET /api/v1/logs/retention", a.journalRetention)
+	mux.HandleFunc("POST /api/v1/logs/retention", a.journalRetention)
 	mux.HandleFunc("POST /api/v1/logs/level", a.setLogLevel)
 	mux.HandleFunc("GET /api/v1/logs/download", a.downloadLogs)
 	mux.HandleFunc("GET /api/v1/backups", a.backups)

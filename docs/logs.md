@@ -1,6 +1,6 @@
 # Consulter les journaux
 
-L’onglet **Logs** aide à comprendre un problème.
+L’onglet **Journaux** aide à comprendre un problème.
 Choisissez la source : Jeego, Jeedom, système, service ou **Réseau et secours 4G**.
 
 Les nouvelles lignes apparaissent automatiquement. En remontant jusqu’en haut
@@ -14,16 +14,18 @@ Le niveau **Erreur** est utilisé par défaut et conserve les messages critiques
 
 ## Stockage des journaux système
 
-Jeego configure journald sur l’hôte. La rétention est de **7 jours**, avec une
-rotation quotidienne et un plafond de **128 Mio** pour le journal persistant.
+Dans **Journaux → Conservation**, réglez la durée de **1 heure à 7 jours** et le
+plafond du journal persistant de **8 à 4 096 Mio**, par pas de 1 Mio. Les
+valeurs par défaut sont **7 jours** et **128 Mio**. Enregistrer applique les
+limites à journald et peut libérer immédiatement des archives anciennes.
 Une source très bavarde, comme NetworkManager, peut raccourcir l’historique.
 Journald vise à préserver **512 Mio** d’espace libre sur le volume du journal.
 Le journal temporaire dans `/run` est limité à **32 Mio**.
 
 Jeego applique cette politique au premier démarrage après installation ou mise
-à jour et déclenche une rotation pour purger les archives existantes. Pour
-personnaliser la rétention, ajoutez un fichier trié après
-`40-jeego-retention.conf` dans `/etc/systemd/journald.conf.d/`.
+à jour et à chaque modification des limites. La rotation permet de purger les
+archives existantes. Les directives d’un fichier local trié après
+`40-jeego-retention.conf` dans `/etc/systemd/journald.conf.d/` restent prioritaires.
 
 Jeego conserve le journal sur disque et désactive la copie journald vers le
 socket syslog, via `zz-jeego-syslog.conf`. Un rsyslog configuré avec ses propres

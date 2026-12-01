@@ -1,11 +1,14 @@
 package web
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeego/internal/service"
 )
 
 func logPageQuery(w http.ResponseWriter, r *http.Request) ([]string, bool) {
@@ -93,4 +96,49 @@ func (a *API) setLogLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, body)
+}
+
+func (a *API) journalRetention(w http.ResponseWriter, r *http.Request) {
+	save := r.Method == http.MethodPost
+	if !a.hostAllowed(w, save) {
+		return
+	}
+	policy := a.options.Journal
+	if policy == nil {
+		fail(w, http.StatusConflict, "Conservation indisponible sur cette installation")
+		return
+	}
+	var settings service.JournalRetention
+	var err error
+	if save {
+		if !readBody(w, r, &settings) {
+			return
+		}
+		if err := settings.Validate(); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ctx, cancel := context.WithTimeout(a.options.Context, 24*time.Second)
+		defer cancel()
+		if err = policy.Save(ctx, settings); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+	} else {
+		settings, err = policy.Settings()
+		if err != nil {
+			fail(w, 409, "Réglages de conservation illisibles")
+			return
+		}
+	}
+	pending, err := policy.Pending(settings)
+	if err != nil {
+		fail(w, 409, "État de la conservation illisible")
+		return
+	}
+	reply(w, 200, struct {
+		service.JournalRetention
+		Pending  bool `json:"pending"`
+		Editable bool `json:"editable"`
+	}{settings, pending, a.hostMutationBlock() == ""})
 }

@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import {computed, ref, useTemplateRef, watch} from 'vue';
+import {post, request} from '../composables/api';
+import {notify} from '../composables/feedback';
+import {errorMessage} from '../composables/http';
+import {LatestRequest} from '../composables/latest';
+import {session} from '../composables/session';
+
+interface Retention {
+  hours: number;
+  max_mib: number;
+  pending: boolean;
+  editable: boolean;
+}
+const props = defineProps<{active: boolean}>();
+const endpoint = '/api/v1/logs/retention';
+const dialog = useTemplateRef<HTMLDialogElement>('dialog');
+const latest = new LatestRequest();
+const saved = ref<Retention>();
+const duration = ref<number | ''>('');
+const unit = ref<'hours' | 'days'>('days');
+const maxMiB = ref<number | ''>('');
+const busy = ref(false);
+const error = ref('');
+const hours = computed(() => Number(duration.value) * (unit.value === 'days' ? 24 : 1));
+const valid = computed(() => Number.isInteger(duration.value) && hours.value >= 1 && hours.value <= 168 &&
+  Number.isInteger(maxMiB.value) && Number(maxMiB.value) >= 8 && Number(maxMiB.value) <= 4096);
+const canSave = computed(() => saved.value?.editable && !busy.value && valid.value &&
+  (!!error.value || saved.value.pending || hours.value !== saved.value.hours || maxMiB.value !== saved.value.max_mib));
+
+async function load() {
+  const ticket = latest.begin(8000);
+  saved.value = undefined;
+  error.value = '';
+  busy.value = true;
+  try {
+    const data = await request<Retention>(endpoint, {signal:ticket.signal});
+    if (!ticket.current()) return;
+    unit.value = data.hours % 24 === 0 ? 'days' : 'hours';
+    duration.value = unit.value === 'days' ? data.hours / 24 : data.hours;
+    maxMiB.value = data.max_mib;
+    saved.value = data;
+  } catch (cause) {
+    if (ticket.current()) error.value = errorMessage(cause);
+  } finally {
+    if (ticket.current()) busy.value = false;
+    latest.finish(ticket);
+  }
+}
+function open() {
+  dialog.value?.showModal();
+  void load();
+}
+function close() {
+  latest.cancel();
+  dialog.value?.close();
+}
+async function save() {
+  if (!canSave.value) return;
+  const ticket = latest.begin(30000);
+  busy.value = true;
+  error.value = '';
+  try {
+    await post<Retention>(endpoint, {hours:hours.value, max_mib:maxMiB.value}, {signal:ticket.signal});
+    if (!ticket.current()) return;
+    notify('Conservation des journaux enregistrée.');
+    close();
+  } catch (cause) {
+    if (ticket.current()) error.value = errorMessage(cause);
+  } finally {
+    if (ticket.current()) busy.value = false;
+    latest.finish(ticket);
+  }
+}
+watch([() => props.active, () => session.generation], close);
+</script>
+
+<template>
+  <button type="button" class="secondary" data-icon="mdiCogOutline" aria-haspopup="dialog" @click="open">Conservation</button>
+  <dialog ref="dialog" class="journal-drawer" aria-labelledby="journal-retention-title" @cancel.prevent="close">
+    <form class="journal-form" @submit.prevent="save">
+      <header class="journal-heading">
+        <h2 id="journal-retention-title">Conservation des journaux</h2>
+        <button type="button" class="secondary icon-button" data-icon="mdiClose" aria-label="Fermer" @click="close"></button>
+      </header>
+      <p class="muted">Ces réglages s’appliquent à l’ensemble du journal système de la box.</p>
+      <p v-if="busy && !saved" role="status">Lecture des réglages…</p>
+      <fieldset v-if="saved" :disabled="busy || !saved.editable">
+        <label for="journal-duration">Durée maximale</label>
+        <div class="journal-value">
+          <input id="journal-duration" v-model.number="duration" type="number" min="1" :max="unit === 'days' ? 7 : 168" step="1" required aria-describedby="journal-duration-hint">
+          <select v-model="unit" aria-label="Unité de durée"><option value="hours">heures</option><option value="days">jours</option></select>
+        </div>
+        <p id="journal-duration-hint" class="hint">De 1 heure à 7 jours.</p>
+        <label for="journal-size">Espace disque maximal</label>
+        <div class="journal-value">
+          <input id="journal-size" v-model.number="maxMiB" type="number" min="8" max="4096" step="1" required aria-describedby="journal-size-hint">
+          <span>Mio</span>
+        </div>
+        <p id="journal-size-hint" class="hint">De 8 à 4 096 Mio, par pas de 1 Mio.</p>
+        <p class="muted">La rotation supprime les archives les plus anciennes lorsque la durée ou la taille limite est atteinte.</p>
+      </fieldset>
+      <p v-if="saved && !saved.editable" class="hint">Les réglages sont actuellement en lecture seule.</p>
+      <p v-else-if="saved?.pending" class="hint">Les réglages enregistrés sont en attente d’application.</p>
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <footer class="update-actions">
+        <button type="button" class="secondary" @click="close">Annuler</button>
+        <button v-if="!saved && error" type="button" @click="load">Réessayer</button>
+        <button v-else type="submit" :disabled="!canSave">{{ busy && saved ? 'Enregistrement…' : 'Enregistrer' }}</button>
+      </footer>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+dialog.journal-drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; width: min(440px, 100%);
+  max-width: 100%; height: 100dvh; max-height: 100dvh; box-sizing: border-box;
+  padding: clamp(16px, 4vw, 28px); border-radius: var(--radius-modal) 0 0 var(--radius-modal);
+}
+.journal-form { display: flex; flex-direction: column; min-height: 100%; gap: var(--space-4); text-align: start; }
+.journal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0; }
+.journal-form h2, .journal-form p { margin: 0; }
+.journal-form fieldset { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; gap: 8px; }
+.journal-form label { margin-top: 12px; }
+.journal-value { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5em, auto); align-items: center; gap: 12px; }
+.journal-value input, .journal-value select { width: 100%; min-width: 0; }
+.journal-form fieldset > .muted { margin-top: 12px; }
+.journal-form footer { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--color-border); justify-content: flex-end; }
+</style>
