@@ -353,6 +353,8 @@ Le niveau d’émission par défaut de Jeego est Erreur. Le changement passe par
 route web authentifiée et protégée par CSRF. Les messages reçoivent une priorité
 journald explicite. Les lecteurs et exports continuent de lire toutes les entrées
 disponibles. L’installation standard pose les limites de journald après READY.
+L’API machine annonce `retention_supported` dans `GET /api/v1/logs/sources`. Les routes machine et web de conservation partagent la même politique journald et le même verrou.
+
 Le panneau **Journaux → Conservation** utilise les GET/POST web privés de
 `/api/v1/logs/retention`. La durée (heures) et le plafond (Mio) sont
 enregistrés dans `journal-retention.json` avant application.

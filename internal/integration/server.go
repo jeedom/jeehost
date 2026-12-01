@@ -38,6 +38,7 @@ type Options struct {
 	Settings           SettingsOptions
 	Installation       *deploy.Manager
 	Logs               *logaccess.Access
+	Journal            journalPolicy
 	Metrics            *metrics.Store
 	ManagementActivity func()
 	ManagementWebPort  int

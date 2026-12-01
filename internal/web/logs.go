@@ -108,9 +108,8 @@ func (a *API) journalRetention(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "Conservation indisponible sur cette installation")
 		return
 	}
-	var settings service.JournalRetention
-	var err error
 	if save {
+		var settings service.JournalRetention
 		if !readBody(w, r, &settings) {
 			return
 		}
@@ -120,25 +119,15 @@ func (a *API) journalRetention(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(a.options.Context, 24*time.Second)
 		defer cancel()
-		if err = policy.Save(ctx, settings); err != nil {
+		if err := policy.Save(ctx, settings); err != nil {
 			fail(w, 409, err.Error())
 			return
 		}
-	} else {
-		settings, err = policy.Settings()
-		if err != nil {
-			fail(w, 409, "Réglages de conservation illisibles")
-			return
-		}
 	}
-	pending, err := policy.Pending(settings)
+	status, err := policy.Status(a.hostMutationBlock() == "")
 	if err != nil {
-		fail(w, 409, "État de la conservation illisible")
+		fail(w, http.StatusConflict, err.Error())
 		return
 	}
-	reply(w, 200, struct {
-		service.JournalRetention
-		Pending  bool `json:"pending"`
-		Editable bool `json:"editable"`
-	}{settings, pending, a.hostMutationBlock() == ""})
+	reply(w, http.StatusOK, status)
 }

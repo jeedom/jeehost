@@ -275,7 +275,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 		}
 		return nil
 	}
-	apiHandler := integration.New(integration.Options{
+	apiOptions := integration.Options{
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services, Updates: updates,
 		Installation: installation, Logs: logAccess, Metrics: metricStore, ManagementActivity: viewers.visit, ManagementWebPort: loaded.Config.Web.Port,
 		Settings: integration.SettingsOptions{
@@ -292,7 +292,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 			}
 			return updateWriteAllowed()
 		},
-	})
+	}
+	if journal != nil {
+		apiOptions.Journal = journal
+	}
+	apiHandler := integration.New(apiOptions)
 	apiServer := &http.Server{Handler: apiHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	// A root-only local socket makes CLI status independent of web port edits.
 	socketPath := filepath.Join(paths.RuntimeDir, "control.sock")

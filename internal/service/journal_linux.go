@@ -110,6 +110,24 @@ func (p *JournalPolicy) Save(ctx context.Context, settings JournalRetention) err
 	return p.apply(ctx, settings)
 }
 
+type JournalRetentionStatus struct {
+	JournalRetention
+	Pending  bool `json:"pending"`
+	Editable bool `json:"editable"`
+}
+
+func (p *JournalPolicy) Status(editable bool) (JournalRetentionStatus, error) {
+	settings, err := p.Settings()
+	if err != nil {
+		return JournalRetentionStatus{}, errors.New("Réglages de conservation illisibles")
+	}
+	pending, err := p.Pending(settings)
+	if err != nil {
+		return JournalRetentionStatus{}, errors.New("État de la conservation illisible")
+	}
+	return JournalRetentionStatus{settings, pending, editable}, nil
+}
+
 func (p *JournalPolicy) Pending(settings JournalRetention) (bool, error) {
 	applied, err := os.ReadFile(filepath.Join(p.stateDir, "journal-retention.applied"))
 	if errors.Is(err, os.ErrNotExist) {

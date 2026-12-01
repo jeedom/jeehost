@@ -14,6 +14,7 @@ import (
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/logaccess"
 	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeego/internal/service"
 )
 
 func TestMachineLogsUseCurrentCatalogAndBoundaries(t *testing.T) {
@@ -154,5 +155,63 @@ func TestMachineLogSnapshotBoundsRedactedPages(t *testing.T) {
 	tail := machineLogSnapshot(logs.Snapshot{Logs: "assword=private-test\nmessage\n", Truncated: true}, false)
 	if strings.Contains(tail.Logs, "private-test") || !tail.Truncated || !strings.Contains(tail.Logs, "message") {
 		t.Fatal(tail)
+	}
+}
+
+type testJournal struct{ settings service.JournalRetention }
+
+func (j *testJournal) Status(editable bool) (service.JournalRetentionStatus, error) {
+	return service.JournalRetentionStatus{JournalRetention: j.settings, Editable: editable}, nil
+}
+
+func (j *testJournal) Save(_ context.Context, settings service.JournalRetention) error {
+	j.settings = settings
+	return nil
+}
+
+func TestMachineJournalRetention(t *testing.T) {
+	const path = "/api/v1/logs/retention"
+	auth := map[string]string{"Authorization": "Bearer " + testKey}
+	options, _ := fixture(t, nil)
+	options.Logs = logaccess.New(logaccess.Catalog{})
+	h := New(options)
+	if w := request(h, "GET", path, "", auth); w.Code != 404 {
+		t.Fatal(w.Code, w.Body)
+	}
+	j := &testJournal{}
+	options.Journal = j
+	observation := false
+	options.Snapshot = func() Snapshot { return Snapshot{Observation: observation} }
+	h = New(options)
+	w := request(h, "GET", "/api/v1/logs/sources", "", auth)
+	var catalog struct {
+		Supported bool `json:"retention_supported"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &catalog) != nil || !catalog.Supported {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, tc := range []struct {
+		body string
+		auth map[string]string
+		code int
+	}{
+		{`{"hours":36,"max_mib":137}`, nil, 401},
+		{`{"hours":36,"max_mib":7}`, auth, 400},
+		{`{"hours":169,"max_mib":137}`, auth, 400},
+		{`{"hours":36,"max_mib":137,"editable":true}`, auth, 400},
+		{`{"hours":36,"max_mib":137}`, auth, 200},
+	} {
+		if w := request(h, "POST", path, tc.body, tc.auth); w.Code != tc.code {
+			t.Fatal(tc, w.Code, w.Body)
+		}
+	}
+	observation = true
+	if w := request(h, "POST", path, `{"hours":168,"max_mib":128}`, auth); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
+	w = request(h, "GET", path, "", auth)
+	var saved service.JournalRetentionStatus
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.Hours != 36 || saved.MaxMiB != 137 || saved.Editable {
+		t.Fatal(w.Code, w.Body)
 	}
 }
