@@ -482,8 +482,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 	}
 	if paths == DefaultPaths() && !loaded.Observation && os.Geteuid() == 0 {
 		go func() {
-			if err := service.EnsureJournalRetention(serviceCtx); err != nil && serviceCtx.Err() == nil {
-				logger.Error("Application de la rétention des journaux système impossible", "error", err)
+			if err := service.EnsureJournalPolicy(serviceCtx); err != nil && serviceCtx.Err() == nil {
+				logger.Error("Application des réglages des journaux système impossible", "error", err)
 			}
 		}()
 	}

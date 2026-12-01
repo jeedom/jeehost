@@ -4,6 +4,7 @@ package provision
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -176,6 +177,10 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 	if e = i.command(ctx, 5*time.Minute, "apt-get", "-o", "DPkg::Lock::Timeout=60", "-o", "Acquire::Retries=2", "update"); e != nil {
 		return e
 	}
+	// The packages can start dockerd during installation.
+	if e = i.prepareDockerLogDefaults(); e != nil {
+		return e
+	}
 	args := []string{"-o", "DPkg::Lock::Timeout=60", "install", "--yes", "--fix-broken", "--no-remove", "--no-install-recommends"}
 	if e = i.command(ctx, 15*time.Minute, "apt-get", append(args, enginePackages...)...); e != nil {
 		return e
@@ -184,6 +189,45 @@ func (i Installer) Ensure(ctx context.Context, step func(string) error) error {
 		return e
 	}
 	return i.Connect(ctx)
+}
+
+func (i Installer) prepareDockerLogDefaults() error {
+	path := i.path("/etc/docker/daemon.json")
+	settings := make(map[string]json.RawMessage)
+	mode := os.FileMode(0644)
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	case info.Mode()&os.ModeSymlink != 0:
+		return nil
+	case !info.Mode().IsRegular():
+		return errors.New("configuration Docker non régulière : /etc/docker/daemon.json")
+	default:
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if json.Unmarshal(data, &settings) != nil || settings == nil {
+			return errors.New("configuration Docker non valide : /etc/docker/daemon.json")
+		}
+		if settings["log-driver"] != nil || settings["log-opts"] != nil {
+			return nil
+		}
+		mode = info.Mode().Perm()
+	}
+	logs := docker.DefaultLogConfig()
+	settings["log-driver"], _ = json.Marshal(logs.Type)
+	settings["log-opts"], _ = json.Marshal(logs.Config)
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, append(data, '\n'), mode)
 }
 
 func (i Installer) prepareRepository(ctx context.Context, codename string, step func(string) error) error {

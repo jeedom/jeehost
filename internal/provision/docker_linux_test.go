@@ -2,6 +2,7 @@ package provision
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -72,6 +73,9 @@ func TestExistingEngineIsReusedAndConflictingRuntimeIsPreserved(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0] != "systemctl enable docker.service" {
 		t.Fatal(*calls)
 	}
+	if _, err := os.Lstat(i.path("/etc/docker/daemon.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("existing engine configuration changed: %v", err)
+	}
 	for _, packages := range []string{"podman-docker\tinstalled\n", "docker-desktop\tinstalled\n", "moby-engine\thalf-configured\n"} {
 		i, calls = setup(t, "13", packages)
 		if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
@@ -79,6 +83,56 @@ func TestExistingEngineIsReusedAndConflictingRuntimeIsPreserved(t *testing.T) {
 		}
 		if len(*calls) != 1 {
 			t.Fatal(*calls)
+		}
+	}
+}
+
+func TestDockerLogDefaultsBeforePackageStartup(t *testing.T) {
+	i, _ := setup(t, "13", "")
+	path := i.path("/etc/docker/daemon.json")
+	if err := atomicfile.Write(path, []byte(`{"data-root":"/srv/docker"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := i.Run
+	checked := false
+	i.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "apt-get" && strings.Contains(strings.Join(args, " "), "docker-ce=") {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var settings struct {
+				Root   string            `json:"data-root"`
+				Driver string            `json:"log-driver"`
+				Opts   map[string]string `json:"log-opts"`
+			}
+			if err := json.Unmarshal(data, &settings); err != nil || settings.Root != "/srv/docker" || settings.Driver != "json-file" || settings.Opts["max-size"] != "10m" || settings.Opts["max-file"] != "3" {
+				t.Fatalf("unexpected configuration before Docker installation: %s (%v)", data, err)
+			}
+			checked = true
+		}
+		return run(ctx, name, args...)
+	}
+	if err := i.Ensure(t.Context(), func(string) error { return nil }); err != nil || !checked {
+		t.Fatalf("Docker installation was not verified: %v", err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("daemon.json permissions changed: %v (%v)", info, err)
+	}
+}
+
+func TestDockerLogDefaultsPreserveConfiguredDriverAndOptions(t *testing.T) {
+	for _, existing := range []string{`{"log-driver":"journald"}`, `{"log-opts":{"max-size":"2m"}}`} {
+		i, _ := setup(t, "13", "")
+		path := i.path("/etc/docker/daemon.json")
+		if err := atomicfile.Write(path, []byte(existing), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := i.prepareDockerLogDefaults(); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != existing {
+			t.Fatalf("changed explicit log policy: %s (%v)", data, err)
 		}
 	}
 }

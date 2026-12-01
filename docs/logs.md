@@ -24,8 +24,22 @@ Jeego applique cette politique au premier démarrage après installation ou mise
 à jour et déclenche une rotation pour purger les archives existantes. Pour
 personnaliser la rétention, ajoutez un fichier trié après
 `40-jeego-retention.conf` dans `/etc/systemd/journald.conf.d/`.
-Les fichiers texte de rsyslog et les logs propres aux applications et aux
-conteneurs ont leur propre rotation.
+
+Jeego conserve le journal sur disque et désactive la copie journald vers le
+socket syslog, via `zz-jeego-syslog.conf`. Un rsyslog configuré avec ses propres
+entrées gère ces sources et la rotation de ses fichiers.
+
+## Stockage des journaux Docker
+
+Jeego configure le moteur qu’il installe avant son premier démarrage. Par défaut,
+le pilote `json-file` garde **3 fichiers de 10 Mio par conteneur** pour les
+sorties standard et d’erreur. Une configuration de journalisation Docker
+déjà présente dans `daemon.json` est prioritaire.
+
+Jeego applique aussi cette limite aux conteneurs Jeedom et aux services qu’il
+crée. Docker fixe la politique de chaque conteneur lors de sa création. Les
+fichiers que les applications écrivent directement dans les volumes suivent la
+rotation propre à l’application.
 
 ## Télécharger les journaux
 

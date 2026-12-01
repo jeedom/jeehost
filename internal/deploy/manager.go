@@ -564,8 +564,7 @@ func (m *Manager) spec(s State) docker.Create {
 	c.HostConfig.Privileged = true
 	c.HostConfig.Binds = m.ExtraBinds
 	c.HostConfig.RestartPolicy = restartPolicy(s)
-	c.HostConfig.LogConfig.Type = "json-file"
-	c.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
+	c.HostConfig.LogConfig = docker.DefaultLogConfig()
 	for _, v := range []struct{ name, target string }{{HTMLVolume, "/var/www/html"}, {SQLVolume, "/var/lib/mysql"}} {
 		mount := docker.VolumeMount{Type: "volume", Source: v.name, Target: v.target}
 		mount.VolumeOptions = &docker.VolumeOptions{NoCopy: true}

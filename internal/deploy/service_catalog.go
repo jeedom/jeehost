@@ -496,8 +496,7 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 	if c.RestartPolicy != "" {
 		spec.HostConfig.RestartPolicy.Name = c.RestartPolicy
 	}
-	spec.HostConfig.LogConfig.Type = "json-file"
-	spec.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m", "max-file": "3"}
+	spec.HostConfig.LogConfig = docker.DefaultLogConfig()
 	for _, p := range resolvedServicePorts(c, values) {
 		protocol := p.Protocol
 		if protocol == "" {

@@ -131,7 +131,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
 | `internal/logs/levels.go` | Seuil d’émission des logs Jeego appliqué à chaud et enregistré dans `log-levels.json`. |
-| `internal/service/journal_linux.go` | Rétention et budget du journal système de l’hôte, appliqués au démarrage et après mise à jour de Jeego. |
+| `internal/service/journal_linux.go` | Stockage persistant, limite du journal système et coupure du transfert vers syslog, appliqués au démarrage et après mise à jour de Jeego. |
 | `internal/deploy/logs.go` | Lecture des journaux du conteneur Jeedom reconnu, sous verrou partagé. |
 | `internal/deploy/log_export_linux.go` | Collecte groupée des conteneurs reconnus et fichiers `log/` Jeedom, sous verrou ; ouvertures par FD avec `openat`/`O_NOFOLLOW`, sans configuration ni liens. |
 | `internal/web/log_export.go`, `docs/logs.md` | Téléchargement privé `GET /api/v1/logs/download`, un ZIP temporaire masqué à la fois ; nettoyage après transfert, limites et manifeste. |
@@ -353,10 +353,17 @@ Le niveau d’émission par défaut de Jeego est Erreur. Le changement passe par
 route web authentifiée et protégée par CSRF. Les messages reçoivent une priorité
 journald explicite. Les lecteurs et exports continuent de lire toutes les entrées
 disponibles. L’installation standard pose les limites de journald après READY.
-Un changement de politique redémarre journald puis déclenche sa rotation.
-Enregistrer le résultat après les deux commandes pour reprendre une application
-interrompue. Les fichiers de configuration journald locaux ultérieurs restent
-prioritaires.
+Un changement de politique redémarre journald, transfère le journal temporaire
+sur disque, puis déclenche sa rotation. Enregistrer le résultat après les
+commandes pour reprendre une application interrompue. Le fichier séparé
+`zz-jeego-syslog.conf` passe après le `syslog.conf` fourni par Debian. Les
+surcharges locales triées après chaque fichier restent prioritaires.
+
+Le moteur Docker installé par Jeego et les conteneurs gérés utilisent la
+rotation `json-file` à trois fichiers de 10 Mio. Écrire la configuration du
+moteur avant l’installation des paquets, qui peuvent démarrer Docker. Conserver
+les autres réglages de `daemon.json` et laisser une politique de journalisation
+explicite prioritaire.
 
 ## Hôte, NTP, réseau et installation Docker
 

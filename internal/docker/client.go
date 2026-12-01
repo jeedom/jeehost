@@ -87,11 +87,17 @@ type HostConfig struct {
 	Binds         []string
 	Mounts        []VolumeMount
 	RestartPolicy RestartPolicy
-	LogConfig     struct {
-		Type   string
-		Config map[string]string
-	}
+	LogConfig     LogConfig
 }
+type LogConfig struct {
+	Type   string
+	Config map[string]string
+}
+
+func DefaultLogConfig() LogConfig {
+	return LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}}
+}
+
 type RestartPolicy struct {
 	Name              string
 	MaximumRetryCount int
