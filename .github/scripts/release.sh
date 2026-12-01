@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 version="$(cat VERSION)"
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
-  echo 'Invalid release VERSION' >&2; exit 2
+if [[ "$version" = *+* ]]; then
+  echo 'Build metadata is not allowed in release VERSION.' >&2; exit 2
 fi
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+(cd "$repo_root" && go run ./scripts/check-version.go "$version")
 tag="v$version"
 if ! existing_draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
   existing_draft=''

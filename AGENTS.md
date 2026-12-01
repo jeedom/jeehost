@@ -643,6 +643,7 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | `.github/scripts/release.sh` | Vérification des archives/checksums et de la cible du tag ; publication après dépôt des deux archives. Ne remplace pas une release déjà publiée. |
 | `internal/update/github.go` | Lecture des releases GitHub, jeton, téléchargement borné et checksums. |
 | `internal/update/version.go` | Analyse et comparaison des versions. |
+| `scripts/check-version.go` | Validation commune à la compilation et à la publication, avec le parseur des mises à jour. |
 | `internal/update/automatic.go`, `docs/automatic-updates.md` | Planification persistante au démarrage Linux et chaque semaine, option web, contrôle stable après 48 h, journal des contrôles, blocage durable avant remplacement et revalidation par le worker. |
 | `internal/update/channel.go` | Canal stable/bêta mémorisé et partagé entre CLI et web. |
 | `internal/update/update.go` | Installation du nouveau binaire, validation, redémarrage et restauration du précédent si nécessaire. |

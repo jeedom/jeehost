@@ -131,6 +131,16 @@ func TestRejectDraftAndPrerelease(t *testing.T) {
 	}
 }
 
+func TestStableReportsInvalidVersionSeparatelyFromPrerelease(t *testing.T) {
+	g := NewGitHub("")
+	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"tag_name":"v2026.12.01","draft":false,"prerelease":false}`)), Request: r}, nil
+	})
+	if _, err := g.Latest(context.Background()); err == nil || !strings.Contains(err.Error(), "zéro initial") {
+		t.Fatal(err)
+	}
+}
+
 func TestTokenFilePermissionsAndChecksums(t *testing.T) {
 	t.Setenv("JEEGO_GITHUB_TOKEN", "")
 	p := filepath.Join(t.TempDir(), "token")

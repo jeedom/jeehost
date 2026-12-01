@@ -146,7 +146,10 @@ func (g *GitHub) Latest(ctx context.Context) (Release, error) {
 		return release, errors.New("tag de release attendu : vX.Y.Z")
 	}
 	v, err := parseVersion(strings.TrimPrefix(release.Tag, "v"))
-	if err != nil || len(v.pre) > 0 || release.Draft || release.Prerelease {
+	if err != nil {
+		return release, fmt.Errorf("version du tag de release GitHub invalide : %w", err)
+	}
+	if len(v.pre) > 0 || release.Draft || release.Prerelease {
 		return release, errors.New("la dernière release doit être publiée et sans marqueur de préversion")
 	}
 	return release, nil

@@ -11,6 +11,12 @@ type version struct {
 	pre     []string
 }
 
+// ValidateVersion applies the same rules to build and release versions as to updates.
+func ValidateVersion(text string) error {
+	_, err := parseVersion(text)
+	return err
+}
+
 func parseVersion(text string) (version, error) {
 	var v version
 	if len(text) > 128 {
@@ -41,8 +47,11 @@ func parseVersion(text string) (version, error) {
 		return v, errors.New("version attendue : majeure.mineure.correctif")
 	}
 	for i, p := range parts {
-		if p == "" || len(p) > 1 && p[0] == '0' {
+		if p == "" {
 			return v, errors.New("version numérique invalide")
+		}
+		if len(p) > 1 && p[0] == '0' {
+			return v, errors.New("zéro initial interdit dans un numéro de version")
 		}
 		for _, c := range p {
 			if c < '0' || c > '9' {
