@@ -68,6 +68,20 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	c = config.Default()
+	const internetCheckPath = "/api/v1/network/internet-check"
+	if w = call(internetCheckPath, `{"enabled":false}`, "", nil); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	if w = call(internetCheckPath, `{}`, session.Token, nil); w.Code != 400 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w = call(internetCheckPath, `{"enabled":false}`, session.Token, nil); w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	tm.Wait()
+	if r := nm.PriorityStatus(); !r.ChecksDisabled || r.Online || r.Error != "" {
+		t.Fatal(r)
+	}
 	id := "11111111-1111-4111-8111-111111111111"
 	p := network.Pending{ID: id, Interface: "eth0", Manager: "NetworkManager", Phase: "waiting", Deadline: time.Now().Add(time.Minute), ExpectedIP: "192.168.1.20", Before: []byte("PRIVATE-OLD-CONFIG")}
 	pendingPath := filepath.Join(root, "state", "network-pending.json")

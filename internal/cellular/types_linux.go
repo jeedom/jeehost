@@ -107,7 +107,8 @@ type state struct {
 }
 type Runner func(context.Context, string, ...string) (string, error)
 type Manager struct {
-	PrimaryInternet func(context.Context) (bool, error)
+	PrimaryInternet      func(context.Context) (bool, error)
+	InternetCheckEnabled func() (bool, error)
 
 	Tasks                *tasks.Manager
 	Root                 string

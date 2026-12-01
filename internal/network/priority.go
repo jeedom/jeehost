@@ -17,10 +17,11 @@ import (
 )
 
 type PriorityReport struct {
-	Selected  string    `json:"selected,omitempty"`
-	Online    bool      `json:"online"`
-	CheckedAt time.Time `json:"checked_at,omitempty"`
-	Error     string    `json:"error,omitempty"`
+	Selected       string    `json:"selected,omitempty"`
+	Online         bool      `json:"online"`
+	ChecksDisabled bool      `json:"checks_disabled"`
+	CheckedAt      time.Time `json:"checked_at,omitzero"`
+	Error          string    `json:"error,omitempty"`
 }
 type uplinkHealth struct {
 	Failures     int
@@ -42,6 +43,14 @@ func (m *Manager) PriorityStatus() *PriorityReport {
 	m.uplinkMu.Lock()
 	defer m.uplinkMu.Unlock()
 	r := m.priority
+	enabled, err := m.InternetCheckEnabled()
+	if err != nil {
+		return &PriorityReport{Error: err.Error()}
+	}
+	if !enabled {
+		r.ChecksDisabled = true
+		r.Online = false
+	}
 	return &r
 }
 
@@ -52,6 +61,9 @@ func (m *Manager) PrimaryInternet(context.Context) (bool, error) {
 	if r.Error != "" {
 		return false, errors.New(r.Error)
 	}
+	if r.ChecksDisabled {
+		return false, errors.New("contrôle Internet désactivé")
+	}
 	age := m.Now().Sub(r.CheckedAt)
 	if r.CheckedAt.IsZero() || age < 0 || age > time.Minute {
 		return false, errors.New("surveillance Ethernet/Wi-Fi en attente")
@@ -59,8 +71,12 @@ func (m *Manager) PrimaryInternet(context.Context) (bool, error) {
 	return r.Online, nil
 }
 
-func (m *Manager) priorityFailure(err error) {
+func (m *Manager) priorityFailure(revision uint64, err error) {
 	m.uplinkMu.Lock()
+	if revision != m.uplinkRevision {
+		m.uplinkMu.Unlock()
+		return
+	}
 	changed := m.priority.Error != err.Error()
 	m.priority.Error = err.Error()
 	m.uplinkMu.Unlock()
@@ -93,7 +109,7 @@ func (m *Manager) defaultMetric(ctx context.Context, name string) (int, error) {
 	return routes[0].Metric, nil
 }
 
-func (m *Manager) uplinkInventory(ctx context.Context) ([]uplink, error) {
+func (m *Manager) uplinkInventory(ctx context.Context, checkInternet bool) ([]uplink, error) {
 	entries, err := os.ReadDir(m.path("/sys/class/net"))
 	if err != nil {
 		return nil, err
@@ -151,8 +167,10 @@ func (m *Manager) uplinkInventory(ctx context.Context) ([]uplink, error) {
 				}
 			}
 		}
-		if err := m.probeAllowed(name); err != nil {
-			return nil, err
+		if checkInternet {
+			if err := m.probeAllowed(name); err != nil {
+				return nil, err
+			}
 		}
 		priorities, err := m.appliedPriorities(ctx, v["GENERAL.DBUS-PATH"], id)
 		if err != nil {
@@ -181,23 +199,45 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 	serviceCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	links, err := m.uplinkInventory(ctx)
+	m.uplinkMu.Lock()
+	enabled, err := m.InternetCheckEnabled()
+	revision := m.uplinkRevision
+	m.cancelUplinkCheck = cancel
+	m.uplinkMu.Unlock()
+	defer func() {
+		m.uplinkMu.Lock()
+		if revision == m.uplinkRevision {
+			m.cancelUplinkCheck = nil
+		}
+		m.uplinkMu.Unlock()
+	}()
 	if err != nil {
-		m.priorityFailure(err)
+		m.priorityFailure(revision, err)
 		return
 	}
-	var wg sync.WaitGroup
-	for i := range links {
-		wg.Add(1)
-		go func(i int) { defer wg.Done(); links[i].Online = m.Probe(ctx, links[i].Name, links[i].DNS) }(i)
+	links, err := m.uplinkInventory(ctx, enabled)
+	if err != nil {
+		m.priorityFailure(revision, err)
+		return
 	}
-	wg.Wait()
+	if enabled {
+		var wg sync.WaitGroup
+		for i := range links {
+			wg.Add(1)
+			go func(i int) { defer wg.Done(); links[i].Online = m.Probe(ctx, links[i].Name, links[i].DNS) }(i)
+		}
+		wg.Wait()
+	}
 	if ctx.Err() != nil {
-		m.priorityFailure(errors.New("contrôles Internet interrompus"))
+		m.priorityFailure(revision, errors.New("contrôles Internet interrompus"))
 		return
 	}
 	now := m.Now()
 	m.uplinkMu.Lock()
+	if revision != m.uplinkRevision {
+		m.uplinkMu.Unlock()
+		return
+	}
 	previous := m.uplinks
 	if previous == nil {
 		previous = map[string]uplinkHealth{}
@@ -227,8 +267,9 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 	for _, link := range links {
 		key := link.Name + "/" + link.UUID
 		h := previous[key]
-		h.LastSeen = now
-		if link.Online {
+		if !enabled {
+			h = uplinkHealth{}
+		} else if link.Online {
 			h.Failures = 0
 			if h.HealthySince.IsZero() {
 				h.HealthySince = now
@@ -244,6 +285,7 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 				h.Failed = true
 			}
 		}
+		h.LastSeen = now
 		m.uplinks[key] = h
 		metric := 100
 		if link.Wifi {
@@ -262,11 +304,15 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 	m.uplinkMu.Unlock()
 	if m.BeforeChange != nil && len(changes) > 0 {
 		if err := m.BeforeChange(ctx); err != nil {
-			m.priorityFailure(err)
+			m.priorityFailure(revision, err)
 			return
 		}
 	}
 	m.uplinkMu.Lock()
+	if revision != m.uplinkRevision {
+		m.uplinkMu.Unlock()
+		return
+	}
 	m.priority.Error = ""
 	m.uplinkMu.Unlock()
 	if len(changes) == 0 {
@@ -274,11 +320,14 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 	}
 	// Use the service context, not the short-lived probe budget.
 	_, err = m.Tasks.StartWhen(serviceCtx, "network-priority", func() (bool, error) {
-		return (m.Blocked == nil || !m.Blocked()) && m.Now().Sub(now) < time.Minute, nil
+		m.uplinkMu.Lock()
+		current := revision == m.uplinkRevision
+		m.uplinkMu.Unlock()
+		return current && (m.Blocked == nil || !m.Blocked()) && m.Now().Sub(now) < time.Minute, nil
 	}, func(taskCtx context.Context, p *tasks.Progress) (resultErr error) {
 		defer func() {
 			if resultErr != nil {
-				m.priorityFailure(errors.New("application des priorités Internet en échec ; nouveau contrôle nécessaire"))
+				m.priorityFailure(revision, errors.New("application des priorités réseau en échec ; nouveau contrôle nécessaire"))
 			}
 		}()
 		if m.BeforeChange != nil {
@@ -289,7 +338,7 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 		// Re-read routing and connection generations under the mutation lock.
 		// A reused UUID alone cannot identify a reconnect or an externally edited
 		// profile since the probes were collected.
-		current, err := m.uplinkInventory(taskCtx)
+		current, err := m.uplinkInventory(taskCtx, enabled)
 		if err != nil {
 			return err
 		}
@@ -309,10 +358,13 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 				return err
 			}
 		}
+		if !enabled {
+			return p.Step("Priorités réseau appliquées : Ethernet, puis Wi-Fi")
+		}
 		return p.Step("Priorités Internet appliquées : Ethernet, puis Wi-Fi, puis secours 4G")
 	})
 	if err != nil && !errors.Is(err, lock.ErrBusy) {
-		m.priorityFailure(err)
+		m.priorityFailure(revision, err)
 	}
 }
 

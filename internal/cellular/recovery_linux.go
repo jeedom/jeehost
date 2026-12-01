@@ -72,6 +72,9 @@ func (m *Manager) observeInternet(uuid string, online bool) (failures int, stabl
 }
 
 func (m *Manager) recoveryAllowed(expected *state) (bool, error) {
+	if enabled, err := m.internetCheckEnabled(); err != nil || !enabled {
+		return false, err
+	}
 	current, err := m.load()
 	return err == nil && current != nil && current.Enabled && !current.PINPending && current.UUID == expected.UUID && current.Device == expected.Device && current.SIM == expected.SIM && current.Request == expected.Request && (m.Blocked == nil || !m.Blocked()), err
 }

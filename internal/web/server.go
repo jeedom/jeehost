@@ -162,6 +162,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/docker/install", a.installDocker)
 	mux.HandleFunc("POST /api/v1/reset", a.reset)
 	mux.HandleFunc("GET /api/v1/network/status", a.networkStatus)
+	mux.HandleFunc("POST /api/v1/network/internet-check", a.networkInternetCheck)
 	mux.HandleFunc("POST /api/v1/network/apply", a.networkApply)
 	mux.HandleFunc("POST /api/v1/network/confirm", a.networkConfirm)
 	mux.HandleFunc("POST /api/v1/network/cancel", a.networkCancel)

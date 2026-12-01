@@ -181,6 +181,14 @@ func (m *Manager) Refresh(ctx context.Context) Report {
 			}
 		}
 	}
+	if s != nil && s.Enabled {
+		enabled, err := m.internetCheckEnabled()
+		if err != nil {
+			r.Phase, r.Reason = "error", err.Error()
+		} else if !enabled {
+			r.Phase, r.Reason = "suspended", ""
+		}
+	}
 	m.mu.Lock()
 	// A manual refresh must not erase the monitor's last diagnostic.
 	if s != nil && s.Enabled && r.Reason == "" && m.lastNoteReason != "" {

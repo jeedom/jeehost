@@ -137,6 +137,41 @@ func TestEthernetWifiPriorityFailureRecoveryAndReconnect(t *testing.T) {
 			t.Fatal("saved profile or LAN modified", call)
 		}
 	}
+
+	online["eth0"] = false
+	for range 3 {
+		tick()
+	}
+	if metrics["eth0"] != 20100 {
+		t.Fatal("expected Ethernet penalty before switching to local mode", metrics)
+	}
+	probe := m.Probe
+	m.Probe = func(context.Context, string, []string) bool {
+		t.Error("Internet probe ran in local mode")
+		return false
+	}
+	writeFixture(t, m, "/proc/sys/net/ipv4/conf/all/rp_filter", "1")
+	writeFixture(t, m, "/proc/sys/net/ipv4/conf/eth0/rp_filter", "1")
+	if err := m.SetInternetCheck(false); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	if r := New(m.Tasks).PriorityStatus(); !r.ChecksDisabled || r.Online {
+		t.Fatal("local mode did not survive restart", r)
+	}
+	if r := m.PriorityStatus(); !r.ChecksDisabled || r.Online || r.Selected != "eth0" || metrics["eth0"] != 100 {
+		t.Fatal("local mode did not restore Ethernet priority", r, metrics)
+	}
+	m.Probe = probe
+	writeFixture(t, m, "/proc/sys/net/ipv4/conf/all/rp_filter", "2")
+	writeFixture(t, m, "/proc/sys/net/ipv4/conf/eth0/rp_filter", "2")
+	if err := m.SetInternetCheck(true); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	if r := m.PriorityStatus(); r.ChecksDisabled || !r.Online || metrics["eth0"] != 100 {
+		t.Fatal("expected fresh checks and a fresh failure count", r, metrics)
+	}
 }
 
 func TestPriorityInventoryFailureDoesNotDeclareAllUplinksOffline(t *testing.T) {

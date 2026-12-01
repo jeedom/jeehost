@@ -18,6 +18,8 @@ defineProps({active: String});
           <div class="update-actions"><button id="network-manager-install" data-icon="mdiDownload" type="button">Installer NetworkManager</button><button id="network-manager-cancel" data-icon="mdiClose" class="secondary" type="button" hidden>Annuler la préparation</button><a id="network-manager-host" data-icon="mdiOpenInNew" class="button-link" href="#hote" hidden>Redémarrer depuis Hôte</a></div>
         </div>
         <p id="network-message" class="hint" role="status" hidden></p><div id="network-error" class="notice error" role="alert" hidden></div>
+        <label class="automatic-toggle"><input id="network-internet-check" type="checkbox" checked disabled aria-describedby="network-internet-check-hint"><span>Vérifier l’accès Internet</span></label>
+        <p id="network-internet-check-hint" class="hint">Sur un réseau isolé, désactivez ce contrôle. Ethernet reste prioritaire sur le Wi-Fi et le secours 4G est suspendu.</p>
         <label class="network-label" for="network-interface">Connexion à configurer</label><select id="network-interface"></select>
         <p id="network-hotspot-note" class="hint" hidden>La connexion du hotspot se règle dans Hotspot Wi-Fi.</p>
         <p id="network-summary" class="network-summary muted" hidden></p>

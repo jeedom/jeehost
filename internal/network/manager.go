@@ -19,12 +19,14 @@ import (
 )
 
 type Manager struct {
-	Probe      func(context.Context, string, []string) bool
-	Blocked    func() bool
-	Diagnostic func(string)
-	uplinkMu   sync.Mutex
-	uplinks    map[string]uplinkHealth
-	priority   PriorityReport
+	Probe             func(context.Context, string, []string) bool
+	Blocked           func() bool
+	Diagnostic        func(string)
+	uplinkMu          sync.Mutex
+	uplinks           map[string]uplinkHealth
+	priority          PriorityReport
+	uplinkRevision    uint64
+	cancelUplinkCheck context.CancelFunc
 
 	ApplyDelay             time.Duration
 	HotspotReadyTimeout    time.Duration

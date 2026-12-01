@@ -1094,7 +1094,7 @@ function renderNetwork(s: Partial<API.WebStatus>) {
     : incoming;
   renderConnections(networkReport);
   const priority=networkReport.priority;
-  setText(el('network-priority'),priority?.error || (priority?.checked_at ? (priority.online ? 'Accès Internet disponible' + (priority.selected ? ' · '+priority.selected : '') : 'Aucun accès Ethernet/Wi-Fi à Internet confirmé') : ''));
+  setText(el('network-priority'),priority?.checks_disabled ? 'Contrôle Internet désactivé' : priority?.error || (priority?.checked_at ? (priority.online ? 'Accès Internet disponible' + (priority.selected ? ' · '+priority.selected : '') : 'Aucun accès Ethernet/Wi-Fi à Internet confirmé') : ''));
   renderHotspot(s);
   const interfaces = configurableNetworkInterfaces(networkReport);
   const select = el('network-interface');
@@ -1106,6 +1106,8 @@ function renderNetwork(s: Partial<API.WebStatus>) {
   if (networkSelection !== select.value) updateNetworkFields();
   const i = selectedNetwork();
   const busy = networkBusy || postingAction || postingUpdate || postingInstall || updateBusy || (s.tasks || []).some(t => t.status === 'running');
+  el('network-internet-check').checked = !priority?.checks_disabled;
+  el('network-internet-check').disabled = !priority || busy || !!networkPending || !!s.observation || !!networkReport.setup?.pending_reboot;
   const setup = networkReport.setup;
   el('network-manager-panel').hidden = !setup || setup.ready;
   setText(el('network-manager-reason'), setup?.reason || '');
@@ -1175,6 +1177,15 @@ async function networkPost(path: string, body: object) {
   finally {if(generation===session.generation){networkBusy=false;if(session.authenticated){renderNetwork({});await refresh();}}}
 
 }
+el('network-internet-check').addEventListener('change', async () => {
+  const control = el('network-internet-check');
+  const enabled = control.checked;
+  if (!enabled && cellularReport?.phase === 'fallback' && !await confirmAction('Suspendre le secours 4G en cours ? Votre accès à la box peut être interrompu.')) {
+    renderNetwork({});
+    return;
+  }
+  await networkPost('/api/v1/network/internet-check', {enabled});
+});
 el('network-interface').addEventListener('change', () => { updateNetworkFields(); if (networkReport) renderNetwork({network:networkReport}); });
 for (const id of ['network-mode','network-dns-mode','network-address']) el(id).addEventListener('input', networkPreview);
 el('network-form').addEventListener('submit', async event => {
@@ -2147,12 +2158,13 @@ function renderCellular(s: Partial<API.WebStatus>) {
   cellularReport=r;
   const settings=r.settings;
   el('cellular-panel').hidden=false;
-  const states: Record<string, string>={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',connecting:'Connexion 4G en cours',standby:'4G prête en secours',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
+  const checksDisabled = !!networkReport?.priority?.checks_disabled;
+  const states: Record<string, string>={uninstalled:'Prise en charge à installer',unconfigured:'Modem à configurer',disabled:'Secours désactivé',suspended:'Secours suspendu',connecting:'Connexion 4G en cours',standby:'4G prête en secours',fallback:'Connexion Internet sur la 4G',locked:'SIM à vérifier',error:'Secours à vérifier'};
   setText(el('cellular-state'),states[r.phase] || 'État indisponible');
   const modems=r.modems || [];
   const selected=modems.find(d=>d.path===el('cellular-modem').value) || modems[0];
   const detail=selected?[selected.operator,settings?.enabled&&selected.state==='connected'&&isFiniteNumber(selected.signal)?'Signal '+selected.signal+' %':''].filter(Boolean).join(' · '):'';
-  setText(el('cellular-reason'),r.reason || detail);
+  setText(el('cellular-reason'),r.reason || (checksDisabled ? 'Réactivez le contrôle Internet pour utiliser le secours 4G.' : detail));
   cellularOptions('cellular-modem',modems.map(d=>[d.path,[d.manufacturer,d.model].filter(Boolean).join(' ') || d.path]),settings?.modem);
   if (settings&&!cellularInitialized) {
     el('cellular-apn').value=settings.apn || '';el('cellular-username').value=settings.username || '';
@@ -2168,7 +2180,7 @@ function renderCellular(s: Partial<API.WebStatus>) {
   for (const input of el('cellular-panel').querySelectorAll<FormControl>('input,select,button')) input.disabled=!!busy;
   el('cellular-refresh').disabled=cellularBusy;
   el('cellular-install').disabled=busy||!r.available;
-  el('cellular-save').disabled=busy||!r.available;
+  el('cellular-save').disabled=busy||!r.available||checksDisabled;
   el('cellular-disable').disabled=busy||!settings;
   const latest=taskNotice(s.tasks || [],t=>t.kind.startsWith('cellular-'),'cellular-message',cellularBusy);
   const error=cellularActionError || (!cellularBusy && taskFailed(latest)?latest.error || 'Opération 4G en échec.':'');
@@ -2205,7 +2217,7 @@ el('cellular-form').addEventListener('submit',async event=>{
   cellularPost('configure',body);
 });
 
-Object.assign(kinds, {'network-priority':'Priorité des connexions Internet','network-hotspot-install':'Installation de la prise en charge du hotspot'});
+Object.assign(kinds, {'network-priority':'Priorité des connexions Internet','network-internet-check':'Réglage du contrôle Internet','cellular-suspend':'Suspension du secours 4G','network-hotspot-install':'Installation de la prise en charge du hotspot'});
 function renderHotspot(s: Partial<API.WebStatus>) {
   const h=networkReport?.hotspot;
   if (!h?.enabled || (hotspotPasswordProfile && hotspotPasswordProfile!==h.profile)) clearHotspotPasswords(false);

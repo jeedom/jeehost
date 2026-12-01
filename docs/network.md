@@ -5,6 +5,11 @@ L’onglet **Réseau** affiche les connexions, leurs adresses et leur état.
 Jeego privilégie automatiquement **Ethernet**, puis le **Wi-Fi**, puis la
 [4G](cellular.md), selon l’accès Internet disponible.
 
+Sur une box isolée, décochez **Vérifier l’accès Internet** dans **Réglages
+réseau**. Jeego arrête ses sondes externes et privilégie Ethernet tant que
+cette connexion est active. Le secours 4G est suspendu. Réactivez le contrôle
+pour reprendre la bascule selon l’accès Internet avec les réglages 4G enregistrés.
+
 ## Préparer la gestion réseau
 
 Si le bouton **Installer NetworkManager** ou une préparation est proposé,

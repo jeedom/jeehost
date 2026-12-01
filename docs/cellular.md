@@ -13,6 +13,8 @@ Il faut un modem compatible et une carte SIM avec un forfait de données.
 La bascule se fait après plusieurs contrôles en échec.
 Jeego revient à la connexion prioritaire après **deux minutes d’accès stable**.
 Certaines applications peuvent devoir se reconnecter.
+Quand le contrôle Internet est désactivé dans les réglages réseau, le secours
+est suspendu et les réglages du modem sont conservés.
 
 Si le modem reste connecté sans Internet, Jeego tente jusqu’à trois reconnexions
 espacées. Si l’erreur persiste, vérifiez le modem puis enregistrez de nouveau le secours.

@@ -6,15 +6,20 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 let calls=[],failInstall=true,needReboot=true,networkPendingChange=null;
+let internetCheckEnabled=true;
 let hotspotSavedPassword='', observationOverride=null;
 let setup={installed:false,active:false,ready:false,can_install:true,reboot_required:true,phase:"required",reason:"Installez NetworkManager pour gérer le réseau."};
 let mobile={installed:false,available:true,luna_power:true,modems:[],phase:'uninstalled',reason:'La prise en charge 4G n’est pas installée.'};
 let hotspot={devices:[{name:'wlan0',supported:false}],wpa3_available:true,installed:false,missing:['dnsmasq-base','nftables'],client_configured:false,enabled:false,active:false};
-const network={get pending(){return networkPendingChange;},get checked_at(){return new Date().toISOString();},get hotspot(){return hotspot;},get setup(){return setup;},interfaces:[{name:'eth0',connected:true,up:true,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],dns:[],dns_configured:[]}]};
+const network={get pending(){return networkPendingChange;},get checked_at(){return new Date().toISOString();},get hotspot(){return hotspot;},get setup(){return setup;},get priority(){return {checks_disabled:!internetCheckEnabled,online:internetCheckEnabled,checked_at:new Date().toISOString()};},interfaces:[{name:'eth0',connected:true,up:true,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],dns:[],dns_configured:[]}]};
 const server=createServer(async(req,res)=>{
  const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.method==='POST'){
   assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
+  if(req.url==='/api/v1/network/internet-check'){
+   internetCheckEnabled=body.enabled;
+   mobile={...mobile,phase:internetCheckEnabled?'standby':'suspended'};
+  }
   if(req.url==='/api/v1/network/setup') setup=needReboot?{...setup,installed:true,phase:'awaiting-reboot',can_install:false,pending_reboot:true,reason:'NetworkManager est préparé ; redémarrez la machine.'}:{installed:true,active:true,ready:true,phase:'ready',reason:''};
   if(req.url==='/api/v1/network/setup/cancel') setup={installed:true,active:false,ready:false,can_install:true,reboot_required:false,phase:'required',reason:'Activez NetworkManager.'};
   if(req.url==='/api/v1/cellular/install'){
@@ -98,6 +103,18 @@ try {
  assert.equal(calls.at(-1).body.pin,'9876');assert.equal(calls.at(-1).body.password,'private-password');
  assert.equal(await page.inputValue('#cellular-pin'),'');assert.equal(await page.inputValue('#cellular-password'),'');
  mobile={...mobile,phase:'fallback'};await page.click('#cellular-refresh');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('sur la 4G'));
+ assert.equal(await page.isChecked('#network-internet-check'),true);
+ await page.click('#network-internet-check');
+ await page.waitForFunction(()=>document.getElementById('network-priority').textContent==='Contrôle Internet désactivé');
+ assert.deepEqual(calls.at(-1),{path:'/api/v1/network/internet-check',body:{enabled:false}});
+ assert.match(dialogs.at(-1),/Suspendre le secours 4G/);
+ assert.equal(await page.isChecked('#network-internet-check'),false);
+ assert.equal(await page.isDisabled('#cellular-save'),true);
+ assert.equal(await page.textContent('#cellular-state'),'Secours suspendu');
+ assert.match(await page.textContent('#connections-list'),/192\.168\.1\.10/);
+ await page.click('#network-internet-check');
+ await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
+ assert.deepEqual(calls.at(-1),{path:'/api/v1/network/internet-check',body:{enabled:true}});
  await page.click('#cellular-save');await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
  assert.equal(calls.at(-1).body.pin,undefined);assert.equal(calls.at(-1).body.password,undefined);
  await page.fill('#cellular-pin','1234');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('tab-hote').getAttribute('aria-selected')==='true');assert.equal(await page.inputValue('#cellular-pin'),'');

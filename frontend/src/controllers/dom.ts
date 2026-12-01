@@ -304,6 +304,7 @@ interface Elements {
   'network-pending-title': HTMLElementTagNameMap['strong'];
   'network-preview': HTMLElementTagNameMap['p'];
   'network-priority': HTMLElementTagNameMap['p'];
+  'network-internet-check': HTMLElementTagNameMap['input'];
   'network-reason': HTMLElementTagNameMap['p'];
   'network-refresh': HTMLElementTagNameMap['button'];
   'network-static': HTMLElementTagNameMap['div'];

@@ -61,19 +61,19 @@ func TestUplinkInventoryBatchesAndRevalidatesCustomRoutes(t *testing.T) {
 			return "", nil
 		}
 	}
-	links, err := m.uplinkInventory(context.Background())
+	links, err := m.uplinkInventory(context.Background(), true)
 	if err != nil || len(links) != 1 || deviceReads != 1 || profileReads != 1 {
 		t.Fatal(links, err, deviceReads, profileReads)
 	}
 	for _, field := range []string{"ipv4.routes", "ipv4.routing-rules", "ipv6.routes", "ipv6.routing-rules"} {
 		profile[field] = "custom route or rule"
-		if _, err := m.uplinkInventory(context.Background()); err == nil {
+		if _, err := m.uplinkInventory(context.Background(), true); err == nil {
 			t.Fatal("changed routing not revalidated", field)
 		}
 		delete(profile, field)
 	}
 	profile["ipv4.method"] = "shared"
-	if links, err := m.uplinkInventory(context.Background()); err != nil || len(links) != 0 {
+	if links, err := m.uplinkInventory(context.Background(), true); err != nil || len(links) != 0 {
 		t.Fatal("shared network used as an Internet uplink", links, err)
 	}
 }

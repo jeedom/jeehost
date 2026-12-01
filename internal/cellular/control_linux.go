@@ -36,6 +36,11 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 		if m.Blocked != nil && m.Blocked() {
 			return errors.New("opération réseau ou mise à jour en cours")
 		}
+		if enabled, err := m.internetCheckEnabled(); err != nil {
+			return err
+		} else if !enabled {
+			return errors.New("activez le contrôle Internet avant de configurer le secours 4G")
+		}
 		explicitPIN := r.PIN != ""
 		if err := r.Validate(); err != nil {
 			return err
@@ -197,13 +202,17 @@ func (m *Manager) writeProfile(ctx context.Context, s *state) error {
 	return m.save(s)
 }
 func (m *Manager) device(ctx context.Context, s *state) (string, error) {
+	return m.activeDevice(ctx, s, true)
+}
+
+func (m *Manager) activeDevice(ctx context.Context, s *state, activatedOnly bool) (string, error) {
 	raw, err := m.nm(ctx, "--fields", "UUID,DEVICE,STATE", "connection", "show", "--active")
 	if err != nil {
 		return "", err
 	}
 	for _, line := range strings.Split(raw, "\n") {
 		fields := strings.Split(line, ":")
-		if len(fields) == 3 && fields[0] == s.UUID && fields[2] == "activated" {
+		if len(fields) == 3 && fields[0] == s.UUID && (!activatedOnly || fields[2] == "activated") {
 			device := fields[1]
 			if !nicPattern.MatchString(device) {
 				return "", errors.New("interface 4G active invalide")

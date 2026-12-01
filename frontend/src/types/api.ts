@@ -529,6 +529,7 @@ export interface DeployServiceContainer {
 export interface NetworkPriorityReport {
   selected?: string;
   online: boolean;
+  checks_disabled?: boolean;
   checked_at?: string;
   error?: string;
 }

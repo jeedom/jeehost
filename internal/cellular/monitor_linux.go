@@ -37,6 +37,15 @@ func (m *Manager) Tick(ctx context.Context) {
 		}
 		return
 	}
+	enabled, err := m.internetCheckEnabled()
+	if err != nil {
+		m.note("error", err.Error())
+		return
+	}
+	if !enabled {
+		m.tickSuspended(ctx, s)
+		return
+	}
 	if s.PINPending {
 		m.note("locked", "Vérifiez le PIN puis enregistrez de nouveau la configuration ; aucune nouvelle tentative automatique.")
 		return
@@ -124,6 +133,10 @@ func (m *Manager) Tick(ctx context.Context) {
 	}
 	// Recheck opt-in and configuration under the shared lock before any command.
 	task, err := m.Tasks.StartWhen(serviceCtx, "cellular-reconcile", func() (bool, error) {
+		enabled, err := m.internetCheckEnabled()
+		if err != nil || !enabled {
+			return false, err
+		}
 		current, err := m.load()
 		return err == nil && current != nil && current.Enabled && !current.PINPending && current.UUID == s.UUID && current.Request == s.Request && (m.Blocked == nil || !m.Blocked()), err
 	}, func(ctx context.Context, p *tasks.Progress) (resultErr error) {
@@ -200,6 +213,11 @@ func (m *Manager) Tick(ctx context.Context) {
 
 // Check the IP interface, which may differ from the modem's control device.
 func (m *Manager) checkInternet(ctx context.Context, device string) error {
+	if enabled, err := m.internetCheckEnabled(); err != nil {
+		return err
+	} else if !enabled {
+		return errors.New("contrôle Internet désactivé")
+	}
 	ipDevice, err := m.ipDevice(ctx, device)
 	if err != nil {
 		return err
