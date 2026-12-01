@@ -353,6 +353,9 @@ Le niveau d’émission par défaut de Jeego est Erreur. Le changement passe par
 route web authentifiée et protégée par CSRF. Les messages reçoivent une priorité
 journald explicite. Les lecteurs et exports continuent de lire toutes les entrées
 disponibles. L’installation standard pose les limites de journald après READY.
+Le panneau **Logs → Conservation** utilise les GET/POST web privés de
+`/api/v1/logs/retention`. La durée (heures) et le plafond (Mio) sont
+enregistrés dans `journal-retention.json` avant application.
 Un changement de politique redémarre journald, transfère le journal temporaire
 sur disque, puis déclenche sa rotation. Enregistrer le résultat après les
 commandes pour reprendre une application interrompue. Le fichier séparé

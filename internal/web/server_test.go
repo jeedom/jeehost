@@ -88,6 +88,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 		code                     int
 	}{
 		{"csrf", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, nil, 403},
+		{"retention without csrf", "POST", "/api/v1/logs/retention", `{"hours":36,"max_mib":137}`, nil, 403},
 		{"foreign origin", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Origin": "http://evil.example", "X-Jeego-CSRF": session.Token}, 403},
 		{"foreign fetch", "GET", "/api/v1/status", "", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
 		{"get mutation", "GET", "/api/v1/host/hostname", "", nil, 404},

@@ -6,19 +6,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeego/internal/lock"
 )
 
 const journalConfigDir = "/etc/systemd/journald.conf.d"
 
-const journalRetention = `# Géré par Jeego. Utilisez un fichier séparé pour les réglages locaux.
+const retentionTemplate = `# Géré par Jeego. Utilisez un fichier séparé pour les réglages locaux.
 [Journal]
 Storage=persistent
-MaxRetentionSec=7day
-MaxFileSec=1day
-SystemMaxUse=128M
+MaxRetentionSec=%s
+MaxFileSec=%s
+SystemMaxUse=%dM
 SystemKeepFree=512M
 RuntimeMaxUse=32M
 `
@@ -28,13 +30,97 @@ const journalSyslog = `# Géré par Jeego. Le journal système est conservé dan
 ForwardToSyslog=no
 `
 
-// EnsureJournalPolicy applies the default host settings on new and updated installations.
-func EnsureJournalPolicy(ctx context.Context) error {
-	return ensureJournalPolicy(ctx, journalConfigDir, config.DefaultStateDir, RunCommand)
+type JournalRetention struct {
+	Hours  int `json:"hours"`
+	MaxMiB int `json:"max_mib"`
 }
 
-func ensureJournalPolicy(ctx context.Context, dir, stateDir string, command func(context.Context, string, ...string) error) error {
-	appliedPath := filepath.Join(stateDir, "journal-retention.applied")
+func (s JournalRetention) Validate() error {
+	if s.Hours < 1 || s.Hours > 168 {
+		return errors.New("la durée doit être comprise entre 1 et 168 heures")
+	}
+	if s.MaxMiB < 8 || s.MaxMiB > 4096 {
+		return errors.New("la taille doit être comprise entre 8 et 4096 Mio")
+	}
+	return nil
+}
+
+func (s JournalRetention) dropIn() string {
+	duration := func(hours int) string {
+		if hours%24 == 0 {
+			return fmt.Sprintf("%dday", hours/24)
+		}
+		return fmt.Sprintf("%dh", hours)
+	}
+	return fmt.Sprintf(retentionTemplate, duration(s.Hours), duration(min(s.Hours, 24)), s.MaxMiB)
+}
+
+type JournalPolicy struct {
+	dir, stateDir string
+	run           func(context.Context, string, ...string) error
+	mu            sync.Mutex
+}
+
+func NewJournalPolicy() *JournalPolicy {
+	return &JournalPolicy{dir: journalConfigDir, stateDir: config.DefaultStateDir, run: RunCommand}
+}
+
+func (p *JournalPolicy) Settings() (JournalRetention, error) {
+	var saved JournalRetention
+	err := atomicfile.ReadJSON(filepath.Join(p.stateDir, "journal-retention.json"), &saved)
+	if errors.Is(err, os.ErrNotExist) {
+		return JournalRetention{Hours: 168, MaxMiB: 128}, nil
+	}
+	if err != nil {
+		return saved, err
+	}
+	return saved, saved.Validate()
+}
+
+// At startup use the last requested settings, including an interrupted apply.
+func (p *JournalPolicy) Ensure(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	saved, err := p.Settings()
+	if err != nil {
+		return err
+	}
+	return p.apply(ctx, saved)
+}
+
+func (p *JournalPolicy) Save(ctx context.Context, settings JournalRetention) error {
+	if err := settings.Validate(); err != nil {
+		return err
+	}
+	if !p.mu.TryLock() {
+		return lock.ErrBusy
+	}
+	defer p.mu.Unlock()
+	info, err := os.Lstat(filepath.Join(p.dir, "40-jeego-retention.conf"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if info != nil && info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("la configuration de rétention est gérée par un lien local")
+	}
+	// Persist the intent first. A failed reload can be retried with the same input.
+	if err := atomicfile.WriteJSON(filepath.Join(p.stateDir, "journal-retention.json"), settings); err != nil {
+		return err
+	}
+	return p.apply(ctx, settings)
+}
+
+func (p *JournalPolicy) Pending(settings JournalRetention) (bool, error) {
+	applied, err := os.ReadFile(filepath.Join(p.stateDir, "journal-retention.applied"))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	return string(applied) != settings.dropIn()+journalSyslog, err
+}
+
+func (p *JournalPolicy) apply(ctx context.Context, settings JournalRetention) error {
+	journalRetention := settings.dropIn()
+	appliedPath := filepath.Join(p.stateDir, "journal-retention.applied")
 	applied, err := os.ReadFile(appliedPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -46,7 +132,7 @@ func ensureJournalPolicy(ctx context.Context, dir, stateDir string, command func
 		// Debian's vendor syslog.conf sorts after numeric drop-ins.
 		{"zz-jeego-syslog.conf", journalSyslog},
 	} {
-		path := filepath.Join(dir, dropIn.name)
+		path := filepath.Join(p.dir, dropIn.name)
 		write, err := journalDropInNeedsWrite(path, dropIn.contents)
 		if err != nil {
 			return err
@@ -58,7 +144,7 @@ func ensureJournalPolicy(ctx context.Context, dir, stateDir string, command func
 		if err := os.Remove(appliedPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(p.dir, 0755); err != nil {
 			return err
 		}
 		if err := atomicfile.Write(path, []byte(dropIn.contents), 0644); err != nil {
@@ -69,14 +155,14 @@ func ensureJournalPolicy(ctx context.Context, dir, stateDir string, command func
 	if !pending {
 		return nil
 	}
-	if err := command(ctx, "systemctl", "restart", "systemd-journald.service"); err != nil {
+	if err := p.run(ctx, "systemctl", "restart", "systemd-journald.service"); err != nil {
 		return err
 	}
-	if err := command(ctx, "journalctl", "--flush"); err != nil {
+	if err := p.run(ctx, "journalctl", "--flush"); err != nil {
 		return err
 	}
 	// Rotation also triggers journald's vacuum using the effective local policy.
-	if err := command(ctx, "journalctl", "--rotate"); err != nil {
+	if err := p.run(ctx, "journalctl", "--rotate"); err != nil {
 		return err
 	}
 	return atomicfile.Write(appliedPath, []byte(policy), 0600)

@@ -255,7 +255,11 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 	rebootScheduler.Blocked = hostMaintenanceBlocked
 	logAccess := logaccess.New(logaccess.Catalog{Host: hostController, Installation: installation})
 	installChrony := provision.DefaultMaintainer().EnsureChrony
-	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, LogLevels: logLevels, InstallChrony: installChrony})
+	var journal *service.JournalPolicy
+	if paths == DefaultPaths() && os.Geteuid() == 0 {
+		journal = service.NewJournalPolicy()
+	}
+	handler, err := web.New(web.Options{EEPROM: eepromManager, Metrics: metricStore, Auth: sessions, Recovery: recovery, SSHKeys: keys, TLS: tlsProvider, Context: serviceCtx, Snapshot: snapshot, ViewActivity: viewers.visit, Tasks: m, Updates: updates, Installation: installation, Network: networkManager, Cellular: cellularManager, Host: hostController, Reboot: rebootScheduler, Logs: logAccess, LogLevels: logLevels, Journal: journal, InstallChrony: installChrony})
 	if err != nil {
 		return err
 	}
@@ -480,9 +484,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, logLevels *logs.
 	if err := service.Notify("READY=1\nSTATUS=Interface disponible ; observation de l'hôte active"); err != nil {
 		return err
 	}
-	if paths == DefaultPaths() && !loaded.Observation && os.Geteuid() == 0 {
+	if journal != nil && !loaded.Observation {
 		go func() {
-			if err := service.EnsureJournalPolicy(serviceCtx); err != nil && serviceCtx.Err() == nil {
+			if err := journal.Ensure(serviceCtx); err != nil && serviceCtx.Err() == nil {
 				logger.Error("Application des réglages des journaux système impossible", "error", err)
 			}
 		}()
