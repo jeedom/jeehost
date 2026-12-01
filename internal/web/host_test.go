@@ -263,13 +263,32 @@ func TestHostRebootSchedulePreviewAndSave(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"enabled":false`) {
 		t.Fatal("preview was persisted", w.Body)
 	}
+	readInitialStatus := func() *rebootScheduleReport {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/api/v1/status", nil))
+		var status Status
+		if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil || w.Code != 200 || status.RebootSchedule == nil {
+			t.Fatal("schedule missing from the first status response", w.Code, err, w.Body)
+		}
+		return status.RebootSchedule
+	}
+	if report := readInitialStatus(); report.RebootScheduleStatus == nil || !report.Editable || report.Settings.Enabled || report.NextAt != nil {
+		t.Fatal("disabled schedule expected in initial status", report)
+	}
 	observation = true
+	if report := readInitialStatus(); report.Editable {
+		t.Fatal("schedule editable in observation mode", report)
+	}
 	call("POST", "", plan, session.Token, 409)
 	observation = false
 	call("POST", "", plan, session.Token, 200)
 	w = call("GET", "", "", "", 200)
 	if !strings.Contains(w.Body.String(), `"enabled":true,"frequency":"monthly","day":31`) {
 		t.Fatal("plan was not persisted", w.Body)
+	}
+	if report := readInitialStatus(); report.RebootScheduleStatus == nil || !report.Settings.Enabled || report.NextAt == nil {
+		t.Fatal("next restart missing from host status", report)
 	}
 	call("POST", "", strings.Replace(plan, "true", "false", 1), session.Token, 200)
 	w = call("GET", "", "", "", 200)

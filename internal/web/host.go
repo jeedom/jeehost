@@ -130,10 +130,16 @@ func (a *API) replyRebootSchedule(w http.ResponseWriter, scheduler *host.RebootS
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	reply(w, http.StatusOK, struct {
-		host.RebootScheduleStatus
-		Editable bool `json:"editable"`
-	}{status, a.hostMutationBlock() == "" && a.options.Snapshot().Host.Systemd})
+	reply(w, http.StatusOK, rebootScheduleReport{
+		RebootScheduleStatus: &status,
+		Editable:             a.hostMutationBlock() == "" && a.options.Snapshot().Host.Systemd,
+	})
+}
+
+type rebootScheduleReport struct {
+	*host.RebootScheduleStatus
+	Editable bool   `json:"editable"`
+	Error    string `json:"error,omitempty"`
 }
 
 func (a *API) hostHostnameConfigure(w http.ResponseWriter, r *http.Request) {

@@ -3,6 +3,7 @@
 export interface WebStatus {
   eeprom?: EepromStatus | null;
   power?: TasksPowerRequest | null;
+  reboot_schedule?: HostRebootScheduleReport;
   network: NetworkReport;
   cellular?: CellularReport | null;
   version: string;
@@ -41,6 +42,8 @@ export interface HostRebootScheduleStatus {
   clock_error?: string;
   editable: boolean;
 }
+
+export type HostRebootScheduleReport = HostRebootScheduleStatus | {error: string};
 
 export interface LogSource {
   id: string;

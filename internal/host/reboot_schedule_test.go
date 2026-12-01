@@ -58,8 +58,8 @@ func TestRebootScheduleReusesLockAndRecordsAttemptBeforePower(t *testing.T) {
 	manager := tasks.New(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	controller := &Controller{Root: root}
 	scheduler := NewRebootScheduler(controller, manager)
-	status, err := scheduler.Status(nil)
-	if err != nil || status.Settings.Enabled || status.NextAt != nil || status.Timezone != "Europe/Paris" {
+	status, err := scheduler.Summary()
+	if err != nil || status.Settings.Enabled || status.NextAt != nil || status.Timezone != "" || status.ClockError != "" {
 		t.Fatal(status, err)
 	}
 

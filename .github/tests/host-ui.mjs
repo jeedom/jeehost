@@ -8,6 +8,7 @@ const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let hardwareReads=0,hardwareError=false,usbConnected=true;
 let rebootSchedule={enabled:false,frequency:'daily',day:0,time:'03:00'};
+let separateScheduleReads=0;
 const rebootSchedulePath='/api/v1/host/reboot-schedule';
 const rebootScheduleReport=settings=>({
  settings, editable:!observation, timezone:zone,
@@ -20,9 +21,9 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json(tasks);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
- if(req.url===rebootSchedulePath&&req.method==='GET'){json(rebootScheduleReport(rebootSchedule));return;}
+ if(req.url===rebootSchedulePath&&req.method==='GET'){separateScheduleReads++;json(rebootScheduleReport(rebootSchedule));return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
+  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,reboot_schedule:rebootScheduleReport(rebootSchedule),config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
  }
  if(req.url==='/api/v1/host/hardware'){
   hardwareReads++;
@@ -60,6 +61,8 @@ try{
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
  await page.waitForSelector('#time-setup:visible');
+ await page.getByText('Aucun redémarrage planifié',{exact:true}).waitFor();
+ assert.equal(separateScheduleReads,0,'disabled schedule is rendered from the first host status');
  assert.equal(await page.textContent('#time-setup'),'Installer Chrony');
  assert.equal(await page.isHidden('#time-form'),true,'NTP fields wait for Chrony setup');
  assert.equal(actions.length,0,'reading the time never installs or disables a daemon');
@@ -251,5 +254,6 @@ try{
  confirmations.once(d=>d.accept());await page.click('#host-poweroff');
  await page.waitForFunction(()=>document.getElementById('power-message').textContent.includes('Arrêt de l’hôte programmé'));
  assert.deepEqual(actions.at(-1),['/api/v1/host/power',{action:'poweroff',confirm:true}]);
+ assert.equal(separateScheduleReads,0,'navigation and refreshing do not poll a standalone schedule endpoint');
  assert.deepEqual(errors,[]);console.log('Host web: hostname, polling, NTP, reboot schedule, power confirmations, observation and mobile layout passed.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

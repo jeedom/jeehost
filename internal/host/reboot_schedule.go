@@ -116,6 +116,15 @@ func (r *RebootScheduler) location() (*time.Location, string, error) {
 }
 
 func (r *RebootScheduler) Status(preview *RebootSchedule) (RebootScheduleStatus, error) {
+	return r.status(preview, false)
+}
+
+// Summary skips reading the clock for a disabled schedule in the status poll.
+func (r *RebootScheduler) Summary() (RebootScheduleStatus, error) {
+	return r.status(nil, true)
+}
+
+func (r *RebootScheduler) status(preview *RebootSchedule, omitDisabledClock bool) (RebootScheduleStatus, error) {
 	state, err := r.load()
 	if err != nil {
 		return RebootScheduleStatus{}, err
@@ -126,6 +135,9 @@ func (r *RebootScheduler) Status(preview *RebootSchedule) (RebootScheduleStatus,
 		state.ChangedAt = now
 	}
 	result := RebootScheduleStatus{Settings: state.Settings}
+	if omitDisabledClock && !state.Settings.Enabled {
+		return result, nil
+	}
 	location, zone, err := r.location()
 	if err != nil {
 		result.ClockError = err.Error()

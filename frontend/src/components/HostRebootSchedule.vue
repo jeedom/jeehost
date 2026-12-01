@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
-import {post, request} from '../composables/api';
+import {post} from '../composables/api';
 import {notify} from '../composables/feedback';
 import {errorMessage} from '../composables/http';
 import {LatestRequest} from '../composables/latest';
 import {session} from '../composables/session';
+import {hostRebootScheduleReport, publishHostRebootSchedule} from '../controllers/operations';
 import type {HostRebootSchedule, HostRebootScheduleStatus} from '../types/api';
 
 const props = defineProps<{active: boolean}>();
@@ -24,7 +25,6 @@ const loadingError = ref('');
 const previewError = ref('');
 const saveError = ref('');
 const saving = ref(false);
-const reader = new LatestRequest();
 const previewReader = new LatestRequest();
 
 const dirty = computed(() => {
@@ -35,8 +35,9 @@ const dirty = computed(() => {
 const editable = computed(() => !!status.value?.editable && !loadingError.value && !saving.value);
 const validTime = computed(() => /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.value.time));
 const canSave = computed(() => editable.value && dirty.value && validTime.value &&
-  (!draft.value.enabled || !status.value?.clock_error));
+  (!draft.value.enabled || !(status.value?.clock_error || preview.value?.clock_error)));
 const displayedStatus = computed(() => dirty.value ? preview.value : status.value);
+const timezone = computed(() => displayedStatus.value?.timezone ?? status.value?.timezone);
 const nextReboot = computed(() => {
   const next = displayedStatus.value?.next_at;
   if (!draft.value.enabled) return 'Aucun redémarrage planifié';
@@ -60,29 +61,16 @@ function apply(data: HostRebootScheduleStatus, replaceDraft: boolean) {
   loadingError.value = '';
 }
 
-async function refresh() {
-  if (document.hidden || saving.value) return;
-  const ticket = reader.begin(8000);
-  try {
-    const data = await request<HostRebootScheduleStatus>(endpoint, {signal: ticket.signal});
-    if (ticket.current()) apply(data, !dirty.value);
-  } catch (cause) {
-    if (ticket.current()) loadingError.value = errorMessage(cause);
-  } finally {
-    reader.finish(ticket);
-  }
-}
-
 async function save() {
   if (!canSave.value) return;
   const generation = session.generation;
-  reader.cancel();
   saving.value = true;
   saveError.value = '';
   try {
     const data = await post<HostRebootScheduleStatus>(endpoint, {...draft.value});
     if (session.generation !== generation) return;
     apply(data, true);
+    publishHostRebootSchedule(data);
     notify(data.settings.enabled ? 'Planification enregistrée.' : 'Planification désactivée.');
   } catch (cause) {
     if (session.generation === generation) saveError.value = errorMessage(cause);
@@ -92,7 +80,7 @@ async function save() {
 }
 
 watch(() => session.generation, () => {
-  reader.cancel();
+  publishHostRebootSchedule();
   previewReader.cancel();
   status.value = undefined;
   draft.value = {...initialSettings};
@@ -105,17 +93,14 @@ watch(() => draft.value.enabled, enabled => {
   if (!enabled && !validTime.value) draft.value.time = status.value?.settings.time ?? initialSettings.time;
 });
 
-watch([() => props.active, () => session.authenticated], ([active, authenticated], _previous, onCleanup) => {
-  if (!active || !authenticated) return;
-  void refresh();
-  const timer = setInterval(refresh, 15000);
-  document.addEventListener('visibilitychange', refresh);
-  onCleanup(() => {
-    reader.cancel();
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', refresh);
-  });
-}, {immediate: true});
+watch(hostRebootScheduleReport, report => {
+  if (!report || !session.authenticated || saving.value) return;
+  if ('error' in report) {
+    loadingError.value = report.error;
+    return;
+  }
+  apply(report, !dirty.value);
+});
 
 watch([() => props.active, () => session.generation, () => ({...draft.value}), dirty, () => status.value?.timezone],
   ([active, _generation, settings, changed], _previous, onCleanup) => {
@@ -147,7 +132,7 @@ watch([() => props.active, () => session.generation, () => ({...draft.value}), d
         <h3 id="reboot-schedule-title">Redémarrage planifié</h3>
         <p class="hint">Jeedom sera indisponible pendant le redémarrage de la box.</p>
       </div>
-      <label class="automatic-toggle reboot-schedule-toggle">
+      <label v-if="status" class="automatic-toggle reboot-schedule-toggle">
         <input v-model="draft.enabled" type="checkbox" role="switch" aria-label="Activer le redémarrage planifié" :disabled="!editable">
         <span aria-hidden="true">{{ draft.enabled ? 'Activé' : 'Désactivé' }}</span>
       </label>
@@ -185,18 +170,17 @@ watch([() => props.active, () => session.generation, () => ({...draft.value}), d
       <p v-if="draft.frequency === 'monthly' && draft.day > 28" class="hint">
         Si le jour choisi dépasse la durée du mois, la box redémarre le dernier jour du mois.
       </p>
-      <p class="hint">Heure locale de la box<span v-if="status.timezone"> · {{ status.timezone }}</span></p>
+      <p class="hint">Heure locale de la box<span v-if="timezone"> · {{ timezone }}</span></p>
     </div>
-    <div class="reboot-schedule-footer">
+    <div v-if="status" class="reboot-schedule-footer">
       <div aria-live="polite">
-        <p v-if="status && draft.enabled" class="hint">{{ dirty ? 'Après enregistrement' : 'Prochain redémarrage' }}</p>
-        <strong v-if="status">{{ nextReboot }}</strong>
-        <span v-else-if="!loadingError" class="hint">Lecture de la planification…</span>
+        <p v-if="draft.enabled" class="hint">{{ dirty ? 'Après enregistrement' : 'Prochain redémarrage' }}</p>
+        <strong>{{ nextReboot }}</strong>
       </div>
       <button type="submit" data-icon="mdiCheck" :disabled="!canSave">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
     </div>
-    <p v-if="loadingError || saveError || status?.clock_error || previewError" class="notice error" role="alert">
-      {{ loadingError || saveError || status?.clock_error || previewError }}
+    <p v-if="loadingError || saveError || status?.clock_error || preview?.clock_error || previewError" class="notice error" role="alert">
+      {{ loadingError || saveError || status?.clock_error || preview?.clock_error || previewError }}
     </p>
   </form>
 </template>

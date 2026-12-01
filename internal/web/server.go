@@ -40,6 +40,7 @@ var assets embed.FS
 type Status struct {
 	EEPROM          *eeprom.Status             `json:"eeprom,omitempty"`
 	Power           *tasks.PowerRequest        `json:"power,omitempty"`
+	RebootSchedule  *rebootScheduleReport      `json:"reboot_schedule,omitempty"`
 	Network         network.Report             `json:"network"`
 	Cellular        *cellular.Report           `json:"cellular,omitempty"`
 	Version         string                     `json:"version"`
@@ -345,6 +346,15 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.options.Updates != nil {
 		s.SelfUpdate = a.options.Updates.Status()
+	}
+	if a.options.Reboot != nil {
+		editable := s.Host.Systemd && !s.Observation && !s.SelfUpdate.WorkerActive()
+		status, err := a.options.Reboot.Summary()
+		if err != nil {
+			s.RebootSchedule = &rebootScheduleReport{Error: err.Error()}
+		} else {
+			s.RebootSchedule = &rebootScheduleReport{RebootScheduleStatus: &status, Editable: editable}
+		}
 	}
 	if a.options.Installation != nil {
 		s.Installation.SupervisionError = a.options.Installation.SupervisionError()

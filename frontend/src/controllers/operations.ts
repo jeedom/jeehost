@@ -1,3 +1,4 @@
+import {shallowRef} from 'vue';
 import {mountMetrics} from './metrics';
 import {errorMessage, HTTPError} from '../composables/http';
 import type * as API from '../types/api';
@@ -10,6 +11,13 @@ import {request, post} from '../composables/api';
 import {navigation} from '../composables/navigation';
 import {confirmAction, notify} from '../composables/feedback';
 import {LatestRequest} from '../composables/latest';
+
+export const hostRebootScheduleReport = shallowRef<API.HostRebootScheduleReport>();
+let hostRebootScheduleRevision = 0;
+export function publishHostRebootSchedule(report?: API.HostRebootScheduleStatus) {
+  hostRebootScheduleRevision++;
+  hostRebootScheduleReport.value = report;
+}
 
 export function mountOperations() {
 const metrics = mountMetrics();
@@ -279,11 +287,13 @@ function renderTasks(tasks: API.TasksTask[]) {
 async function refresh() {
   if (refreshing || document.hidden || !session.authenticated) return;
   refreshing = true;
+  const scheduleRevision = hostRebootScheduleRevision;
   try {
     const s = await request<API.WebStatus>('/api/v1/status');
     if (document.hidden || !session.authenticated) return;
     if (loadedVersion && loadedVersion !== s.version) { window.location.reload(); return; }
     loadedVersion = s.version;
+    if (scheduleRevision === hostRebootScheduleRevision) hostRebootScheduleReport.value = s.reboot_schedule;
     el('error').hidden = true;
     setText(el('version'), s.version);
     setText(el('machine-type'), s.host.machine_type || 'DIY');
@@ -315,6 +325,9 @@ async function refresh() {
     if (activeTab === 'historique') metrics.refresh();
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
+    if (scheduleRevision === hostRebootScheduleRevision) {
+      hostRebootScheduleReport.value = {error: errorMessage(error)};
+    }
     const restarting = updateBusy || postingUpdate || pendingUpdate();
     stopBackups();
     backupsBlocked = true;
