@@ -3,6 +3,8 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -132,6 +134,60 @@ func TestNetworkInternetCheckMachineAPI(t *testing.T) {
 		if report := options.Settings.Network.PriorityStatus(); report.ChecksDisabled != test.disabled || report.Error != "" {
 			t.Fatal(report)
 		}
+	}
+}
+
+func TestHotspotReservationsMachineAPI(t *testing.T) {
+	options, tasksManager := fixture(t, nil)
+	manager := network.New(tasksManager)
+	manager.Root = t.TempDir()
+	manager.BeforeChange = func(context.Context) error { return errors.New("stop before applying network settings") }
+	for _, entry := range []string{"device", "wireless"} {
+		if err := os.MkdirAll(filepath.Join(manager.Root, "sys/class/net/wlan0", entry), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	options.Settings.Network = manager
+	options.Settings.WebAddress = "0.0.0.0"
+	handler := New(options)
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	const path = "/api/v1/network/apply"
+	update := &network.HotspotReservationUpdate{
+		Profile: "22222222-2222-4222-8222-222222222222",
+		Entries: []network.HotspotReservation{},
+	}
+	for last := 2; last < 255; last++ {
+		update.Entries = append(update.Entries, network.HotspotReservation{
+			MAC: fmt.Sprintf("02:00:00:00:00:%02x", last),
+			IP:  fmt.Sprintf("10.42.0.%d", last),
+		})
+	}
+	body := func() string {
+		data, err := json.Marshal(network.Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Reservations: update})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got := request(handler, "POST", path, body(), nil); got.Code != 401 {
+		t.Fatal(got.Code, got.Body)
+	}
+	if got := request(handler, "POST", path, body()+strings.Repeat(" ", network.ApplyBodyLimit), headers); got.Code != 400 {
+		t.Fatal(got.Code, got.Body)
+	}
+	// Both a full /24 and an empty replacement are forwarded to the network task.
+	for _, entries := range [][]network.HotspotReservation{update.Entries, {}} {
+		update.Entries = entries
+		got := request(handler, "POST", path, body(), headers)
+		var task tasks.Task
+		if err := json.Unmarshal(got.Body.Bytes(), &task); got.Code != 202 || err != nil || task.Kind != "network-change" {
+			t.Fatal(got.Code, got.Body, err)
+		}
+		tasksManager.Wait()
+	}
+	update.Entries = nil
+	if got := request(handler, "POST", path, body(), headers); got.Code != 400 {
+		t.Fatal(got.Code, got.Body)
 	}
 }
 

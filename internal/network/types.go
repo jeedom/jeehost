@@ -18,7 +18,10 @@ import (
 	"github.com/jeedom/jeego/internal/nmutil"
 )
 
-const ConfirmTimeout = 120 * time.Second
+const (
+	ConfirmTimeout = 120 * time.Second
+	ApplyBodyLimit = 16 << 10 // Room for all client addresses on the hotspot's /24.
+)
 
 var interfacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

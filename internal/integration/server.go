@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -134,15 +135,19 @@ func fail(w http.ResponseWriter, status int, code, message string) {
 }
 
 func body(w http.ResponseWriter, r *http.Request, data any) bool {
+	return bodyLimit(w, r, data, 256<<10)
+}
+
+func bodyLimit(w http.ResponseWriter, r *http.Request, data any, limit int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		fail(w, 415, "unsupported_media_type", "Content-Type application/json requis")
 		return false
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	raw = bytes.TrimSpace(raw)
 	if err != nil || len(raw) == 0 || raw[0] != '{' {
-		fail(w, 400, "invalid_request", "Objet JSON requis, limité à 256 Kio")
+		fail(w, 400, "invalid_request", fmt.Sprintf("Objet JSON requis, limité à %d Kio", limit>>10))
 		return false
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))

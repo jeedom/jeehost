@@ -50,7 +50,7 @@ func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body network.Request
-	if !readBodyLimit(w, r, &body, 16<<10) {
+	if !readBodyLimit(w, r, &body, network.ApplyBodyLimit) {
 		return
 	}
 	if err := body.Validate(); err != nil {

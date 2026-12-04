@@ -258,7 +258,7 @@ func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request network.Request
-	if !body(w, r, &request) {
+	if !bodyLimit(w, r, &request, network.ApplyBodyLimit) {
 		return
 	}
 	if err := request.Validate(); err != nil {
