@@ -42,6 +42,7 @@ let postingAction = false;
 let updateBusy = false;
 let activeTab = navigation.active.value;
 let hotspotEditing = false;
+let hotspotEditingProfile = '';
 let hotspotPasswordRequest: AbortController | null = null, hotspotPasswordProfile = '', hotspotPasswordGeneration = 0;
 let cellularReport: API.CellularReport | null = null, cellularBusy = false, cellularInitialized = false;
 let logsTimer: ReturnType<typeof setTimeout> | null = null;
@@ -789,7 +790,7 @@ document.addEventListener('visibilitychange', logsTabChanged);
 renderLogsMode();
 function selectTab(name: string, focus = false) { navigation.select(name, focus); }
 function tabChanged(name: import('../composables/navigation').ViewName, previousTab: string) {
-  if (name !== 'reseau') {clearCellularSecrets();clearHotspotPasswords();hotspotEditing=false;el('hotspot-clients-dialog').close();}
+  if (name !== 'reseau') {clearCellularSecrets();closeHotspotEditor();el('hotspot-clients-dialog').close();}
   activeTab = name;
   if (activeTab === 'evenements') refreshHistory();
   logsTabChanged();
@@ -2233,6 +2234,7 @@ Object.assign(kinds, {'network-priority':'Priorité des connexions Internet','ne
 function renderHotspot(s: Partial<API.WebStatus>) {
   const h=networkReport?.hotspot;
   if (!h?.enabled || (hotspotPasswordProfile && hotspotPasswordProfile!==h.profile)) clearHotspotPasswords(false);
+  if (hotspotEditing && h?.profile !== hotspotEditingProfile) closeHotspotEditor();
   el('hotspot-panel').hidden=!h;
   renderHotspotClients();
   if (!h) return;
@@ -2269,6 +2271,9 @@ function renderHotspot(s: Partial<API.WebStatus>) {
   el('hotspot-password-field').hidden=!editing;
   el('hotspot-password-hint').hidden=!editing;
   el('hotspot-sharing-hint').hidden=!editing;
+  el('hotspot-reservations').hidden=!editing || !h.enabled || h.reservations === undefined;
+  el('hotspot-reservations-error').hidden=!h.reservations_error;
+  setText(el('hotspot-reservations-error'),h.reservations_error || '');
   el('hotspot-password-label').htmlFor=editing?'hotspot-password':'hotspot-saved-password';
   setText(el('hotspot-current-ssid'),h.ssid || '—');
   setText(el('hotspot-current-security'),h.security==='sae'?'WPA3 personnel':'WPA2 personnel');
@@ -2296,6 +2301,10 @@ function renderHotspot(s: Partial<API.WebStatus>) {
   security.disabled=busy||!editing||h.wpa3_available!==true;
   el('hotspot-saved-password-toggle').disabled=!!hotspotPasswordRequest||(el('hotspot-saved-password').type==='password'&&(busy||!h.profile));
   el('hotspot-start').disabled=busy||!editing;
+  for (const control of el('hotspot-reservations').querySelectorAll<FormControl>('input,button')) {
+    control.disabled=!!busy || !!h.reservations_error;
+  }
+  el('hotspot-reservation-add').disabled ||= el('hotspot-reservation-rows').childElementCount >= 253;
 }
 function clearHotspotPasswords(clearEdit=true) {
   hotspotPasswordGeneration++;hotspotPasswordRequest?.abort();hotspotPasswordRequest=null;hotspotPasswordProfile='';
@@ -2330,11 +2339,67 @@ el('hotspot-password-toggle').addEventListener('click',async()=>{
   setText(el('hotspot-password-toggle'),input.type==='text'?'Masquer':'Afficher');el('hotspot-password-toggle').setAttribute('aria-pressed',String(input.type==='text'));
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearHotspotPasswords(false);});
-window.addEventListener('jeego-auth',event=>{if(!event.detail)clearHotspotPasswords();});
+window.addEventListener('jeego-auth',event=>{if(!event.detail)closeHotspotEditor();});
 function hotspotClientCount(h: API.NetworkHotspotReport) {
   if (!h?.clients_known) return 'Clients indisponibles';
   const count=(h.clients || []).length;
   return count+(count===1?' client connecté':' clients connectés');
+}
+function addHotspotReservation(entry: API.NetworkHotspotReservation) {
+  const row = document.createElement('div');
+  row.className = 'hotspot-reservation-row';
+  for (const [key, title, maxLength] of [['mac', 'Adresse MAC', 17], ['ip', 'IPv4 réservée', 15]] as const) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.name = key;
+    input.value = entry[key];
+    input.maxLength = maxLength;
+    input.required = true;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    label.append(title, input);
+    row.append(label);
+  }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'secondary';
+  remove.textContent = 'Retirer';
+  remove.addEventListener('click', () => {
+    row.remove();
+    renderHotspot(networkPageStatus);
+  });
+  row.append(remove);
+  el('hotspot-reservation-rows').append(row);
+  return row;
+}
+function openHotspotEditor(client?: API.NetworkHotspotClient) {
+  const hotspot = networkReport?.hotspot;
+  if (!hotspot?.enabled || !hotspot.profile || el('hotspot-edit').disabled) return;
+  if (!hotspotEditing) {
+    hotspotEditing = true;
+    hotspotEditingProfile = hotspot.profile;
+    clearHotspotPasswords();
+    el('hotspot-ssid').value = hotspot.ssid || 'Jeego';
+    el('hotspot-security').value = hotspot.security || 'wpa-psk';
+    for (const entry of hotspot.reservations || []) addHotspotReservation(entry);
+  }
+  if (client && !hotspot.reservations_error) {
+    const rows = el('hotspot-reservation-rows');
+    const existing = Array.from(rows.children).find(row =>
+      row.querySelector<HTMLInputElement>('input[name="mac"]')?.value.trim().toLowerCase() === client.mac);
+    const row = existing || (rows.childElementCount < 253 && addHotspotReservation({mac: client.mac, ip: client.ip || ''}));
+    el('hotspot-clients-dialog').close();
+    renderHotspot(networkPageStatus);
+    if (row) row.querySelector<HTMLInputElement>('input[name="ip"]')?.focus();
+    return;
+  }
+  renderHotspot(networkPageStatus);
+}
+function closeHotspotEditor() {
+  hotspotEditing = false;
+  hotspotEditingProfile = '';
+  el('hotspot-reservation-rows').replaceChildren();
+  clearHotspotPasswords();
 }
 function renderHotspotClients() {
   if (!el('hotspot-clients-dialog').open) return;
@@ -2344,6 +2409,16 @@ function renderHotspotClients() {
     const row=document.createElement('tr');
     for (const value of [client.name || 'Nom indisponible',client.mac,client.ip || 'Indisponible']) {
       const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+    }
+    if (h?.profile && h.reservations !== undefined && !h.reservations_error) {
+      const reserved = h.reservations?.find(entry => entry.mac === client.mac);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary hotspot-client-reservation';
+      button.textContent = reserved ? 'Modifier' : 'Réserver';
+      button.setAttribute('aria-label', (reserved ? 'Modifier la réservation de ' : 'Réserver une IPv4 pour ') + (client.name || client.mac));
+      button.addEventListener('click', () => openHotspotEditor(client));
+      row.lastElementChild!.append(button);
     }
     return row;
   });
@@ -2360,12 +2435,13 @@ el('connections-list').addEventListener('click',event=>{if((event.target as Elem
 el('hotspot-clients-close').addEventListener('click',()=>el('hotspot-clients-dialog').close());
 el('hotspot-clients-dialog').addEventListener('close',()=>el('hotspot-clients-rows').replaceChildren());
 window.addEventListener('jeego-auth',event=>{if(!event.detail){el('hotspot-clients-dialog').close();el('hotspot-clients-rows').replaceChildren();}});
-el('hotspot-edit').addEventListener('click',async()=>{
-  hotspotEditing=!hotspotEditing;clearHotspotPasswords();
-  if(hotspotEditing) {el('hotspot-ssid').value=networkReport?.hotspot?.ssid || 'Jeego';el('hotspot-security').value=networkReport?.hotspot?.security || 'wpa-psk';}
+el('hotspot-edit').addEventListener('click',()=>openHotspotEditor());
+el('hotspot-reservation-add').addEventListener('click',()=>{
+  const row = addHotspotReservation({mac: '', ip: ''});
   renderHotspot(networkPageStatus);
+  row.querySelector('input')?.focus();
 });
-el('hotspot-cancel-edit').addEventListener('click',async()=>{hotspotEditing=false;clearHotspotPasswords();renderHotspot(networkPageStatus);});
+el('hotspot-cancel-edit').addEventListener('click',()=>{closeHotspotEditor();renderHotspot(networkPageStatus);});
 el('hotspot-install').addEventListener('click',async()=>{
   if(await confirmAction('Installer les paquets manquants pour le hotspot Wi-Fi ? Aucun redémarrage nécessaire.')) networkPost('/api/v1/hotspot/install',{});
 });
@@ -2380,10 +2456,25 @@ el('hotspot-stop').addEventListener('click',async()=>{
 el('hotspot-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(el('hotspot-start').disabled)return;
-  if(networkReport?.hotspot?.enabled&&!await confirmAction('Modifier le nom ou la clé du hotspot ? Reconnectez-vous puis confirmez sous deux minutes ; sinon les anciens réglages seront rétablis.'))return;
-  const body={interface:el('hotspot-interface').value,action:'hotspot',ssid:el('hotspot-ssid').value,password:el('hotspot-password').value,security:el('hotspot-security').value};
-  clearHotspotPasswords();
-  hotspotEditing=false;
+  const hotspot = networkReport?.hotspot;
+  if(hotspot?.enabled&&!await confirmAction('Appliquer les modifications du hotspot ? Le Wi-Fi sera brièvement interrompu. Reconnectez-vous puis confirmez sous deux minutes.'))return;
+  if (hotspot?.enabled && (!hotspotEditing || hotspotEditingProfile !== hotspot.profile)) return;
+  const body = {
+    interface: el('hotspot-interface').value, action: 'hotspot', ssid: el('hotspot-ssid').value,
+    password: el('hotspot-password').value, security: el('hotspot-security').value,
+    reservations: undefined as {profile: string; entries: API.NetworkHotspotReservation[]} | undefined,
+  };
+  if (hotspot?.profile && hotspot.reservations !== undefined && !hotspot.reservations_error) {
+    const inputs = el('hotspot-reservation-rows');
+    const entries = Array.from(inputs.children, row => ({
+      mac: row.querySelector<HTMLInputElement>('input[name="mac"]')!.value.trim().toLowerCase(),
+      ip: row.querySelector<HTMLInputElement>('input[name="ip"]')!.value.trim(),
+    }));
+    if (JSON.stringify(entries) !== JSON.stringify(hotspot.reservations || [])) {
+      body.reservations = {profile: hotspotEditingProfile, entries};
+    }
+  }
+  closeHotspotEditor();
   networkPost('/api/v1/network/apply',body);
 });
 

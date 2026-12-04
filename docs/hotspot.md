@@ -22,4 +22,15 @@ Laissez le nouveau mot de passe vide pour conserver celui enregistré.
 Vous pouvez aussi afficher le mot de passe actuel.
 
 Le nombre de clients connectés apparaît dans la carte des connexions.
+Cliquez sur ce nombre, puis sur **Réserver** à côté d’un appareil pour reprendre
+son adresse MAC et son IPv4 actuelle. Dans **Modifier le hotspot**, vous pouvez
+aussi ajouter un appareil à la main, modifier une adresse ou retirer une réservation.
+Choisissez une IPv4 libre dans le sous-réseau du hotspot.
+
+L’application des modifications reconnecte le hotspot. Confirmez le nouvel
+accès sous deux minutes. L’appareil reçoit son adresse réservée lorsqu’il
+renouvelle son bail DHCP ou se reconnecte avec la même adresse MAC.
+Les réservations sont conservées au redémarrage et réutilisées si le hotspot
+est réactivé sur la même interface et le même sous-réseau.
+
 Le partage par la 4G consomme le forfait de la carte SIM.

@@ -65,6 +65,12 @@ defineProps({active: String});
               <p id="hotspot-password-hint" class="hint" hidden></p><p id="hotspot-password-error" class="notice error" role="alert" hidden></p>
             </div>
           </div>
+          <div id="hotspot-reservations" class="hotspot-reservations" hidden>
+            <h3>Réservations DHCP</h3>
+            <p id="hotspot-reservations-error" class="notice error" role="alert" hidden></p>
+            <div id="hotspot-reservation-rows"></div>
+            <button id="hotspot-reservation-add" type="button" class="secondary" data-icon="mdiPlus">Ajouter une réservation</button>
+          </div>
           <p id="hotspot-sharing-hint" class="hint" hidden>Partage la connexion Ethernet ou 4G. Déconnectez d’abord le Wi-Fi client.</p>
           <div class="update-actions"><button id="hotspot-edit" data-icon="mdiPencilOutline" type="button" class="secondary" hidden>Modifier le hotspot</button><button id="hotspot-stop" data-icon="mdiStop" type="button" class="secondary danger" hidden>Désactiver le hotspot</button><button id="hotspot-cancel-edit" data-icon="mdiClose" class="secondary" type="button" hidden>Annuler</button><button id="hotspot-start" data-icon="mdiWifi" type="submit" hidden>Activer le hotspot</button></div>
         </form>

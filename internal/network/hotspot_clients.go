@@ -94,6 +94,27 @@ func hotspotLeases(raw string, subnet netip.Prefix, now time.Time) map[string]Ho
 	return result
 }
 
+func (m *Manager) readHotspotLeases(name string, subnet netip.Prefix) (map[string]HotspotClient, error) {
+	f, err := os.Open(m.path("/var/lib/NetworkManager/dnsmasq-" + name + ".leases"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	const maxLeaseFile = 1 << 20
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxLeaseFile {
+		return nil, errors.New("fichier de baux DHCP invalide")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxLeaseFile+1))
+	if err != nil || len(data) > maxLeaseFile {
+		return nil, errors.New("lecture du fichier de baux DHCP impossible")
+	}
+	return hotspotLeases(string(data), subnet, m.Now()), nil
+}
+
 func (m *Manager) hotspotClients(ctx context.Context, name, address string) ([]HotspotClient, error) {
 	if !interfacePattern.MatchString(name) {
 		return nil, errors.New("interface du hotspot invalide")
@@ -117,16 +138,7 @@ func (m *Manager) hotspotClients(ctx context.Context, name, address string) ([]H
 	}
 	// NetworkManager's shared dnsmasq uses a separate lease file per interface.
 	// Missing/expired leases leave names/IPs unknown, without hiding stations.
-	leases := map[string]HotspotClient{}
-	f, err := os.Open(m.path("/var/lib/NetworkManager/dnsmasq-" + name + ".leases"))
-	if err == nil {
-		if info, e := f.Stat(); e == nil && info.Mode().IsRegular() && info.Size() <= 1<<20 {
-			if data, e := io.ReadAll(io.LimitReader(f, (1<<20)+1)); e == nil && len(data) <= 1<<20 {
-				leases = hotspotLeases(string(data), subnet, m.Now())
-			}
-		}
-		f.Close()
-	}
+	leases, _ := m.readHotspotLeases(name, subnet)
 	// Passive neighbour lookup also covers clients with static IPv4 addresses.
 	var neighbours []struct {
 		IP    string   `json:"dst"`

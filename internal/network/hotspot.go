@@ -20,24 +20,26 @@ type HotspotDevice struct {
 	Supported bool   `json:"supported"`
 }
 type HotspotReport struct {
-	Error            string          `json:"error,omitempty"`
-	WPA3Available    bool            `json:"wpa3_available"`
-	WPA3Reason       string          `json:"wpa3_reason,omitempty"`
-	Clients          []HotspotClient `json:"clients"`
-	ClientsKnown     bool            `json:"clients_known"`
-	ClientsError     string          `json:"clients_error,omitempty"`
-	Devices          []HotspotDevice `json:"devices"`
-	Installed        bool            `json:"installed"`
-	Missing          []string        `json:"missing,omitempty"`
-	ClientConfigured bool            `json:"client_configured"`
-	Enabled          bool            `json:"enabled"`
-	Active           bool            `json:"active"`
-	Interface        string          `json:"interface,omitempty"`
-	Profile          string          `json:"profile,omitempty"`
-	SSID             string          `json:"ssid,omitempty"`
-	Address          string          `json:"address,omitempty"`
-	Security         string          `json:"security,omitempty"`
-	Reason           string          `json:"reason,omitempty"`
+	Error             string               `json:"error,omitempty"`
+	WPA3Available     bool                 `json:"wpa3_available"`
+	WPA3Reason        string               `json:"wpa3_reason,omitempty"`
+	Clients           []HotspotClient      `json:"clients"`
+	ClientsKnown      bool                 `json:"clients_known"`
+	ClientsError      string               `json:"clients_error,omitempty"`
+	Reservations      []HotspotReservation `json:"reservations"`
+	ReservationsError string               `json:"reservations_error,omitempty"`
+	Devices           []HotspotDevice      `json:"devices"`
+	Installed         bool                 `json:"installed"`
+	Missing           []string             `json:"missing,omitempty"`
+	ClientConfigured  bool                 `json:"client_configured"`
+	Enabled           bool                 `json:"enabled"`
+	Active            bool                 `json:"active"`
+	Interface         string               `json:"interface,omitempty"`
+	Profile           string               `json:"profile,omitempty"`
+	SSID              string               `json:"ssid,omitempty"`
+	Address           string               `json:"address,omitempty"`
+	Security          string               `json:"security,omitempty"`
+	Reason            string               `json:"reason,omitempty"`
 }
 type wifiProfile struct {
 	UUID, Device, File, Mode string
@@ -206,6 +208,14 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 		r.Reason = "Désactivez d’abord les connexions Wi-Fi client avant d’utiliser le hotspot."
 	}
 	r.Error = m.hotspotDiagnosticMessage()
+	if r.Enabled {
+		config, err := m.readHotspotDHCP()
+		if err != nil {
+			r.ReservationsError = err.Error()
+		} else if config.matches(r.Interface, r.Address+"/24") && config.Active {
+			r.Reservations = config.Entries
+		}
+	}
 	if r.Active {
 		clients, err := m.hotspotClients(ctx, r.Interface, r.Address+"/24")
 		if err != nil {
@@ -273,6 +283,9 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 				previous = &copy
 			}
 		}
+		if r.Reservations != nil && (previous == nil || r.Reservations.Profile != previous.UUID) {
+			return nil, nil, errors.New("le profil du hotspot a changé ; actualisez le réseau avant de modifier les réservations DHCP")
+		}
 		if r.Password == "" {
 			if previous == nil {
 				return nil, nil, errors.New("renseignez un mot de passe pour le nouveau hotspot")
@@ -316,6 +329,10 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 		p.OldProfile = ""
 		p.NewFile = "/etc/NetworkManager/system-connections/" + p.Candidate + ".nmconnection"
 		p.ExpectedIP = strings.Split(address, "/")[0]
+		p.HotspotDHCP, err = m.prepareHotspotDHCP(i.Name, address, r.Reservations)
+		if err != nil {
+			return nil, nil, err
+		}
 		if _, err := os.Lstat(m.path(p.NewFile)); !errors.Is(err, os.ErrNotExist) {
 			return nil, nil, errors.New("profil hotspot cible déjà présent ou inaccessible")
 		}
@@ -333,6 +350,9 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 			}
 			if err := m.disableWifiProfiles(ctx, p.WifiProfiles); err != nil {
 				return err
+			}
+			if err := m.changeHotspotDHCP(ctx, p.HotspotDHCP, false); err != nil {
+				return &applicationError{"réservations DHCP du hotspot : " + err.Error()}
 			}
 			if err := m.changeHotspotRadio(ctx, p.HotspotRadio, false); err != nil {
 				return &applicationError{"hotspot : mise au repos des interfaces de la radio partagée impossible"}
@@ -367,6 +387,18 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 		return nil, nil, errors.New("aucune connexion Wi-Fi correspondante à désactiver")
 	}
 	if r.Action == "hotspot-stop" {
+		config, err := m.readHotspotDHCP()
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, profile := range p.WifiProfiles {
+			if config.matches(profile.HotspotInterface, profile.HotspotNetwork) && config.Active {
+				inactive := *config
+				inactive.Active = false
+				p.HotspotDHCP = &hotspotDHCPChange{Before: config, After: &inactive}
+				break
+			}
+		}
 		p.HotspotRadio, err = m.prepareHotspotRadio(ctx, "", "")
 		if err != nil {
 			return nil, nil, err
@@ -375,6 +407,9 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 	return p, func(ctx context.Context) error {
 		if err := m.disableWifiProfiles(ctx, p.WifiProfiles); err != nil {
 			return err
+		}
+		if err := m.changeHotspotDHCP(ctx, p.HotspotDHCP, false); err != nil {
+			return &applicationError{"réservations DHCP du hotspot : " + err.Error()}
 		}
 		return m.changeHotspotRadio(ctx, p.HotspotRadio, false)
 	}, nil

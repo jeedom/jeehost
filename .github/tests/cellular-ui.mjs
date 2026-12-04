@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
   if(req.url==='/api/v1/network/apply'&&body.action==='hotspot') {
    if(body.password)hotspotSavedPassword=body.password;
    if(hotspot.enabled) networkPendingChange={id:'hotspot-update',interface:body.interface,action:'hotspot',phase:'waiting',deadline:new Date(Date.now()+120000).toISOString(),expected_ip:'10.42.0.1'};
-   hotspot={...hotspot,profile:hotspot.enabled?'33333333-3333-4333-8333-333333333333':'22222222-2222-4222-8222-222222222222',enabled:true,active:true,address:'10.42.0.1',interface:body.interface,ssid:body.ssid,security:body.security};
+   hotspot={...hotspot,profile:hotspot.enabled?'33333333-3333-4333-8333-333333333333':'22222222-2222-4222-8222-222222222222',enabled:true,active:true,address:'10.42.0.1',interface:body.interface,ssid:body.ssid,security:body.security,reservations:body.reservations?.entries || hotspot.reservations || []};
   }
   if(req.url==='/api/v1/network/confirm') networkPendingChange=null;
   if(req.url==='/api/v1/network/apply'&&body.action==='hotspot-stop') hotspot={...hotspot,enabled:false,active:false};
@@ -180,13 +180,19 @@ try {
  await hotspotCard.locator('[data-hotspot-clients]').click();
  await page.waitForSelector('#hotspot-clients-dialog',{state:'visible'});
  assert.equal(await page.locator('#hotspot-clients-rows tr').count(),2);
- assert.equal(await page.locator('#hotspot-clients-rows tr').first().textContent(),'Téléphone <script>02:11:22:33:44:5510.42.0.42');
+ assert.equal(await page.locator('#hotspot-clients-rows tr').first().textContent(),'Téléphone <script>02:11:22:33:44:5510.42.0.42Réserver');
  assert.equal(await page.locator('#hotspot-clients-rows script').count(),0,'DHCP hostnames are text, never HTML');
  assert.match(await page.locator('#hotspot-clients-rows tr').last().textContent(),/Nom indisponible.*Indisponible/);
  assert.equal(await page.evaluate(()=>{const d=document.getElementById('hotspot-clients-dialog');return d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth;}),true,'client table stays within a mobile dialog');
  await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/hotspot-clients-mobile.png'});
  await page.setViewportSize({width:1280,height:1000});
  await page.screenshot({path:'/tmp/jeego-ui/hotspot-clients-desktop.png'});
+ await page.locator('#hotspot-clients-rows tr').first().getByRole('button').click();
+ const reservations=page.locator('#hotspot-reservation-rows');
+ assert.equal(await reservations.getByLabel('Adresse MAC').inputValue(),'02:11:22:33:44:55');
+ assert.equal(await reservations.getByLabel('IPv4 réservée').inputValue(),'10.42.0.42');
+ await page.click('#hotspot-cancel-edit');
+ await page.click('[data-hotspot-clients]');
  hotspot={...hotspot,clients:[]};await nextStatus(page);
  assert.equal(await page.textContent('[data-hotspot-clients]'),'0 clients connectés');
  assert.equal(await page.textContent('#hotspot-clients-message'),'Aucun client connecté.');
@@ -225,14 +231,20 @@ try {
  assert.equal(await page.isVisible('#hotspot-ssid'),false);
  await page.click('#hotspot-edit');
  await page.fill('#hotspot-ssid','Jeego modifié');await page.selectOption('#hotspot-security','sae');
+ await page.click('#hotspot-reservation-add');
+ await reservations.getByLabel('Adresse MAC').fill('02:11:22:33:44:55');
+ await reservations.getByLabel('IPv4 réservée').fill('10.42.0.42');
+ await nextStatus(page);
+ assert.equal(await reservations.getByLabel('IPv4 réservée').inputValue(),'10.42.0.42','polling preserves the reservation in progress');
  assert.equal(await page.inputValue('#hotspot-password'),'');assert.equal(await page.getAttribute('#hotspot-password','required'),null,'an existing key may be retained without being revealed');
  await page.click('#hotspot-start');await page.waitForSelector('#network-pending',{state:'visible'});
  assert.match(dialogs.at(-1),/confirmez sous deux minutes/);
  assert.equal(calls.at(-1).body.security,'sae');
  assert.equal(calls.at(-1).body.password,'','a blank edit retains the stored key server-side');
+ assert.deepEqual(calls.at(-1).body.reservations,{profile:'22222222-2222-4222-8222-222222222222',entries:[{mac:'02:11:22:33:44:55',ip:'10.42.0.42'}]});
  assert.match(await page.textContent('#hotspot-security-hint'),/SAE/);
  assert.equal(await page.getAttribute('#hotspot-password','maxlength'),'63');
- assert.equal(await page.locator('footer').textContent().then(t=>t.includes('Version')),false);
+ assert.equal(await page.locator('#app-content > footer').textContent().then(t=>t.includes('Version')),false);
  await page.waitForSelector('#network-pending',{state:'visible'});
  assert.equal(await page.isVisible('#network-link'),false,'hotspot confirmation has no link to the network page');
  assert.equal(await page.locator('#network-pending').evaluate(n=>n.closest('[role="tabpanel"]')===null),true,'confirmation is global');
@@ -243,6 +255,7 @@ try {
  hotspot={...hotspot,wpa3_available:false,wpa3_reason:'WPA3 indisponible avec wpa_supplicant 2.9 : version 2.10 ou ultérieure requise.'};await nextStatus(page);
  assert.equal(await page.textContent('#hotspot-current-security'),'WPA3 personnel','an existing profile is reported without automatic downgrade');
  await page.click('#hotspot-edit');await page.waitForSelector('#hotspot-ssid',{state:'visible'});
+ assert.equal(await reservations.getByLabel('IPv4 réservée').inputValue(),'10.42.0.42','the saved reservation is editable while the client is offline');
  assert.equal(await page.inputValue('#hotspot-security'),'wpa-psk');
  assert.equal(await page.locator('#hotspot-security option[value="sae"]').count(),0);
  assert.equal(calls.length,callsBeforeExistingRestriction);

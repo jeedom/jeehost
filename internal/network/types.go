@@ -24,21 +24,34 @@ var interfacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type Request struct {
-	Interface string   `json:"interface"`
-	Mode      string   `json:"mode,omitempty"`
-	Address   string   `json:"address,omitempty"`
-	Mask      string   `json:"mask,omitempty"`
-	Gateway   string   `json:"gateway,omitempty"`
-	DNS       []string `json:"dns,omitempty"`
-	Action    string   `json:"action,omitempty"`
-	SSID      string   `json:"ssid,omitempty"`
-	Password  string   `json:"password,omitempty"`
-	Security  string   `json:"security,omitempty"`
+	Reservations *HotspotReservationUpdate `json:"reservations,omitempty"`
+	Interface    string                    `json:"interface"`
+	Mode         string                    `json:"mode,omitempty"`
+	Address      string                    `json:"address,omitempty"`
+	Mask         string                    `json:"mask,omitempty"`
+	Gateway      string                    `json:"gateway,omitempty"`
+	DNS          []string                  `json:"dns,omitempty"`
+	Action       string                    `json:"action,omitempty"`
+	SSID         string                    `json:"ssid,omitempty"`
+	Password     string                    `json:"password,omitempty"`
+	Security     string                    `json:"security,omitempty"`
 }
 
 func (r *Request) Validate() error {
 	if !interfacePattern.MatchString(r.Interface) {
 		return errors.New("interface invalide")
+	}
+	if update := r.Reservations; update != nil {
+		if r.Action != "hotspot" || !uuidPattern.MatchString(update.Profile) || update.Entries == nil {
+			return errors.New("les réservations DHCP exigent le profil du hotspot et une liste d’adresses")
+		}
+		for i := range update.Entries {
+			update.Entries[i].MAC = clientMAC(strings.TrimSpace(update.Entries[i].MAC))
+			update.Entries[i].IP = strings.TrimSpace(update.Entries[i].IP)
+		}
+		if err := validateHotspotReservations(update.Entries); err != nil {
+			return err
+		}
 	}
 	if r.Action != "" {
 		if r.Mode != "" || r.Address != "" || r.Mask != "" || r.Gateway != "" || len(r.DNS) > 0 {
@@ -202,6 +215,7 @@ type WifiProfileUndo struct {
 	HotspotNetwork   string `json:"hotspot_network,omitempty"`
 }
 type Pending struct {
+	HotspotDHCP    *hotspotDHCPChange  `json:"hotspot_dhcp,omitempty"`
 	HotspotRadio   *hotspotRadioChange `json:"hotspot_radio,omitempty"`
 	NoConfirmation bool                `json:"no_confirmation,omitempty"`
 	WifiProfiles   []WifiProfileUndo   `json:"wifi_profiles,omitempty"`

@@ -216,6 +216,8 @@ export interface NetworkHotspotReport {
   clients: NetworkHotspotClient[];
   clients_known: boolean;
   clients_error?: string;
+  reservations?: NetworkHotspotReservation[] | null;
+  reservations_error?: string;
   devices: NetworkHotspotDevice[];
   installed: boolean;
   missing?: string[];
@@ -580,6 +582,11 @@ export interface NetworkHotspotClient {
   name?: string;
   mac: string;
   ip?: string;
+}
+
+export interface NetworkHotspotReservation {
+  mac: string;
+  ip: string;
 }
 
 export interface NetworkHotspotDevice {

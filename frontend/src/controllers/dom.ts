@@ -141,6 +141,10 @@ interface Elements {
   'hotspot-current-ssid': HTMLElementTagNameMap['p'];
   'hotspot-edit': HTMLElementTagNameMap['button'];
   'hotspot-form': HTMLElementTagNameMap['form'];
+  'hotspot-reservations': HTMLElementTagNameMap['div'];
+  'hotspot-reservations-error': HTMLElementTagNameMap['p'];
+  'hotspot-reservation-rows': HTMLElementTagNameMap['div'];
+  'hotspot-reservation-add': HTMLElementTagNameMap['button'];
   'hotspot-install': HTMLElementTagNameMap['button'];
   'hotspot-interface': HTMLElementTagNameMap['select'];
   'hotspot-overview': HTMLElementTagNameMap['div'];

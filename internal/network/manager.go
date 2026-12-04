@@ -100,6 +100,11 @@ func (m *Manager) load() (*Pending, error) {
 			return nil, errors.New("sauvegarde Wi-Fi invalide")
 		}
 	}
+	if dhcp := p.HotspotDHCP; dhcp != nil {
+		if err := dhcp.validate(&p); err != nil {
+			return nil, err
+		}
+	}
 	if p.Candidate != "" && p.Candidate != "jeego-"+p.ID {
 		return nil, errors.New("profil réseau enregistré invalide")
 	}

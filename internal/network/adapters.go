@@ -204,6 +204,10 @@ func (m *Manager) reload(ctx context.Context, p *Pending) error {
 	return errors.Join(downErr, err)
 }
 func (m *Manager) undo(ctx context.Context, p *Pending) error {
+	// Restore dnsmasq's configuration before restarting the preceding profile.
+	if err := m.changeHotspotDHCP(ctx, p.HotspotDHCP, true); err != nil {
+		return err
+	}
 	if p.Action == "hotspot" && p.ExpectedIP != "" {
 		if err := m.hotspotForwarding(ctx, p.Interface, p.ExpectedIP+"/24", p.ID, false); err != nil {
 			return err
