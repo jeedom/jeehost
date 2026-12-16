@@ -7,6 +7,40 @@ import (
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
+func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {
+	if a.options.Installation == nil {
+		fail(w, http.StatusConflict, "Maintenance système indisponible")
+		return
+	}
+	if r.Method != http.MethodPost {
+		status, err := a.options.Installation.HostMaintainer().UnattendedStatus(r.Context())
+		if err != nil {
+			fail(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		reply(w, http.StatusOK, status)
+		return
+	}
+	if !a.installationAllowed(w) {
+		return
+	}
+	host := a.options.Snapshot().Host
+	if !host.Systemd {
+		fail(w, http.StatusConflict, "Les mises à jour automatiques nécessitent systemd")
+		return
+	}
+	var request deploy.HostUnattendedRequest
+	if !readBody(w, r, &request) {
+		return
+	}
+	work, err := a.options.Installation.HostUnattendedWork(request, host.MachineType, a.options.Network)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a.startTask(w, deploy.HostUnattendedTask, work)
+}
+
 func (a *API) imageMaintenance(w http.ResponseWriter, r *http.Request) { a.maintenance(w, r, "image") }
 func (a *API) hostMaintenance(w http.ResponseWriter, r *http.Request)  { a.maintenance(w, r, "host") }
 func (a *API) maintenance(w http.ResponseWriter, r *http.Request, scope string) {

@@ -84,7 +84,7 @@ function operationBusy(s: Partial<API.WebStatus>) { return !!s.power || actionPe
 // au gestionnaire est perdue ; chaque rendu réussi recalcule leur état.
 // 'password-open', 'install-full' et les contrôles de mise à jour sont gérés à
 // part : leur réactivation dépend de leur propre état (mot de passe, reprise).
-const MUTATION_CONTROLS = ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry'] as const;
+const MUTATION_CONTROLS = ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','host-unattended','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry'] as const;
 // Toutes les cartes de services (catalogue et conteneurs externes
 // et membres Compose) ; le dépliage des conteneurs reste une action locale.
 const MUTATION_SELECTOR = '.service-actions button:not(.service-members-toggle), #docker-services button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save';
@@ -792,6 +792,8 @@ function selectTab(name: string, focus = false) { navigation.select(name, focus)
 function tabChanged(name: import('../composables/navigation').ViewName, previousTab: string) {
   if (name !== 'reseau') {clearCellularSecrets();closeHotspotEditor();el('hotspot-clients-dialog').close();}
   activeTab = name;
+  if (name !== 'hote') resetUnattended();
+  else if (hostStatus && session.authenticated) renderUnattended(hostStatus);
   if (activeTab === 'evenements') refreshHistory();
   logsTabChanged();
   metrics.update();
@@ -985,6 +987,7 @@ function updatePolling() {
 }
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeego-auth', async event => {
+ resetUnattended();
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
  else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordRequest.cancel();passwordAccounts=null; }
 });
@@ -1419,6 +1422,83 @@ el('docker-services').addEventListener('click',async event => {
 Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-setup':'Activation de Chrony','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
 kinds['host-reboot-scheduled'] = 'Redémarrage planifié de l’hôte';
 kinds['host-reboot-schedule-configure'] = 'Configuration du redémarrage planifié';
+const unattendedPath = '/api/v1/host/unattended-upgrades';
+const unattendedKind = 'host-unattended-upgrades';
+kinds[unattendedKind] = 'Configuration des mises à jour automatiques de Debian';
+const unattendedReader = new LatestRequest();
+const unattendedToggle = el('host-unattended');
+let unattended: API.UnattendedStatus | undefined;
+let unattendedChecked = -Infinity;
+let unattendedTask = '';
+
+function resetUnattended() {
+  unattendedReader.cancel();
+  unattended = undefined;
+  unattendedChecked = -Infinity;
+  unattendedTask = '';
+  unattendedToggle.disabled = true;
+  unattendedToggle.checked = false;
+  pill('host-unattended-state', 'Lecture…');
+  setText(el('host-unattended-last'), '—');
+  setText(el('host-unattended-count'), '—');
+  el('host-unattended-error').hidden = true;
+}
+
+function renderUnattended(s: API.WebStatus) {
+  if (activeTab !== 'hote') return;
+  const task = s.tasks?.find(t => t.kind === unattendedKind);
+  const running = task?.status === 'running';
+  if (task && !running && task.id !== unattendedTask) {
+    unattendedTask = task.id;
+    unattendedChecked = -Infinity;
+    unattended = undefined;
+    el('host-unattended-error').hidden = true;
+  }
+  unattendedToggle.disabled = !unattended || !csrf || !networkOnline || s.observation || !s.installation?.enabled || !s.host.systemd || operationBusy(s);
+  if (running) {
+    unattendedReader.cancel();
+    pill('host-unattended-state', 'Configuration…');
+  } else if (performance.now() - unattendedChecked > 5 * 60 * 1000) void readUnattended();
+  if (taskFailed(task)) {
+    setText(el('host-unattended-error'), task.error || 'Configuration interrompue.');
+    el('host-unattended-error').hidden = false;
+  }
+}
+
+async function readUnattended() {
+  const ticket = unattendedReader.begin(8000);
+  unattendedChecked = performance.now();
+  try {
+    const data = await request<API.UnattendedStatus>(unattendedPath, {signal:ticket.signal});
+    if (!ticket.current()) return;
+    if (!unattended) el('host-unattended-error').hidden = true;
+    unattended = data;
+    unattendedToggle.checked = data.enabled;
+    pill('host-unattended-state', data.active ? 'Actives' : data.enabled ? 'Planification inactive' : 'Désactivées', data.enabled && !data.active ? 'warn' : '');
+    setText(el('host-unattended-last'), data.last_run ? date(data.last_run) : 'Aucune trace');
+    setText(el('host-unattended-count'), data.updated ?? (data.last_run ? 'Indisponible' : '—'));
+    if (hostStatus && networkOnline) renderUnattended(hostStatus);
+  } catch (error) {
+    if (!ticket.current()) return;
+    unattended = undefined;
+    unattendedToggle.disabled = true;
+    setText(el('host-unattended-last'), '—');
+    setText(el('host-unattended-count'), '—');
+    pill('host-unattended-state', 'Indisponible', 'warn');
+    setText(el('host-unattended-error'), errorMessage(error));
+    el('host-unattended-error').hidden = false;
+  } finally { unattendedReader.finish(ticket); }
+}
+
+unattendedToggle.addEventListener('change', async () => {
+  const enabled = unattendedToggle.checked;
+  unattendedToggle.checked = !enabled;
+  if (!await confirmAction(enabled
+    ? 'Activer les correctifs de sécurité quotidiens de Debian ? Jeego installera unattended-upgrades si nécessaire. Certains services pourront redémarrer.'
+    : 'Désactiver les mises à jour automatiques de Debian ? Vous devrez installer les correctifs de sécurité manuellement.')) return;
+  await runAction(unattendedPath, {enabled}, 'host-unattended-error');
+});
+
 let hostHostnameDirty = false;
 let clockSample: {time: number; received: number; zone: string} | null = null;
 let hostTimeReport: API.HostTimeStatus | null = null;
@@ -1444,6 +1524,7 @@ function tickHostClock() {
 }
 function renderHostControls(s: API.WebStatus) {
   hostStatus = s;
+  renderUnattended(s);
   if (hostPowerPending && hostPowerStarted && hostPowerStarted !== s.started_at) { hostPowerPending = ''; hostTimeChecked = -Infinity; }
   if (s.power) { hostPowerPending = s.power.action; hostPowerStarted = s.started_at; }
   const disabled = !csrf || s.observation || !s.host.systemd || operationBusy(s);

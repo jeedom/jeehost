@@ -28,6 +28,13 @@ export interface WebStatus {
   log_sources?: LogSource[];
 }
 
+export interface UnattendedStatus {
+  enabled: boolean;
+  active: boolean;
+  last_run?: string;
+  updated?: number;
+}
+
 export interface HostRebootSchedule {
   enabled: boolean;
   frequency: 'daily' | 'weekly' | 'monthly';

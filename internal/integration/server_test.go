@@ -20,6 +20,7 @@ import (
 	"github.com/jeedom/jeego/internal/docker"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -96,6 +97,97 @@ func TestHostRebootScheduleMachineAPI(t *testing.T) {
 	got = request(handler, "GET", path, "", headers)
 	if err := json.Unmarshal(got.Body.Bytes(), &report); got.Code != 200 || err != nil || report.Editable || !report.Settings.Enabled {
 		t.Fatal(got.Code, got.Body, err)
+	}
+}
+
+func TestHostUnattendedMachineAPI(t *testing.T) {
+	options, manager := fixture(t, nil)
+	root := t.TempDir()
+	last := time.Date(2026, 12, 16, 6, 15, 0, 0, time.Local)
+	for file, data := range map[string]string{
+		"etc/os-release":                     "ID=debian\nVERSION_ID=13\n",
+		"usr/bin/unattended-upgrade":         "",
+		"var/lib/apt/periodic/upgrade-stamp": "",
+	} {
+		if err := atomicfile.Write(filepath.Join(root, file), []byte(data), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(filepath.Join(root, "var/lib/apt/periodic/upgrade-stamp"), last, last); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := Snapshot{Jeedom: deploy.Report{Enabled: true}, Host: host.Info{Systemd: true, MachineType: "Luna"}}
+	options.Snapshot = func() Snapshot { return snapshot }
+	options.Installation = deploy.New(manager, "")
+	options.Installation.HostMaintenance = provision.Maintainer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		switch name {
+		case "apt-config":
+			policy, _ := os.ReadFile(filepath.Join(root, "etc/apt/apt.conf.d/99zz-jeego-security-upgrades"))
+			if strings.Contains(string(policy), `Unattended-Upgrade "1"`) {
+				return []byte("Upgrade='1'\nLists='1'\n"), nil
+			}
+			return []byte("Upgrade='0'\n"), nil
+		case "dpkg-query":
+			return []byte("unattended-upgrades\tinstalled\n"), nil
+		case "systemctl":
+			if args[0] == "enable" {
+				return nil, nil
+			}
+			return []byte(strings.Repeat("ActiveState=active\nUnitFileState=enabled\n\n", 2)), nil
+		default:
+			return nil, errors.New("unexpected command " + name)
+		}
+	}}
+	handler := New(options)
+	const path = "/api/v1/host/unattended-upgrades"
+	headers := map[string]string{"Authorization": "Bearer " + testKey}
+	for _, method := range []string{"GET", "POST"} {
+		if got := request(handler, method, path, `{"enabled":true}`, nil); got.Code != 401 {
+			t.Fatal(got.Code, got.Body)
+		}
+	}
+	for _, input := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"machine":"DIY"}`} {
+		if got := request(handler, "POST", path, input, headers); got.Code != 400 {
+			t.Fatal(input, got.Code, got.Body)
+		}
+	}
+	check := func(enabled, editable, history bool) {
+		t.Helper()
+		got := request(handler, "GET", path, "", headers)
+		var report struct {
+			provision.UnattendedStatus
+			Editable bool `json:"editable"`
+		}
+		if err := json.Unmarshal(got.Body.Bytes(), &report); err != nil || got.Code != 200 || report.Editable != editable ||
+			report.Enabled != enabled || report.Active != enabled || report.LastRun == nil || !report.LastRun.Equal(last) ||
+			(report.Updated != nil) != history || history && *report.Updated != 0 {
+			t.Fatal(got.Code, got.Body, err)
+		}
+	}
+	snapshot.Observation = true
+	check(false, false, false)
+	if got := request(handler, "POST", path, `{"enabled":true}`, headers); got.Code != 409 {
+		t.Fatal(got.Code, got.Body)
+	}
+	snapshot.Observation = false
+	log := "2026-12-16 06:14:55,000 INFO Starting unattended upgrades script\n2026-12-16 06:14:59,000 INFO No packages found that can be upgraded unattended and no pending auto-removals\n"
+	if err := atomicfile.Write(filepath.Join(root, "var/log/unattended-upgrades/unattended-upgrades.log"), []byte(log), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		got := request(handler, "POST", path, fmt.Sprintf(`{"enabled":%t}`, enabled), headers)
+		manager.Wait()
+		var task tasks.Task
+		location := got.Header().Get("Location")
+		if err := json.Unmarshal(got.Body.Bytes(), &task); err != nil || got.Code != 202 ||
+			task.Kind != "host-unattended-upgrades" || location != "/api/v1/tasks/"+task.ID {
+			t.Fatal(got.Code, got.Body, err)
+		}
+		done := request(handler, "GET", location, "", headers)
+		if done.Code != 200 || !strings.Contains(done.Body.String(), `"status":"succeeded"`) {
+			t.Fatal(done.Code, done.Body)
+		}
+		check(enabled, true, true)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -33,7 +34,10 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 		return nil, nil
 	}}
 	registerMQTTTestService(t, d)
-	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status { return Status{Installation: deploy.Report{Enabled: true}} }})
+	observation := false
+	h, err := newTestHandler(t, Options{Context: context.Background(), Tasks: m, Installation: d, Snapshot: func() Status {
+		return Status{Observation: observation, Host: host.Info{Systemd: true}, Installation: deploy.Report{Enabled: true}}
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +92,24 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 			t.Fatal(body, w.Code, w.Body)
 		}
 	}
+	const automatic = "host/unattended-upgrades"
+	const disable = `{"enabled":false}`
+	observation = true
+	if w = call("GET", automatic, "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"enabled":false`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w = call("POST", automatic, disable, session.Token); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
+	observation = false
+	if w = call("POST", automatic, disable, ""); w.Code != 403 {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, invalid := range []string{`{}`, `{"enabled":null}`, `{"enabled":"false"}`, `{"enabled":true,"package":"other"}`} {
+		if w = call("POST", automatic, invalid, session.Token); w.Code != 400 {
+			t.Fatal(invalid, w.Code, w.Body)
+		}
+	}
 	if w = call("POST", "host/update", `{"confirm":true,"strategy":"restore"}`, session.Token); w.Code != 400 {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -97,14 +119,23 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 	if err = <-entered; err != nil {
 		t.Fatal("browser cancellation propagated", err)
 	}
+	busy := call("POST", automatic, disable, session.Token)
 	w = call("POST", "image/check", `{}`, session.Token)
 	close(finish)
 	m.Wait()
-	if w.Code != 409 {
-		t.Fatal("concurrent maintenance allowed", w.Code)
+	if w.Code != 409 || busy.Code != 409 {
+		t.Fatal("concurrent maintenance allowed", w.Code, busy.Code)
 	}
 	items, err := m.List()
 	if err != nil || len(items) != 1 || items[0].Status != "succeeded" {
+		t.Fatal(items, err)
+	}
+	if w = call("POST", automatic, disable, session.Token); w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	m.Wait()
+	items, err = m.List()
+	if err != nil || len(items) != 2 || items[0].Kind != "host-unattended-upgrades" || items[0].Status != "succeeded" {
 		t.Fatal(items, err)
 	}
 }

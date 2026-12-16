@@ -186,6 +186,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/v1/storage", a.storage)
 	mux.HandleFunc("POST /api/v1/storage/clean-images", a.cleanImages)
 	mux.HandleFunc("POST /api/v1/host/{action}", a.hostMaintenance)
+	mux.HandleFunc("GET /api/v1/host/unattended-upgrades", a.hostUnattended)
+	mux.HandleFunc("POST /api/v1/host/unattended-upgrades", a.hostUnattended)
 	mux.HandleFunc("POST /api/v1/host/eeprom/{action}", a.eepromMaintenance)
 	mux.HandleFunc("GET /api/v1/host/hardware", a.hostHardware)
 	mux.HandleFunc("GET /api/v1/host/battery", a.hostBattery)
