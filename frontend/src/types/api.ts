@@ -31,7 +31,12 @@ export interface WebStatus {
 export interface UnattendedStatus {
   enabled: boolean;
   active: boolean;
+  last_update?: string;
   last_run?: string;
+  lists_overdue: boolean;
+  run_overdue: boolean;
+  restart_check_available: boolean;
+  reboot_required: boolean;
   updated?: number;
 }
 

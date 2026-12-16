@@ -8,7 +8,7 @@ const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let hardwareReads=0,hardwareError=false,usbConnected=true;
 const unattendedPath='/api/v1/host/unattended-upgrades';
-let unattended={enabled:true,active:true,last_run:'2026-10-22T06:25:00Z',updated:0};
+let unattended={enabled:true,active:true,restart_check_available:false,lists_overdue:true,last_update:'2026-10-12T06:25:00Z',last_run:'2026-10-22T06:25:00Z',updated:0};
 let unattendedReads=0;
 let rebootSchedule={enabled:false,frequency:'daily',day:0,time:'03:00'};
 let separateScheduleReads=0;
@@ -27,7 +27,7 @@ const server=createServer(async(req,res)=>{
  if(req.url===unattendedPath&&req.method==='GET'){unattendedReads++;json(unattended);return;}
  if(req.url===rebootSchedulePath&&req.method==='GET'){separateScheduleReads++;json(rebootScheduleReport(rebootSchedule));return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,reboot_schedule:rebootScheduleReport(rebootSchedule),config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
+  json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,reboot_schedule:rebootScheduleReport(rebootSchedule),config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,reboot_required:actions.length===0,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
  }
  if(req.url==='/api/v1/host/hardware'){
   hardwareReads++;
@@ -43,8 +43,13 @@ const server=createServer(async(req,res)=>{
   if(req.url===rebootSchedulePath+'/preview'){json(rebootScheduleReport(body));return;}
   if(req.url===rebootSchedulePath){rebootSchedule=body;json(rebootScheduleReport(rebootSchedule));return;}
   if(req.url===unattendedPath){
-   assert.deepEqual(body,{enabled:!unattended.enabled});
-   unattended={...unattended,enabled:body.enabled,active:body.enabled};
+   if(body.install_diagnostic){
+    assert.deepEqual(body,{install_diagnostic:true});
+    unattended.restart_check_available=true;
+   }else{
+    assert.deepEqual(body,{enabled:!unattended.enabled});
+    unattended={...unattended,enabled:body.enabled,active:body.enabled,lists_overdue:false};
+   }
    tasks=[{id:'settings-'+actions.length,kind:'host-unattended-upgrades',status:'succeeded',logs:[],started_at:new Date().toISOString()}];
   }
   if(req.url==='/api/v1/host/hostname'){
@@ -77,6 +82,9 @@ try{
  assert.equal(actions.length,0,'reading the time never installs or disables a daemon');
  await page.waitForFunction(()=>document.getElementById('host-unattended').checked);
  assert.equal(await page.textContent('#host-unattended-count'),'0');
+ assert.match(await page.textContent('#host-unattended-lists'),/11\/10\/2026.*23:25/);
+ assert.equal(await page.textContent('#host-unattended-state'),'En retard');
+ assert.match(await page.textContent('#warnings'),/Redémarrez la box complète/);
  assert.match(await page.textContent('#host-unattended-last'),/21\/10\/2026.*23:25/);
  confirmations.once(d=>d.dismiss());
  await page.click('#host-unattended');
@@ -84,11 +92,18 @@ try{
  assert.equal(actions.length,0);
  assert.equal(await page.isChecked('#host-unattended'),true);
  assert.equal(unattendedReads,1);
+ confirmations.once(d=>d.accept());
+ await page.click('#host-restart-install');
+ await page.waitForFunction(()=>document.getElementById('host-restart-check').hidden && !document.getElementById('host-unattended').disabled);
+ assert.deepEqual(actions.at(-1),[unattendedPath,{install_diagnostic:true}]);
+ assert.equal(await page.isChecked('#host-unattended'),true);
  for(const enabled of [false,true]){
   confirmations.once(d=>d.accept());
   await page.click('#host-unattended');
   await page.waitForFunction(expected=>document.getElementById('host-unattended').checked===expected,enabled);
   assert.deepEqual(actions.at(-1),[unattendedPath,{enabled}]);
+  assert.equal(await page.textContent('#host-unattended-state'),enabled?'Actives':'Désactivées');
+  assert.equal(await page.isHidden('#warnings'),true);
   assert.equal(await page.textContent('#host-unattended-count'),'0','toggle preserves last run');
  }
  await page.setViewportSize({width:375,height:900});

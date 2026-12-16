@@ -108,6 +108,7 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 		"etc/os-release":                     "ID=debian\nVERSION_ID=13\n",
 		"usr/bin/unattended-upgrade":         "",
 		"var/lib/apt/periodic/upgrade-stamp": "",
+		"var/lib/apt/periodic/update-stamp":  "",
 	} {
 		if err := atomicfile.Write(filepath.Join(root, file), []byte(data), 0755); err != nil {
 			t.Fatal(err)
@@ -128,7 +129,7 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			}
 			return []byte("Upgrade='0'\n"), nil
 		case "dpkg-query":
-			return []byte("unattended-upgrades\tinstalled\n"), nil
+			return []byte("unattended-upgrades\tinstalled\nneedrestart\tinstalled\n"), nil
 		case "systemctl":
 			if args[0] == "enable" {
 				return nil, nil
@@ -146,7 +147,7 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			t.Fatal(got.Code, got.Body)
 		}
 	}
-	for _, input := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"machine":"DIY"}`} {
+	for _, input := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"machine":"DIY"}`, `{"enabled":true,"install_diagnostic":true}`, `{"install_diagnostic":false}`} {
 		if got := request(handler, "POST", path, input, headers); got.Code != 400 {
 			t.Fatal(input, got.Code, got.Body)
 		}
@@ -159,13 +160,16 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			Editable bool `json:"editable"`
 		}
 		if err := json.Unmarshal(got.Body.Bytes(), &report); err != nil || got.Code != 200 || report.Editable != editable ||
-			report.Enabled != enabled || report.Active != enabled || report.LastRun == nil || !report.LastRun.Equal(last) ||
+			report.Enabled != enabled || report.Active != enabled || report.LastUpdate == nil ||
+			report.RebootRequired != snapshot.Host.RebootRequired || report.LastRun == nil || !report.LastRun.Equal(last) ||
 			(report.Updated != nil) != history || history && *report.Updated != 0 {
 			t.Fatal(got.Code, got.Body, err)
 		}
 	}
 	snapshot.Observation = true
+	snapshot.Host.RebootRequired = true
 	check(false, false, false)
+	snapshot.Host.RebootRequired = false
 	if got := request(handler, "POST", path, `{"enabled":true}`, headers); got.Code != 409 {
 		t.Fatal(got.Code, got.Body)
 	}
@@ -188,6 +192,15 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			t.Fatal(done.Code, done.Body)
 		}
 		check(enabled, true, true)
+		if enabled {
+			got = request(handler, "POST", path, `{"install_diagnostic":true}`, headers)
+			manager.Wait()
+			done = request(handler, "GET", got.Header().Get("Location"), "", headers)
+			if got.Code != 202 || done.Code != 200 || !strings.Contains(done.Body.String(), `"status":"succeeded"`) {
+				t.Fatal(got.Code, done.Body)
+			}
+			check(true, true, true)
+		}
 	}
 }
 

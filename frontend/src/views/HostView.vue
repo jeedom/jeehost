@@ -48,9 +48,14 @@ defineProps({active: String});
       </div>
       <p id="host-unattended-hint" class="hint">Jeego active uniquement les correctifs de sécurité quotidiens de Debian, sans redémarrage automatique.</p>
       <dl>
+        <div><dt>Actualisation des dépôts</dt><dd id="host-unattended-lists">—</dd></div>
         <div><dt>Dernière exécution réussie</dt><dd id="host-unattended-last">—</dd></div>
         <div><dt>Paquets mis à jour</dt><dd id="host-unattended-count">—</dd></div>
       </dl>
+      <div id="host-restart-check" hidden>
+        <p class="hint">Debian peut demander un redémarrage. Pour détecter aussi les bibliothèques obsolètes encore utilisées, installez le diagnostic.</p>
+        <button id="host-restart-install" type="button" class="secondary" disabled>Installer le diagnostic</button>
+      </div>
       <p id="host-unattended-error" class="notice error" role="alert" hidden></p>
     </section>
 <section id="eeprom-card" class="activity" aria-labelledby="eeprom-title" hidden>

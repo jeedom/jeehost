@@ -1,12 +1,17 @@
 package app
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -166,4 +171,40 @@ func TestLunaCableAndRegistryDuringInstall(t *testing.T) {
 	check(luna.SolidGreen, true, pull, luna.NetworkOffline)
 	check(luna.SolidGreen, false, pull, luna.SolidGreen)
 	check(luna.SolidRed, false, pull, luna.SolidRed)
+}
+
+func TestMonitorUpdates(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	for _, name := range []string{"usr/sbin/needrestart", "var/lib/apt/periodic/update-stamp", "var/lib/apt/periodic/upgrade-stamp"} {
+		path := filepath.Join(root, name)
+		if err := atomicfile.Write(path, nil, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := provision.Maintainer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		switch name {
+		case "apt-config":
+			return []byte("Upgrade='1'\nLists='1'"), nil
+		case "/usr/sbin/needrestart":
+			return []byte("NEEDRESTART-SVC: demo.service\n"), nil
+		}
+		t.Fatal(name, args)
+		return nil, nil
+	}}
+	var warned bool
+	monitorUpdates(ctx, m, func(alerts []string, restart bool) {
+		if restart {
+			warned = len(alerts) == 2
+			cancel()
+		}
+	})
+	if !warned {
+		t.Fatal("expected independent repository, upgrade and restart warnings")
+	}
 }

@@ -223,6 +223,7 @@ func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503, "settings_unavailable", err.Error())
 			return
 		}
+		status.RebootRequired = status.RebootRequired || snapshot.Host.RebootRequired
 		reply(w, 200, struct {
 			provision.UnattendedStatus
 			Editable bool `json:"editable"`

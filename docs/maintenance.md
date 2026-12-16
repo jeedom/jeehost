@@ -54,22 +54,42 @@ Vous pouvez ensuite régler les serveurs de temps et le fuseau horaire.
 L’opération peut interrompre Jeedom. Redémarrez ensuite la machine si cela est demandé.
 
 Dans cette même section, cochez ou décochez **Mises à jour automatiques**, puis confirmez.
-À l’activation, Jeego installe `unattended-upgrades` si nécessaire et configure les
+À l’activation, Jeego installe `unattended-upgrades` et `needrestart` si nécessaire et configure les
 correctifs de sécurité quotidiens de Debian. Certains services peuvent redémarrer.
 La box ne redémarre pas automatiquement. Sur Luna, Atlas et Smart, le noyau spécifique
 est exclu. La désactivation conserve le paquet et les autres tâches planifiées d’APT.
 
-La date et le nombre de paquets mis à jour concernent la dernière exécution réussie.
+Jeego indique séparément la dernière actualisation des dépôts et la dernière
+vérification automatique réussie. Quand les mises à jour sont activées, un
+avertissement apparaît dans tous les onglets si une des deux tâches n’a pas
+réussi depuis **7 jours**. Sans date enregistrée, le délai commence à la
+configuration d’APT. Jeego réévalue ces avertissements toutes les cinq minutes.
+
+Le nombre de paquets mis à jour concerne la dernière exécution réussie.
 Un zéro indique qu’aucun paquet n’était à mettre à jour. Si les journaux ne permettent
 pas de déterminer ce nombre, Jeego affiche **Indisponible**.
 
+Quand Debian demande un redémarrage ou que le diagnostic horaire de
+`needrestart` détecte des mises à jour encore en attente d’application, Jeego
+vous invite à **redémarrer la box complète**. Prévoyez une interruption de vos
+automatismes. Le contrôle ne redémarre ni service ni conteneur. L’avertissement
+disparaît une fois le problème résolu. Sur une installation déjà active sans
+`needrestart`, cliquez sur **Installer le diagnostic** pour compléter le contrôle
+sans modifier la configuration APT. Jusque-là, seule la demande de Debian est prise en compte.
+
 Depuis le Core, `GET /api/v1/host/unattended-upgrades` sur l’API machine indique
 si le réglage est activé (`enabled`), si la planification est opérationnelle
-(`active`) et si le Core peut modifier le réglage (`editable`). Le champ `last_run`
-contient la date du dernier passage réussi au format RFC 3339. Le champ `updated`
-indique le nombre de paquets mis à jour. Chaque champ est omis si l’information manque.
+(`active`) et si le Core peut modifier le réglage (`editable`). Les champs
+`last_update` et `last_run` donnent les dates d’actualisation des dépôts et du
+dernier passage réussi au format RFC 3339. Le champ `updated` donne le nombre
+de paquets mis à jour. Ces trois champs sont omis si l’information manque.
+Les indicateurs `lists_overdue` et `run_overdue` signalent les retards respectifs.
+`reboot_required` indique si la box doit redémarrer et `restart_check_available`
+si `needrestart` est installé.
 
 Envoyez `{"enabled":true}` ou `{"enabled":false}` en `POST` sur le même chemin.
+Pour installer uniquement le diagnostic sur un hôte déjà activé, envoyez
+`{"install_diagnostic":true}` sans le champ `enabled`.
 La réponse HTTP 202 indique que Jeego a accepté la demande. Suivez la tâche
 avec un `GET` sur l’URL fournie dans l’en-tête `Location`, puis relisez le réglage.
 

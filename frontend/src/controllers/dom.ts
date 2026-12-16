@@ -120,9 +120,12 @@ interface Elements {
   'host-title': HTMLElementTagNameMap['h2'];
   'host-unattended': HTMLElementTagNameMap['input'];
   'host-unattended-count': HTMLElementTagNameMap['dd'];
+  'host-restart-check': HTMLElementTagNameMap['div'];
+  'host-restart-install': HTMLElementTagNameMap['button'];
   'host-unattended-error': HTMLElementTagNameMap['p'];
   'host-unattended-hint': HTMLElementTagNameMap['p'];
   'host-unattended-last': HTMLElementTagNameMap['dd'];
+  'host-unattended-lists': HTMLElementTagNameMap['dd'];
   'host-unattended-state': HTMLElementTagNameMap['span'];
   'host-update': HTMLElementTagNameMap['button'];
   'hostname': HTMLElementTagNameMap['p'];
