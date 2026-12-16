@@ -41,6 +41,17 @@ defineProps({active: String});
       <p id="host-message" class="muted" aria-live="polite" hidden></p>
       <details id="host-packages-details" hidden><summary id="host-packages-title">Paquets concernés</summary><ul id="host-packages"></ul></details>
       <div id="host-error" class="notice error" role="alert" hidden></div>
+      <div class="divider"></div>
+      <div class="section-head">
+        <label class="automatic-toggle"><input id="host-unattended" type="checkbox" role="switch" aria-describedby="host-unattended-hint" disabled><span>Mises à jour automatiques</span></label>
+        <span id="host-unattended-state" class="pill" role="status">Lecture…</span>
+      </div>
+      <p id="host-unattended-hint" class="hint">Jeego active uniquement les correctifs de sécurité quotidiens de Debian, sans redémarrage automatique.</p>
+      <dl>
+        <div><dt>Dernière exécution réussie</dt><dd id="host-unattended-last">—</dd></div>
+        <div><dt>Paquets mis à jour</dt><dd id="host-unattended-count">—</dd></div>
+      </dl>
+      <p id="host-unattended-error" class="notice error" role="alert" hidden></p>
     </section>
 <section id="eeprom-card" class="activity" aria-labelledby="eeprom-title" hidden>
  <div class="section-head"><div><h2 id="eeprom-title">EEPROM Raspberry Pi <span id="eeprom-indicator" class="pill warn" hidden>Mise à jour disponible</span></h2></div><div class="update-actions"><button id="eeprom-check" data-icon="mdiMagnify" class="secondary" disabled>Rechercher</button><button id="eeprom-update" data-icon="mdiDownload" disabled>Mettre à jour l’EEPROM</button></div></div>

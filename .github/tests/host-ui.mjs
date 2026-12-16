@@ -7,6 +7,9 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let hardwareReads=0,hardwareError=false,usbConnected=true;
+const unattendedPath='/api/v1/host/unattended-upgrades';
+let unattended={enabled:true,active:true,last_run:'2026-10-22T06:25:00Z',updated:0};
+let unattendedReads=0;
 let rebootSchedule={enabled:false,frequency:'daily',day:0,time:'03:00'};
 let separateScheduleReads=0;
 const rebootSchedulePath='/api/v1/host/reboot-schedule';
@@ -21,6 +24,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json(tasks);return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
+ if(req.url===unattendedPath&&req.method==='GET'){unattendedReads++;json(unattended);return;}
  if(req.url===rebootSchedulePath&&req.method==='GET'){separateScheduleReads++;json(rebootScheduleReport(rebootSchedule));return;}
  if(req.url==='/api/v1/status'){
   json({version:'0.8.0',started_at:'2026-10-22T10:00:00Z',observation,power,reboot_schedule:rebootScheduleReport(rebootSchedule),config:{web:{address:'0.0.0.0',port:81}},host:{name:hostname,machine_type:'Luna',systemd:true,docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false}});return;
@@ -38,6 +42,11 @@ const server=createServer(async(req,res)=>{
   assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
   if(req.url===rebootSchedulePath+'/preview'){json(rebootScheduleReport(body));return;}
   if(req.url===rebootSchedulePath){rebootSchedule=body;json(rebootScheduleReport(rebootSchedule));return;}
+  if(req.url===unattendedPath){
+   assert.deepEqual(body,{enabled:!unattended.enabled});
+   unattended={...unattended,enabled:body.enabled,active:body.enabled};
+   tasks=[{id:'settings-'+actions.length,kind:'host-unattended-upgrades',status:'succeeded',logs:[],started_at:new Date().toISOString()}];
+  }
   if(req.url==='/api/v1/host/hostname'){
    if(body.hostname.includes(' ')){json({error:'Nom d’hôte invalide'},400);return;}
    if(body.hostname==='blocked'){tasks=[{id:'hostname-failed',kind:'host-hostname-configure',status:'failed',step:'Configuration du nom',error:'Service hostname indisponible',logs:[],started_at:new Date().toISOString()}];}
@@ -66,6 +75,22 @@ try{
  assert.equal(await page.textContent('#time-setup'),'Installer Chrony');
  assert.equal(await page.isHidden('#time-form'),true,'NTP fields wait for Chrony setup');
  assert.equal(actions.length,0,'reading the time never installs or disables a daemon');
+ await page.waitForFunction(()=>document.getElementById('host-unattended').checked);
+ assert.equal(await page.textContent('#host-unattended-count'),'0');
+ assert.match(await page.textContent('#host-unattended-last'),/21\/10\/2026.*23:25/);
+ confirmations.once(d=>d.dismiss());
+ await page.click('#host-unattended');
+ await page.waitForSelector('#action-confirm-dialog',{state:'hidden'});
+ assert.equal(actions.length,0);
+ assert.equal(await page.isChecked('#host-unattended'),true);
+ assert.equal(unattendedReads,1);
+ for(const enabled of [false,true]){
+  confirmations.once(d=>d.accept());
+  await page.click('#host-unattended');
+  await page.waitForFunction(expected=>document.getElementById('host-unattended').checked===expected,enabled);
+  assert.deepEqual(actions.at(-1),[unattendedPath,{enabled}]);
+  assert.equal(await page.textContent('#host-unattended-count'),'0','toggle preserves last run');
+ }
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Chrony setup fits mobile');
  await page.screenshot({path:'/tmp/jeego-ui/chrony-install-mobile.png',fullPage:true});
@@ -198,6 +223,7 @@ try{
  assert.equal(await page.isVisible('#hostname-error'),false,'retry clears hostname failure');
  tasks=[{id:'busy',kind:'host-check',status:'running',step:'Vérification des paquets hôte',logs:[],started_at:new Date().toISOString()}];
  await page.waitForFunction(()=>document.getElementById('hostname-input').disabled);
+ assert.equal(await page.isDisabled('#host-unattended'),true,'a running task blocks automatic update settings');
  assert.equal(await page.isEnabled('#theme-preference'),true,'appearance stays available during server operations');
  tasks=[];await page.waitForFunction(()=>!document.getElementById('hostname-input').disabled);
  await page.screenshot({path:'/tmp/jeego-ui/host-time-desktop.png',fullPage:true});
@@ -248,6 +274,7 @@ try{
  assert.equal(await page.isDisabled('#hostname-input'),true,'pending reboot blocks hostname configuration');
  power=null;await page.waitForFunction(()=>!document.getElementById('host-reboot').disabled);
  observation=true;await page.waitForFunction(()=>document.getElementById('host-reboot').disabled);
+ assert.equal(await page.isDisabled('#host-unattended'),true);
  assert.equal(await page.isDisabled('#host-poweroff'),true);assert.equal(await page.isDisabled('#time-sync'),true);
  assert.equal(await page.isDisabled('#hostname-input'),true,'observation blocks hostname configuration');
  observation=false;await page.waitForFunction(()=>!document.getElementById('host-poweroff').disabled);

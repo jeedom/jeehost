@@ -398,6 +398,7 @@ explicite prioritaire.
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
 | `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
 | `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
+| `internal/provision/unattended_linux.go`, `unattended_history_linux.go` | Réglage des correctifs Debian et dernier passage réussi de `unattended-upgrades`. Lecture à la demande dans Hôte via `GET /api/v1/host/unattended-upgrades`, modification par tâche web exclusive via POST. |
 | `internal/provision/cellular_linux.go` | Installations opt-in des listes fixes 4G et NetworkManager, sans démarrage NM ici ni suppression de paquet. |
 | `internal/provision/chrony_linux.go` | Installation opt-in de Chrony via le mainteneur APT commun ; seuls les paquets NTP concurrents listés peuvent être remplacés, sans purge ni autoremove. Les autres installations conservent leur interdiction de suppression. |
 | `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |

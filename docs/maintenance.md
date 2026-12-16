@@ -50,8 +50,18 @@ Dans **Hôte → Date et heure**, installez ou activez **Chrony** si le bouton
 est proposé. Cette action remplace ou désactive les autres services de synchronisation.
 Vous pouvez ensuite régler les serveurs de temps et le fuseau horaire.
 
-**Hôte → Paquets de l’hôte** met à jour le système.
+**Hôte → Mises à jour système** permet de rechercher et d’installer les mises à jour de Debian.
 L’opération peut interrompre Jeedom. Redémarrez ensuite la machine si cela est demandé.
+
+Dans cette même section, cochez ou décochez **Mises à jour automatiques**, puis confirmez.
+À l’activation, Jeego installe `unattended-upgrades` si nécessaire et configure les
+correctifs de sécurité quotidiens de Debian. Certains services peuvent redémarrer.
+La box ne redémarre pas automatiquement. Sur Luna, Atlas et Smart, le noyau spécifique
+est exclu. La désactivation conserve le paquet et les autres tâches planifiées d’APT.
+
+La date et le nombre de paquets mis à jour concernent la dernière exécution réussie.
+Un zéro indique qu’aucun paquet n’était à mettre à jour. Si les journaux ne permettent
+pas de déterminer ce nombre, Jeego affiche **Indisponible**.
 
 Dans **Services**, analysez le stockage Docker avant de confirmer le nettoyage
 des anciennes images proposées. Ce nettoyage conserve vos données.

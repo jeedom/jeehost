@@ -33,6 +33,13 @@ func (m *Manager) HostStatus() *HostStatus {
 	return &r
 }
 
+func (m *Manager) HostMaintainer() provision.Maintainer {
+	if m.HostMaintenance.Run == nil {
+		return provision.DefaultMaintainer()
+	}
+	return m.HostMaintenance
+}
+
 func (m *Manager) HostWork(apply bool) tasks.Work {
 	return func(ctx context.Context, p *tasks.Progress) (result error) {
 		if m.Reason != "" {
@@ -50,10 +57,7 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 		defer cancel()
-		host := m.HostMaintenance
-		if host.Run == nil {
-			host = provision.DefaultMaintainer()
-		}
+		host := m.HostMaintainer()
 		r := HostStatus{Status: "unknown", Packages: []provision.PackageUpdate{}, CheckedAt: m.Now()}
 		defer func() {
 			if result != nil {

@@ -1,11 +1,54 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/tasks"
 )
+
+func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {
+	if a.options.Installation == nil {
+		fail(w, http.StatusConflict, "Maintenance système indisponible")
+		return
+	}
+	maintainer := a.options.Installation.HostMaintainer()
+	if r.Method != http.MethodPost {
+		status, err := maintainer.UnattendedStatus(r.Context())
+		if err != nil {
+			fail(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		reply(w, http.StatusOK, status)
+		return
+	}
+	if !a.installationAllowed(w) {
+		return
+	}
+	host := a.options.Snapshot().Host
+	if !host.Systemd {
+		fail(w, http.StatusConflict, "Les mises à jour automatiques nécessitent systemd")
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !readBody(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil {
+		fail(w, http.StatusBadRequest, "Activation ou désactivation requise")
+		return
+	}
+	a.startTask(w, "host-unattended-upgrades", func(ctx context.Context, p *tasks.Progress) error {
+		if *body.Enabled && a.options.Network != nil && a.options.Network.SetupPending() {
+			return errors.New("terminez la migration réseau avant d’activer les mises à jour automatiques")
+		}
+		return maintainer.SetUnattended(ctx, *body.Enabled, host.MachineType, p.Step)
+	})
+}
 
 func (a *API) imageMaintenance(w http.ResponseWriter, r *http.Request) { a.maintenance(w, r, "image") }
 func (a *API) hostMaintenance(w http.ResponseWriter, r *http.Request)  { a.maintenance(w, r, "host") }
