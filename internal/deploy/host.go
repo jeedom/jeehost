@@ -44,17 +44,21 @@ func (m *Manager) HostMaintainer() provision.Maintainer {
 const HostUnattendedTask = "host-unattended-upgrades"
 
 type HostUnattendedRequest struct {
-	Enabled *bool `json:"enabled"`
+	Enabled           *bool `json:"enabled"`
+	InstallDiagnostic bool  `json:"install_diagnostic"`
 }
 
 func (m *Manager) HostUnattendedWork(request HostUnattendedRequest, machine string, net *network.Manager) (tasks.Work, error) {
-	if request.Enabled == nil {
-		return nil, errors.New("activation ou désactivation requise")
+	if request.InstallDiagnostic == (request.Enabled != nil) {
+		return nil, errors.New("choisissez une seule action pour les mises à jour automatiques")
 	}
-	enabled := *request.Enabled
+	enabled := request.Enabled != nil && *request.Enabled
 	return func(ctx context.Context, p *tasks.Progress) error {
-		if enabled && net != nil && net.SetupPending() {
+		if (enabled || request.InstallDiagnostic) && net != nil && net.SetupPending() {
 			return errors.New("terminez la migration réseau avant d’activer les mises à jour automatiques")
+		}
+		if request.InstallDiagnostic {
+			return m.HostMaintainer().InstallRestartCheck(ctx, p.Step)
 		}
 		return m.HostMaintainer().SetUnattended(ctx, enabled, machine, p.Step)
 	}, nil

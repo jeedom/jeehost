@@ -44,7 +44,7 @@ func TestUnattendedOptInAndDisable(t *testing.T) {
 				t.Fatal("unexpected package operation", args)
 			}
 			if strings.Contains(strings.Join(args, " "), "--yes") {
-				if args[len(args)-1] != "unattended-upgrades" {
+				if strings.Join(args[len(args)-2:], " ") != "needrestart unattended-upgrades" {
 					t.Fatal(args)
 				}
 				if blocked {
@@ -148,4 +148,121 @@ func TestUnattendedLastSuccessfulRun(t *testing.T) {
 	write("var/log/apt/history.log.1.gz", archived.String())
 	write("var/log/apt/history.log", entry("apt-get upgrade", "06:31:01", "")+entry(uu, "06:32:00", "Error: interrupted\n")+entry("unattended-upgrade", "06:34:00", "")+entry(uu, "07:01:00", ""))
 	check(4)
+}
+
+func TestUnattendedAlerts(t *testing.T) {
+	enabled := true
+	m := Maintainer{Root: t.TempDir(), Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		if name != "apt-config" {
+			t.Fatal(name, args)
+		}
+		if enabled {
+			return []byte("Upgrade='1'\nLists='1'"), nil
+		}
+		return []byte("Upgrade='0'"), nil
+	}}
+	now := time.Now()
+	stamp := func(file string, age time.Duration) {
+		t.Helper()
+		path := filepath.Join(m.Root, file)
+		if err := atomicfile.Write(path, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(lists, run, reboot bool) UnattendedStatus {
+		t.Helper()
+		s, err := m.UnattendedHealth(context.Background())
+		if err != nil || s.ListsOverdue != lists || s.RunOverdue != run || s.RebootRequired != reboot {
+			t.Fatal(s, err)
+		}
+		return s
+	}
+	const week = 7 * 24 * time.Hour
+	const factory = "etc/apt/apt.conf.d/99zz-jeedom-security-upgrades"
+	const lists = "var/lib/apt/periodic/update-stamp"
+	const run = "var/lib/apt/periodic/upgrade-stamp"
+	stamp(factory, week-time.Minute)
+	check(false, false, false)
+	stamp(factory, week)
+	check(true, true, false)
+	stamp(unattendedConfig, 0)
+	check(false, false, false)
+	stamp(lists, week)
+	stamp(run, 0)
+	if s := check(true, false, false); s.LastUpdate == nil || !s.LastUpdate.Equal(now.Add(-week)) {
+		t.Fatal(s)
+	}
+	stamp(lists, 0)
+	stamp(run, week)
+	stamp("var/run/reboot-required", 0)
+	check(false, true, true)
+	enabled = false
+	check(false, false, true)
+	enabled = true
+	stamp(run, 0)
+	check(false, false, true)
+}
+
+func TestPendingRestartBatchOnly(t *testing.T) {
+	var output string
+	m := Maintainer{Root: t.TempDir(), Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		if name != "/usr/sbin/needrestart" || len(args) != 1 || args[0] != "-b" {
+			t.Fatal(name, args)
+		}
+		return []byte(output), nil
+	}}
+	for line, want := range map[string]bool{
+		"NEEDRESTART-KSTA: 0": false, "NEEDRESTART-KSTA: 1": false,
+		"NEEDRESTART-KSTA: 2": true, "NEEDRESTART-KSTA: 3": true,
+		"NEEDRESTART-UCSTA: 2": true, "NEEDRESTART-SVC: apache2.service": true,
+		"NEEDRESTART-SESS: demo": true, "NEEDRESTART-CONT: container": false,
+	} {
+		output = "NEEDRESTART-VER: 3.11\n" + line + "\n"
+		if pending, err := m.PendingRestart(context.Background()); err != nil || pending != want {
+			t.Fatal(line, pending, err)
+		}
+	}
+}
+
+func TestInstallRestartCheckPreservesPolicy(t *testing.T) {
+	root := t.TempDir()
+	policy := filepath.Join(root, unattendedConfig)
+	for path, data := range map[string]string{
+		"etc/os-release": "ID=debian\nVERSION_ID=13\n", unattendedConfig: "existing policy",
+	} {
+		if err := atomicfile.Write(filepath.Join(root, path), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed := false
+	m := Maintainer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		switch name {
+		case "apt-config":
+			return []byte("Upgrade='1'\nLists='1'"), nil
+		case "dpkg-query":
+			return []byte("unattended-upgrades\tinstalled\n"), nil
+		case "apt-cache":
+			return []byte("release o=Debian,n=trixie"), nil
+		case "apt-get":
+			if args[len(args)-1] == "update" {
+				return nil, nil
+			}
+			if strings.Join(args[len(args)-2:], " ") != "install needrestart" {
+				t.Fatal(args)
+			}
+			installed = installed || strings.Contains(strings.Join(args, " "), "--yes")
+			return nil, nil
+		}
+		t.Fatal(name, args)
+		return nil, nil
+	}}
+	if err := m.InstallRestartCheck(context.Background(), func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(policy); err != nil || string(data) != "existing policy" || !installed {
+		t.Fatal(err, string(data), installed)
+	}
 }

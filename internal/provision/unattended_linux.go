@@ -54,10 +54,15 @@ Unattended-Upgrade::Remove-Unused-Dependencies "false";
 }
 
 type UnattendedStatus struct {
-	Enabled bool       `json:"enabled"`
-	Active  bool       `json:"active"`
-	LastRun *time.Time `json:"last_run,omitempty"`
-	Updated *int       `json:"updated,omitempty"`
+	Enabled               bool       `json:"enabled"`
+	Active                bool       `json:"active"`
+	LastUpdate            *time.Time `json:"last_update,omitempty"`
+	ListsOverdue          bool       `json:"lists_overdue"`
+	RunOverdue            bool       `json:"run_overdue"`
+	RebootRequired        bool       `json:"reboot_required"`
+	RestartCheckAvailable bool       `json:"restart_check_available"`
+	LastRun               *time.Time `json:"last_run,omitempty"`
+	Updated               *int       `json:"updated,omitempty"`
 }
 
 func (m Maintainer) unattendedState(ctx context.Context) (UnattendedStatus, error) {
@@ -101,14 +106,79 @@ func (m Maintainer) unattendedState(ctx context.Context) (UnattendedStatus, erro
 	return status, nil
 }
 
-func (m Maintainer) UnattendedStatus(ctx context.Context) (UnattendedStatus, error) {
+func (m Maintainer) updateTime(path string) *time.Time {
+	info, err := os.Stat(filepath.Join(m.Root, path))
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	stamp := info.ModTime()
+	return &stamp
+}
+
+// UnattendedHealth omits APT history, which is only needed on the details page.
+func (m Maintainer) UnattendedHealth(ctx context.Context) (UnattendedStatus, error) {
 	status, err := m.unattendedState(ctx)
-	if stamp, statErr := os.Stat(filepath.Join(m.Root, "var/lib/apt/periodic/upgrade-stamp")); statErr == nil {
-		last := stamp.ModTime()
-		status.LastRun = &last
-		status.Updated = m.unattendedCount(last)
+	status.RebootRequired = m.RebootRequired()
+	status.RestartCheckAvailable = m.updateTime("usr/sbin/needrestart") != nil
+	status.LastUpdate = m.updateTime("var/lib/apt/periodic/update-stamp")
+	status.LastRun = m.updateTime("var/lib/apt/periodic/upgrade-stamp")
+	if status.Enabled && err == nil {
+		// Allow a first run on both Jeego-managed and factory images.
+		var since *time.Time
+		for _, name := range []string{unattendedConfig, "etc/apt/apt.conf.d/99zz-jeedom-security-upgrades", "etc/apt/apt.conf.d/20auto-upgrades"} {
+			if since = m.updateTime(name); since != nil {
+				break
+			}
+		}
+		limit := time.Now().Add(-7 * 24 * time.Hour)
+		overdue := func(last *time.Time) bool {
+			if last == nil {
+				last = since
+			}
+			return last != nil && !last.After(limit)
+		}
+		status.ListsOverdue, status.RunOverdue = overdue(status.LastUpdate), overdue(status.LastRun)
 	}
 	return status, err
+}
+
+func (m Maintainer) UnattendedStatus(ctx context.Context) (UnattendedStatus, error) {
+	status, err := m.UnattendedHealth(ctx)
+	if status.LastRun != nil {
+		status.Updated = m.unattendedCount(*status.LastRun)
+	}
+	return status, err
+}
+
+// InstallRestartCheck completes existing installations without rewriting APT policy.
+func (m Maintainer) InstallRestartCheck(ctx context.Context, step func(string) error) error {
+	status, err := m.unattendedState(ctx)
+	if err != nil {
+		return err
+	}
+	if !status.Enabled {
+		return errors.New("les mises à jour automatiques ne sont pas activées")
+	}
+	return m.ensurePackages(ctx, "du diagnostic de redémarrage", []string{"needrestart"}, step)
+}
+
+// PendingRestart runs only in the background. Batch mode never restarts services.
+// Keep the result as a single flag, without exposing process or session names.
+func (m Maintainer) PendingRestart(ctx context.Context) (bool, error) {
+	out, err := m.command(ctx, time.Minute, "/usr/sbin/needrestart", "-b")
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		switch line {
+		case "NEEDRESTART-KSTA: 2", "NEEDRESTART-KSTA: 3", "NEEDRESTART-UCSTA: 2":
+			return true, nil
+		}
+		if strings.HasPrefix(line, "NEEDRESTART-SVC: ") || strings.HasPrefix(line, "NEEDRESTART-SESS: ") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m Maintainer) SetUnattended(ctx context.Context, enabled bool, machine string, step func(string) error) error {
@@ -126,7 +196,7 @@ func (m Maintainer) SetUnattended(ctx context.Context, enabled bool, machine str
 		return err
 	}
 	if enabled {
-		if err = m.ensurePackages(ctx, "des mises à jour automatiques", []string{"unattended-upgrades"}, step); err != nil {
+		if err = m.ensurePackages(ctx, "des mises à jour automatiques", []string{"needrestart", "unattended-upgrades"}, step); err != nil {
 			return err
 		}
 		if err = step("Activation des correctifs de sécurité Debian"); err != nil {

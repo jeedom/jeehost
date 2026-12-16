@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -142,5 +144,39 @@ func (s *observationSchedule) next(now time.Time, active, safetyCycle bool) obse
 		networkRecovery: safetyCycle && due(&s.lastRecovery, 15*time.Second, false),
 		metrics:         due(&s.lastMetrics, idleObservation, waking || active && safetyCycle),
 		network:         due(&s.lastNetwork, networkInterval, waking),
+	}
+}
+
+// Keep potentially slow checks outside the service watchdog and HTTP handlers.
+func monitorUpdates(ctx context.Context, m provision.Maintainer, publish func([]string, bool)) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	var alerts []string
+	var nextCheck time.Time
+	var restart bool
+	for {
+		health, err := m.UnattendedHealth(ctx)
+		if err == nil {
+			alerts = nil
+			if health.ListsOverdue {
+				alerts = append(alerts, "Aucune actualisation réussie des dépôts Debian depuis au moins 7 jours.")
+			}
+			if health.RunOverdue {
+				alerts = append(alerts, "Aucune vérification automatique réussie des mises à jour de sécurité depuis au moins 7 jours.")
+			}
+			publish(alerts, restart)
+		}
+		if health.RestartCheckAvailable && time.Now().After(nextCheck) {
+			nextCheck = time.Now().Add(time.Hour)
+			if pending, err := m.PendingRestart(ctx); err == nil {
+				restart = pending
+				publish(alerts, restart)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }

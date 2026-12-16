@@ -122,7 +122,14 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	defer cancel()
 	var mu sync.RWMutex
 	status := web.Status{Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: time.Now().UTC(), Config: loaded.Config, ConfigSource: loaded.Source, Observation: loaded.Observation, Warnings: loaded.Warnings, Jeedom: "Supervision Docker/Jeedom active ; modes auto, manuel et maintenance"}
-	snapshot := func() web.Status { mu.RLock(); defer mu.RUnlock(); return status }
+	var restartPending bool
+	snapshot := func() web.Status {
+		mu.RLock()
+		defer mu.RUnlock()
+		s := status
+		s.Host.RebootRequired = s.Host.RebootRequired || restartPending
+		return s
+	}
 	reason := ""
 	if paths != DefaultPaths() {
 		reason = "La mise à jour web nécessite l'installation standard du service."
@@ -147,6 +154,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	installation.DiskSamplingInterval = viewers.diskInterval
 	installation.DiskSamplingWake = viewers.wakeDisk
 	go installation.RunDiskSampling(serviceCtx)
+	go monitorUpdates(serviceCtx, installation.HostMaintainer(), func(alerts []string, restart bool) {
+		mu.Lock()
+		status.Warnings = append(append([]string(nil), loaded.Warnings...), alerts...)
+		restartPending = restart
+		mu.Unlock()
+	})
 	if loaded.Observation {
 		installation.Reason = "Observation seule : corrigez la configuration ou l'état persistant."
 	}

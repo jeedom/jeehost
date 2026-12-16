@@ -18,6 +18,7 @@ func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
+		status.RebootRequired = status.RebootRequired || a.options.Snapshot().Host.RebootRequired
 		reply(w, http.StatusOK, status)
 		return
 	}
