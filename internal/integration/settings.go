@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/jeedom/jeego/internal/cellular"
+	"github.com/jeedom/jeego/internal/deploy"
 	"github.com/jeedom/jeego/internal/host"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
 
@@ -32,6 +34,7 @@ func (a *API) settingsRoutes(route func(string, map[string]http.HandlerFunc)) {
 	route("/host/time/setup", map[string]http.HandlerFunc{"POST": a.hostTimeSetup})
 	route("/host/time/sync", map[string]http.HandlerFunc{"POST": a.hostTimeSync})
 	route("/host/reboot-schedule", map[string]http.HandlerFunc{"GET": a.hostRebootSchedule, "POST": a.hostRebootScheduleConfigure})
+	route("/host/unattended-upgrades", map[string]http.HandlerFunc{"GET": a.hostUnattended, "POST": a.hostUnattended})
 	route("/network/status", map[string]http.HandlerFunc{"GET": a.networkStatus})
 	route("/network/internet-check", map[string]http.HandlerFunc{"POST": a.networkInternetCheck})
 	route("/network/pending", map[string]http.HandlerFunc{"GET": a.networkPending})
@@ -202,6 +205,44 @@ func (a *API) hostRebootScheduleConfigure(w http.ResponseWriter, r *http.Request
 		return
 	}
 	a.hostRebootSchedule(w, r)
+}
+
+func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {
+	installation := a.options.Installation
+	if !available(w, installation != nil, "Maintenance système indisponible") {
+		return
+	}
+	snapshot := a.options.Snapshot()
+	code, message := a.settingsWriteBlock()
+	if code == "" && (!snapshot.Jeedom.Enabled || !snapshot.Host.Systemd) {
+		code, message = "operation_unavailable", "Configuration des mises à jour automatiques indisponible"
+	}
+	if r.Method == http.MethodGet {
+		status, err := installation.HostMaintainer().UnattendedStatus(r.Context())
+		if err != nil {
+			fail(w, 503, "settings_unavailable", err.Error())
+			return
+		}
+		reply(w, 200, struct {
+			provision.UnattendedStatus
+			Editable bool `json:"editable"`
+		}{status, code == ""})
+		return
+	}
+	if code != "" {
+		fail(w, 409, code, message)
+		return
+	}
+	var request deploy.HostUnattendedRequest
+	if !body(w, r, &request) {
+		return
+	}
+	work, err := installation.HostUnattendedWork(request, snapshot.Host.MachineType, a.options.Settings.Network)
+	if err != nil {
+		fail(w, 400, "invalid_request", err.Error())
+		return
+	}
+	a.startTask(w, deploy.HostUnattendedTask, work)
 }
 
 func (a *API) networkAvailable(w http.ResponseWriter) bool {

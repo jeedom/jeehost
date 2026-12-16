@@ -152,7 +152,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 | `internal/integration/metrics.go` | Lecture de l’historique des métriques pour Core UI depuis le stockage commun au web et à l’API machine. |
 | `internal/integration/management.go` | Gestion Core UI de l’image Jeedom et des services du catalogue. Projette les champs utiles, réutilise les tâches de déploiement et exclut l’arrêt de Jeedom. Les conteneurs Docker existants et projets Compose exposent leurs journaux par conteneur et, selon leurs capacités, la mise à jour d’image et le redémarrage avec une révision vérifiée. Les réglages automatiques s’appliquent par conteneur indépendant ou par projet Compose. |
-| `internal/integration/settings.go` | Réglages hôte, heure, redémarrage planifié, réseau et 4G sur l’API machine locale. |
+| `internal/integration/settings.go` | Réglages hôte, heure, redémarrage planifié, mises à jour automatiques de Debian, réseau et 4G sur l’API machine locale. |
 | `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeego et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. Toutes ses routes de journaux (extraits, services, conteneurs Docker, paginées ou non) passent par `machineLogSnapshot` et prennent un des quatre emplacements de lecture. |
 | `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeego sur le canal configuré, via le contrôleur partagé avec le web. |
 | `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |
@@ -182,6 +182,7 @@ L’API machine expose les opérations de réglage existantes sous `/api/v1` :
 | `GET/POST /host/time` | État de l’heure, `?zones=1` pour la liste des fuseaux ; réglage avec `timezone` et `servers`. |
 | `POST /host/time/setup`, `POST /host/time/sync` | Préparation explicite de Chrony et synchronisation forcée, corps `{}`. |
 | `GET/POST /host/reboot-schedule` | Lecture et enregistrement du planning commun à Core UI et Jeego ; champs `enabled`, `frequency`, `day` et `time`. |
+| `GET/POST /host/unattended-upgrades` | Lecture de `enabled`, `active`, `editable` et, si disponibles, `last_run` et `updated`. Le POST reçoit `{"enabled":true}` ou `{"enabled":false}` et lance la tâche `host-unattended-upgrades` commune au web et à l’API machine. |
 | `GET /network/status`, `GET /network/pending` | Relevé réseau ou seule transaction publique courante (`pending` vaut `null` au repos). |
 | `POST /network/internet-check` | Corps `{"enabled":true}` ou `{"enabled":false}`. Change le contrôle Internet commun aux interfaces Jeego et Core UI. Sans sondes, la 4G configurée prend le relais en l’absence de route Ethernet ou Wi-Fi client. |
 | `POST /network/apply` | IPv4/DNS, Wi-Fi client et actions hotspot. L’action `hotspot` accepte les réservations DHCP `reservations: {profile, entries}` du profil courant, dont une liste vide pour les retirer. Même limite de 16 Kio et même transaction que sur le web. |
@@ -398,7 +399,7 @@ explicite prioritaire.
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
 | `internal/provision/docker_linux.go` | Préparation du moteur Docker sur Debian et reprise d’une installation partielle ; commandes et dépendances injectables. |
 | `internal/provision/maintenance_linux.go` | Plan APT, contrôle de la distribution des dépôts et mise à jour sans migration majeure Debian. |
-| `internal/provision/unattended_linux.go`, `unattended_history_linux.go` | Réglage des correctifs Debian et dernier passage réussi de `unattended-upgrades`. Lecture à la demande dans Hôte via `GET /api/v1/host/unattended-upgrades`, modification par tâche web exclusive via POST. |
+| `internal/provision/unattended_linux.go`, `unattended_history_linux.go` | Réglage des correctifs Debian et dernier passage réussi de `unattended-upgrades`. Le web et l’API machine partagent la lecture à la demande et la tâche exclusive `HostUnattendedWork` de `internal/deploy/host.go`. |
 | `internal/provision/cellular_linux.go` | Installations opt-in des listes fixes 4G et NetworkManager, sans démarrage NM ici ni suppression de paquet. |
 | `internal/provision/chrony_linux.go` | Installation opt-in de Chrony via le mainteneur APT commun ; seuls les paquets NTP concurrents listés peuvent être remplacés, sans purge ni autoremove. Les autres installations conservent leur interdiction de suppression. |
 | `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |

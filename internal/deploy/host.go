@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/eeprom"
+	"github.com/jeedom/jeego/internal/network"
 	"github.com/jeedom/jeego/internal/provision"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -38,6 +39,25 @@ func (m *Manager) HostMaintainer() provision.Maintainer {
 		return provision.DefaultMaintainer()
 	}
 	return m.HostMaintenance
+}
+
+const HostUnattendedTask = "host-unattended-upgrades"
+
+type HostUnattendedRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+func (m *Manager) HostUnattendedWork(request HostUnattendedRequest, machine string, net *network.Manager) (tasks.Work, error) {
+	if request.Enabled == nil {
+		return nil, errors.New("activation ou désactivation requise")
+	}
+	enabled := *request.Enabled
+	return func(ctx context.Context, p *tasks.Progress) error {
+		if enabled && net != nil && net.SetupPending() {
+			return errors.New("terminez la migration réseau avant d’activer les mises à jour automatiques")
+		}
+		return m.HostMaintainer().SetUnattended(ctx, enabled, machine, p.Step)
+	}, nil
 }
 
 func (m *Manager) HostWork(apply bool) tasks.Work {

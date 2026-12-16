@@ -63,6 +63,16 @@ La date et le nombre de paquets mis à jour concernent la dernière exécution r
 Un zéro indique qu’aucun paquet n’était à mettre à jour. Si les journaux ne permettent
 pas de déterminer ce nombre, Jeego affiche **Indisponible**.
 
+Depuis le Core, `GET /api/v1/host/unattended-upgrades` sur l’API machine indique
+si le réglage est activé (`enabled`), si la planification est opérationnelle
+(`active`) et si le Core peut modifier le réglage (`editable`). Le champ `last_run`
+contient la date du dernier passage réussi au format RFC 3339. Le champ `updated`
+indique le nombre de paquets mis à jour. Chaque champ est omis si l’information manque.
+
+Envoyez `{"enabled":true}` ou `{"enabled":false}` en `POST` sur le même chemin.
+La réponse HTTP 202 indique que Jeego a accepté la demande. Suivez la tâche
+avec un `GET` sur l’URL fournie dans l’en-tête `Location`, puis relisez le réglage.
+
 Dans **Services**, analysez le stockage Docker avant de confirmer le nettoyage
 des anciennes images proposées. Ce nettoyage conserve vos données.
 
