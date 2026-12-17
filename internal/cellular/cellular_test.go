@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeedom/jeego/internal/atomicfile"
 	"github.com/jeedom/jeego/internal/lock"
 	"github.com/jeedom/jeego/internal/tasks"
 )
@@ -122,7 +123,7 @@ func (f *fixture) run(ctx context.Context, name string, args ...string) (string,
 		f.active = false
 		return "", nil
 	case strings.Contains(line, "IP4.DNS"):
-		return "1.1.1.1", nil
+		return "IP4.DNS[1]:1.1.1.1", nil
 	case name == "nmcli":
 		return "", nil
 	}
@@ -673,5 +674,117 @@ func TestActivatingMobileProfileIsNotConnected(t *testing.T) {
 	}
 	if r := m.Refresh(context.Background()); r.Phase != "connecting" {
 		t.Fatal(r)
+	}
+}
+
+func TestCellularDefaultAPNAndOptionalIPFamilies(t *testing.T) {
+	r := Request{Modem: "/org/freedesktop/ModemManager1/Modem/0"}
+	for _, apn := range []string{"", "test.apn"} {
+		r.APN = apn
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		for _, fallback := range []bool{false, true} {
+			data := string(profile(&state{Request: r, Fallback: fallback}))
+			if !strings.Contains(data, "auto-config=false\napn="+apn+"\n") || strings.Contains(data, "never-default=true") == fallback {
+				t.Fatal("incorrect APN or default route", data)
+			}
+			for _, family := range []string{"ipv4", "ipv6"} {
+				if !strings.Contains(data, "["+family+"]\nmethod=auto\nmay-fail=true\n") {
+					t.Fatal("both IP families must be optional", data)
+				}
+			}
+		}
+	}
+	for _, apn := range []string{" ", "bad\napn", "bad/apn"} {
+		r.APN = apn
+		if r.Validate() == nil {
+			t.Fatal("accepted invalid APN")
+		}
+	}
+}
+
+func TestIPv6OnlyStandbyAndFailover(t *testing.T) {
+	m, f := setup(t)
+	f.controlDevice, f.ipDevice = "ttyUSB4", "ppp0"
+	configure(t, m, f)
+	ctx := context.Background()
+	// The simulated PPP link has no IPv4, and no default IPv6 route in standby.
+	var trial, online bool
+	original := m.Run
+	m.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+		line := strings.Join(args, " ")
+		switch {
+		case strings.Contains(line, "IP6.ADDRESS"):
+			return "fe80::1/64\n2001:db8::2/64", nil
+		case strings.Contains(line, "IP4.DNS,IP6.DNS"):
+			return "IP6.DNS[1]:2001:db8::53", nil
+		case strings.Contains(line, "device modify ttyUSB4 ipv6.never-default no"):
+			s, err := m.load()
+			if err != nil || !s.NeedsApply || s.Fallback {
+				t.Error("temporary route not journalled in standby")
+			}
+			trial = true
+		case strings.Contains(line, "device reapply ttyUSB4"):
+			trial = false
+		}
+		return original(ctx, name, args...)
+	}
+	m.Probe = func(_ context.Context, device string, dns []string) bool {
+		if device == "eth0" {
+			return f.primaryOnline
+		}
+		if device != "ppp0" || len(dns) != 1 || dns[0] != "2001:db8::53" {
+			t.Error("wrong cellular interface or DNS", device, dns)
+			return false
+		}
+		s, err := m.load()
+		if err != nil || (!s.Fallback && !trial) {
+			t.Error("tested IPv6 without a route")
+		}
+		return online
+	}
+	tick(m)
+	f.primaryOnline = false
+	for range 3 {
+		f.advance(20 * time.Second)
+		tick(m)
+	}
+	s, err := m.load()
+	if err != nil || trial || s.Fallback || s.NeedsApply || m.Refresh(ctx).Phase != "error" {
+		t.Fatal("failed probe left the standby route open or reported success")
+	}
+	// A temporary outage must not prevent further checks after the budget
+	// for disruptive reconnections has run out.
+	for range 2 {
+		f.advance(time.Minute)
+		tick(m)
+	}
+	recovery := internetRecovery{SchemaVersion: 1, UUID: s.UUID, Attempts: internetRecoveryLimit, NextAttempt: m.Now()}
+	if err := atomicfile.WriteJSON(m.internetRecoveryPath(), recovery); err != nil {
+		t.Fatal(err)
+	}
+	f.advance(20 * time.Second)
+	tick(m)
+	if !strings.Contains(m.Status().Reason, "trois reconnexions") {
+		t.Fatal("expected the reconnect limit to apply", m.Status())
+	}
+	online = true
+	f.advance(time.Minute)
+	tick(m)
+	s, err = m.load()
+	if err != nil || trial || !s.Fallback || s.NeedsApply || m.Status().Phase != "fallback" {
+		t.Fatal("IPv6-only PPP was not promoted", m.Status())
+	}
+	f.primaryOnline = true
+	tick(m)
+	f.advance(2 * time.Minute)
+	tick(m)
+	s, err = m.load()
+	if err != nil || trial || s.Fallback || s.NeedsApply || m.Status().Phase != "standby" {
+		t.Fatal("IPv6-only PPP did not return to standby", m.Status())
+	}
+	if down, up := countReconnects(f); down != 0 || up != 1 {
+		t.Fatal("unexpected reconnection", down, up)
 	}
 }

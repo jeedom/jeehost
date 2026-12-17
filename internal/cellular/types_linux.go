@@ -42,7 +42,7 @@ func (r Request) Validate() error {
 	if r.Primary != "" && (!nicPattern.MatchString(r.Primary) || r.Primary == "lo") {
 		return errors.New("interface principale invalide")
 	}
-	if !apnPattern.MatchString(r.APN) {
+	if r.APN != "" && !apnPattern.MatchString(r.APN) {
 		return errors.New("APN invalide")
 	}
 	if r.PIN != "" && !pinPattern.MatchString(r.PIN) {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -15,9 +16,47 @@ import (
 
 var interfacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 
+// Probe keeps the IPv4 contract of Ethernet and Wi-Fi priority checks.
+func Probe(ctx context.Context, device string, dns []string) bool {
+	return probe(ctx, device, dns, "tcp4")
+}
+
+// ProbeDualStack lets the dialer try both families on a mobile bearer.
+// The DNS transport need not match the family of the HTTPS endpoint.
+func ProbeDualStack(ctx context.Context, device string, dns []string) bool {
+	return probe(ctx, device, dns, "tcp")
+}
+
+func dnsServers(device string, dns []string, dual bool) []string {
+	var servers []string
+	for _, s := range dns {
+		ip, err := netip.ParseAddr(strings.TrimSpace(s))
+		if err != nil || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
+			continue
+		}
+		ip = ip.Unmap()
+		if ip.Is6() {
+			if !dual || (ip.Zone() != "" && ip.Zone() != device) {
+				continue
+			}
+			if ip.IsLinkLocalUnicast() {
+				ip = ip.WithZone(device)
+			}
+		}
+		servers = append(servers, net.JoinHostPort(ip.String(), "53"))
+	}
+	if len(servers) == 0 {
+		servers = []string{"1.1.1.1:53", "9.9.9.9:53"}
+		if dual {
+			servers = append(servers, "[2606:4700:4700::1111]:53", "[2620:fe::fe]:53")
+		}
+	}
+	return servers
+}
+
 // Bind both DNS and HTTP to the tested interface. Otherwise a successful test
 // through the backup would falsely report the primary as recovered.
-func Probe(ctx context.Context, device string, dns []string) bool {
+func probe(ctx context.Context, device string, dns []string, network string) bool {
 	if !interfacePattern.MatchString(device) {
 		return false
 	}
@@ -30,15 +69,7 @@ func Probe(ctx context.Context, device string, dns []string) bool {
 		}
 		return err
 	}
-	servers := []string{}
-	for _, s := range dns {
-		if ip := net.ParseIP(strings.TrimSpace(s)); ip != nil && ip.To4() != nil {
-			servers = append(servers, net.JoinHostPort(ip.String(), "53"))
-		}
-	}
-	if len(servers) == 0 {
-		servers = []string{"1.1.1.1:53", "9.9.9.9:53"}
-	}
+	servers := dnsServers(device, dns, network == "tcp")
 	var next atomic.Uint32
 	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
 		var last error
@@ -54,8 +85,8 @@ func Probe(ctx context.Context, device string, dns []string) bool {
 		return nil, last
 	}}
 	dialer := &net.Dialer{Timeout: 3 * time.Second, Control: control, Resolver: resolver}
-	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-		return dialer.DialContext(ctx, "tcp4", address)
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: func(ctx context.Context, _ string, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, address)
 	}, TLSHandshakeTimeout: 3 * time.Second}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

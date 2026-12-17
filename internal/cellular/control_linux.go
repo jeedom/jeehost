@@ -138,7 +138,7 @@ func profile(s *state) []byte {
 		metric, dns = 1, -2147483647
 	}
 	r := s.Request
-	text := fmt.Sprintf("[connection]\nid=jeego-cellular-%s\nuuid=%s\ntype=gsm\nautoconnect=false\n\n[gsm]\ndevice-id=%s\napn=%s\n", s.UUID, s.UUID, nmutil.KeyfileEscape(s.Device), nmutil.KeyfileEscape(r.APN))
+	text := fmt.Sprintf("[connection]\nid=jeego-cellular-%s\nuuid=%s\ntype=gsm\nautoconnect=false\n\n[gsm]\ndevice-id=%s\nauto-config=false\napn=%s\n", s.UUID, s.UUID, nmutil.KeyfileEscape(s.Device), nmutil.KeyfileEscape(r.APN))
 	if r.PIN != "" {
 		text += "pin=" + r.PIN + "\npin-flags=0\n"
 	}
@@ -149,12 +149,8 @@ func profile(s *state) []byte {
 		text += "password=" + nmutil.KeyfileEscape(r.Password) + "\npassword-flags=0\n"
 	}
 	for _, family := range []string{"ipv4", "ipv6"} {
-		text += fmt.Sprintf("\n[%s]\nmethod=auto\nroute-metric=%d\ndns-priority=%d\n", family, metric, dns)
-		if family == "ipv4" {
-			text += "may-fail=false\n"
-		} else {
-			text += "may-fail=true\n"
-		}
+		// Either family is sufficient. Some LTE bearers only complete IPv6CP.
+		text += fmt.Sprintf("\n[%s]\nmethod=auto\nmay-fail=true\nroute-metric=%d\ndns-priority=%d\n", family, metric, dns)
 		if family == "ipv6" && !s.Fallback {
 			text += "never-default=true\n"
 		}

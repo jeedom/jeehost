@@ -3,6 +3,7 @@ package cellular
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -93,6 +94,7 @@ func (m *Manager) Tick(ctx context.Context) {
 		}
 	}
 	retry := m.lastAttempt.IsZero() || now.Sub(m.lastAttempt) >= time.Minute
+	probeFailed := m.internetUUID == s.UUID && m.internetFailures >= 3 && now.Sub(m.internetCheckedAt) <= 90*time.Second
 	m.mu.Unlock()
 	device, err := m.device(ctx, s)
 	if err != nil {
@@ -112,7 +114,16 @@ func (m *Manager) Tick(ctx context.Context) {
 			return
 		}
 	}
-	if checksInternet && want && device != "" {
+	// Standby suppresses the IPv6 default route. A check that needs it must
+	// run under the task lock, before promoting the mobile connection.
+	checkActive := checksInternet && want && device != ""
+	needsRoute := checkActive && !s.Fallback && m.hasIPv6(ctx, device)
+	// Keep testing once a minute even if the reconnect budget is exhausted.
+	if needsRoute && probeFailed && !retry && !s.NeedsApply {
+		m.recoverInternet(serviceCtx, s)
+		return
+	}
+	if checkActive && !needsRoute {
 		internetErr := m.checkInternet(ctx, device)
 		failures, stable := m.observeInternet(s.UUID, internetErr == nil)
 		if internetErr != nil {
@@ -192,7 +203,11 @@ func (m *Manager) Tick(ctx context.Context) {
 			}
 		}
 		if checksInternet && want {
-			if err := m.checkInternet(ctx, active); err != nil {
+			err := m.checkCandidate(ctx, current, active)
+			if !current.NeedsApply && (err == nil || errors.Is(err, errNoInternet)) {
+				m.observeInternet(current.UUID, err == nil)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -232,6 +247,8 @@ func (m *Manager) internetCheckEnabled() (bool, error) {
 	return m.InternetCheckEnabled()
 }
 
+var errNoInternet = errors.New("accès Internet 4G non confirmé ; vérifiez la réception, l’APN et le forfait")
+
 // Check the IP interface, which may differ from the modem's control device.
 func (m *Manager) checkInternet(ctx context.Context, device string) error {
 	if enabled, err := m.internetCheckEnabled(); err != nil {
@@ -243,9 +260,62 @@ func (m *Manager) checkInternet(ctx context.Context, device string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := m.nm(ctx, "--get-values", "IP4.DNS", "device", "show", device)
-	if err != nil || !m.Probe(ctx, ipDevice, strings.Fields(raw)) {
-		return errors.New("accès Internet 4G non confirmé ; vérifiez la réception, l’APN et le forfait")
+	raw, err := m.nm(ctx, "--mode", "multiline", "--fields", "IP4.DNS,IP6.DNS", "device", "show", device)
+	var dns []string
+	for _, line := range strings.Split(raw, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if ok && (strings.HasPrefix(key, "IP4.DNS[") || strings.HasPrefix(key, "IP6.DNS[")) {
+			dns = append(dns, strings.TrimSpace(value))
+		}
+	}
+	if err != nil || !m.Probe(ctx, ipDevice, dns) {
+		return errNoInternet
 	}
 	return nil
+}
+
+func (m *Manager) hasIPv6(ctx context.Context, device string) bool {
+	raw, err := m.nm(ctx, "--get-values", "IP6.ADDRESS", "device", "show", device)
+	if err != nil {
+		return false
+	}
+	for _, addr := range strings.Fields(raw) {
+		prefix, err := netip.ParsePrefix(addr)
+		if err == nil && prefix.Addr().Is6() && prefix.Addr().IsGlobalUnicast() {
+			return true
+		}
+	}
+	return false
+}
+
+// Only called under the task lock. In standby, allow an IPv6 default route
+// just for the test, at the existing low priority. Keep the saved profile
+// unchanged so reapply (or the next reconciliation after a crash) restores it.
+func (m *Manager) checkCandidate(ctx context.Context, s *state, device string) error {
+	if s.Fallback || !m.hasIPv6(ctx, device) {
+		return m.checkInternet(ctx, device)
+	}
+	if active, err := m.device(ctx, s); err != nil || active != device {
+		return errors.New("connexion 4G modifiée avant le contrôle Internet")
+	}
+	pending := s.NeedsApply
+	s.NeedsApply = true
+	if err := m.save(s); err != nil {
+		return err
+	}
+	// Always restore, including after a timeout with an uncertain outcome.
+	_, probeErr := m.nm(ctx, "device", "modify", device, "ipv6.never-default", "no")
+	if probeErr == nil {
+		probeErr = m.checkInternet(ctx, device)
+	}
+	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if active, err := m.device(restoreCtx, s); err != nil || active != device {
+		return errors.New("connexion 4G modifiée pendant le contrôle Internet")
+	}
+	if _, err := m.nm(restoreCtx, "device", "reapply", device); err != nil {
+		return err
+	}
+	s.NeedsApply = pending
+	return errors.Join(probeErr, m.save(s))
 }

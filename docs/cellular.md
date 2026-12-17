@@ -6,11 +6,18 @@ Il faut un modem compatible et une carte SIM avec un forfait de données.
 
 1. Ouvrez **Réseau → Secours 4G**.
 2. Installez la prise en charge proposée si nécessaire.
-3. Sélectionnez le modem et renseignez l’**APN** fourni par votre opérateur.
+3. Sélectionnez le modem. Laissez l’**APN** vide pour utiliser le profil par défaut de l’abonnement ou renseignez celui demandé par votre opérateur.
 4. Ajoutez le code PIN et les identifiants opérateur seulement s’ils sont nécessaires.
 5. Activez le secours et vérifiez son état.
 
-La bascule se fait après plusieurs contrôles en échec.
+Jeego demande automatiquement IPv4 et IPv6. Une seule des deux suffit pour
+établir la connexion. Si une ancienne configuration impose un APN inutile,
+effacez-le et enregistrez de nouveau le secours.
+
+La bascule se fait après trois contrôles en échec. Avant de donner la priorité
+à la 4G, Jeego vérifie la résolution DNS et l’accès HTTPS via le modem.
+Avec une connexion uniquement IPv6, les services disponibles uniquement en IPv4
+restent inaccessibles sans traduction d’adresses par le réseau.
 Jeego revient à la connexion prioritaire après **deux minutes d’accès stable**.
 Certaines applications peuvent devoir se reconnecter.
 Quand le contrôle Internet est désactivé, la 4G prend le relais dès qu’Ethernet

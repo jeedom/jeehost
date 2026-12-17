@@ -124,8 +124,13 @@ func (m *Manager) recoverInternet(ctx context.Context, expected *state) {
 		if err != nil {
 			return err
 		}
-		if active != "" && m.checkInternet(ctx, active) == nil {
-			return p.Step("Internet 4G à nouveau disponible ; reconnexion inutile")
+		if active != "" {
+			if err := m.checkCandidate(ctx, current, active); err == nil {
+				m.observeInternet(current.UUID, true)
+				return p.Step("Internet 4G à nouveau disponible ; reconnexion inutile")
+			} else if current.NeedsApply || !errors.Is(err, errNoInternet) {
+				return err
+			}
 		}
 		d, err := m.recoveryModem(ctx, current)
 		if err != nil {
@@ -160,7 +165,7 @@ func (m *Manager) recoverInternet(ctx context.Context, expected *state) {
 		if err != nil {
 			return err
 		}
-		if err := m.checkInternet(ctx, active); err != nil {
+		if err := m.checkCandidate(ctx, current, active); err != nil {
 			return err
 		}
 		r.Pending = false

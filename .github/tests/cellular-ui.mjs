@@ -114,7 +114,10 @@ try {
  await page.click('#network-internet-check');
  await page.waitForFunction(()=>document.getElementById('network-internet-check').checked && !document.getElementById('network-internet-check').disabled);
  assert.deepEqual(calls.at(-1),{path:'/api/v1/network/internet-check',body:{enabled:true}});
+ await page.fill('#cellular-apn','');
  await page.click('#cellular-save');await page.waitForFunction(()=>!document.getElementById('cellular-save').disabled);
+ assert.equal(calls.at(-1).path,'/api/v1/cellular/configure');
+ assert.equal(calls.at(-1).body.apn,'');
  assert.equal(calls.at(-1).body.pin,undefined);assert.equal(calls.at(-1).body.password,undefined);
  await page.fill('#cellular-pin','1234');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('tab-hote').getAttribute('aria-selected')==='true');assert.equal(await page.inputValue('#cellular-pin'),'');
  await page.click('#tab-reseau');await page.click('#cellular-disable');await page.waitForFunction(()=>document.getElementById('cellular-state').textContent.includes('désactivé'));

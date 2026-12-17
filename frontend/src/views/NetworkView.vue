@@ -83,7 +83,7 @@ defineProps({active: String});
         <form id="cellular-form" class="network-form" hidden>
           <div class="network-fields">
             <div><label for="cellular-modem">Modem</label><select id="cellular-modem" required></select></div>
-            <div><label for="cellular-apn">APN de l’opérateur</label><input id="cellular-apn" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="orange, free…"></div>
+            <div><label for="cellular-apn">APN de l’opérateur (facultatif)</label><input id="cellular-apn" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Par défaut si vide"></div>
             <div><label for="cellular-pin">Code PIN de la SIM</label><input id="cellular-pin" type="password" data-secret inputmode="numeric" minlength="4" maxlength="8" pattern="[0-9]{4,8}" autocomplete="new-password"></div>
           </div>
           <details><summary>Identifiants opérateur, si nécessaires</summary><div class="network-fields">
