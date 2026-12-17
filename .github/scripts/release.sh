@@ -17,8 +17,8 @@ fi
 
 cat dist/SHA256SUMS-amd64 dist/SHA256SUMS-arm64 >dist/SHA256SUMS
 (cd dist && sha256sum -c SHA256SUMS)
-test -s dist/jeego_linux_amd64.tar.gz
-test -s dist/jeego_linux_arm64.tar.gz
+test -s dist/jeehost_linux_amd64.tar.gz
+test -s dist/jeehost_linux_arm64.tar.gz
 
 # A tag created outside this workflow must identify the tested commit.
 tag_error="$(mktemp)"
@@ -43,10 +43,10 @@ if [[ -n "$tag_object" ]]; then
 fi
 
 if [[ "$existing_draft" != true ]]; then
-  gh release create "$tag" --target "$RELEASE_COMMIT" --draft --title "Jeego $tag" --generate-notes
+  gh release create "$tag" --target "$RELEASE_COMMIT" --draft --title "Jeehost $tag" --generate-notes
 fi
 # Downloads remain invisible to the updater until both binaries and checksums exist.
-gh release upload "$tag" dist/jeego_linux_amd64.tar.gz dist/jeego_linux_arm64.tar.gz dist/SHA256SUMS --clobber
+gh release upload "$tag" dist/jeehost_linux_amd64.tar.gz dist/jeehost_linux_arm64.tar.gz dist/SHA256SUMS --clobber
 if [[ "$version" = *-* ]]; then
   gh release edit "$tag" --draft=false --prerelease --latest=false
 else

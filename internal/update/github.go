@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-const Repository = "jeedom/jeego"
-const TokenPath = "/etc/jeego/github-token"
+const Repository = "jeedom/jeehost"
+const TokenPath = "/etc/jeehost/github-token"
 const maxArchive = 64 << 20
 
 type Asset struct {
@@ -56,9 +56,9 @@ func NewGitHub(token string) *GitHub {
 
 // Token content never enters command arguments, configuration, task logs or UI.
 func ReadToken(path string) (string, error) {
-	if value := strings.TrimSpace(os.Getenv("JEEGO_GITHUB_TOKEN")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("JEEHOST_GITHUB_TOKEN")); value != "" {
 		if strings.ContainsAny(value, "\r\n") || len(value) > 4096 {
-			return "", errors.New("JEEGO_GITHUB_TOKEN invalide")
+			return "", errors.New("JEEHOST_GITHUB_TOKEN invalide")
 		}
 		return value, nil
 	}
@@ -99,7 +99,7 @@ func (g *GitHub) get(ctx context.Context, path, accept string) (*http.Response, 
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "jeego-updater")
+	req.Header.Set("User-Agent", "jeehost-updater")
 	if g.token != "" {
 		req.Header.Set("Authorization", "Bearer "+g.token)
 	}
@@ -112,7 +112,7 @@ func (g *GitHub) get(ctx context.Context, path, accept string) (*http.Response, 
 		r.Body.Close()
 		switch r.StatusCode {
 		case 404:
-			return nil, errors.New("release introuvable : aucune version publiée, ou dépôt privé inaccessible ; fournissez un token GitHub Contents en lecture via /etc/jeego/github-token ou JEEGO_GITHUB_TOKEN")
+			return nil, errors.New("release introuvable : aucune version publiée, ou dépôt privé inaccessible ; fournissez un token GitHub Contents en lecture via /etc/jeehost/github-token ou JEEHOST_GITHUB_TOKEN")
 		case 401, 403:
 			return nil, errors.New("accès GitHub refusé : vérifiez le token, ses droits Contents en lecture, son autorisation pour l'organisation et la limite de requêtes")
 		default:

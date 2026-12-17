@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 func TestRadioServicesUseJeedomStorage(t *testing.T) {

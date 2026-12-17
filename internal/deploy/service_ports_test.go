@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 func TestServicePortOverridesPersistAcrossLifecycleAndResume(t *testing.T) {
@@ -19,7 +19,7 @@ func TestServicePortOverridesPersistAcrossLifecycleAndResume(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{Ports: ports}); err != nil {
 		t.Fatal(err)
 	}
-	app := e.members["jeego-stack-app"]
+	app := e.members["jeehost-stack-app"]
 	if app.HostConfig.PortBindings["80/tcp"][0].HostPort != "9080" || app.HostConfig.PortBindings["81/udp"][0].HostPort != "9081" {
 		t.Fatal(app.HostConfig.PortBindings)
 	}
@@ -34,7 +34,7 @@ func TestServicePortOverridesPersistAcrossLifecycleAndResume(t *testing.T) {
 		if err := runCatalog(m, d, action, ServiceRequest{}); err != nil {
 			t.Fatal(action, err)
 		}
-		if e.members["jeego-stack-app"].HostConfig.PortBindings["81/udp"][0].HostPort != "9081" {
+		if e.members["jeehost-stack-app"].HostConfig.PortBindings["81/udp"][0].HostPort != "9081" {
 			t.Fatal("lost port bindings", action)
 		}
 	}
@@ -45,10 +45,10 @@ func TestServicePortOverridesPersistAcrossLifecycleAndResume(t *testing.T) {
 	if err := runCatalog(m, d, "revert", ServiceRequest{Container: "app", Image: updated.Current.Members[1].ImageHistory[0].PinnedImage}); err != nil {
 		t.Fatal(err)
 	}
-	if e.members["jeego-stack-app"].HostConfig.PortBindings["81/udp"][0].HostPort != "9081" {
+	if e.members["jeehost-stack-app"].HostConfig.PortBindings["81/udp"][0].HostPort != "9081" {
 		t.Fatal("image revert lost port bindings")
 	}
-	e.failCreate = "jeego-stack-app"
+	e.failCreate = "jeehost-stack-app"
 	if err := runCatalog(m, d, "configure", ServiceRequest{Ports: map[string][]ServicePort{"app": {}}}); err == nil {
 		t.Fatal("failure not exercised")
 	}
@@ -63,7 +63,7 @@ func TestServicePortOverridesPersistAcrossLifecycleAndResume(t *testing.T) {
 	if err := runCatalog(m, d, "recreate", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.members["jeego-stack-app"].HostConfig.PortBindings) != 0 || e.members["jeego-stack-db"].HostConfig.PortBindings["6379/tcp"][0].HostPort != "16379" {
+	if len(e.members["jeehost-stack-app"].HostConfig.PortBindings) != 0 || e.members["jeehost-stack-db"].HostConfig.PortBindings["6379/tcp"][0].HostPort != "16379" {
 		t.Fatal(e.members)
 	}
 	loaded, err := m.loadServiceState(d.ID)
@@ -124,20 +124,20 @@ func TestServiceAcceptsDockerEmptyBindingsAndModifiedPorts(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	db := e.members["jeego-stack-db"]
+	db := e.members["jeehost-stack-db"]
 	if err := json.Unmarshal([]byte(`{"PortBindings":{}}`), &db.HostConfig); err != nil {
 		t.Fatal(err)
 	}
-	e.members["jeego-stack-db"] = db
+	e.members["jeehost-stack-db"] = db
 	if status := m.ServiceStatus(context.Background(), d); status.Status != "running" || status.Error != "" {
 		t.Fatal(status)
 	}
 	if err := runCatalog(m, d, "restart", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	app := e.members["jeego-stack-app"]
+	app := e.members["jeehost-stack-app"]
 	app.HostConfig.PortBindings["80/tcp"][0].HostPort = "8081"
-	e.members["jeego-stack-app"] = app
+	e.members["jeehost-stack-app"] = app
 	if status := m.ServiceStatus(context.Background(), d); status.Status != "running" || status.Error != "" {
 		t.Fatal("port drift reported as conflict", status)
 	}
@@ -147,7 +147,7 @@ func TestServiceAcceptsDockerEmptyBindingsAndModifiedPorts(t *testing.T) {
 	if err := runCatalog(m, d, "recreate", ServiceRequest{Confirm: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.members["jeego-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort; got != "8080" {
+	if got := e.members["jeehost-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort; got != "8080" {
 		t.Fatal("recreate did not restore the stored port", got)
 	}
 }

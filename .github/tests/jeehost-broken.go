@@ -9,7 +9,7 @@ import (
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("jeego 99.0.0 (test fixture)")
+		fmt.Println("jeehost 99.0.0 (test fixture)")
 		return
 	}
 	os.Exit(1)

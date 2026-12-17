@@ -27,7 +27,7 @@ export function mountAccess() {
       if (status.approved) {
         finishing = true; node('root-recovery-close').disabled = true;
         node('root-recovery-status').textContent = 'Appui confirmé. Création du nouveau mot de passe…';
-        const result = await api<{password: string}>('/api/v1/auth/recovery/finish',{}, {'X-Jeego-Recovery':recoveryCSRF});
+        const result = await api<{password: string}>('/api/v1/auth/recovery/finish',{}, {'X-Jeehost-Recovery':recoveryCSRF});
         if (generation !== recoveryGeneration || !recovery.open) return;
         recoveryCSRF = '';
         node('root-recovery-wait').hidden = true; node('root-recovery-result').hidden = false;
@@ -57,7 +57,7 @@ export function mountAccess() {
   recovery.addEventListener('close',() => {
     const csrf = recoveryCSRF; recoveryCSRF = ''; stopRecovery();
     node('root-recovery-password').value = '';
-    if (csrf) api('/api/v1/auth/recovery/cancel',{}, {'X-Jeego-Recovery':csrf}).catch(() => {});
+    if (csrf) api('/api/v1/auth/recovery/cancel',{}, {'X-Jeehost-Recovery':csrf}).catch(() => {});
     node('login-password').focus();
   });
   node('root-recovery-copy').addEventListener('click',() => session.copySecret(node('root-recovery-password'),node('root-recovery-copy')));
@@ -87,7 +87,7 @@ export function mountAccess() {
       const row = document.createElement('div'); row.className = 'ssh-key-row';
       const title = document.createElement('strong'); title.textContent = key.name || 'Clé sans nom';
       const fingerprint = document.createElement('code'); fingerprint.textContent = key.fingerprint;
-      const type = document.createElement('span'); type.className = 'hint'; type.textContent = key.type + (key.managed ? '' : ' · Gérée hors Jeego');
+      const type = document.createElement('span'); type.className = 'hint'; type.textContent = key.type + (key.managed ? '' : ' · Gérée hors Jeehost');
       row.append(title,fingerprint,type);
       if (key.managed) {
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary'; remove.dataset.icon = 'mdiTrashCanOutline'; remove.textContent = 'Supprimer';
@@ -132,7 +132,7 @@ export function mountAccess() {
       if (generate) {
         const url = URL.createObjectURL(new Blob([result.private_key],{type:'application/octet-stream'})); result.private_key = '';
         downloads.add(url);
-        const link = document.createElement('a'); link.href = url; link.download = 'jeego-root-ed25519'; document.body.append(link); link.click(); link.remove();
+        const link = document.createElement('a'); link.href = url; link.download = 'jeehost-root-ed25519'; document.body.append(link); link.click(); link.remove();
         setTimeout(() => { URL.revokeObjectURL(url); downloads.delete(url); },10000);
       }
       await loadKeys(); message('ssh-keys-message',generate ? 'Clé ajoutée. Conservez le fichier privé téléchargé.' : 'Clé publique ajoutée.');
@@ -145,7 +145,7 @@ export function mountAccess() {
     for (const url of downloads) URL.revokeObjectURL(url); downloads.clear();
     keysGeneration++;
   }
-  window.addEventListener('jeego-auth',event => { if (!event.detail) clearSecrets(); });
+  window.addEventListener('jeehost-auth',event => { if (!event.detail) clearSecrets(); });
   window.addEventListener('pagehide',() => { clearSecrets(); stopRecovery(); });
 })();
 

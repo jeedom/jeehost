@@ -10,7 +10,7 @@ defineProps({active: String});
 <section class="cards host-cards machine-cards" aria-label="Informations du serveur">
         <article><div class="card-head"><span class="symbol" aria-hidden="true">H</span><button id="hardware-open" data-icon="mdiInformationOutline" type="button" class="secondary" aria-haspopup="dialog">Info</button></div><p id="machine-type" class="machine-type">…</p><p class="big" id="hostname">…</p><p id="distribution" class="muted">Lecture du système…</p><p id="architecture" class="hint">…</p><div class="divider"></div><dl><div><dt>Redémarrage requis</dt><dd id="reboot">…</dd></div></dl></article>
 
-        <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeego</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
+        <article><div class="card-head"><span class="symbol" aria-hidden="true">S</span><span id="disk-percent" class="pill">…</span></div><h2>Stockage</h2><p class="big" id="disk">…</p><p class="muted">disponibles sur <span id="disk-total">…</span></p><progress id="disk-meter" max="100" value="0" aria-label="Espace disque utilisé" hidden></progress><dl class="storage-details"><div><dt>Utilisé</dt><dd id="disk-used">…</dd></div><div><dt>Emplacement Jeehost</dt><dd id="disk-path" class="image-reference">…</dd></div></dl></article>
       </section>
 
 <section class="activity host-resources" aria-labelledby="host-resources-title"><div class="section-head"><div><h2 id="host-resources-title">Ressources</h2></div><span id="host-sampled-at" class="hint">Mesure en cours…</span></div><div class="resource-grid">
@@ -46,7 +46,7 @@ defineProps({active: String});
         <label class="automatic-toggle"><input id="host-unattended" type="checkbox" role="switch" aria-describedby="host-unattended-hint" disabled><span>Mises à jour automatiques</span></label>
         <span id="host-unattended-state" class="pill" role="status">Lecture…</span>
       </div>
-      <p id="host-unattended-hint" class="hint">Jeego active uniquement les correctifs de sécurité quotidiens de Debian, sans redémarrage automatique.</p>
+      <p id="host-unattended-hint" class="hint">Jeehost active uniquement les correctifs de sécurité quotidiens de Debian, sans redémarrage automatique.</p>
       <dl>
         <div><dt>Actualisation des dépôts</dt><dd id="host-unattended-lists">—</dd></div>
         <div><dt>Dernière exécution réussie</dt><dd id="host-unattended-last">—</dd></div>
@@ -66,7 +66,7 @@ defineProps({active: String});
  <div id="eeprom-error" class="notice error" role="alert" hidden></div>
 </section>
 <section class="activity" aria-labelledby="tls-title">
-      <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" data-icon="mdiDownload" class="button-link secondary" href="/tls/ca.crt" download="Jeego-CA.crt">Télécharger le certificat de confiance</a></div>
+      <div class="section-head"><div><h2 id="tls-title">Accès HTTPS</h2><p id="tls-kind" class="hint"></p></div><a id="tls-download" data-icon="mdiDownload" class="button-link secondary" href="/tls/ca.crt" download="Jeehost-CA.crt">Télécharger le certificat de confiance</a></div>
       <p class="hint">Empreinte SHA-256 du certificat à importer</p><code id="tls-fingerprint" class="tls-fingerprint">Lecture…</code>
     </section>
 <section class="activity" aria-labelledby="power-title">
@@ -87,7 +87,7 @@ defineProps({active: String});
         </form>
         <p id="time-message" class="hint" role="status"></p><div id="time-error" class="notice error" role="alert" hidden></div>
       </section>
-<section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeego</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" data-icon="mdiMagnify" class="secondary" disabled>Rechercher</button><button id="update-install" data-icon="mdiDownload" hidden disabled>Mettre à jour Jeego</button></div></div><div class="automatic-update"><label class="automatic-toggle"><input id="update-automatic" type="checkbox" disabled><span>Mises à jour automatiques</span></label><p class="hint">Vérification 5 min après le démarrage, puis chaque semaine. Versions stables disponibles depuis 48 h.</p><p id="update-automatic-status" class="hint" aria-live="polite"></p><p id="update-automatic-error" class="notice error" role="alert" hidden></p></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
+<section class="activity update-panel" aria-labelledby="update-title"><div class="section-head"><div><h2 id="update-title">Mise à jour de Jeehost</h2></div><div class="update-actions"><select id="update-channel" aria-label="Canal de mise à jour" disabled><option value="stable">Stable</option><option value="beta">Bêta</option></select><button id="update-check" data-icon="mdiMagnify" class="secondary" disabled>Rechercher</button><button id="update-install" data-icon="mdiDownload" hidden disabled>Mettre à jour Jeehost</button></div></div><div class="automatic-update"><label class="automatic-toggle"><input id="update-automatic" type="checkbox" disabled><span>Mises à jour automatiques</span></label><p class="hint">Vérification 5 min après le démarrage, puis chaque semaine. Versions stables disponibles depuis 48 h.</p><p id="update-automatic-status" class="hint" aria-live="polite"></p><p id="update-automatic-error" class="notice error" role="alert" hidden></p></div><p id="update-message" class="muted" aria-live="polite" hidden></p><div id="update-progress" class="update-progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="update-step">Préparation…</span></div><div id="update-error" class="notice error" role="alert" hidden></div></section>
 </div>
 </div>
     </div>

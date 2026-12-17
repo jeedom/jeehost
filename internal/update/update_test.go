@@ -16,8 +16,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type fakeSource struct {
@@ -77,7 +77,7 @@ func pack(t *testing.T, body []byte) []byte {
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)
 	tr := tar.NewWriter(gz)
-	if err := tr.WriteHeader(&tar.Header{Name: "jeego", Mode: 0755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+	if err := tr.WriteHeader(&tar.Header{Name: "jeehost", Mode: 0755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tr.Write(body); err != nil {
@@ -95,13 +95,13 @@ func pack(t *testing.T, body []byte) []byte {
 func fixture(t *testing.T) (Updater, *fakeSource, *fakeService) {
 	t.Helper()
 	d := t.TempDir()
-	target := filepath.Join(d, "jeego")
+	target := filepath.Join(d, "jeehost")
 	if err := os.WriteFile(target, []byte("old binary"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	archiveOnce.Do(func() { fixtureArchive = pack(t, executable(t)) })
 	archive := bytes.Clone(fixtureArchive)
-	name := "jeego_linux_" + runtime.GOARCH + ".tar.gz"
+	name := "jeehost_linux_" + runtime.GOARCH + ".tar.gz"
 	sum := sha256.Sum256(archive)
 	sums := []byte(fmt.Sprintf("%x  %s\n", sum, name))
 	source := &fakeSource{release: Release{Tag: "v0.1.1", Assets: []Asset{{ID: 1, Name: name, Size: int64(len(archive)), State: "uploaded"}, {ID: 2, Name: "SHA256SUMS", Size: int64(len(sums)), State: "uploaded"}}}, blobs: map[int64][]byte{1: archive, 2: sums}}
@@ -185,7 +185,7 @@ func TestReturnToStableKeepsNewerBetaAndOffersItsStableSuccessor(t *testing.T) {
 
 func TestFailedVerificationNeverStopsServiceOrReplacesBinary(t *testing.T) {
 	u, source, svc := fixture(t)
-	source.blobs[2] = []byte("0000000000000000000000000000000000000000000000000000000000000000  jeego_linux_" + runtime.GOARCH + ".tar.gz\n")
+	source.blobs[2] = []byte("0000000000000000000000000000000000000000000000000000000000000000  jeehost_linux_" + runtime.GOARCH + ".tar.gz\n")
 	if _, err := u.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatal("checksum mismatch accepted", err)
 	}
@@ -273,7 +273,7 @@ func TestRejectWrongArchitectureAndUnsafeArchive(t *testing.T) {
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)
 	tr := tar.NewWriter(gz)
-	tr.WriteHeader(&tar.Header{Name: "../jeego", Typeflag: tar.TypeReg, Size: 1, Mode: 0755})
+	tr.WriteHeader(&tar.Header{Name: "../jeehost", Typeflag: tar.TypeReg, Size: 1, Mode: 0755})
 	tr.Write([]byte("x"))
 	tr.Close()
 	gz.Close()

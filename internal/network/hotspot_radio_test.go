@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 // wlan1 and wlan3 are virtual siblings; wlan2 is a separate adapter. wlan3
@@ -64,7 +64,7 @@ func addSharedRadio(t *testing.T, m *Manager, calls *[]string) map[string]int {
 func TestHotspotQuietsOnlySharedRadioBeforeActivationAndRestoresOnRollback(t *testing.T) {
 	m, calls, _, _ := hotspotFixture(t)
 	states := addSharedRadio(t, m, calls)
-	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "private-password"}
+	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Password: "private-password"}
 	if err := r.Validate(); err != nil {
 		t.Fatal(err)
 	}

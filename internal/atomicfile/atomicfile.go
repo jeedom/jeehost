@@ -15,7 +15,7 @@ func Write(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".jeego-*")
+	f, err := os.CreateTemp(dir, ".jeehost-*")
 	if err != nil {
 		return err
 	}

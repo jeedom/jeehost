@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 func (m *Manager) prepare(ctx context.Context, r Request) (*Pending, func(context.Context) error, error) {
@@ -60,7 +60,7 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 		}
 	}
 	p.OldProfile = i.Profile
-	p.Candidate = "jeego-" + p.ID
+	p.Candidate = "jeehost-" + p.ID
 	if i.Profile != "" {
 		devices, err := m.nmField(ctx, "GENERAL.DEVICES", i.Profile)
 		if err != nil || devices != i.Name {
@@ -110,7 +110,7 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 			profile.IPv4.Addresses = []string{r.Address}
 		}
 		profile.IPv4.DNS, profile.IPv4.IgnoreDNS = r.DNS, len(r.DNS) > 0
-		contents := strings.Replace(string(importKeyfile(profile)), "id=jeego-import-"+p.ID, "id="+p.Candidate, 1)
+		contents := strings.Replace(string(importKeyfile(profile)), "id=jeehost-import-"+p.ID, "id="+p.Candidate, 1)
 		contents = strings.Replace(contents, "[ipv4]\n", "[ipv4]\nmay-fail=false\n", 1)
 		return p, func(ctx context.Context) error {
 			if err := atomicfile.Write(m.path(p.NewFile), []byte(contents), 0600); err != nil {
@@ -162,7 +162,7 @@ func wifiKeyfile(r Request, p *Pending) string {
 	return s + "\n[ipv4]\nmethod=auto\nmay-fail=false\n\n[ipv6]\nmethod=auto\n"
 }
 
-// Legacy reload is retained only to recover transactions written by an older Jeego.
+// Legacy reload is retained only to recover transactions written by an older Jeehost.
 func (m *Manager) reload(ctx context.Context, p *Pending) error {
 	if p.Manager == "systemd-networkd" {
 		if _, err := m.Run(ctx, "networkctl", "reload"); err != nil {

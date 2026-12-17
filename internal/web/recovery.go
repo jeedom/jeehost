@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeehost/internal/auth"
 )
 
-const recoveryCookie = "__Host-jeego_recovery"
+const recoveryCookie = "__Host-jeehost_recovery"
 
 func recoveryFailure(w http.ResponseWriter, err error) {
 	switch {
@@ -67,7 +67,7 @@ func (a *API) recoveryFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A disconnected browser must not interrupt a password update already begun.
-	password, err := a.options.Recovery.Finish(a.options.Context, cookieToken(r, recoveryCookie), r.Header.Get("X-Jeego-Recovery"))
+	password, err := a.options.Recovery.Finish(a.options.Context, cookieToken(r, recoveryCookie), r.Header.Get("X-Jeehost-Recovery"))
 	if err != nil {
 		recoveryFailure(w, err)
 		return
@@ -85,7 +85,7 @@ func (a *API) recoveryCancel(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Récupération indisponible")
 		return
 	}
-	if err := a.options.Recovery.Cancel(cookieToken(r, recoveryCookie), r.Header.Get("X-Jeego-Recovery")); err != nil {
+	if err := a.options.Recovery.Cancel(cookieToken(r, recoveryCookie), r.Header.Get("X-Jeehost-Recovery")); err != nil {
 		recoveryFailure(w, err)
 		return
 	}

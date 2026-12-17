@@ -10,7 +10,7 @@ import (
 func TestJournalPrioritiesAndEmissionThreshold(t *testing.T) {
 	var out bytes.Buffer
 	var threshold slog.LevelVar
-	logger := NewLogger(&out, true, &threshold).With("subsystem", "jeego")
+	logger := NewLogger(&out, true, &threshold).With("subsystem", "jeehost")
 	threshold.Set(slog.LevelDebug)
 	for _, entry := range []struct {
 		level  slog.Level

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 func imageChecksTask(t *testing.T, m *Manager) imageUpdateChecks {
@@ -291,12 +291,12 @@ func TestContainerImageComposeOverrideStaysReusable(t *testing.T) {
 				Labels map[string]string
 			}
 		}
-		if json.Unmarshal(data, &config) != nil || config.Services["redis"].Image != "docker.io/library/redis@"+manifest.Digest || config.Services["redis"].Labels["io.jeego.image-reference"] != "docker.io/library/redis:7" {
+		if json.Unmarshal(data, &config) != nil || config.Services["redis"].Image != "docker.io/library/redis@"+manifest.Digest || config.Services["redis"].Labels["io.jeehost.image-reference"] != "docker.io/library/redis:7" {
 			t.Fatal(string(data))
 		}
 		// Simulate Compose-created metadata on the next attempt. Its original tag
 		// remains tracked; the persisted override is removed from the config read.
-		c.Config.Labels["io.jeego.image-reference"] = "docker.io/library/redis:7"
+		c.Config.Labels["io.jeehost.image-reference"] = "docker.io/library/redis:7"
 		c.Config.Labels["com.docker.compose.project.config_files"] += "," + path
 		e.containers[c.ID] = c
 	}

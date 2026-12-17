@@ -10,14 +10,14 @@ const server = createServer(async (req, res) => {
   const json = (value, code = 200) => {res.writeHead(code, {'Content-Type': 'application/json'}); res.end(JSON.stringify(value));};
   if (req.method === 'POST') {
     let raw = ''; for await (const part of req) raw += part;
-    assert.equal(req.headers['x-jeego-csrf'], 'fixture');
+    assert.equal(req.headers['x-jeehost-csrf'], 'fixture');
     mutations.push({path: req.url, body: JSON.parse(raw)});
     json({id: 'fixture-task'}, 202); return;
   }
   if (req.url === '/api/v1/session') {json({authenticated: true, csrf_token: 'fixture'}); return;}
   if (req.url === '/api/v1/status') {
     json({version: '0.28.3', config: {web: {address: '0.0.0.0', port: 81}}, tasks: operationRunning ? [{id:'busy',kind:'diagnostic',status:'running',started_at:new Date().toISOString(),step:'Opération en cours',logs:[]}] : [],
-      host: {name: 'jeego-test', machine_type: 'DIY', supported: true, systemd: true, architecture: 'amd64', distribution: 'Debian 13', checked_at: new Date().toISOString(), docker: {state: 'available'}},
+      host: {name: 'jeehost-test', machine_type: 'DIY', supported: true, systemd: true, architecture: 'amd64', distribution: 'Debian 13', checked_at: new Date().toISOString(), docker: {state: 'available'}},
       installation: {enabled: true, instance_status: 'healthy', container_status: 'running', health: 'healthy', state: {id: 'a'.repeat(32), phase: 'ready', mode: 'auto', desired: 'running'}},
       self_update: {enabled: false}, network: {interfaces: []}}); return;
   }
@@ -62,7 +62,7 @@ try {
 
   await page.click('#host-reboot');
   await page.waitForSelector('#action-confirm-dialog[open]');
-  await page.evaluate(() => window.JeegoAuth.lock('Session expirée.'));
+  await page.evaluate(() => window.JeehostAuth.lock('Session expirée.'));
   await page.waitForSelector('#login-panel:visible');
   assert.equal(await page.locator('#action-confirm-dialog').evaluate(node => node.open), false);
   assert.equal(mutations.length, 0, 'revoking a session cancels authorization');
@@ -76,11 +76,11 @@ try {
   assert.deepEqual(mutations, [{path: '/api/v1/host/power', body: {action: 'reboot', confirm: true}}]);
   assert.equal(await page.locator('dialog[open]').count(), 0, 'success is nonblocking');
 
-  await page.fill('#hostname-input', 'jeego-edition');
+  await page.fill('#hostname-input', 'jeehost-edition');
   for (const template of ['moderne', 'pro']) {
     await page.click('#tab-hote');
     await page.selectOption('#template-preference', template);
-    assert.equal(await page.inputValue('#hostname-input'), 'jeego-edition', 'switching templates preserves a draft');
+    assert.equal(await page.inputValue('#hostname-input'), 'jeehost-edition', 'switching templates preserves a draft');
     for (const theme of ['light', 'dark']) {
       await page.selectOption('#theme-preference', theme);
       const ratios = await page.evaluate(() => {
@@ -119,7 +119,7 @@ try {
         await page.waitForFunction(() => !document.getElementById('panel-hote').hidden);
         assert.equal(await page.locator('.tabs').evaluate(node => getComputedStyle(node).flexDirection), 'column');
       }
-      if ([375, 1280].includes(width)) await page.screenshot({path:'/tmp/jeego-ui/theme-'+template+'-'+width+'.png',fullPage:true});
+      if ([375, 1280].includes(width)) await page.screenshot({path:'/tmp/jeehost-ui/theme-'+template+'-'+width+'.png',fullPage:true});
     }
   }
   await page.click('#tab-hote');

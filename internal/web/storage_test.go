@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestStorageCleanupRequiresExplicitBoundedConfirmation(t *testing.T) {
@@ -36,7 +36,7 @@ func TestStorageCleanupRequiresExplicitBoundedConfirmation(t *testing.T) {
 	} {
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/storage/clean-images", strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", tc.token)
+		r.Header.Set("X-Jeehost-CSRF", tc.token)
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if w.Code != tc.code {

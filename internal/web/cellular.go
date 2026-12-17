@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/cellular"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/cellular"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func (a *API) cellularStatus(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +29,7 @@ func (a *API) cellularAction(w http.ResponseWriter, r *http.Request) {
 	if a.options.Updates != nil {
 		u := a.options.Updates.Status()
 		if u.WorkerActive() {
-			fail(w, 409, "Mise à jour Jeego en cours")
+			fail(w, 409, "Mise à jour Jeehost en cours")
 			return
 		}
 	}

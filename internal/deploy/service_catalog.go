@@ -15,13 +15,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 //go:embed services/*.json
 var serviceFiles embed.FS
 
-const ServiceCatalogDir = "/etc/jeego/services.d"
+const ServiceCatalogDir = "/etc/jeehost/services.d"
 
 var serviceKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var serviceVariable = regexp.MustCompile(`\{\{([a-z][a-z0-9-]{0,31})\}\}`)
@@ -446,10 +446,10 @@ func expandService(value string, values map[string]string) string {
 	return serviceVariable.ReplaceAllStringFunc(value, func(match string) string { return values[match[2:len(match)-2]] })
 }
 func serviceName(d ServiceManifest, c ServiceContainer) string {
-	return "jeego-" + d.ID + "-" + c.ID
+	return "jeehost-" + d.ID + "-" + c.ID
 }
-func serviceVolume(d ServiceManifest, key string) string { return "jeego-" + d.ID + "-" + key }
-func serviceNetwork(d ServiceManifest) string            { return "jeego-" + d.ID }
+func serviceVolume(d ServiceManifest, key string) string { return "jeehost-" + d.ID + "-" + key }
+func serviceNetwork(d ServiceManifest) string            { return "jeehost-" + d.ID }
 func serviceRole(d ServiceManifest, c ServiceContainer) string {
 	return "service-" + d.ID + "-" + c.ID
 }

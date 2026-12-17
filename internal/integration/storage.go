@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 var storageRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)

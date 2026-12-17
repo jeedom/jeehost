@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jeedom/jeego/internal/apikey"
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/apikey"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 const maxAPIBootAttempts = 3
@@ -93,7 +93,7 @@ func (m *Manager) rotateAPIOnBoot(ctx context.Context) (pending bool, result err
 		}
 		attempt.Attempts++
 		attempt.RetryAt = m.Now().Add(time.Duration(attempt.Attempts) * 30 * time.Second)
-		// The retry budget survives Jeego process restarts in this host boot.
+		// The retry budget survives Jeehost process restarts in this host boot.
 		return true, atomicfile.WriteJSON(path, attempt)
 	}, m.replaceImageWork(replacementOptions{force: true, local: true, boot: true}))
 	if errors.Is(err, lock.ErrBusy) {

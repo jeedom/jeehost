@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/passwordgen"
+	"github.com/jeedom/jeehost/internal/passwordgen"
 )
 
 var ErrRecovery = errors.New("Récupération absente, expirée ou non autorisée")

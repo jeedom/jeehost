@@ -129,10 +129,10 @@ fi
 
 func TestContainerListUsesSummaryShapeForStorageOwnership(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[{"Id":"container-id","State":"running","Status":"Up 3 seconds","Image":"registry:2.8.3","Mounts":[{"Type":"volume","Name":"jeego-jeedom-mysql","Destination":"/var/lib/mysql","RW":true}]}]`))
+		_, _ = w.Write([]byte(`[{"Id":"container-id","State":"running","Status":"Up 3 seconds","Image":"registry:2.8.3","Mounts":[{"Type":"volume","Name":"jeehost-jeedom-mysql","Destination":"/var/lib/mysql","RW":true}]}]`))
 	})
 	items, e := c.Containers(context.Background())
-	if e != nil || len(items) != 1 || items[0].ID != "container-id" || items[0].Mounts[0].Name != "jeego-jeedom-mysql" {
+	if e != nil || len(items) != 1 || items[0].ID != "container-id" || items[0].Mounts[0].Name != "jeehost-jeedom-mysql" {
 		t.Fatal(items, e)
 	}
 }
@@ -200,13 +200,13 @@ func TestLifecycleAlreadyInRequestedState(t *testing.T) {
 
 func TestVolumeDeletionNeverForcesAnInUseVolume(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "DELETE" || r.URL.Path != "/v1.41/volumes/jeego-jeedom-mysql" || r.URL.Query().Get("force") != "false" {
+		if r.Method != "DELETE" || r.URL.Path != "/v1.41/volumes/jeehost-jeedom-mysql" || r.URL.Query().Get("force") != "false" {
 			t.Error("unsafe volume deletion", r.Method, r.URL)
 		}
 		w.WriteHeader(409)
 	})
 	c.API = "/v1.41"
-	if err := c.RemoveVolume(context.Background(), "jeego-jeedom-mysql"); err == nil {
+	if err := c.RemoveVolume(context.Background(), "jeehost-jeedom-mysql"); err == nil {
 		t.Fatal("busy volume deletion accepted")
 	}
 }

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type fakeLauncher struct {
@@ -183,7 +183,7 @@ func TestDetachedServiceHasNoDependencyOnWebService(t *testing.T) {
 }
 
 func TestWebTokenFileDoesNotUseServiceEnvironment(t *testing.T) {
-	t.Setenv("JEEGO_GITHUB_TOKEN", "environment-secret")
+	t.Setenv("JEEHOST_GITHUB_TOKEN", "environment-secret")
 	p := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(p, []byte("file-secret"), 0600); err != nil {
 		t.Fatal(err)

@@ -1,9 +1,9 @@
 # Mises à jour automatiques
 
-Les mises à jour automatiques de Jeego sont activées par défaut.
-Vous pouvez les désactiver dans **Hôte → Mise à jour de Jeego**.
+Les mises à jour automatiques de Jeehost sont activées par défaut.
+Vous pouvez les désactiver dans **Hôte → Mise à jour de Jeehost**.
 
-Jeego vérifie les mises à jour :
+Jeehost vérifie les mises à jour :
 
 - cinq minutes après le démarrage de la machine ;
 - puis tous les sept jours.
@@ -12,7 +12,7 @@ L’installation automatique concerne les versions **stables** publiées depuis
 au moins **48 heures**. Le canal Bêta suspend cet automatisme.
 Une opération en cours peut reporter la vérification.
 
-Cela met à jour Jeego. Les images de Jeedom et des services ont leurs propres réglages ci-dessous.
+Cela met à jour Jeehost. Les images de Jeedom et des services ont leurs propres réglages ci-dessous.
 Les plugins et les paquets du système se mettent à jour séparément.
 
 Le dernier résultat et la prochaine vérification sont affichés dans **Hôte**.
@@ -21,7 +21,7 @@ Une nouvelle tentative manuelle reste possible.
 
 ## Images Jeedom et services
 
-Jeego recherche les nouvelles images toutes les **six heures**, même lorsque
+Jeehost recherche les nouvelles images toutes les **six heures**, même lorsque
 l’interface est fermée. Une nouvelle image est signalée sur la carte du service.
 Dans **Services**, **Vérifier toutes les images** lance immédiatement une recherche
 pour Jeedom et tous les services installés, y compris les conteneurs indépendants
@@ -41,11 +41,11 @@ Pour l’activer :
 Le délai proposé est de **48 heures** depuis la première détection de la même
 image. Si elle change, ce délai repart à zéro. Cela laisse passer un délai
 avant installation ; ce n’est pas une validation du fonctionnement de l’image.
-Jeego suit le tag déjà configuré et ne choisit pas une autre version à votre place.
+Jeehost suit le tag déjà configuré et ne choisit pas une autre version à votre place.
 Une image épinglée par digest ne change pas automatiquement.
 
 À l’heure choisie, les services admissibles sont traités un par un. Un service
-arrêté ou en maintenance est ignoré. Si une autre opération occupe Jeego,
+arrêté ou en maintenance est ignoré. Si une autre opération occupe Jeehost,
 le démarrage peut être retardé de dix minutes ; ensuite il attend le lendemain.
 Un projet Compose partage un réglage entre ses conteneurs.
 

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestOnlyAuthenticatedBrowserStatusRenewsObservationActivity(t *testing.T) {
@@ -119,7 +119,7 @@ func TestAuthenticationProtectsEveryPrivateRoute(t *testing.T) {
 			r.TLS = nil
 		}
 		if csrf != "" {
-			r.Header.Set("X-Jeego-CSRF", csrf)
+			r.Header.Set("X-Jeehost-CSRF", csrf)
 		}
 		if cookie != nil {
 			r.AddCookie(cookie)
@@ -308,7 +308,7 @@ func TestLoginOriginCookieIsolationAndPageCSP(t *testing.T) {
 	r = httptest.NewRequest("GET", "https://127.0.0.1:81/", nil)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Code != 200 || strings.Contains(w.Body.String(), "{{JEEGO_CSP_NONCE}}") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "'nonce-") || strings.Contains(w.Header().Get("Content-Security-Policy"), "unsafe-inline") {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "{{JEEHOST_CSP_NONCE}}") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "'nonce-") || strings.Contains(w.Header().Get("Content-Security-Policy"), "unsafe-inline") {
 		t.Fatal("page CSP", w.Code)
 	}
 	if _, err = New(Options{}); err == nil {

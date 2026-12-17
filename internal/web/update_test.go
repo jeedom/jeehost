@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/tasks"
-	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeehost/internal/tasks"
+	"github.com/jeedom/jeehost/internal/update"
 )
 
 type fakeUpdates struct {
@@ -59,7 +59,7 @@ func TestWebUpdateRoutesValidateInputAndSurviveBrowserCancellation(t *testing.T)
 		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
 		if csrf {
-			r.Header.Set("X-Jeego-CSRF", token.Token)
+			r.Header.Set("X-Jeehost-CSRF", token.Token)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

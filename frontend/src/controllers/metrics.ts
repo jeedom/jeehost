@@ -116,7 +116,7 @@ export function mountMetrics() {
       buildNetworkCharts(data);
       el('metrics-battery-card').hidden = target !== 'host' || !data.points.some(point => isFiniteNumber(point.battery_percent));
       el('metrics-empty').hidden=data.points.some(p=>metricSpecs.some(spec=>isFiniteNumber(p[spec.key]))) || (data.network || []).some(iface=>iface.points.some(p=>trafficSpecs.some(spec=>isFiniteNumber(p[spec.key]))));
-      setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeego. Réseau : débits moyens mesurés par interface.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
+      setText(el('metrics-detail'),target==='host'?'Disque : système de fichiers de Jeehost. Réseau : débits moyens mesurés par interface.':target.startsWith('external:') || target.startsWith('compose:')?'Disque indisponible pour les déploiements externes.':'Disque : volumes persistants.');
       renderMetricValues(data);
       renderMetricCharts();
     } catch (error) {
@@ -237,7 +237,7 @@ export function mountMetrics() {
     for (const chart of networkMetricCharts) mountPlot(chart.host, chart.points, trafficSpecs, 'traffic');
   }
 
-  window.addEventListener('jeego-theme', () => {
+  window.addEventListener('jeehost-theme', () => {
     destroyPlots();
     renderMetricCharts();
   });

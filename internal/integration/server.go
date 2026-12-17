@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logaccess"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/metrics"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logaccess"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/metrics"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type Snapshot struct {
@@ -113,7 +113,7 @@ func New(options Options) http.Handler {
 			key = strings.TrimPrefix(values[0], "Bearer ")
 		}
 		if key == "" || a.options.Authenticate == nil || !a.options.Authenticate(key) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="jeego"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="jeehost"`)
 			fail(w, 401, "unauthorized", "Clé API absente ou invalide")
 			return
 		}
@@ -279,7 +279,7 @@ func (a *API) start(w http.ResponseWriter, service deploy.ServiceDefinition, act
 
 func (a *API) allowServiceWrite(w http.ResponseWriter) bool {
 	if a.options.Snapshot().Observation {
-		fail(w, 409, "observation_only", "Jeego est en observation seule")
+		fail(w, 409, "observation_only", "Jeehost est en observation seule")
 		return false
 	}
 	if a.options.WriteAllowed != nil {

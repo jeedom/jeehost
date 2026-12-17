@@ -422,7 +422,7 @@ func validateImported(p importedProfile) error {
 	return nil
 }
 func importKeyfile(p importedProfile) []byte {
-	s := fmt.Sprintf("[connection]\nid=jeego-import-%s\nuuid=%s\ntype=ethernet\ninterface-name=%s\nautoconnect=true\nautoconnect-priority=999\n\n[ethernet]\ncloned-mac-address=%s\n", p.UUID, p.UUID, p.Name, "preserve")
+	s := fmt.Sprintf("[connection]\nid=jeehost-import-%s\nuuid=%s\ntype=ethernet\ninterface-name=%s\nautoconnect=true\nautoconnect-priority=999\n\n[ethernet]\ncloned-mac-address=%s\n", p.UUID, p.UUID, p.Name, "preserve")
 	if p.MAC != "" {
 		s = strings.Replace(s, "cloned-mac-address=preserve", "cloned-mac-address="+p.MAC, 1)
 	}

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const testBootID = "11111111-1111-4111-8111-111111111111"

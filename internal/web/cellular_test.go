@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/cellular"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/cellular"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestCellularHTTPRequiresCSRFAndWritableState(t *testing.T) {
@@ -34,7 +34,7 @@ func TestCellularHTTPRequiresCSRFAndWritableState(t *testing.T) {
 	call := func(body, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/cellular/configure", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

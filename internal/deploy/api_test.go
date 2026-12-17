@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/apikey"
+	"github.com/jeedom/jeehost/internal/apikey"
 )
 
 func containerAPIKey(t *testing.T, f *fakeEngine) string {
 	t.Helper()
 	for _, env := range f.container.Config.Env {
-		if value, ok := strings.CutPrefix(env, "JEEGO_API_KEY="); ok {
+		if value, ok := strings.CutPrefix(env, "JEEHOST_API_KEY="); ok {
 			return value
 		}
 	}
@@ -38,7 +38,7 @@ func TestAPIKeyInjectedAtRuntimeAndPreservedAcrossRestarts(t *testing.T) {
 	}
 	foundURL := false
 	for _, env := range f.container.Config.Env {
-		if env == "JEEGO_API_URL="+m.APIURL {
+		if env == "JEEHOST_API_URL="+m.APIURL {
 			foundURL = true
 		}
 	}

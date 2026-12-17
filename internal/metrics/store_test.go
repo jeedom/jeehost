@@ -78,7 +78,7 @@ func TestDuplicateBucketClockRollbackAndCorruption(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.dir, files[0].Name()), []byte("invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.dir, ".jeego-crash"), []byte("partial"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.dir, ".jeehost-crash"), []byte("partial"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	h, err := s.Read("host")
@@ -133,7 +133,7 @@ func TestHardStorageBoundAndOversize(t *testing.T) {
 	}
 	files, _ = os.ReadDir(s.dir)
 	for _, f := range files {
-		if strings.HasPrefix(f.Name(), ".jeego-") {
+		if strings.HasPrefix(f.Name(), ".jeehost-") {
 			t.Fatal("oversize must not leave temporary data")
 		}
 	}

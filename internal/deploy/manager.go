@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/luna"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/luna"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type Engine interface {
@@ -202,7 +202,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			return e
 		}
 		if version.Arch != m.Arch {
-			return errors.New("architecture du moteur différente de l’hôte Jeego")
+			return errors.New("architecture du moteur différente de l’hôte Jeehost")
 		}
 		if info.OSType != "linux" {
 			return errors.New("moteur Docker Linux requis")

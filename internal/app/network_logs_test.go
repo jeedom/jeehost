@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestNetworkTaskJournalUsesPublicMessagesAndFiltersOtherTasks(t *testing.T) {

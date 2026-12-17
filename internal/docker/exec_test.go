@@ -29,7 +29,7 @@ func (tr maintenanceTransport) RoundTrip(r *http.Request) (*http.Response, error
 		if !ok || time.Until(deadline) < 30*time.Minute || time.Until(deadline) > 31*time.Minute {
 			tr.t.Fatal("maintenance did not get its bounded long deadline")
 		}
-		text = string(append(execFrame(2, "mysql: Deprecated program name. It will be removed in a future release, use '/usr/bin/mariadb' instead\n"), execFrame(1, "JEEGO_RESTORE_OK")...))
+		text = string(append(execFrame(2, "mysql: Deprecated program name. It will be removed in a future release, use '/usr/bin/mariadb' instead\n"), execFrame(1, "JEEHOST_RESTORE_OK")...))
 	} else if strings.HasSuffix(r.URL.Path, "/json") {
 		text = `{"Running":false,"ExitCode":0}`
 	}
@@ -57,7 +57,7 @@ func TestMaintenanceOnlyAllowsKnownMariaDBAliasWarnings(t *testing.T) {
 func TestExecMaintenanceKeepsLongDeadlineAndOutputValidation(t *testing.T) {
 	c := &Client{Base: "http://docker", API: "/v1.47", HTTP: &http.Client{Transport: maintenanceTransport{t}}}
 	out, err := c.ExecMaintenance(context.Background(), "managed", []string{"timeout", "1800s", "php"})
-	if err != nil || string(out) != "JEEGO_RESTORE_OK" {
+	if err != nil || string(out) != "JEEHOST_RESTORE_OK" {
 		t.Fatal(string(out), err)
 	}
 }

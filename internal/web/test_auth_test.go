@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeehost/internal/auth"
 )
 
 type testAuthBackend struct{}

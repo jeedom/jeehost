@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
-const journalVerbose = "# Géré par Jeego pendant la journalisation détaillée temporaire.\n[Journal]\nMaxLevelStore=debug\n"
+const journalVerbose = "# Géré par Jeehost pendant la journalisation détaillée temporaire.\n[Journal]\nMaxLevelStore=debug\n"
 
 func (s journalState) verboseActive(now time.Time) bool {
 	return s.VerboseUntil != nil && s.VerboseUntil.After(now) && s.VerboseUntil.Sub(now) <= time.Hour
@@ -35,7 +35,7 @@ func (p *JournalPolicy) SetVerbose(ctx context.Context, enabled bool) error {
 // Keep the permissive override in /run. A powered-off box always boots with its
 // permanent level, then resumes only the remaining part of an unexpired hour.
 func (p *JournalPolicy) syncVerboseDropIn(active bool, receipt string) (bool, error) {
-	path := filepath.Join(p.runtimeDir, "41-jeego-verbose.conf")
+	path := filepath.Join(p.runtimeDir, "41-jeehost-verbose.conf")
 	info, err := os.Lstat(path)
 	if err == nil && info.Mode()&os.ModeSymlink != 0 {
 		if active {

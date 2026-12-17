@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 func TestChannelDefaultPersistenceValidationAndLock(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestWatchdogDependsOnObservationAndHTTP(t *testing.T) {
@@ -40,7 +40,7 @@ func TestWatchdogDependsOnObservationAndHTTP(t *testing.T) {
 }
 
 func TestSystemdNotifyAndInterval(t *testing.T) {
-	if os.Getenv("JEEGO_TEST_NO_UNIX") == "1" {
+	if os.Getenv("JEEHOST_TEST_NO_UNIX") == "1" {
 		t.Skip("Unix sockets prohibited by the local execution sandbox; required in GitHub CI")
 	}
 	dir, err := os.MkdirTemp("", "jgn-")
@@ -82,7 +82,7 @@ func TestInstallFixedBinaryAndPreserveExistingConfiguration(t *testing.T) {
 	if err := os.WriteFile(source, []byte("test binary"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	i := Installer{BinaryPath: filepath.Join(d, "bin", "jeego"), UnitPath: filepath.Join(d, "unit", "jeego.service"), ConfigPath: filepath.Join(d, "etc", "config.json"), StateDir: filepath.Join(d, "state"), RuntimeDir: filepath.Join(d, "run"), Executable: source}
+	i := Installer{BinaryPath: filepath.Join(d, "bin", "jeehost"), UnitPath: filepath.Join(d, "unit", "jeehost.service"), ConfigPath: filepath.Join(d, "etc", "config.json"), StateDir: filepath.Join(d, "state"), RuntimeDir: filepath.Join(d, "run"), Executable: source}
 	commands := []string{}
 	i.Command = func(ctx context.Context, name string, args ...string) error {
 		commands = append(commands, name+" "+strings.Join(args, " "))
@@ -112,7 +112,7 @@ func TestInstallFixedBinaryAndPreserveExistingConfiguration(t *testing.T) {
 	if task, err := i.Install(context.Background(), c); err != nil || task.Status != "succeeded" {
 		t.Fatal(task, err)
 	}
-	wanted := []string{"systemctl daemon-reload", "systemctl enable jeego.service", "systemctl restart jeego.service", "systemctl is-active --quiet jeego.service"}
+	wanted := []string{"systemctl daemon-reload", "systemctl enable jeehost.service", "systemctl restart jeehost.service", "systemctl is-active --quiet jeehost.service"}
 	if !reflect.DeepEqual(commands, wanted) {
 		t.Fatal(commands)
 	}
@@ -142,13 +142,13 @@ func TestInstallFixedBinaryAndPreserveExistingConfiguration(t *testing.T) {
 func TestFullInstallKeepsCurrentDaemon(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("PATH", d)
-	t.Setenv("JEEGO_TEST_PID", strconv.Itoa(os.Getpid()))
-	show := "#!/bin/sh\nprintf '%s\\n' ActiveState=active UnitFileState=enabled NeedDaemonReload=no MainPID=$JEEGO_TEST_PID\n"
+	t.Setenv("JEEHOST_TEST_PID", strconv.Itoa(os.Getpid()))
+	show := "#!/bin/sh\nprintf '%s\\n' ActiveState=active UnitFileState=enabled NeedDaemonReload=no MainPID=$JEEHOST_TEST_PID\n"
 	if err := os.WriteFile(filepath.Join(d, "systemctl"), []byte(show), 0755); err != nil {
 		t.Fatal(err)
 	}
 	// /proc/self/exe points at the actual running test process, as on the host.
-	i := Installer{BinaryPath: "/proc/self/exe", Executable: "/proc/self/exe", UnitPath: filepath.Join(d, "jeego.service"),
+	i := Installer{BinaryPath: "/proc/self/exe", Executable: "/proc/self/exe", UnitPath: filepath.Join(d, "jeehost.service"),
 		ConfigPath: filepath.Join(d, "config.json"), StateDir: filepath.Join(d, "state"), RuntimeDir: filepath.Join(d, "run"), ReuseRunning: true}
 	c := config.Default()
 	if err := config.Save(i.ConfigPath, c); err != nil {
@@ -171,7 +171,7 @@ func TestFullInstallKeepsCurrentDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1)
-	t.Setenv("JEEGO_TEST_PID", "0")
+	t.Setenv("JEEHOST_TEST_PID", "0")
 	check(2)
 }
 

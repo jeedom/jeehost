@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 func measuredVolume(name, id, role string, bytes int64) docker.DiskVolume {
@@ -19,7 +19,7 @@ func TestDiskResourcesCountOnlyOwnedVolumesAndKeepUnavailableDistinctFromZero(t 
 	id := stateOf(t, m).ID
 	html := measuredVolume(HTMLVolume, id, "html", 30)
 	sql := measuredVolume(SQLVolume, id, "mysql", 70)
-	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{Volumes: []docker.DiskVolume{html, sql, measuredVolume("jeego-mosquitto-data", "broker", "mosquitto-data", 500)}}}
+	e := &diskEngine{fakeEngine: f, usage: docker.DiskUsage{Volumes: []docker.DiskVolume{html, sql, measuredVolume("jeehost-mosquitto-data", "broker", "mosquitto-data", 500)}}}
 	m.Engine = func() (Engine, error) { return e, nil }
 	if r := m.Observe(context.Background()); r.Disk != nil {
 		t.Fatal("unsampled disk reported", r.Disk)

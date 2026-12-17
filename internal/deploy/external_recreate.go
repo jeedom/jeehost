@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type snapshotEngine interface {
@@ -46,14 +46,14 @@ func (m *Manager) loadExternalPlan() (externalPlan, error) {
 	var labels map[string]string
 	_ = json.Unmarshal(p.Original.Config["Labels"], &labels)
 	name := strings.TrimPrefix(p.Original.Name, "/")
-	if !containerIDPattern.MatchString(p.Original.ID) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(name) || name == ContainerName || labels["io.jeego.managed"] != "" || labels[composeProjectLabel] != "" || !digestPattern.MatchString(p.Original.Image) || (p.NewID != "" && !containerIDPattern.MatchString(p.NewID)) {
+	if !containerIDPattern.MatchString(p.Original.ID) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(name) || name == ContainerName || labels["io.jeehost.managed"] != "" || labels[composeProjectLabel] != "" || !digestPattern.MatchString(p.Original.Image) || (p.NewID != "" && !containerIDPattern.MatchString(p.NewID)) {
 		return p, errors.New("plan Docker invalide")
 	}
 	var spec struct {
 		Image  string
 		Labels map[string]string
 	}
-	if json.Unmarshal(p.Spec, &spec) != nil || spec.Image != p.Original.Image || spec.Labels["io.jeego.replacement"] != p.Original.ID {
+	if json.Unmarshal(p.Spec, &spec) != nil || spec.Image != p.Original.Image || spec.Labels["io.jeehost.replacement"] != p.Original.ID {
 		return p, errors.New("configuration de remplacement invalide")
 	}
 	return p, nil
@@ -84,12 +84,12 @@ func (m *Manager) recreateExternal(ctx context.Context, e Engine, c docker.Conta
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	labels["io.jeego.replacement"] = c.ID
-	reference := labels["io.jeego.image-reference"]
+	labels["io.jeehost.replacement"] = c.ID
+	reference := labels["io.jeehost.image-reference"]
 	if reference == "" {
 		reference = c.Config.Image
 	}
-	labels["io.jeego.image-reference"] = reference
+	labels["io.jeehost.image-reference"] = reference
 	definition["Labels"], _ = json.Marshal(labels)
 	if action == "update" {
 		if err = p.Step("Téléchargement de l’image suivie par le conteneur"); err != nil {
@@ -141,7 +141,7 @@ func (m *Manager) recreateExternal(ctx context.Context, e Engine, c docker.Conta
 }
 
 func replacementMatches(c docker.Container, plan externalPlan) bool {
-	return c.Config.Labels["io.jeego.replacement"] == plan.Original.ID && c.Name == plan.Original.Name && c.Image == plan.Original.Image && !externalProtected(c)
+	return c.Config.Labels["io.jeehost.replacement"] == plan.Original.ID && c.Name == plan.Original.Name && c.Image == plan.Original.Image && !externalProtected(c)
 }
 
 func (m *Manager) resumeExternal(ctx context.Context, e Engine, p *tasks.Progress, plan externalPlan) error {
@@ -150,7 +150,7 @@ func (m *Manager) resumeExternal(ctx context.Context, e Engine, p *tasks.Progres
 		return errors.New("reprise Docker indisponible")
 	}
 	name := strings.TrimPrefix(plan.Original.Name, "/")
-	backup := "jeego-recreate-" + plan.Original.ID[:12]
+	backup := "jeehost-recreate-" + plan.Original.ID[:12]
 	if err := p.Step("Recréation du conteneur indépendant ; configuration privée et volumes conservés"); err != nil {
 		return err
 	}

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 const (
@@ -18,7 +18,7 @@ const (
 )
 
 func (m *Manager) pruneHistory(now time.Time) {
-	// A cleanup failure must not change an operation's result or disable Jeego.
+	// A cleanup failure must not change an operation's result or disable Jeehost.
 	if err := m.prune(now); err != nil {
 		slog.Warn("Purge de l’historique incomplète", "error", err)
 	}

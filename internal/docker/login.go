@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type registryCredentials struct {

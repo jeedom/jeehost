@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // Tick est appelé par la boucle réseau indépendante du navigateur. Toutes les
@@ -164,7 +164,7 @@ func (m *Manager) Tick(ctx context.Context) {
 			}
 		}()
 		if m.legacy(ctx) {
-			return errors.New("gestionnaire LTE historique actif ; secours Jeego suspendu")
+			return errors.New("gestionnaire LTE historique actif ; secours Jeehost suspendu")
 		}
 		current, err := m.load()
 		if err != nil || current == nil {

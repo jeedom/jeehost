@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type webAccountEngine struct {
@@ -57,7 +57,7 @@ func TestPasswordHTTPBoundariesServiceContextAndPrivateResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := func(role string) map[string]string {
-		return map[string]string{"io.jeego.managed": "true", "io.jeego.instance": s.ID, "io.jeego.role": role}
+		return map[string]string{"io.jeehost.managed": "true", "io.jeehost.instance": s.ID, "io.jeehost.role": role}
 	}
 	c := docker.Container{ID: s.ContainerID, Name: "/" + deploy.ContainerName, Image: s.ImageID, Config: docker.ContainerConfig{Image: s.PinnedImage, Labels: labels("jeedom"), Env: []string{"TZ=" + s.Settings.Timezone}, StopTimeout: 90}, HostConfig: docker.HostConfig{NetworkMode: "host", Privileged: true, RestartPolicy: docker.RestartPolicy{Name: "no"}}}
 	c.State.Running = true
@@ -81,7 +81,7 @@ func TestPasswordHTTPBoundariesServiceContextAndPrivateResult(t *testing.T) {
 	call := func(method, path, body, site string, canceled bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		r.Header.Set("Sec-Fetch-Site", site)
 		if canceled {
 			ctx, cancel := context.WithCancel(r.Context())

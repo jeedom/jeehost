@@ -139,7 +139,7 @@ collect_packages "$1"
         updated = self.luna.transform_list(original)
         self.assertIn('arch=arm64 signed-by=/key check-valid-until=no', updated)
         self.assertIn('https://archive.debian.org/debian-security bullseye-security', updated)
-        self.assertIn('# Désactivé par Jeego', updated)
+        self.assertIn('# Désactivé par Jeehost', updated)
         self.assertTrue(updated.endswith(original.splitlines(keepends=True)[-2] + original.splitlines(keepends=True)[-1]))
         self.assertEqual(updated, self.luna.transform_list(updated))
 
@@ -396,7 +396,7 @@ collect_packages "$1"
             return output if check else result
         return command, commands, state
 
-    def test_luna_preparation_masks_all_jeego_managers_and_keeps_live_network(self):
+    def test_luna_preparation_masks_all_jeehost_managers_and_keeps_live_network(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             command, commands, state = self.network_fixture(directory)
@@ -448,7 +448,7 @@ collect_packages "$1"
                 self.assertIsNone(fresh.directory)
                 self.assertIn('aucun redémarrage nécessaire', out.getvalue())
 
-    def test_luna_network_refuses_unowned_links_inactive_nm_and_pending_jeego(self):
+    def test_luna_network_refuses_unowned_links_inactive_nm_and_pending_jeehost(self):
         for case in ('inactive', 'unmanaged', 'external', 'autoconnect', 'temporary-profile', 'missing-profile', 'iwd', 'pending', 'setup'):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 directory = Path(directory)
@@ -495,7 +495,7 @@ collect_packages "$1"
                     self.luna.fix_network(False, self.luna.SavedFiles(directory))
                 self.assertEqual(list(self.luna.UNIT_DIR.iterdir()), [])
 
-    def test_luna_and_jeego_share_the_competing_manager_allowlist(self):
+    def test_luna_and_jeehost_share_the_competing_manager_allowlist(self):
         # This is a compatibility contract: the script must prepare every unit
         # that the installed application would otherwise flag as a conflict.
         source = (ROOT / 'internal/network/setup_types.go').read_text()
@@ -536,7 +536,7 @@ collect_packages "$1"
                         (target / 'work').mkdir()
                         fsroot = '/'
                     else:
-                        fsroot = '/jeego-runtime/' + target.name
+                        fsroot = '/jeehost-runtime/' + target.name
                     mounts[target] = {'fstype': 'ext4', 'uuid': 'abcd-1234', 'fsroot': fsroot}
                 elif args[0] == 'findmnt':
                     return '{"filesystems":[]}'
@@ -576,13 +576,13 @@ collect_packages "$1"
                 self.assertEqual(sum(command[0] == 'cp' for command in commands), copy_count)
                 self.assertEqual(luna.FSTAB.read_text(), first_fstab)
                 for root in luna.ROOTS:
-                    self.assertEqual((luna.BASE / 'jeego-runtime' / root.name / 'cache').read_text(), root.name)
+                    self.assertEqual((luna.BASE / 'jeehost-runtime' / root.name / 'cache').read_text(), root.name)
                     self.assertEqual((root / 'cache').read_text(), root.name)
 
 
 class InstallerShell(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='jeego-installer-test-')
+        self.temp = tempfile.TemporaryDirectory(prefix='jeehost-installer-test-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.bin = self.root / 'bin'
@@ -604,7 +604,7 @@ with (root / 'curl.jsonl').open('a') as log:
 if os.environ.get('TEST_DOWNLOAD_ERROR'):
     sys.exit(22)
 if '--head' in args:
-    print(os.environ.get('TEST_LATEST_URL', 'https://github.com/jeedom/jeego/releases/tag/v0.3.2'), end='')
+    print(os.environ.get('TEST_LATEST_URL', 'https://github.com/jeedom/jeehost/releases/tag/v0.3.2'), end='')
 else:
     sys.stdout.buffer.write((root / args[-1].rsplit('/', 1)[-1]).read_bytes())
 ''')
@@ -623,10 +623,10 @@ else:
             binary[:6] = b'\x7fELF\x02\x01'
             binary[18:20] = {'amd64': 62, 'arm64': 183}[arch].to_bytes(2, 'little')
         self.binary = bytes(binary)
-        name = f'jeego_linux_{arch}.tar.gz'
+        name = f'jeehost_linux_{arch}.tar.gz'
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode='w:gz') as archive:
-            for member_name, kind in members or [('jeego', tarfile.REGTYPE)]:
+            for member_name, kind in members or [('jeehost', tarfile.REGTYPE)]:
                 member = tarfile.TarInfo(member_name)
                 member.type = kind
                 if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
@@ -651,7 +651,7 @@ installed_version() { echo "$TEST_CURRENT"; }
 '''
         if mock_binary:
             script += '''
-run_jeego() {
+run_jeehost() {
     printf '%s\\n' "$@" > "$TEST_FIXTURE/invocation"
     stat -c %a "$1" > "$TEST_FIXTURE/mode"
     cp "$1" "$TEST_FIXTURE/verified-binary"
@@ -681,7 +681,7 @@ run_jeego() {
                 self.assertEqual(result.returncode, 0, result.stderr)
                 invocation = (self.root / 'invocation').read_text().splitlines()
                 self.assertEqual(invocation[1:], ['--address', '192.0.2.10', '--port', '82'])
-                self.assertEqual(Path(invocation[0]).name, 'jeego')
+                self.assertEqual(Path(invocation[0]).name, 'jeehost')
                 self.assertEqual((self.root / 'verified-binary').read_bytes(), self.binary)
                 self.assertEqual((self.root / 'mode').read_text().strip(), '755')
                 self.assertEqual(list(self.work.iterdir()), [])
@@ -733,8 +733,8 @@ run_jeego() {
 
     def test_latest_rejects_wrong_origin_bad_version_and_prerelease(self):
         for url in ('https://example.org/releases/tag/v0.3.2',
-                    'https://github.com/jeedom/jeego/releases/tag/bad',
-                    'https://github.com/jeedom/jeego/releases/tag/v0.4.0-beta.1'):
+                    'https://github.com/jeedom/jeehost/releases/tag/bad',
+                    'https://github.com/jeedom/jeehost/releases/tag/v0.4.0-beta.1'):
             with self.subTest(url=url):
                 self.env['TEST_LATEST_URL'] = url
                 self.assert_rejected(self.shell('main'), 'release')
@@ -747,7 +747,7 @@ run_jeego() {
         self.assertEqual(self.calls(), [])
 
     def test_checksum_absent_ambiguous_or_wrong_never_executes_binary(self):
-        name = 'jeego_linux_amd64.tar.gz'
+        name = 'jeehost_linux_amd64.tar.gz'
         digest = hashlib.sha256((self.root / name).read_bytes()).hexdigest()
         for checksums in ('', f'{digest}  other.tar.gz\n', f'{"0" * 64}  {name}\n',
                           f'{digest}  {name}\n{digest}  {name}\n', f'bad  {name}\n'):
@@ -756,16 +756,16 @@ run_jeego() {
                 self.assert_rejected(self.shell('main'), 'SHA-256')
 
     def test_checksum_accepts_uppercase_and_binary_marker_without_final_newline(self):
-        name = 'jeego_linux_amd64.tar.gz'
+        name = 'jeehost_linux_amd64.tar.gz'
         digest = hashlib.sha256((self.root / name).read_bytes()).hexdigest().upper()
         (self.root / 'SHA256SUMS').write_text(f'{digest} *{name}')
         result = self.shell('main')
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_archive_rejects_links_duplicate_missing_or_wrong_binary(self):
-        for members in ([('jeego', tarfile.SYMTYPE)], [('jeego', tarfile.LNKTYPE)],
-                        [('jeego', tarfile.DIRTYPE)], [('other', tarfile.REGTYPE)],
-                        [('jeego', tarfile.REGTYPE), ('jeego', tarfile.REGTYPE)]):
+        for members in ([('jeehost', tarfile.SYMTYPE)], [('jeehost', tarfile.LNKTYPE)],
+                        [('jeehost', tarfile.DIRTYPE)], [('other', tarfile.REGTYPE)],
+                        [('jeehost', tarfile.REGTYPE), ('jeehost', tarfile.REGTYPE)]):
             with self.subTest(members=members):
                 self.make_release(members=members)
                 self.assert_rejected(self.shell('main'), 'Archive invalide')
@@ -774,13 +774,13 @@ run_jeego() {
                 self.make_release(binary=data)
                 self.assert_rejected(self.shell('main'), 'ne correspond pas')
         self.make_release('arm64')
-        shutil.copyfile(self.root / 'jeego_linux_arm64.tar.gz', self.root / 'jeego_linux_amd64.tar.gz')
-        digest = hashlib.sha256((self.root / 'jeego_linux_amd64.tar.gz').read_bytes()).hexdigest()
-        (self.root / 'SHA256SUMS').write_text(f'{digest}  jeego_linux_amd64.tar.gz\n')
+        shutil.copyfile(self.root / 'jeehost_linux_arm64.tar.gz', self.root / 'jeehost_linux_amd64.tar.gz')
+        digest = hashlib.sha256((self.root / 'jeehost_linux_amd64.tar.gz').read_bytes()).hexdigest()
+        (self.root / 'SHA256SUMS').write_text(f'{digest}  jeehost_linux_amd64.tar.gz\n')
         self.assert_rejected(self.shell('main'), 'linux/amd64')
 
-    def test_archive_only_streams_jeego_and_never_extracts_other_paths(self):
-        self.make_release(members=[('../escaped', tarfile.REGTYPE), ('jeego', tarfile.REGTYPE)])
+    def test_archive_only_streams_jeehost_and_never_extracts_other_paths(self):
+        self.make_release(members=[('../escaped', tarfile.REGTYPE), ('jeehost', tarfile.REGTYPE)])
         result = self.shell('main')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / 'escaped').exists())

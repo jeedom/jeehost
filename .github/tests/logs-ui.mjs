@@ -17,7 +17,7 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/v1/tasks'){json([]);return;}
  if(url.pathname==='/api/v1/logs/retention'){
   if(req.method==='POST'){
-   assert.equal(req.headers['x-jeego-csrf'],'test');
+   assert.equal(req.headers['x-jeehost-csrf'],'test');
    let body=''; for await(const chunk of req) body+=chunk;
    const {hours,max_mib,level}=JSON.parse(body);
    retention={...retention,hours,max_mib,level};
@@ -25,7 +25,7 @@ const server=createServer(async(req,res)=>{
   json(retention);return;
  }
  if(url.pathname==='/api/v1/logs/retention/verbose'){
-  assert.equal(req.method,'POST');assert.equal(req.headers['x-jeego-csrf'],'test');
+  assert.equal(req.method,'POST');assert.equal(req.headers['x-jeehost-csrf'],'test');
   let body=''; for await(const chunk of req) body+=chunk;
   retention.verbose_until=JSON.parse(body).enabled ? new Date(Date.now()+3600000).toISOString() : undefined;
   json(retention);return;
@@ -33,17 +33,17 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/v1/logs/download'){
   exports++;await new Promise(r=>setTimeout(r,exportDelay));
   if(exportFailure){json({error:'Une opération est en cours, réessayez.'},409);return;}
-  res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="jeego-logs-20261024-180000.zip"'});res.end(exportZip);return;
+  res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="jeehost-logs-20261024-180000.zip"'});res.end(exportZip);return;
  }
  if(url.pathname==='/api/v1/status'){
   json({version:'0.9.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:false},self_update:{enabled:false},log_sources:[
     {id:'system',label:'Système · toutes les unités'},
-    {id:'jeego',label:'Jeego'},
+    {id:'jeehost',label:'Jeehost'},
     {id:'kernel',label:'Système · noyau'},
     {id:'network',label:'Réseau et secours 4G'},
     {id:'docker',label:'Moteur Docker'},
     {id:'jeedom',label:'Conteneur Jeedom'},
-    {id:'service:mosquitto:broker',label:'Mosquitto',group:'Services Jeego'},
+    {id:'service:mosquitto:broker',label:'Mosquitto',group:'Services Jeehost'},
   ],service_catalog:catalog,services:[{id:"mosquitto",name:"Mosquitto",installed:true,status:"running",image:manifest.containers[0].image,config_ready:true}]});return;
  }
  if(url.pathname==='/api/v1/logs'||url.pathname==='/api/v1/services/mosquitto/logs'){
@@ -69,9 +69,9 @@ try{
  await page.waitForFunction(()=>document.getElementById('logs-output')?.textContent.startsWith('system '));
  assert.equal(await page.getAttribute('#tab-logs','aria-selected'),'true');
  assert.equal(await page.locator('#logs-output script').count(),0);
- await page.locator('#logs-source').selectOption('jeego');
- await page.waitForFunction(()=>document.getElementById('logs-output')?.textContent.startsWith('jeego '));
- assert.equal(await page.locator('.logs-toolbar select').count(),1,'Jeego has only the shared conservation settings');
+ await page.locator('#logs-source').selectOption('jeehost');
+ await page.waitForFunction(()=>document.getElementById('logs-output')?.textContent.startsWith('jeehost '));
+ assert.equal(await page.locator('.logs-toolbar select').count(),1,'Jeehost has only the shared conservation settings');
  await page.locator('#logs-source').selectOption('system');
  // Custom retention is independent of the selected log source.
  const conservation=page.getByRole('button',{name:'Conservation',exact:true});
@@ -107,7 +107,7 @@ try{
  await page.locator('#logs-download').evaluate(button=>{button.click();button.click();});
  assert.equal(await page.isDisabled('#logs-download'),true);
  const download=await downloaded;
- assert.equal(download.suggestedFilename(),'jeego-logs-20261024-180000.zip');
+ assert.equal(download.suggestedFilename(),'jeehost-logs-20261024-180000.zip');
  assert.deepEqual(await readFile(await download.path()),exportZip);
  await page.waitForFunction(()=>!document.getElementById('logs-download').disabled);
  assert.equal(exports,1);
@@ -133,7 +133,7 @@ try{
  assert.deepEqual(await page.locator('#logs-output').evaluate(p=>({text:p.textContent,top:p.scrollTop})),frozen);
  assert.equal(reads.length,count,'no polling while scrolled up');
  delay=0;
- await page.screenshot({path:'/tmp/jeego-ui/logs-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/logs-desktop.png',fullPage:true});
  await page.click('#logs-resume');
  await page.waitForFunction(f=>document.getElementById('logs-output').textContent!==f,frozen.text);
  // Bottom scrolling resumes automatically too.
@@ -177,7 +177,7 @@ try{
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.isVisible('#logs-download'),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile fits viewport');
- await page.screenshot({path:'/tmp/jeego-ui/logs-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/logs-mobile.png',fullPage:true});
  await conservation.click();
  await drawer.locator('#journal-size').waitFor();
  assert.equal(await drawer.locator('#journal-size').inputValue(),'137');
@@ -193,7 +193,7 @@ try{
  let lateDownloads=0;page.on('download',()=>lateDownloads++);
  const inFlight=page.waitForRequest(r=>r.url().endsWith('/api/v1/logs/download'));
  await page.click('#logs-download');await inFlight;
- await page.evaluate(()=>window.JeegoAuth.lock('Session expirée'));
+ await page.evaluate(()=>window.JeehostAuth.lock('Session expirée'));
  await page.waitForTimeout(1500);assert.equal(lateDownloads,0,'revoked session must cancel export');
  assert.deepEqual(errors,[]);
  console.log('Logs UI passed: fine-grained retention, ZIP download, duplicate clicks, export failure/retry/revocation, live updates, frozen reading, cancellation, bounded DOM and mobile layout.');

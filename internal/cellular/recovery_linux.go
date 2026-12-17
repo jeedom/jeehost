@@ -8,16 +8,16 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const internetRecoveryLimit = 3
 const internetStablePeriod = 10 * time.Minute
 
 // Separate from cellular.json so an older binary can still read its configuration.
-// Charge an attempt before disconnecting, including if Jeego is killed afterwards.
+// Charge an attempt before disconnecting, including if Jeehost is killed afterwards.
 type internetRecovery struct {
 	SchemaVersion int       `json:"schema_version"`
 	UUID          string    `json:"uuid"`

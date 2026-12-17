@@ -37,7 +37,7 @@ func (h *StatsHistory) resources(id string, s containerStats, now time.Time) Res
 		}
 		h.nextPrune = now.Add(time.Minute)
 	}
-	// One-shot responses need two successive Jeego observations for CPU usage.
+	// One-shot responses need two successive Jeehost observations for CPU usage.
 	// Missing, expired, reset or out-of-order counters must not look like zero.
 	s.PreviousCPU = cpuStats{}
 	if s.Read.IsZero() || s.CPU.System == 0 {

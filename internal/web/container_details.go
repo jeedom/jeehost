@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 func (a *API) containerDetails(w http.ResponseWriter, r *http.Request) {

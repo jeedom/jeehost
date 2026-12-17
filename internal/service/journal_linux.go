@@ -11,14 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 const journalConfigDir = "/etc/systemd/journald.conf.d"
 
-const retentionTemplate = `# Géré par Jeego. Utilisez un fichier séparé pour les réglages locaux.
+const retentionTemplate = `# Géré par Jeehost. Utilisez un fichier séparé pour les réglages locaux.
 [Journal]
 Storage=persistent
 MaxRetentionSec=%s
@@ -29,7 +29,7 @@ RuntimeMaxUse=32M
 MaxLevelStore=%s
 `
 
-const journalSyslog = `# Géré par Jeego. Le journal système est conservé dans journald.
+const journalSyslog = `# Géré par Jeehost. Le journal système est conservé dans journald.
 [Journal]
 ForwardToSyslog=no
 `
@@ -148,7 +148,7 @@ func (p *JournalPolicy) change(ctx context.Context, edit func(*journalState)) er
 		return lock.ErrBusy
 	}
 	defer p.mu.Unlock()
-	info, err := os.Lstat(filepath.Join(p.dir, "40-jeego-retention.conf"))
+	info, err := os.Lstat(filepath.Join(p.dir, "40-jeehost-retention.conf"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -225,9 +225,9 @@ func (p *JournalPolicy) apply(ctx context.Context, state journalState, active bo
 	policy := state.policy(active)
 	pending := string(applied) != policy
 	for _, dropIn := range []struct{ name, contents string }{
-		{"40-jeego-retention.conf", journalRetention},
+		{"40-jeehost-retention.conf", journalRetention},
 		// Debian's vendor syslog.conf sorts after numeric drop-ins.
-		{"zz-jeego-syslog.conf", journalSyslog},
+		{"zz-jeehost-syslog.conf", journalSyslog},
 	} {
 		path := filepath.Join(p.dir, dropIn.name)
 		write, err := journalDropInNeedsWrite(path, dropIn.contents)

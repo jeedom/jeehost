@@ -9,13 +9,13 @@ import (
 	"os"
 	"time"
 
-	"github.com/jeedom/jeego/internal/cellular"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/cellular"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type SettingsOptions struct {
@@ -51,7 +51,7 @@ func (a *API) settingsRoutes(route func(string, map[string]http.HandlerFunc)) {
 
 func (a *API) settingsWriteBlock() (code, message string) {
 	if a.options.Snapshot().Observation {
-		return "observation_only", "Jeego est en observation seule"
+		return "observation_only", "Jeehost est en observation seule"
 	}
 	if check := a.options.Settings.WriteAllowed; check != nil {
 		if err := check(); err != nil {
@@ -289,7 +289,7 @@ func (a *API) networkPending(w http.ResponseWriter, r *http.Request) {
 func (a *API) networkListenerAllowed(w http.ResponseWriter) bool {
 	address := a.options.Settings.WebAddress
 	if address != "0.0.0.0" && address != "::" {
-		fail(w, 409, "operation_unavailable", "L’interface Jeego doit écouter sur 0.0.0.0 ou :: avant un changement d’adresse réseau")
+		fail(w, 409, "operation_unavailable", "L’interface Jeehost doit écouter sur 0.0.0.0 ou :: avant un changement d’adresse réseau")
 		return false
 	}
 	return true

@@ -3,7 +3,7 @@ import {session, login, openPassword} from '../composables/session';
 </script>
 <template>
 <section id="login-panel" :hidden="session.authenticated || session.restricted" class="activity login-panel" aria-labelledby="login-title">
-      <h1 id="login-title">Connexion à Jeego</h1>
+      <h1 id="login-title">Connexion à Jeehost</h1>
       <p class="muted">Utilisez root et son mot de passe, distinct de celui de votre utilisateur habituel.</p>
       <form id="login-form" @submit.prevent="login" class="network-form">
         <div><label for="login-username">Utilisateur</label><input id="login-username" name="username" value="root" autocomplete="username" readonly></div>

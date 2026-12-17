@@ -1,4 +1,4 @@
-module github.com/jeedom/jeego
+module github.com/jeedom/jeehost
 
 go 1.26.0
 

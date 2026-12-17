@@ -13,7 +13,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/status'){
   json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true,core_version:core,core_version_error:core?'':'Fichier de version inaccessible',instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false,worker:workerStatus?{id:'update',status:workerStatus,started_at:'2026-10-23T11:00:00Z'}:undefined}});return;
  }
- if(req.url==='/api/v1/backups'){backupReads++;await new Promise(r=>setTimeout(r,backupDelay));if(lockFailures-->0){json({error:'une autre opération Jeego est déjà en cours'},409);return;}json(unavailable?{error:'Volume Jeedom inaccessible'}:{backups:empty?[]:[{name,size:123456789,modified_at:'2026-10-22T16:00:00Z',revision:'a'.repeat(64)}]},unavailable?503:200);return;}
+ if(req.url==='/api/v1/backups'){backupReads++;await new Promise(r=>setTimeout(r,backupDelay));if(lockFailures-->0){json({error:'une autre opération Jeehost est déjà en cours'},409);return;}json(unavailable?{error:'Volume Jeedom inaccessible'}:{backups:empty?[]:[{name,size:123456789,modified_at:'2026-10-22T16:00:00Z',revision:'a'.repeat(64)}]},unavailable?503:200);return;}
  if(req.url.startsWith('/api/v1/backups/')){res.writeHead(200,{'Content-Type':'application/gzip','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(name)}`});res.end('archive-data');return;}
  const files={'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
  if(!files[req.url]){res.writeHead(404);res.end();return;}
@@ -38,10 +38,10 @@ try{
  assert.match(await page.textContent('#backups-list'),/117,7 Mio/);
  const downloadPromise=page.waitForEvent('download');await page.click('#backups-list a');const download=await downloadPromise;
  assert.equal(download.suggestedFilename(),name.replace(/[<>]/g,'_'));assert.equal(await download.failure(),null);assert.equal(await readFile(await download.path(),'utf8'),'archive-data');
- await page.screenshot({path:'/tmp/jeego-ui/backups-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/backups-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'backup list fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/backups-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/backups-mobile.png',fullPage:true});
  // Simulate the new manager starting while the update worker still holds its lock.
  workerStatus='running';const beforeUpdate=backupReads;
  await page.reload();

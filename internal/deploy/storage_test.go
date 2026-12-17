@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 type diskEngine struct {
@@ -179,7 +179,7 @@ func TestRemovedServiceImagesCanBeCleanedWithoutDeletingData(t *testing.T) {
 	if err := runCatalog(m, definition, "update", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	volume := engine.volumes["jeego-stack-data"]
+	volume := engine.volumes["jeehost-stack-data"]
 	repository := Repository(definition.Containers[0].Image)
 	disk := &serviceDiskEngine{Engine: engine, usage: docker.DiskUsage{Images: []docker.DiskImage{
 		diskImage("b", repository), diskImage("f", repository), diskImage("3", "foreign.io/image"),
@@ -219,7 +219,7 @@ func TestRemovedServiceImagesCanBeCleanedWithoutDeletingData(t *testing.T) {
 	if err := runCatalog(m, definition, "install", ServiceRequest{}); err != nil {
 		t.Fatal("service cannot be reinstalled after cleanup", err)
 	}
-	if !reflect.DeepEqual(engine.volumes["jeego-stack-data"], volume) || len(engine.volumeRemoves) != 0 {
+	if !reflect.DeepEqual(engine.volumes["jeehost-stack-data"], volume) || len(engine.volumeRemoves) != 0 {
 		t.Fatal("cleanup or reinstallation changed service data")
 	}
 }

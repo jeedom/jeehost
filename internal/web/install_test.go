@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestInstallationUsesServiceContextAndProtectedRoute(t *testing.T) {
@@ -43,7 +43,7 @@ func TestInstallationUsesServiceContextAndProtectedRoute(t *testing.T) {
 		cancel()
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/install/full", strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
@@ -110,7 +110,7 @@ func TestDockerInstallRouteIsProtectedExclusiveAndIndependent(t *testing.T) {
 		cancel()
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/docker/install", strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

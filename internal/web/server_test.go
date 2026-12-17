@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestOnlyBusyRefusalsAllowActionRetry(t *testing.T) {
@@ -89,13 +89,13 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	}{
 		{"csrf", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, nil, 403},
 		{"retention without csrf", "POST", "/api/v1/logs/retention", `{"hours":36,"max_mib":137}`, nil, 403},
-		{"foreign origin", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Origin": "http://evil.example", "X-Jeego-CSRF": session.Token}, 403},
+		{"foreign origin", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Origin": "http://evil.example", "X-Jeehost-CSRF": session.Token}, 403},
 		{"foreign fetch", "GET", "/api/v1/status", "", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
 		{"get mutation", "GET", "/api/v1/host/hostname", "", nil, 404},
-		{"unknown input", "POST", "/api/v1/host/hostname", `{"command":"rm"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
-		{"extra json", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"} {}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 400},
-		{"missing content type", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"X-Jeego-CSRF": session.Token}, 415},
-		{"removed diagnostic", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token}, 405},
+		{"unknown input", "POST", "/api/v1/host/hostname", `{"command":"rm"}`, map[string]string{"Content-Type": "application/json", "X-Jeehost-CSRF": session.Token}, 400},
+		{"extra json", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"} {}`, map[string]string{"Content-Type": "application/json", "X-Jeehost-CSRF": session.Token}, 400},
+		{"missing content type", "POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"X-Jeehost-CSRF": session.Token}, 415},
+		{"removed diagnostic", "POST", "/api/v1/tasks/diagnostic", "{}", map[string]string{"Content-Type": "application/json", "X-Jeehost-CSRF": session.Token}, 405},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := call(test.method, test.path, test.body, test.headers)
@@ -112,7 +112,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	}
 	r = httptest.NewRequest("POST", "http://127.0.0.1:81/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom"}`))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Jeego-CSRF", session.Token)
+	r.Header.Set("X-Jeehost-CSRF", session.Token)
 	r.Header.Set("Origin", "http://127.0.0.1:81")
 	requestCtx, cancelRequest := context.WithCancel(context.Background())
 	r = r.WithContext(requestCtx)
@@ -123,7 +123,7 @@ func TestRequestBoundaryAndIndependentTask(t *testing.T) {
 	}
 	<-workStarted
 	cancelRequest()
-	w = call("POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Content-Type": "application/json", "X-Jeego-CSRF": session.Token})
+	w = call("POST", "/api/v1/host/hostname", `{"hostname":"jeedom"}`, map[string]string{"Content-Type": "application/json", "X-Jeehost-CSRF": session.Token})
 	if w.Code != 409 {
 		t.Fatal("double submission accepted", w.Code)
 	}
@@ -159,7 +159,7 @@ func TestObservationRejectsPersistentActions(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &session)
 	r = httptest.NewRequest("POST", "http://localhost/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom"}`))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Jeego-CSRF", session.Token)
+	r.Header.Set("X-Jeehost-CSRF", session.Token)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 409 {

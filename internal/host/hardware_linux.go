@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeehost/internal/luna"
 )
 
 // Hardware is read only when the user opens machine information. No subprocess,

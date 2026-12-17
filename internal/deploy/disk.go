@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 // DiskResources counts owned persistent volumes, excluding image layers, Docker

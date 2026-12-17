@@ -9,9 +9,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 // ExportLogs holds the shared operation lock only while collecting; the web

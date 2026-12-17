@@ -9,7 +9,7 @@ import (
 )
 
 func TestAcrossProcesses(t *testing.T) {
-	if p := os.Getenv("JEEGO_LOCK_TEST"); p != "" {
+	if p := os.Getenv("JEEHOST_LOCK_TEST"); p != "" {
 		l, err := Acquire(p)
 		if err == nil {
 			l.Close()
@@ -26,7 +26,7 @@ func TestAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAcrossProcesses$")
-	cmd.Env = append(os.Environ(), "JEEGO_LOCK_TEST="+p)
+	cmd.Env = append(os.Environ(), "JEEHOST_LOCK_TEST="+p)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

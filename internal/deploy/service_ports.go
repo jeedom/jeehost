@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 // Request ports replace the editable bindings of each named member. The local

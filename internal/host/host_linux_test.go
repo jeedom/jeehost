@@ -10,7 +10,7 @@ import (
 )
 
 func TestDockerObservation(t *testing.T) {
-	if os.Getenv("JEEGO_TEST_NO_UNIX") == "1" {
+	if os.Getenv("JEEHOST_TEST_NO_UNIX") == "1" {
 		t.Skip("Unix sockets prohibited by the local execution sandbox; required in GitHub CI")
 	}
 	d, err := os.MkdirTemp("", "jgh-")

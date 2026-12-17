@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type ServiceDefinition struct {

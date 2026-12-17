@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/tasks"
 
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 func (m *Manager) InstallWork() tasks.Work {
@@ -44,7 +44,7 @@ func (m *Manager) ConfigureWork(r Request) tasks.Work {
 			return err
 		}
 		if m.legacy(ctx) {
-			return errors.New("le gestionnaire LTE historique est encore actif ; désactivez-le avant de confier le modem à Jeego")
+			return errors.New("le gestionnaire LTE historique est encore actif ; désactivez-le avant de confier le modem à Jeehost")
 		}
 		if m.PrimaryInternet == nil {
 			if _, err := m.primary(ctx, r.Primary); err != nil {
@@ -138,7 +138,7 @@ func profile(s *state) []byte {
 		metric, dns = 1, -2147483647
 	}
 	r := s.Request
-	text := fmt.Sprintf("[connection]\nid=jeego-cellular-%s\nuuid=%s\ntype=gsm\nautoconnect=false\n\n[gsm]\ndevice-id=%s\nauto-config=false\napn=%s\n", s.UUID, s.UUID, nmutil.KeyfileEscape(s.Device), nmutil.KeyfileEscape(r.APN))
+	text := fmt.Sprintf("[connection]\nid=jeehost-cellular-%s\nuuid=%s\ntype=gsm\nautoconnect=false\n\n[gsm]\ndevice-id=%s\nauto-config=false\napn=%s\n", s.UUID, s.UUID, nmutil.KeyfileEscape(s.Device), nmutil.KeyfileEscape(r.APN))
 	if r.PIN != "" {
 		text += "pin=" + r.PIN + "\npin-flags=0\n"
 	}
@@ -158,7 +158,7 @@ func profile(s *state) []byte {
 	return []byte(text)
 }
 func (m *Manager) writeProfile(ctx context.Context, s *state) error {
-	path := m.path("/etc/NetworkManager/system-connections/jeego-cellular-" + s.UUID + ".nmconnection")
+	path := m.path("/etc/NetworkManager/system-connections/jeehost-cellular-" + s.UUID + ".nmconnection")
 	if info, err := os.Lstat(path); err == nil {
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 			return errors.New("profil 4G non sûr ; fichier conservé")
@@ -168,7 +168,7 @@ func (m *Manager) writeProfile(ctx context.Context, s *state) error {
 			return err
 		}
 		if (s.ProfileHash == "" || hash(b) != s.ProfileHash) && (s.PreviousHash == "" || hash(b) != s.PreviousHash) {
-			return errors.New("profil 4G modifié hors de Jeego ; fichier conservé")
+			return errors.New("profil 4G modifié hors de Jeehost ; fichier conservé")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

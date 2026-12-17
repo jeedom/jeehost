@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 func backupFailure(w http.ResponseWriter, err error) {

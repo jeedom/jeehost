@@ -120,7 +120,7 @@
     <form id="reset-form">
       <h2 id="reset-dialog-title">Effacer toutes les données Jeedom ?</h2>
       <p id="reset-losses">Les fichiers, plugins, réglages Jeedom, sauvegardes stockées dans Jeedom et toute la base SQL seront définitivement supprimés. Conservez vos sauvegardes ailleurs avant de continuer. Aucune sauvegarde automatique ne sera créée.</p>
-      <p>L’image Docker, Jeego, les réglages de l’hôte et le mode de supervision sont conservés.</p>
+      <p>L’image Docker, Jeehost, les réglages de l’hôte et le mode de supervision sont conservés.</p>
       <label for="reset-confirm">Saisissez RESET pour confirmer</label>
       <input id="reset-confirm" autocomplete="off" spellcheck="false" required pattern="RESET" autofocus>
       <div class="update-actions"><button id="reset-cancel" data-icon="mdiClose" type="button" class="secondary">Annuler</button><button id="reset-submit" data-icon="mdiTrashCanOutline" type="submit" class="danger" disabled>Effacer et réinitialiser</button></div>

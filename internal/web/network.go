@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/network"
 )
 
 func (a *API) networkAvailable(w http.ResponseWriter, mutate bool) bool {
@@ -63,7 +63,7 @@ func (a *API) networkApply(w http.ResponseWriter, r *http.Request) {
 	}
 	address := a.options.Snapshot().Config.Web.Address
 	if address != "0.0.0.0" && address != "::" {
-		fail(w, 409, "L'interface Jeego doit écouter sur 0.0.0.0 ou :: avant un changement d'adresse réseau")
+		fail(w, 409, "L'interface Jeehost doit écouter sur 0.0.0.0 ou :: avant un changement d'adresse réseau")
 		return
 	}
 	if a.options.Updates != nil {
@@ -103,7 +103,7 @@ func (a *API) networkSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	address := a.options.Snapshot().Config.Web.Address
 	if address != "0.0.0.0" && address != "::" {
-		fail(w, 409, "L’interface Jeego doit écouter sur 0.0.0.0 ou :: avant la migration réseau")
+		fail(w, 409, "L’interface Jeehost doit écouter sur 0.0.0.0 ou :: avant la migration réseau")
 		return
 	}
 	a.startTask(w, "network-manager-install", a.options.Network.InstallNetworkManagerWork())

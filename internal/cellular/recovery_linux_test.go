@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 func fallbackFixture(t *testing.T) (*Manager, *fixture) {

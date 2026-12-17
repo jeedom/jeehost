@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/update"
 )
 
-// SelfUpdater is shared with the Jeego web UI so checks and installations use
+// SelfUpdater is shared with the Jeehost web UI so checks and installations use
 // the same release selection, signed assets and detached worker.
 type SelfUpdater interface {
 	Status() update.WebStatus
@@ -21,13 +21,13 @@ type SelfUpdater interface {
 func (a *API) updateStatus(w http.ResponseWriter, _ *http.Request) {
 	snapshot := a.options.Snapshot()
 	if a.options.Updates == nil {
-		fail(w, 503, "update_unavailable", "La mise à jour de Jeego est indisponible.")
+		fail(w, 503, "update_unavailable", "La mise à jour de Jeehost est indisponible.")
 		return
 	}
 	status := a.options.Updates.Status()
 	if snapshot.Observation {
 		status.Enabled = false
-		status.Reason = "Jeego est en observation seule."
+		status.Reason = "Jeehost est en observation seule."
 	}
 	reply(w, 200, map[string]any{
 		"version": snapshot.Version, "latest": status.Result.Latest,
@@ -56,7 +56,7 @@ func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.Version == "" {
-		fail(w, 400, "invalid_request", "La version de Jeego est requise.")
+		fail(w, 400, "invalid_request", "La version de Jeehost est requise.")
 		return
 	}
 	if !a.updateAllowed(w) {
@@ -75,11 +75,11 @@ func (a *API) startUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) updateAllowed(w http.ResponseWriter) bool {
 	if a.options.Updates == nil {
-		fail(w, 503, "update_unavailable", "La mise à jour de Jeego est indisponible.")
+		fail(w, 503, "update_unavailable", "La mise à jour de Jeehost est indisponible.")
 		return false
 	}
 	if a.options.Snapshot().Observation {
-		fail(w, 409, "observation_only", "Jeego est en observation seule.")
+		fail(w, 409, "observation_only", "Jeehost est en observation seule.")
 		return false
 	}
 	status := a.options.Updates.Status()

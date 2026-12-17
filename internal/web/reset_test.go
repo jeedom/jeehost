@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type resetGate struct {
@@ -52,7 +52,7 @@ func TestResetHTTPConfirmationCSRFExclusivityAndBrowserDisconnect(t *testing.T) 
 		cancel()
 		r := httptest.NewRequest(method, "http://localhost/api/v1/reset", strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

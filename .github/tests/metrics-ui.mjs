@@ -35,7 +35,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- await mkdir('/tmp/jeego-ui',{recursive:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1000},locale:'fr-FR'});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#evenements');
  await page.waitForSelector('#panel-evenements:visible');assert.equal(calls.length,0,'no metrics polling outside tab');
@@ -92,7 +92,7 @@ try{
  });
  assert.deepEqual(darkColors,{incoming:true,outgoing:true},'visible charts redraw in the dark palette');
  assert.equal(calls.length,1,'changing appearance does not refetch metrics');
- await page.screenshot({path:'/tmp/jeego-ui/history-network-dark.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/history-network-dark.png',fullPage:true});
  await page.emulateMedia({colorScheme:'light'});
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.match(await page.textContent('#metrics-memory-value'),/Gio/);assert.equal(calls.length,1);
@@ -112,8 +112,8 @@ try{
  assert.equal(await page.textContent('#metrics-battery-value'),'0 %','the battery chart preserves a measured zero');
  await page.locator('#metrics-network .u-over').first().hover({position:{x:100,y:100}});
  assert.notEqual(await page.locator('#metrics-network .traffic-in strong').first().textContent(),'0 bit/s','traffic chart supports pointer inspection');
- await mkdir('/tmp/jeego-ui',{recursive:true});
- await page.screenshot({path:'/tmp/jeego-ui/history-network-desktop.png',fullPage:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/history-network-desktop.png',fullPage:true});
  for(const width of [375,320]){
   await page.setViewportSize({width,height:900});
   await inspect('#metrics-network .metric-plot',100,'touch');
@@ -123,7 +123,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'network fits '+width);
   assert((await page.locator('#metrics-network canvas').evaluateAll(nodes=>nodes.map(n=>n.clientWidth))).every(w=>w>150));
  }
- await page.screenshot({path:'/tmp/jeego-ui/history-network-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/history-network-mobile.png',fullPage:true});
  await page.setViewportSize({width:1280,height:1000});
  legacy=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-network-section',{state:'hidden'});
  assert.equal(await page.locator('#metrics-battery-card').isVisible(),false,'old records have no battery chart');
@@ -138,14 +138,14 @@ try{
  assert.equal(await page.textContent('#metrics-cpu-value'),'—','missing sample is not zero');
  await page.focus('#metrics-cpu');await page.keyboard.press('ArrowRight');
  assert.equal(await page.textContent('#metrics-cpu-value'),'30 %','keyboard inspection');
- await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/history-desktop.png'});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});await page.screenshot({path:'/tmp/jeehost-ui/history-desktop.png'});
  for(const width of [375,320]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow at '+width);
   const charts=await page.locator('#panel-historique canvas').evaluateAll(nodes=>nodes.map(n=>({width:n.clientWidth,height:n.clientHeight})));
   assert(charts.every(c=>c.width>150&&c.height===220));
  }
- await page.screenshot({path:'/tmp/jeego-ui/history-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/history-mobile.png',fullPage:true});
  await page.selectOption('#metrics-target','compose:cloud');await page.waitForFunction(()=>document.getElementById('metrics-detail').textContent.includes('externes'));
  assert.equal(await page.textContent('#metrics-disk-value'),'—');
  empty=true;await page.click('#metrics-refresh');await page.waitForSelector('#metrics-empty:visible');

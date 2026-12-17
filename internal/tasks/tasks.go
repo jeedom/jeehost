@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 type Task struct {
@@ -265,7 +265,7 @@ func (m *Manager) prepare(kind string, condition func() (bool, error)) (*Progres
 	for _, t := range items {
 		if t.Status == "running" {
 			l.Close()
-			return nil, nil, errors.New("opération interrompue détectée ; redémarrez Jeego pour réconcilier l'historique")
+			return nil, nil, errors.New("opération interrompue détectée ; redémarrez Jeehost pour réconcilier l'historique")
 		}
 	}
 	if condition != nil {

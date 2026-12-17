@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // The old identity remains in State until the new instance is healthy. Fresh
@@ -133,7 +133,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 		}
 		defer e.Close()
 		if version.Arch != m.Arch {
-			return errors.New("architecture Docker différente de Jeego")
+			return errors.New("architecture Docker différente de Jeehost")
 		}
 		// Local inspect by the *active pinned digest*, never resolve/pull a tag.
 		image, err := e.InspectImage(ctx, s.localImageReference())

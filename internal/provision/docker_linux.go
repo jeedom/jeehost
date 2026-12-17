@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/service"
 )
 
 type Runner func(context.Context, string, ...string) ([]byte, error)
@@ -249,7 +249,7 @@ func (i Installer) prepareRepository(ctx context.Context, codename string, step 
 			return e
 		}
 	}
-	tmp, e := os.CreateTemp("", "jeego-docker-key-*")
+	tmp, e := os.CreateTemp("", "jeehost-docker-key-*")
 	if e != nil {
 		return e
 	}
@@ -266,12 +266,12 @@ func (i Installer) prepareRepository(ctx context.Context, codename string, step 
 	if !strings.Contains(string(fingerprint), "fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:") {
 		return errors.New("empreinte de la clé Docker inattendue ; dépôt non ajouté")
 	}
-	keyPath := i.path("/etc/apt/keyrings/jeego-docker.asc")
+	keyPath := i.path("/etc/apt/keyrings/jeehost-docker.asc")
 	if e = writeOwned(keyPath, key); e != nil {
 		return e
 	}
-	content := fmt.Sprintf("Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/jeego-docker.asc\n", codename, runtime.GOARCH)
-	if e = writeOwned(i.path("/etc/apt/sources.list.d/jeego-docker.sources"), []byte(content)); e != nil {
+	content := fmt.Sprintf("Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/jeehost-docker.asc\n", codename, runtime.GOARCH)
+	if e = writeOwned(i.path("/etc/apt/sources.list.d/jeehost-docker.sources"), []byte(content)); e != nil {
 		return e
 	}
 	return nil

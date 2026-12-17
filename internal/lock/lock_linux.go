@@ -1,4 +1,4 @@
-// Package lock provides locks shared by every Jeego process on the host.
+// Package lock provides locks shared by every Jeehost process on the host.
 package lock
 
 import (
@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-var ErrBusy = errors.New("une autre opération Jeego est déjà en cours")
+var ErrBusy = errors.New("une autre opération Jeehost est déjà en cours")
 
 type Lock struct{ file *os.File }
 
@@ -17,7 +17,7 @@ func Acquire(path string) (*Lock, error) {
 	return acquire(path, syscall.LOCK_EX)
 }
 
-// AcquireRead permits concurrent readers while excluding every Jeego mutation.
+// AcquireRead permits concurrent readers while excluding every Jeehost mutation.
 func AcquireRead(path string) (*Lock, error) {
 	return acquire(path, syscall.LOCK_SH)
 }

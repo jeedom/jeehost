@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
-const DefaultPath = "/etc/jeego/config.json"
-const DefaultStateDir = "/var/lib/jeego"
-const DefaultRuntimeDir = "/run/jeego"
+const DefaultPath = "/etc/jeehost/config.json"
+const DefaultStateDir = "/var/lib/jeehost"
+const DefaultRuntimeDir = "/run/jeehost"
 
 type Web struct {
 	Address string `json:"address"`
@@ -84,7 +84,7 @@ func (c Config) Validate() error {
 	}
 	ip, err := netip.ParseAddr(c.API.Address)
 	if err != nil || !ip.IsLoopback() || c.API.Port < 1 || c.API.Port > 65535 || c.API.Port == 80 || c.API.Port == c.Web.Port {
-		return errors.New("l'API nécessite une adresse de boucle locale et un port distinct de Jeego et Jeedom")
+		return errors.New("l'API nécessite une adresse de boucle locale et un port distinct de Jeehost et Jeedom")
 	}
 	return nil
 }

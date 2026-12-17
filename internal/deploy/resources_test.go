@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 func TestResourceFailureDoesNotDegradeHealthOrTriggerRecovery(t *testing.T) {
@@ -81,7 +81,7 @@ func TestServiceResourcesOnlyReadRecognizedRunningContainer(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.statsCalls = 0
-			c := e.members["jeego-stack-db"]
+			c := e.members["jeehost-stack-db"]
 			switch scenario {
 			case "stopped":
 				c.State.Running = false
@@ -97,7 +97,7 @@ func TestServiceResourcesOnlyReadRecognizedRunningContainer(t *testing.T) {
 			case "stats-error":
 				e.statsErr = errors.New("metrics unavailable")
 			}
-			e.members["jeego-stack-db"] = c
+			e.members["jeehost-stack-db"] = c
 			r := m.ServiceStatus(context.Background(), d)
 			if scenario == "running" {
 				if r.Status != "running" || r.Resources == nil || e.statsCalls != 1 {
@@ -124,15 +124,15 @@ func TestServiceDiskExcludesSharedJeedomConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.disk.volumes = []docker.DiskVolume{measuredVolume("jeego-stack-data", state.ID, "stack-data", 15), measuredVolume(HTMLVolume, "foreign", "html", 1000)}
+	m.disk.volumes = []docker.DiskVolume{measuredVolume("jeehost-stack-data", state.ID, "stack-data", 15), measuredVolume(HTMLVolume, "foreign", "html", 1000)}
 	m.disk.sampledAt = m.Now()
 	r := m.ServiceStatus(context.Background(), d)
 	if r.Disk == nil || r.Disk.Bytes != 15 {
 		t.Fatal(r)
 	}
-	c := e.members["jeego-stack-db"]
+	c := e.members["jeehost-stack-db"]
 	c.Config.Labels = nil
-	e.members["jeego-stack-db"] = c
+	e.members["jeehost-stack-db"] = c
 	if r = m.ServiceStatus(context.Background(), d); r.Disk != nil {
 		t.Fatal("foreign container disk reported", r)
 	}

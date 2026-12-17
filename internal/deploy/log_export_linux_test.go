@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type exportEngine struct {
@@ -101,7 +101,7 @@ func TestExportRejectsSymlinkLogDirectoryAndForeignDeployment(t *testing.T) {
 			putLocal(t, root, "core/config/secret", "MUST-NOT-EXPORT")
 			os.Symlink("core/config", filepath.Join(root, "log"))
 			if foreign {
-				f.container.Config.Labels["io.jeego.instance"] = "foreign"
+				f.container.Config.Labels["io.jeehost.instance"] = "foreign"
 			}
 			e := &exportEngine{Engine: f, manager: m}
 			m.Engine = func() (Engine, error) { return e, nil }
@@ -150,7 +150,7 @@ func TestExportIncludesEveryManagedServiceContainer(t *testing.T) {
 	for _, file := range z.File {
 		seen[file.Name] = true
 	}
-	for _, name := range []string{"services/stack/jeego-stack-db.log", "services/stack/jeego-stack-app.log"} {
+	for _, name := range []string{"services/stack/jeehost-stack-db.log", "services/stack/jeehost-stack-app.log"} {
 		if !seen[name] {
 			t.Fatal(name, seen)
 		}

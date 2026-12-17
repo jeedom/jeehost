@@ -7,15 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // Own a small chain instead of using the optional xt_comment match. Embedded
 // kernels can support Docker/NAT yet lack xt_comment or xt_conntrack; NM's
 // legacy shared mode uses the older xt_state match on those same kernels.
 func hotspotChain(id string) string {
-	return "JEEGO-HS-" + strings.ReplaceAll(id, "-", "")[:16]
+	return "JEEHOST-HS-" + strings.ReplaceAll(id, "-", "")[:16]
 }
 func hotspotRules(device, address, id string) ([][]string, error) {
 	p, err := netip.ParsePrefix(address)
@@ -89,9 +89,9 @@ func (m *Manager) hotspotForwarding(ctx context.Context, device, address, id str
 	}
 	// Migrate/remove only rules bearing the exact old ownership tag. No flush,
 	// global policy change or deletion of an administrator's matching rule.
-	if strings.Contains(existing, "jeego-hotspot-"+id) {
+	if strings.Contains(existing, "jeehost-hotspot-"+id) {
 		network, _ := netip.ParsePrefix(address)
-		tag := []string{"-m", "comment", "--comment", "jeego-hotspot-" + id, "-j", "ACCEPT"}
+		tag := []string{"-m", "comment", "--comment", "jeehost-hotspot-" + id, "-j", "ACCEPT"}
 		legacy := [][]string{
 			append([]string{"-i", device, "-s", network.Masked().String()}, tag...),
 			append([]string{"-o", device, "-d", network.Masked().String(), "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED"}, tag...),

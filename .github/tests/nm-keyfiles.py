@@ -1,4 +1,4 @@
-"""Validate Jeego-generated keyfiles with the distribution's real libnm offline.
+"""Validate Jeehost-generated keyfiles with the distribution's real libnm offline.
 
 Usage: /usr/bin/python3 .github/tests/nm-keyfiles.py FIXTURE_DIRECTORY
 Requires python3-gi and gir1.2-nm-1.0. Never starts NM or changes host networking.

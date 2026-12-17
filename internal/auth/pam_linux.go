@@ -18,7 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 // PAM executes native modules in a short-lived worker, never in the HTTP server.
@@ -105,15 +105,15 @@ func (b *cappedOutput) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p[:n])
 }
 
-const Policy = "# Managed by Jeego. Authentication is restricted to root in the application.\n@include common-auth\n@include common-account\n@include common-password\n@include common-session-noninteractive\n"
+const Policy = "# Managed by Jeehost. Authentication is restricted to root in the application.\n@include common-auth\n@include common-account\n@include common-password\n@include common-session-noninteractive\n"
 
 func EnsurePolicy() error {
-	const path = "/etc/pam.d/jeego"
+	const path = "/etc/pam.d/jeehost"
 	info, err := os.Lstat(path)
 	if err == nil {
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || stat.Uid != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
-			return errors.New("configuration PAM Jeego non sûre")
+			return errors.New("configuration PAM Jeehost non sûre")
 		}
 		return nil
 	}
@@ -166,7 +166,7 @@ func RunPAM(in io.Reader, out io.Writer) error {
 		fmt.Fprintln(out, "denied")
 		return nil
 	}
-	code := nativePAM(req, "jeego", "")
+	code := nativePAM(req, "jeehost", "")
 	fmt.Fprintln(out, code)
 	return nil
 }

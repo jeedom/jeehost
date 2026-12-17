@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func (m *Manager) setupHealthy(ctx context.Context, s *setupState) bool {

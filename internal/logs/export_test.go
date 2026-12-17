@@ -17,7 +17,7 @@ func TestExportRedactsRecognizableSecrets(t *testing.T) {
 	for _, input := range []string{
 		`password=super-secret`, `DB_PASSWORD: super-secret`, `{"password":"super-secret with spaces","ok":true}`,
 		`['password' => 'super-secret']`, `[password] => super-secret`, `mot de passe : super-secret`,
-		`api_key=super-secret&value=42`, `JEEGO_API_KEY=super-secret`, `access_token: super-secret`,
+		`api_key=super-secret&value=42`, `JEEHOST_API_KEY=super-secret`, `access_token: super-secret`,
 		`Authorization: Bearer super-secret`, `{"Authorization":"Bearer super-secret"}`,
 		`Cookie: session=super-secret; id=123`, `https://user:super-secret@example.org/path`,
 		`--password "super-secret with spaces"`, `password="super-secret without closing quote`,

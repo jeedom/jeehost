@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 func historyRecord(t *testing.T, m *Manager, id int, status string, finished time.Time, logs ...string) string {

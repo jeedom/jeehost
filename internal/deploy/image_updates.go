@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const imageCheckInterval = 6 * time.Hour
@@ -124,7 +124,7 @@ func validImageUpdateKey(key string) bool {
 }
 
 func imageUpdateLocation() *time.Location {
-	// Resolve again after an explicit host timezone change, without restarting Jeego.
+	// Resolve again after an explicit host timezone change, without restarting Jeehost.
 	if path, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
 		if _, name, ok := strings.Cut(path, "/zoneinfo/"); ok {
 			if location, err := time.LoadLocation(name); err == nil {

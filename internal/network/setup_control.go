@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const nmConfiguration = "[main]\nplugins=keyfile\nno-auto-default=*\ndhcp=internal\ndns=default\nrc-manager=auto\nhostname-mode=none\n\n[device]\nwifi.backend=wpa_supplicant\n\n[ifupdown]\nmanaged=false\n"
@@ -195,7 +195,7 @@ func (m *Manager) InstallNetworkManagerWork() tasks.Work {
 	}
 }
 func (m *Manager) profilePath(s *setupState, p importedProfile) string {
-	return "/etc/NetworkManager/system-connections/jeego-import-" + s.ID + "-" + p.Name + ".nmconnection"
+	return "/etc/NetworkManager/system-connections/jeehost-import-" + s.ID + "-" + p.Name + ".nmconnection"
 }
 func (m *Manager) nmUnitFile(s *setupState) (string, error) {
 	canonical := "/etc/systemd/system/NetworkManager.service"

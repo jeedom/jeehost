@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/netprobe"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/netprobe"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type Manager struct {
@@ -105,7 +105,7 @@ func (m *Manager) load() (*Pending, error) {
 			return nil, err
 		}
 	}
-	if p.Candidate != "" && p.Candidate != "jeego-"+p.ID {
+	if p.Candidate != "" && p.Candidate != "jeehost-"+p.ID {
 		return nil, errors.New("profil réseau enregistré invalide")
 	}
 	if p.OldProfile != "" && !uuidPattern.MatchString(p.OldProfile) {

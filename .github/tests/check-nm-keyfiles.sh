@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 nm_fixture_dir="$(mktemp -d)"
 trap 'rm -rf "$nm_fixture_dir"' EXIT
-JEEGO_NM_PROFILE_DIR="$nm_fixture_dir" go test -run '^TestExportNetworkManagerProfiles$' -count=1 ./internal/network
+JEEHOST_NM_PROFILE_DIR="$nm_fixture_dir" go test -run '^TestExportNetworkManagerProfiles$' -count=1 ./internal/network
 for distribution in 11 12 13; do
   echo "Validating generated profiles with Debian $distribution libnm"
   docker run --rm \

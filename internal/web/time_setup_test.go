@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestChronySetupTaskIsDetachedExclusiveAndHandlesInstallationFailure(t *testing.T) {
@@ -76,7 +76,7 @@ func TestChronySetupTaskIsDetachedExclusiveAndHandlesInstallationFailure(t *test
 				cancel()
 				r := httptest.NewRequest("POST", "http://localhost/api/v1/host/"+path, strings.NewReader("{}")).WithContext(ctx)
 				r.Header.Set("Content-Type", "application/json")
-				r.Header.Set("X-Jeego-CSRF", session.Token)
+				r.Header.Set("X-Jeehost-CSRF", session.Token)
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, r)
 				return w

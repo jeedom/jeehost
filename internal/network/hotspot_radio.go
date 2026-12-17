@@ -11,16 +11,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
-const hotspotRadioConfig = "/etc/NetworkManager/conf.d/96-jeego-hotspot-radio.conf"
+const hotspotRadioConfig = "/etc/NetworkManager/conf.d/96-jeehost-hotspot-radio.conf"
 
 // An idle virtual interface can still scan and change its MAC address. Some
 // embedded drivers then disturb an AP on the same physical radio. A persistent
-// device policy prevents that even before Jeego starts after a reboot.
+// device policy prevents that even before Jeehost starts after a reboot.
 type hotspotRadioDevice struct {
 	Name    string `json:"name"`
 	Managed bool   `json:"managed"`
@@ -101,9 +101,9 @@ func radioConfig(s *hotspotRadioState) fileImage {
 		return fileImage{Kind: "absent"}
 	}
 	var b strings.Builder
-	b.WriteString("# Managed by Jeego: keep sibling interfaces quiet while the hotspot is enabled.\n")
+	b.WriteString("# Managed by Jeehost: keep sibling interfaces quiet while the hotspot is enabled.\n")
 	for _, d := range s.Devices {
-		fmt.Fprintf(&b, "\n[device-jeego-hotspot-%s]\nmatch-device=interface-name:%s\nmanaged=0\n", d.Name, d.Name)
+		fmt.Fprintf(&b, "\n[device-jeehost-hotspot-%s]\nmatch-device=interface-name:%s\nmanaged=0\n", d.Name, d.Name)
 	}
 	return fileImage{Kind: "file", Data: []byte(b.String()), Mode: 0600}
 }
@@ -117,7 +117,7 @@ func (m *Manager) checkRadioConfig(states ...*hotspotRadioState) (fileImage, err
 			return current, nil
 		}
 	}
-	return fileImage{}, errors.New("configuration de radio hotspot modifiée hors de Jeego ; fichier conservé")
+	return fileImage{}, errors.New("configuration de radio hotspot modifiée hors de Jeehost ; fichier conservé")
 }
 
 // Preparing is read-only. Work persists this complete undo before touching NM.
@@ -233,7 +233,7 @@ func (m *Manager) changeHotspotRadio(ctx context.Context, c *hotspotRadioChange,
 	}
 	if previous != nil {
 		for _, d := range previous.Devices {
-			// Never re-enable a replacement device or an interface Jeego found
+			// Never re-enable a replacement device or an interface Jeehost found
 			// unmanaged before the hotspot. Preserve that original choice.
 			if quiet[d.Name] || m.physicalRadio(d.Name) != previous.Radio {
 				continue
@@ -281,7 +281,7 @@ func (m *Manager) hotspotRadioReady(ctx context.Context, c *hotspotRadioChange) 
 }
 
 // Adopt existing hotspots after upgrade, reapply runtime flags after NM restarts
-// and restore siblings if the hotspot was disabled outside Jeego. No healthy
+// and restore siblings if the hotspot was disabled outside Jeehost. No healthy
 // configuration creates a task or reloads NetworkManager on every observation.
 func (m *Manager) ReconcileHotspotRadio(ctx context.Context) {
 	m.reconcileHotspotRadio(ctx, m.wifiProfiles)

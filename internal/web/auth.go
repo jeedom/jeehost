@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeehost/internal/auth"
 )
 
-const sessionCookie = "__Host-jeego_session"
+const sessionCookie = "__Host-jeehost_session"
 
 type sessionKey struct{}
 
@@ -156,7 +156,7 @@ func (a *API) tlsCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-x509-ca-cert")
-	w.Header().Set("Content-Disposition", `attachment; filename="Jeego-CA.crt"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="Jeehost-CA.crt"`)
 	_, _ = w.Write(a.options.TLS.Public())
 }
 
@@ -189,12 +189,12 @@ func (a *API) authenticateRequest(w http.ResponseWriter, r *http.Request) (*http
 		return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true
 	}
 	if r.TLS == nil {
-		fail(w, 426, "Utilisez HTTPS pour accéder à Jeego")
+		fail(w, 426, "Utilisez HTTPS pour accéder à Jeehost")
 		return r, false
 	}
 	s, ok := a.requestSession(r)
 	if !ok && !publicPath(r.URL.Path) {
-		fail(w, 401, "Connectez-vous à Jeego")
+		fail(w, 401, "Connectez-vous à Jeehost")
 		return r, false
 	}
 	if ok && s.MustChangePassword && !publicPath(r.URL.Path) && r.URL.Path != "/api/v1/auth/password" && r.URL.Path != "/api/v1/auth/logout" {
@@ -204,5 +204,5 @@ func (a *API) authenticateRequest(w http.ResponseWriter, r *http.Request) (*http
 	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)), true
 }
 func sameCSRF(r *http.Request) bool {
-	return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Jeego-CSRF")), []byte(currentSession(r).CSRF)) == 1 && currentSession(r).CSRF != ""
+	return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Jeehost-CSRF")), []byte(currentSession(r).CSRF)) == 1 && currentSession(r).CSRF != ""
 }

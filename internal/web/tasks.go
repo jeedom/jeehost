@@ -3,7 +3,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // Task work always uses the service context, so a disconnected browser cannot

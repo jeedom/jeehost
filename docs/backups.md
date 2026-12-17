@@ -6,7 +6,7 @@ Dans **Accueil → Sauvegardes Jeedom**, choisissez une archive et cliquez sur
 Le téléchargement reste possible quand Jeedom est arrêté, si son stockage
 est accessible. **Actualiser** recharge la liste.
 
-Jeego affiche les sauvegardes locales déjà créées par Jeedom.
+Jeehost affiche les sauvegardes locales déjà créées par Jeedom.
 La création et la restauration se font dans Jeedom.
 
 Attendez la fin d’une sauvegarde avant de la télécharger.

@@ -1,4 +1,4 @@
-# Guide de développement de Jeego
+# Guide de développement de Jeehost
 
 Ce fichier s’applique à l’ensemble du dépôt. Le mettre à jour lorsqu’un fichier
 important change de place ou de responsabilité. Tous les chemins de code indiqués
@@ -6,7 +6,7 @@ ci-dessous sont relatifs à la racine du dépôt.
 
 ## Projet et architecture
 
-Jeego est le gestionnaire **de l’hôte Debian** qui installe et pilote Jeedom sous
+Jeehost est le gestionnaire **de l’hôte Debian** qui installe et pilote Jeedom sous
 Docker, ses services associés et la configuration de la box. Ce dépôt contient
 un exécutable Go avec son interface Vue 3 en TypeScript compilée par Vite et embarquée. Les
 sources sont dans `frontend/`, les ressources distribuées dans `internal/web/static/`.
@@ -16,7 +16,7 @@ Les cibles actuelles sont Debian 11/12/13 avec systemd, Linux amd64 et arm64.
 Le code de Jeedom, de son image Core et du plugin MQTT2 appartient à d’autres
 dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 
-- `cmd/jeego` lance la CLI ; `internal/app` assemble le service et ses contrôleurs.
+- `cmd/jeehost` lance la CLI ; `internal/app` assemble le service et ses contrôleurs.
 - `internal/web` expose l’interface humaine ; `internal/integration` expose l’API machine.
 - Les opérations Jeedom/services sont dans `internal/deploy`. Les commandes hôte
   et réseau sont dans `internal/host`, `internal/provision` et `internal/network`.
@@ -27,8 +27,8 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 
 | Fichier | Rôle |
 | --- | --- |
-| `cmd/jeego/main.go` | Entrée du binaire, gestion des signaux et transmission à la CLI. |
-| `internal/cli/cli.go` | Dispatch des commandes, aide, installation, lancement du service, état, contrôles et mise à jour de Jeego. |
+| `cmd/jeehost/main.go` | Entrée du binaire, gestion des signaux et transmission à la CLI. |
+| `internal/cli/cli.go` | Dispatch des commandes, aide, installation, lancement du service, état, contrôles et mise à jour de Jeehost. |
 | `internal/cli/maintenance.go` | Commandes de maintenance de l’image Jeedom et des paquets hôte. |
 | `internal/cli/network.go` | Commandes IP et Wi-Fi, confirmation ou annulation d’un changement réseau. |
 | `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
@@ -39,7 +39,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
 | `internal/config/config.go` | Configuration, valeurs par défaut, validation, dernière configuration valide et ouverture de l’écoute web. |
 | `internal/service/install_linux.go` | Installation du binaire, de la configuration et de l’unité systemd ; `RestartTimeout` dépasse `TimeoutStartSec` (test de cohérence avec l’unité). |
-| `internal/service/jeego.service` | Unité systemd embarquée : utilisateur, répertoires, redémarrage et watchdog. |
+| `internal/service/jeehost.service` | Unité systemd embarquée : utilisateur, répertoires, redémarrage et watchdog. |
 | `internal/service/control_linux.go` | Client HTTP commun du socket root `control.sock` (CLI, bouton Luna, worker de mise à jour). |
 | `internal/service/notify_linux.go` | Notifications systemd et cycle de vie : le watchdog dépend de l’observation et d’un véritable contrôle HTTP. |
 | `internal/buildinfo/buildinfo.go` | Métadonnées version/commit/date injectées à la compilation par le script de build. |
@@ -78,7 +78,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/service_ports.go` | Correspondances éditables par conteneur, validation et résolution des ports, accès locaux réservés par la description. |
 | `internal/deploy/external.go` | Découverte des conteneurs existants, regroupement Compose, révisions, actions web, recréation via les fichiers Compose et journaux bornés. |
 | `internal/deploy/external_recreate.go` | Remplacement des conteneurs indépendants, plan privé, reprise et restauration de l’ancien conteneur en cas d’échec. |
-| `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEGO_API_URL` et `JEEGO_API_KEY`. |
+| `internal/deploy/api.go` | Vérification de la clé au démarrage Linux courant ; création du conteneur Jeedom avec `JEEHOST_API_URL` et `JEEHOST_API_KEY`. |
 | `internal/deploy/api_boot.go` | Rotation automatique de clé après reboot, notamment pour les images disque clonées, avec reprise et budget de tentatives. |
 | `internal/docker/client.go` | API locale Docker, négociation de version, conteneurs, volumes, images et opérations moteur. |
 | `internal/docker/network.go` | Réseaux privés étiquetés, aliases DNS et structures de publication des ports des services. |
@@ -109,7 +109,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/luna/button_linux.go`, `internal/cli/luna.go` | Identification des images Debian Luna par le compatible `jeedom,luna`. Sur le système d’usine, identification par combinaison Device Tree relevée et empreinte exacte du script constructeur connu, ou profil root explicite ; hook Alimentation et événements réservés au socket Unix root. |
 | `internal/luna/input_linux.go` | Lecteur evdev de l’entrée physique gpio-keys de l’image Debian, appui sur Alimentation daté par le noyau. |
 | `internal/luna/ring_linux.go` | Anneau TM1929 de l’image Debian identifiée par le compatible exact `jeedom,luna`. Le service pilote les six segments même sans navigateur et suit la progression de la tâche `install-full`, y compris lorsque la CLI effectue le téléchargement. Cette détection est indépendante de celle du bouton de récupération. |
-| `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeego ; contenu préexistant préservé. |
+| `internal/sshkeys/keys.go` | Ajout de clés publiques nommées, génération Ed25519 avec téléchargement privé unique et suppression limitée aux clés Jeehost ; contenu préexistant préservé. |
 | `internal/web/recovery.go`, `sshkeys.go`, `frontend/src/controllers/access.ts` | Parcours navigateur de récupération physique et de gestion des clés SSH, sans tâche ni secret persistant. |
 | `internal/webtls/tls.go` | Autorité locale par machine, certificats stables/renouvelés avec les adresses, certificats personnels, empreintes et contrôle HTTPS avec certificat épinglé. |
 | `internal/webtls/redirect.go` | Détection HTTP/TLS sur le même port, redirection GET/HEAD vers HTTPS, lectures bornées et fermeture des connexions en attente. |
@@ -130,8 +130,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/services.go` | Catalogue, actions et journaux des services décrits depuis l’interface humaine. |
 | `internal/web/external.go` | Actions confirmées et journaux des déploiements existants ; routes réservées à l’interface humaine. |
 | `internal/web/logs.go` | Route web de lecture à la demande des sources système/Docker autorisées, quatre lectures simultanées au maximum. |
-| `internal/logs/levels.go` | Logger Jeego, seuil fourni par la politique de conservation et priorités journald. |
-| `internal/service/journal_linux.go` | Stockage persistant, limite du journal système et coupure du transfert vers syslog, appliqués au démarrage et après mise à jour de Jeego. |
+| `internal/logs/levels.go` | Logger Jeehost, seuil fourni par la politique de conservation et priorités journald. |
+| `internal/service/journal_linux.go` | Stockage persistant, limite du journal système et coupure du transfert vers syslog, appliqués au démarrage et après mise à jour de Jeehost. |
 | `internal/deploy/logs.go` | Lecture des journaux du conteneur Jeedom reconnu, sous verrou partagé. |
 | `internal/deploy/log_export_linux.go` | Collecte groupée des conteneurs reconnus et fichiers `log/` Jeedom, sous verrou ; ouvertures par FD avec `openat`/`O_NOFOLLOW`, sans configuration ni liens. |
 | `internal/web/log_export.go`, `docs/logs.md` | Téléchargement privé `GET /api/v1/logs/download`, un ZIP temporaire masqué à la fois ; nettoyage après transfert, limites et manifeste. |
@@ -153,8 +153,8 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/integration/metrics.go` | Lecture de l’historique des métriques pour Core UI depuis le stockage commun au web et à l’API machine. |
 | `internal/integration/management.go` | Gestion Core UI de l’image Jeedom et des services du catalogue. Projette les champs utiles, réutilise les tâches de déploiement et exclut l’arrêt de Jeedom. Les conteneurs Docker existants et projets Compose exposent leurs journaux par conteneur et, selon leurs capacités, la mise à jour d’image et le redémarrage avec une révision vérifiée. Les réglages automatiques s’appliquent par conteneur indépendant ou par projet Compose. |
 | `internal/integration/settings.go` | Réglages hôte, heure, redémarrage planifié, mises à jour automatiques de Debian, réseau et 4G sur l’API machine locale. |
-| `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeego et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. Toutes ses routes de journaux (extraits, services, conteneurs Docker, paginées ou non) passent par `machineLogSnapshot` et prennent un des quatre emplacements de lecture. |
-| `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeego sur le canal configuré, via le contrôleur partagé avec le web. |
+| `internal/logaccess/`, `internal/integration/machine_logs.go` | Catalogue commun aux vues Jeehost et Core UI, à partir des sources hôte et des conteneurs observés. L’API machine résout le catalogue avant lecture, masque les données reconnues et partage les limites de concurrence et la construction de l’archive avec le web. Toutes ses routes de journaux (extraits, services, conteneurs Docker, paginées ou non) passent par `machineLogSnapshot` et prennent un des quatre emplacements de lecture. |
+| `internal/integration/update.go` | État, vérification et lancement de la mise à jour de Jeehost sur le canal configuré, via le contrôleur partagé avec le web. |
 | `internal/host/work_linux.go` | Tâches de nom d’hôte et de réglage de l’heure partagées par le web et l’API machine. |
 
 Les actions web refusées avec HTTP 409 et `code: operation_busy` sont renvoyées
@@ -181,10 +181,10 @@ L’API machine expose les opérations de réglage existantes sous `/api/v1` :
 | `GET/POST /host/hostname` | Lecture actuelle et réglage avec `{"hostname":"jeedom-maison"}`. |
 | `GET/POST /host/time` | État de l’heure, `?zones=1` pour la liste des fuseaux ; réglage avec `timezone` et `servers`. |
 | `POST /host/time/setup`, `POST /host/time/sync` | Préparation explicite de Chrony et synchronisation forcée, corps `{}`. |
-| `GET/POST /host/reboot-schedule` | Lecture et enregistrement du planning commun à Core UI et Jeego ; champs `enabled`, `frequency`, `day` et `time`. |
+| `GET/POST /host/reboot-schedule` | Lecture et enregistrement du planning commun à Core UI et Jeehost ; champs `enabled`, `frequency`, `day` et `time`. |
 | `GET/POST /host/unattended-upgrades` | Lecture de `enabled`, `active`, `editable`, `lists_overdue`, `run_overdue`, `reboot_required`, `restart_check_available` et, si disponibles, `last_update`, `last_run` et `updated`. Le POST reçoit `{"enabled":true}`, `{"enabled":false}` ou `{"install_diagnostic":true}` et lance la tâche `host-unattended-upgrades` commune au web et à l’API machine. |
 | `GET /network/status`, `GET /network/pending` | Relevé réseau ou seule transaction publique courante (`pending` vaut `null` au repos). |
-| `POST /network/internet-check` | Corps `{"enabled":true}` ou `{"enabled":false}`. Change le contrôle Internet commun aux interfaces Jeego et Core UI. Sans sondes, la 4G configurée prend le relais en l’absence de route Ethernet ou Wi-Fi client. |
+| `POST /network/internet-check` | Corps `{"enabled":true}` ou `{"enabled":false}`. Change le contrôle Internet commun aux interfaces Jeehost et Core UI. Sans sondes, la 4G configurée prend le relais en l’absence de route Ethernet ou Wi-Fi client. |
 | `POST /network/apply` | IPv4/DNS, Wi-Fi client et actions hotspot. L’action `hotspot` accepte les réservations DHCP `reservations: {profile, entries}` du profil courant, dont une liste vide pour les retirer. Même limite de 16 Kio et même transaction que sur le web. |
 | `POST /network/confirm`, `POST /network/cancel` | Corps `{"id":"…","local_ip":"…"}` pour confirmer, `{"id":"…"}` pour rétablir. |
 | `POST /network/setup`, `POST /network/setup/cancel`, `POST /hotspot/install` | Préparations explicites et annulation de la préparation réseau, corps `{}`. |
@@ -199,7 +199,7 @@ la machine et correspondre à la vérification habituelle de la transaction.
 La confirmation et l’annulation utilisent le même retour arrière que l’interface
 web. La lecture de la clé hotspot reste réservée au web root.
 
-Pour la mise à jour de Jeego, `GET /api/v1/update/status` lit la version et
+Pour la mise à jour de Jeehost, `GET /api/v1/update/status` lit la version et
 l’état courant, `POST /api/v1/update/check` reçoit `{}` et
 `POST /api/v1/update` reçoit `{"version":"…"}`. Le suivi se fait via le statut
 et le reçu persistant du processus de mise à jour après redémarrage du service.
@@ -226,7 +226,7 @@ L’apparence est indépendante de l’état serveur et des opérations : ne pas
 ses sélecteurs pendant une tâche. Moderne est le template par défaut ; le mode
 automatique est le défaut d’affichage. Les accès au
 stockage navigateur restent facultatifs. Les composants et canvas utilisent les
-variables de palette de `style.css` ; `jeego-theme` redessine les graphiques sans
+variables de palette de `style.css` ; `jeehost-theme` redessine les graphiques sans
 relancer leur lecture. Le script externe précoce reste dans la liste des ressources
 publiques, sans assouplir la CSP. `theme-checks.mjs` est un contrôle Node léger ;
 les vérifications visuelles dans `host-ui.mjs` et `metrics-ui.mjs` restent manuelles.
@@ -239,7 +239,7 @@ l’ajouter à l’objet `icons`, puis utiliser `data-icon="mdiPencilOutline"` d
 un template ou `node.dataset.icon = 'mdiPencilOutline'` dans un contrôleur.
 Les actions des services passent par `appendServiceAction`.
 
-Le plugin `jeego-mdi-icons` de `frontend/vite.config.ts` génère la feuille
+Le plugin `jeehost-mdi-icons` de `frontend/vite.config.ts` génère la feuille
 virtuelle `virtual:mdi-icons.css`, importée par `frontend/src/main.ts`. Les seuls
 tracés sélectionnés deviennent des masques SVG remplis, intégrés une seule fois
 dans `style.css`. Pas de catalogue complet, police, CDN, requête par icône ni
@@ -334,7 +334,7 @@ Les sauvegardes attendent la fin des opérations et réessaient automatiquement
 après un conflit de verrou HTTP 409. Annuler les lectures devenues obsolètes
 pour qu’une réponse tardive ne remplace pas l’état courant.
 
-La source Logs `network` réunit les unités fixes Jeego/NetworkManager/ModemManager/systemd-resolved ; elle figure aussi dans `hote/network.log` du ZIP. Les événements de tâches réseau/4G et Jeedom sont journalisés après persistance, sans entrées privées ni progression transitoire. Les diagnostics du moniteur sont dédupliqués indépendamment du rafraîchissement web.
+La source Logs `network` réunit les unités fixes Jeehost/NetworkManager/ModemManager/systemd-resolved ; elle figure aussi dans `hote/network.log` du ZIP. Les événements de tâches réseau/4G et Jeedom sont journalisés après persistance, sans entrées privées ni progression transitoire. Les diagnostics du moniteur sont dédupliqués indépendamment du rafraîchissement web.
 
 L’onglet Logs ouvre un extrait borné et le renouvelle toutes les deux secondes
 en direct. Remonter arrête le direct. Le haut du lecteur charge et insère la
@@ -350,7 +350,7 @@ Les routes existantes activent la pagination avec `paged=1` et acceptent le
 natifs. Docker utilise sa borne temporelle inclusive et compte les entrées au
 même instant déjà affichées, avec une lecture en flux bornée.
 
-Le logger de Jeego suit le seuil de conservation dès le démarrage et pendant
+Le logger de Jeehost suit le seuil de conservation dès le démarrage et pendant
 la journalisation détaillée temporaire. Les messages reçoivent une priorité
 journald explicite. Les lecteurs et exports continuent de lire toutes les entrées
 disponibles. L’installation standard pose les limites de journald après READY.
@@ -363,10 +363,10 @@ Le seuil `MaxLevelStore` vaut `notice` par défaut. Les anciens clients peuvent 
 Un changement de politique redémarre journald, transfère le journal temporaire
 sur disque, puis déclenche sa rotation. Enregistrer le résultat après les
 commandes pour reprendre une application interrompue. Le fichier séparé
-`zz-jeego-syslog.conf` passe après le `syslog.conf` fourni par Debian. Les
+`zz-jeehost-syslog.conf` passe après le `syslog.conf` fourni par Debian. Les
 surcharges locales triées après chaque fichier restent prioritaires.
 
-Le moteur Docker installé par Jeego et les conteneurs gérés utilisent la
+Le moteur Docker installé par Jeehost et les conteneurs gérés utilisent la
 rotation `json-file` à trois fichiers de 10 Mio. Écrire la configuration du
 moteur avant l’installation des paquets, qui peuvent démarrer Docker. Conserver
 les autres réglages de `daemon.json` et laisser une politique de journalisation
@@ -393,7 +393,7 @@ explicite prioritaire.
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
 | `internal/network/link.go` | Connexions actives, informations de liaison, signal et vitesses de liaison Ethernet/Wi-Fi disponibles. |
 | `internal/network/hotspot_clients.go` | Clients associés via iw, noms/IP des seuls baux DHCP valides et voisins de l’interface ; lecture passive bornée, sans historique ni scan. |
-| `internal/network/hotspot_password.go` | Lecture explicite de la clé du seul profil hotspot Jeego encore activé, sous verrou partagé ; réutilisation lors d’une modification sans nouvelle clé. |
+| `internal/network/hotspot_password.go` | Lecture explicite de la clé du seul profil hotspot Jeehost encore activé, sous verrou partagé ; réutilisation lors d’une modification sans nouvelle clé. |
 | `internal/network/hotspot_security.go` | Détection de la version du supplicant ; WPA3 AP exige au moins 2.10, sinon choix masqué et activation refusée avant lecture de clé ou mutation. |
 | `internal/network/traffic.go` | Débits réellement reçus/envoyés par interface, par différences des compteurs `/proc/net/dev` ; historique partagé, identité ifindex, échantillonnage léger à chaque observation hôte sans relancer les commandes réseau. |
 | `internal/network/dns.go` | Lecture des adresses DNS observées et des contributions resolvconf ; les DNS actifs IPv4/IPv6 restent distincts des DNS IPv4 configurés dans les profils. |
@@ -404,7 +404,7 @@ explicite prioritaire.
 | `internal/provision/chrony_linux.go` | Installation opt-in de Chrony via le mainteneur APT commun ; seuls les paquets NTP concurrents listés peuvent être remplacés, sans purge ni autoremove. Les autres installations conservent leur interdiction de suppression. |
 | `internal/cellular/` | ModemManager JSON, identité modem/SIM, profil GSM privé et possédé, contrôle Internet lié à l’interface et bascule supervisée via les tâches. |
 | `internal/nmutil/` | Primitives communes réseau/4G : échappement keyfile, UUID v4, capture bornée des sorties de commandes et contrôle `rp_filter` (valeur illisible refusée, mode strict 1 bloquant). |
-| `internal/web/cellular.go`, `internal/cli/cellular_linux.go` | Routes 4G privées et lecture confinée des fichiers secrets de la CLI ; commandes `jeego cellular` via le socket root. |
+| `internal/web/cellular.go`, `internal/cli/cellular_linux.go` | Routes 4G privées et lecture confinée des fichiers secrets de la CLI ; commandes `jeehost cellular` via le socket root. |
 
 ## Tâches, verrous et fichiers sur la box
 
@@ -422,30 +422,30 @@ le mode développement peuvent utiliser d’autres répertoires.
 
 | Chemin sur l’hôte | Contenu / code responsable |
 | --- | --- |
-| `/etc/jeego/config.json` et `.last-good` | Écoutes web/API et dernière configuration valide ; `internal/config`. |
-| `/etc/jeego/jeedom.json` | Réglages de déploiement ; `internal/deploy/state.go`. |
-| `/etc/jeego/registry-auth.json` | Identifiants privés du registre Core ; `internal/deploy/observe.go`. |
-| `/etc/jeego/github-token` | Jeton facultatif de téléchargement des releases ; `internal/update/github.go`. |
-| `/var/lib/jeego/deployment.json` | État de l’installation et des opérations Jeedom en cours ; `internal/deploy`. |
-| `/var/lib/jeego/tasks/*.json` | Historique et progression ; `internal/tasks`, avec rétention automatique des tâches terminées. |
-| `/var/lib/jeego/api-key.json` | Secret API privé, mode 0600 ; `internal/apikey`. |
-| `/var/lib/jeego/api-boot.json`, `/var/lib/jeego/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
-| `/etc/jeego/services.d/*.json` | Extensions locales de descriptions de services, relues à l’observation et à l’action. |
-| `/var/lib/jeego/services/*.json` | Description installée, paramètres, identités, images précédentes et plan générique en attente ; `service_runtime.go`. |
-| `/var/lib/jeego/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
-| `/var/lib/jeego/image-check.json`, `/var/lib/jeego/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
-| `/var/lib/jeego/container-image-policies.json`, `/var/lib/jeego/container-image-checks.json` | Politiques opt-in, échéance du contrôle global, premiers relevés des digests et blocages après échec des images ; `internal/deploy/image_updates.go`. |
-| `/var/lib/jeego/compose-image-overrides/*.json` | Images exactes et référence de suivi des seuls services Compose sélectionnés automatiquement ; fichiers privés durables car Compose mémorise leurs chemins. |
-| `/var/lib/jeego/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
-| `/var/lib/jeego/network-setup.json` | Sauvegarde privée des fichiers/unités et progression de migration NetworkManager ; ne pas exposer les images de fichiers. |
-| `/var/lib/jeego/cellular.json` | Configuration privée 4G, identité modem/SIM, secrets et intentions interrompues ; `internal/cellular`. Ne jamais exposer cet état en HTTP. |
-| `/var/lib/jeego/cellular-recovery.json` | Budget privé des reconnexions Internet 4G, persisté avant déconnexion, indépendant de la configuration compatible avec les anciens binaires. |
-| `/var/lib/jeego/automatic-update.json` | Activation, boot Linux, dernier/prochain contrôle et versions bloquées ; `internal/update/automatic.go`. |
-| `/var/lib/jeego/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
-| `/run/jeego/service.lock`, `/run/jeego/operation.lock` | Unicité du service et exclusion des opérations. |
-| `/run/jeego/control.sock` | Accès local réservé à root, utilisé notamment par `jeego status` ; `internal/app` et `internal/cli`. |
-| `/run/jeego/host-power-pending.json` | Demande d’arrêt temporaire, effacée avec `/run` au reboot ; `internal/tasks/power.go`. |
-| `/var/lib/jeego/host-reboot-schedule.json` | Fréquence, réglages et dernière date de tentative du redémarrage planifié ; `internal/host/reboot_schedule.go`. |
+| `/etc/jeehost/config.json` et `.last-good` | Écoutes web/API et dernière configuration valide ; `internal/config`. |
+| `/etc/jeehost/jeedom.json` | Réglages de déploiement ; `internal/deploy/state.go`. |
+| `/etc/jeehost/registry-auth.json` | Identifiants privés du registre Core ; `internal/deploy/observe.go`. |
+| `/etc/jeehost/github-token` | Jeton facultatif de téléchargement des releases ; `internal/update/github.go`. |
+| `/var/lib/jeehost/deployment.json` | État de l’installation et des opérations Jeedom en cours ; `internal/deploy`. |
+| `/var/lib/jeehost/tasks/*.json` | Historique et progression ; `internal/tasks`, avec rétention automatique des tâches terminées. |
+| `/var/lib/jeehost/api-key.json` | Secret API privé, mode 0600 ; `internal/apikey`. |
+| `/var/lib/jeehost/api-boot.json`, `/var/lib/jeehost/boot.json` | Suivi de rotation au reboot et de démarrage ; `internal/deploy`. |
+| `/etc/jeehost/services.d/*.json` | Extensions locales de descriptions de services, relues à l’observation et à l’action. |
+| `/var/lib/jeehost/services/*.json` | Description installée, paramètres, identités, images précédentes et plan générique en attente ; `service_runtime.go`. |
+| `/var/lib/jeehost/external-recreate.json` | Plan de remplacement indépendant, configuration et secrets privés en 0600 ; supprimé après réussite ou restauration. |
+| `/var/lib/jeehost/image-check.json`, `/var/lib/jeehost/host-check.json` | Derniers contrôles d’image et de paquets ; `internal/deploy`. |
+| `/var/lib/jeehost/container-image-policies.json`, `/var/lib/jeehost/container-image-checks.json` | Politiques opt-in, échéance du contrôle global, premiers relevés des digests et blocages après échec des images ; `internal/deploy/image_updates.go`. |
+| `/var/lib/jeehost/compose-image-overrides/*.json` | Images exactes et référence de suivi des seuls services Compose sélectionnés automatiquement ; fichiers privés durables car Compose mémorise leurs chemins. |
+| `/var/lib/jeehost/network-pending.json` | Transaction réseau avec données de restauration ; `internal/network`. Ne pas l’exposer comme rapport public. |
+| `/var/lib/jeehost/network-setup.json` | Sauvegarde privée des fichiers/unités et progression de migration NetworkManager ; ne pas exposer les images de fichiers. |
+| `/var/lib/jeehost/cellular.json` | Configuration privée 4G, identité modem/SIM, secrets et intentions interrompues ; `internal/cellular`. Ne jamais exposer cet état en HTTP. |
+| `/var/lib/jeehost/cellular-recovery.json` | Budget privé des reconnexions Internet 4G, persisté avant déconnexion, indépendant de la configuration compatible avec les anciens binaires. |
+| `/var/lib/jeehost/automatic-update.json` | Activation, boot Linux, dernier/prochain contrôle et versions bloquées ; `internal/update/automatic.go`. |
+| `/var/lib/jeehost/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
+| `/run/jeehost/service.lock`, `/run/jeehost/operation.lock` | Unicité du service et exclusion des opérations. |
+| `/run/jeehost/control.sock` | Accès local réservé à root, utilisé notamment par `jeehost status` ; `internal/app` et `internal/cli`. |
+| `/run/jeehost/host-power-pending.json` | Demande d’arrêt temporaire, effacée avec `/run` au reboot ; `internal/tasks/power.go`. |
+| `/var/lib/jeehost/host-reboot-schedule.json` | Fréquence, réglages et dernière date de tentative du redémarrage planifié ; `internal/host/reboot_schedule.go`. |
 | `/var/run/docker.sock` | API du moteur local ; `internal/docker`. |
 
 Les noms des conteneurs et volumes gérés sont définis dans
@@ -457,12 +457,12 @@ ou le frontend.
 | Besoin | Commencer par |
 | --- | --- |
 | Ajouter une action Jeedom | `internal/deploy/control.go`, puis `internal/cli/cli.go` et les routes/rendus de `internal/web`. |
-| Ajouter un service associé | Déclarer les services machine dans `internal/deploy/services/` ou `/etc/jeego/services.d/`. Un plugin fournit son JSON via `POST /api/v1/services/{id}/definition`. Le moteur, les routes et formulaires restent génériques. |
+| Ajouter un service associé | Déclarer les services machine dans `internal/deploy/services/` ou `/etc/jeehost/services.d/`. Un plugin fournit son JSON via `POST /api/v1/services/{id}/definition`. Le moteur, les routes et formulaires restent génériques. |
 | Étendre l’API machine | `internal/integration/server.go` et ses tests. Conserver les opérations métier partagées avec la CLI/web. |
 | Modifier hostname, NTP ou alimentation | `internal/host`, `internal/web/host.go`, `internal/tasks/power.go` et le bloc Hôte de l’interface. Pour le hostname, préserver l’accès web via le nouveau nom dans `internal/web/server.go`. |
 | Modifier IP/Wi-Fi | `internal/network`, puis `internal/web/network.go`, `internal/cli/network.go` et l’onglet Réseau. |
 | Modifier sauvegardes/version Core | `internal/deploy/local_linux.go`, `internal/web/backups.go` et le rendu Accueil. |
-| Modifier la mise à jour de Jeego | `internal/update` ; ne pas confondre avec `internal/deploy/image.go`, qui remplace l’image de Jeedom. |
+| Modifier la mise à jour de Jeehost | `internal/update` ; ne pas confondre avec `internal/deploy/image.go`, qui remplace l’image de Jeedom. |
 
 ## Comportements à préserver
 
@@ -486,7 +486,7 @@ ou le frontend.
   navigateur ne doit pas l’annuler.
 - Préserver les validations d’identité, labels, volumes et montages
   avant de modifier une ressource Docker. Un nom correspondant
-  seul ne suffit pas à prouver qu’une ressource appartient à Jeego.
+  seul ne suffit pas à prouver qu’une ressource appartient à Jeehost.
   Pour les services du catalogue, `validateOwnedContainer`
   contrôle uniquement la propriété : nom, labels, ID enregistré, image
   épinglée et volumes de données nommés à leur cible. Utilisateur, commande,
@@ -511,7 +511,7 @@ ou le frontend.
   et de son IPv4 ; conserver son plan de restauration jusqu’à cet enregistrement.
   Ne pas publier les secrets Wi-Fi de la transaction.
 - Garder les clés et identifiants hors des images Docker, états publics et journaux.
-  La clé API dépend du `boot_id` ; un redémarrage de Jeego seul ne doit pas être
+  La clé API dépend du `boot_id` ; un redémarrage de Jeehost seul ne doit pas être
   confondu avec celui de Linux. Les lectures d’état ne créent pas de clé.
 - La sélection de version garde le dépôt configuré ; un digest est un manifeste du registre, pas un ID Docker local. Les deux images précédentes sont conservées par digest et protégées du nettoyage ; une recréation sans changement d’image ne remplit pas l’historique. Le retour remplace le conteneur et conserve les données actuelles. Le nettoyage conserve toute image référencée par un conteneur (même arrêté), un service encore installé ou un plan de remplacement. Un service retiré conserve ses références pour reconnaître ses images, sans les réserver contre le nettoyage. Il ne supprime jamais de volume et ne force pas Docker.
 - L’API machine authentifiée enregistre les descriptions du Core et des plugins au format
@@ -522,7 +522,7 @@ ou le frontend.
   lors de `update` ou `configure`, après confirmation et sous verrou.
 - Les déploiements existants sont distincts de ce catalogue : uniquement dans
   l’interface humaine, identifiés par ID et révision avant mutation. Ne jamais
-  les convertir implicitement depuis Compose. Exclure les ressources Jeego et
+  les convertir implicitement depuis Compose. Exclure les ressources Jeehost et
   préserver les contrôleurs Swarm/Kubernetes et tâches ponctuelles. Compose
   utilise ses fichiers locaux d’origine avec des arguments séparés, le moteur
   local explicite, sans build, suppression d’orphelins ni suppression de volumes.
@@ -600,11 +600,11 @@ détection avant de toucher les contrôles matériels, y compris pour une requê
 ancienne ou une invocation CLI.
 Les dépendances ne sont installées que par une action explicite, sous verrou
 commun. Seul le
-profil GSM Jeego peut être modifié parmi les profils mobiles ; ses empreintes avant/après permettent la
+profil GSM Jeehost peut être modifié parmi les profils mobiles ; ses empreintes avant/après permettent la
 reprise, un fichier modifié par un tiers est conservé. Le PIN reste hors argv,
 logs et états publics, avec intention persistée avant une tentative : aucun
 nouvel essai automatique après échec/interruption. Le moniteur reste actif sans
-navigateur, suspend les mutations pendant un retour réseau/mise à jour Jeego,
+navigateur, suspend les mutations pendant un retour réseau/mise à jour Jeehost,
 et teste DNS/HTTPS via l’interface visée. Trois échecs avant bascule ; deux minutes
 de retour stable. `docs/cellular.md` décrit les limites et la qualification
 matérielle encore nécessaire. `.github/tests/cellular-ui.mjs` et `logs-ui.mjs` font partie de la
@@ -676,8 +676,8 @@ Pour un changement de documentation seul, vérifier les chemins et le diff.
 | `internal/update/channel.go` | Canal stable/bêta mémorisé et partagé entre CLI et web. |
 | `internal/update/update.go` | Installation du nouveau binaire, validation, redémarrage et restauration du précédent si nécessaire. |
 | `internal/update/web.go` | Contrôleur web et suivi persistant du worker détaché. |
-| `internal/update/detached_linux.go` | Lancement du worker dans une unité systemd indépendante de Jeego. |
-| `internal/update/systemd_linux.go` | Accès systemd au service Jeego et vérification de version. |
+| `internal/update/detached_linux.go` | Lancement du worker dans une unité systemd indépendante de Jeehost. |
+| `internal/update/systemd_linux.go` | Accès systemd au service Jeehost et vérification de version. |
 
 Build local : `bash scripts/build.sh amd64` ou `bash scripts/build.sh arm64`.
 Un simple `go build` conserve les valeurs de développement de `internal/buildinfo`.
@@ -694,13 +694,13 @@ mode de livraison demandés par l’utilisateur.
 | Chemin | Rôle |
 | --- | --- |
 | `install.sh` | Installateur Bash/curl des releases publiques, sans Python, jq ni token : résolution du tag stable, téléchargements bornés du même tag, SHA-256, extraction du seul binaire régulier et contrôle ELF amd64/arm64 avant installation du service. |
-| `luna-fix-docker.sh` | Préparation/correction des dépôts, du réseau réservé à NetworkManager et du stockage Docker d’une Luna. `--network-only` désactive/masque la même liste de concurrents que Jeego et leurs instances ; vérifie NM actif/propriétaire, préserve son supplicant global/résolveur et n’arrête pas les gestionnaires réseau à chaud. Nettoyage wmsgd différé s’il est actif. |
+| `luna-fix-docker.sh` | Préparation/correction des dépôts, du réseau réservé à NetworkManager et du stockage Docker d’une Luna. `--network-only` désactive/masque la même liste de concurrents que Jeehost et leurs instances ; vérifie NM actif/propriétaire, préserve son supplicant global/résolveur et n’arrête pas les gestionnaires réseau à chaud. Nettoyage wmsgd différé s’il est actif. |
 | `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
 | `README.md` | Présentation, capacités et premiers accès. |
 | `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |
 | `docs/services.md`, `docs/lns.md` | Utilisation des services et premiers accès à ChirpStack. |
 | `docs/network.md`, `docs/cellular.md`, `docs/hotspot.md` | Configuration réseau, secours 4G et partage Wi-Fi. |
-| `docs/maintenance.md`, `docs/automatic-updates.md` | Entretien et mises à jour de Jeego. |
+| `docs/maintenance.md`, `docs/automatic-updates.md` | Entretien et mises à jour de Jeehost. |
 | `docs/backups.md`, `docs/supervision.md`, `docs/reset.md` | Sauvegardes, pilotage et réinitialisation de Jeedom. |
 | `docs/authentication.md`, `docs/history.md`, `docs/logs.md` | Accès, suivi des ressources et aide au diagnostic. |
 | `internal/deploy/testdata/redis-replica.json` | Exemple multi-conteneur validé par `TestServiceExampleManifestIsValid`. |
@@ -716,7 +716,7 @@ Les logos embarqués proviennent de `jeedom/core/core/img` :
 `logo-jeedom-sans-nom-couleur-512x512.png` pour `jeedom-symbol.png`.
 Le vert principal est `#94CA02` ; conserver le contraste des textes et boutons.
 
-`dist/` et le binaire local `jeego` sont des sorties de compilation ignorées par
+`dist/` et le binaire local `jeehost` sont des sorties de compilation ignorées par
 Git. Ne pas les ajouter au dépôt.
 
 ### Développement de l’interface Vue
@@ -740,11 +740,11 @@ Ne pas réintroduire `window.confirm`, ni mettre un secret dans une notification
 fixtures navigateur. Ces parcours restent en validation manuelle complète.
 
 Les sélecteurs Hôte → Apparence sont indépendants : Thème (Moderne/Pro) et Mode
-d’affichage (Clair/Sombre/Automatique). `jeego-theme` conserve la préférence locale
-existante ; `jeego-template` enregistre `moderne` ou `pro`. Les deux attributs racine
+d’affichage (Clair/Sombre/Automatique). `jeehost-theme` conserve la préférence locale
+existante ; `jeehost-template` enregistre `moderne` ou `pro`. Les deux attributs racine
 sont appliqués avant CSS, suivis entre onglets et utilisables sans stockage.
 Changer de template ne remonte aucune vue, ne réinitialise aucune saisie et ne
-relance aucune lecture API. L’événement `jeego-theme` redessine aussi les canvas
+relance aucune lecture API. L’événement `jeehost-theme` redessine aussi les canvas
 lorsque le template change. Pro utilise une navigation latérale verticale au-dessus
 de 860 px ; garder les flèches haut/bas, le défilement et `aria-orientation` cohérents.
 Sur petit écran, les deux templates conservent la navigation basse. Les couleurs
@@ -768,7 +768,7 @@ web/API. Seule la révélation explicite d’une variable dans la fiche conteneu
 retourne sa valeur à la requête initiale authentifiée. Les champs UI secrets sont vides, masqués, omis à la configuration
 lorsqu’ils restent vides, puis effacés après succès/fermeture/déconnexion. Une
 valeur obligatoire manquante est refusée après fusion sous verrou.
-Le Core livre `core/config/jeego-frp-client.json` et déclare `frp-client`
+Le Core livre `core/config/jeehost-frp-client.json` et déclare `frp-client`
 avec l’identité `owner: core`. Cette identité peut aussi déclarer d’autres services. L’image publique GHCR utilise le réseau hôte,
 un utilisateur non privilégié et le certificat du relais embarqué. Le paramètre
 historique `ca-file` reste masqué pour conserver la lecture des anciens plans.
@@ -816,7 +816,7 @@ conservent ces choix. `local_ports` dans le JSON réserve des accès TCP sur
 127.0.0.1 ; une publication équivalente sur toutes les interfaces suffit aussi.
 
 Les publications Docker observées ne servent pas à reconnaître un conteneur
-géré : une modification des ports hors Jeego n’est pas un conflit et une
+géré : une modification des ports hors Jeehost n’est pas un conflit et une
 recréation rétablit les correspondances enregistrées. Le contrôle des ports
 libres lit les publications réelles des conteneurs en cours d’exécution.
 
@@ -860,7 +860,7 @@ après rechargement du navigateur.
 
 - Accueil contient Jeedom, ses images et données ; Services contient Docker et
   son stockage ; Hôte contient le système, ses réglages et les mises à jour de
-  Jeego. `#historique` affiche les métriques ; `#evenements` garde
+  Jeehost. `#historique` affiche les métriques ; `#evenements` garde
   les opérations.
 - `GET /api/v1/host/hardware` est une lecture privée à la demande, autorisée en
   observation seule. Aucun inventaire USB ou disque physique dans le polling.
@@ -915,7 +915,7 @@ après rechargement du navigateur.
   La qualification des événements et du parcours physique sur box reste à réaliser.
 - Les mutations des clés SSH exigent une réauthentification PAM et un verrou
   dédié. Ne pas modifier la configuration sshd, enregistrer de clé privée,
-  importer d'options authorized_keys ou supprimer des clés gérées hors Jeego.
+  importer d'options authorized_keys ou supprimer des clés gérées hors Jeehost.
   Le parcours `.github/tests/access-ui.mjs` complète `auth-ui.mjs` avec les cas
   mot de passe usine, récupération et téléchargement/import/suppression de clés.
 - Aucun port HTTP distinct : le port web existant redirige uniquement les accès
@@ -927,15 +927,15 @@ après rechargement du navigateur.
 - Les cookies sont Secure/HttpOnly/SameSite Strict. Les fichiers privés
   `web-sessions.json` et `tls/identity.json` dans le state-dir sont en 0600.
   Les sessions sont hachées au stockage, liées à la machine et invalidées lors
-  d’un changement du fichier shadow. Un redémarrage de Jeego conserve leur échéance.
+  d’un changement du fichier shadow. Un redémarrage de Jeehost conserve leur échéance.
 - PAM s’exécute via la commande interne `_pam` avec un protocole JSON stdin borné,
   uniquement pour root. Ne jamais placer les secrets dans argv, env, tâches ou logs.
-  La politique `/etc/pam.d/jeego` existante est conservée. Le compte root n’est
+  La politique `/etc/pam.d/jeehost` existante est conservée. Le compte root n’est
   jamais activé implicitement.
 - Le terminal est local, ouvert seulement au premier accès à Console, réutilisé
   entre onglets, fermé à la révocation, à l’expiration ou à la fermeture de la page.
   Une console par session, quatre par serveur ; blocs de sortie acquittés après
-  rendu xterm et 2 000 lignes de défilement navigateur. Aucun historique Jeego.
+  rendu xterm et 2 000 lignes de défilement navigateur. Aucun historique Jeehost.
 - `.github/tests/auth-ui.mjs` utilise le vrai serveur TLS/session/PTY avec une
   fixture PAM factice distincte du binaire distribué. Ce parcours ordinateur/mobile
   fait partie de la validation complète manuelle, comme les autres parcours navigateur.
@@ -943,7 +943,7 @@ après rechargement du navigateur.
 
 ## Historique des métriques
 
-- `internal/metrics/store.go` persiste les relevés dans `/var/lib/jeego/metrics/`,
+- `internal/metrics/store.go` persiste les relevés dans `/var/lib/jeehost/metrics/`,
   toutes les cinq minutes, au plus 288 fichiers privés de 256 000 octets chacun.
   La borne inclut un temporaire atomique : moins de 74 Mo, donc moins de 100 Mo.
   Aucun WAL ni historique secondaire. Un relevé trop grand est refusé avant écriture.
@@ -977,7 +977,7 @@ après rechargement du navigateur.
 
 ## Mises à jour automatiques
 
-Les automatismes des images Docker sont distincts de ceux du binaire Jeego.
+Les automatismes des images Docker sont distincts de ceux du binaire Jeehost.
 `RunImageUpdates` fonctionne sans navigateur, après READY : contrôle global toutes
 les six heures, nouvelle tentative après une heure en cas d’erreur. Les politiques
 restent désactivées par défaut, heure hôte 03:00 et attente 48 h, indépendantes
@@ -997,7 +997,7 @@ Les nouveaux fichiers ont leur propre schéma strict : aucune réécriture des �
 historiques. Une politique illisible suspend les mutations automatiques.
 
 Les tâches planifiées respectent le verrou, les arrêts volontaires, les plans en
-attente, la migration réseau, une confirmation réseau et le worker Jeego. La
+attente, la migration réseau, une confirmation réseau et le worker Jeehost. La
 fenêtre de démarrage est de dix minutes dans le fuseau de l’hôte ; les services
 admissibles sont traités dans une seule tâche, un par un, même si un téléchargement
 dépasse cette fenêtre. Revalider le registre sous verrou puis figer les seuls
@@ -1010,17 +1010,17 @@ et spécifications Docker ne figurent jamais dans le cache public des contrôles
 Compose garde ses fichiers d’origine. Les seuls services sélectionnés reçoivent
 un fichier privé de surcharge avec leurs digests et le label de référence suivie.
 Conserver ce fichier après l’action : son chemin est mémorisé dans les labels
-Compose. Exclure uniquement ce chemin Jeego connu de la prochaine lecture de la
+Compose. Exclure uniquement ce chemin Jeehost connu de la prochaine lecture de la
 configuration d’origine ; ne pas suivre son digest comme tag et ne pas effacer
 le fichier tant que des conteneurs le référencent. Les tests utilisent des
 moteurs/commandes simulés ; les parcours navigateur restent manuels.
 
 - La boucle dédiée démarre après READY et ne dépend pas du navigateur. Le boot ID
-  Linux et la prochaine échéance sont persistés ; un redémarrage de Jeego seul
+  Linux et la prochaine échéance sont persistés ; un redémarrage de Jeehost seul
   ne recrée pas le contrôle de boot. Le délai initial est de cinq minutes, puis
   les contrôles reviennent chaque sept jours (reprise réseau après une heure).
 - Utiliser le worker systemd existant, le verrou commun et les tâches ; ne pas
-  relancer Jeego depuis sa propre unité. La préférence bêta suspend les mises à
+  relancer Jeehost depuis sa propre unité. La préférence bêta suspend les mises à
   jour automatiques sans changer de canal ni installer de préversion.
 - Le worker revalide activation, canal stable, cible, date de publication et
   blocage avant téléchargement, puis avant remplacement. La version est bloquée
@@ -1035,19 +1035,19 @@ moteurs/commandes simulés ; les parcours navigateur restent manuels.
 
 - `internal/netprobe/probe_linux.go` lie les requêtes DNS et HTTPS à l’interface testée. Les priorités Ethernet/Wi-Fi restent vérifiées en IPv4. La 4G accepte IPv4 ou IPv6 et utilise les DNS des deux familles. Ne jamais valider un accès à travers un autre.
 - Les lectures de plusieurs propriétés d’un profil passent par `nmProfile`, en une commande sans secrets. Garder les noms des propriétés et rejeter toute réponse incomplète : un champ absent n’est pas une route vide. Ne pas mémoriser les profils entre les contrôles ; les changements externes doivent être revérifiés.
-- `internal/network/priority_settings.go` lit les quatre priorités IPv4/IPv6 réellement appliquées via `GetAppliedConnection` et le JSON typé de `busctl` (fourni par systemd), sans secrets ni état persistant. La route IPv4 active reste contrôlée séparément. Ne pas utiliser les réglages du profil enregistré ni un cache RAM comme preuve : un redémarrage de Jeego ne crée aucune tâche si les valeurs sont déjà correctes ; une dérive DNS seule reste corrigée. Une lecture incomplète/incohérente bloque la décision sans écriture ni faux secours 4G.
+- `internal/network/priority_settings.go` lit les quatre priorités IPv4/IPv6 réellement appliquées via `GetAppliedConnection` et le JSON typé de `busctl` (fourni par systemd), sans secrets ni état persistant. La route IPv4 active reste contrôlée séparément. Ne pas utiliser les réglages du profil enregistré ni un cache RAM comme preuve : un redémarrage de Jeehost ne crée aucune tâche si les valeurs sont déjà correctes ; une dérive DNS seule reste corrigée. Une lecture incomplète/incohérente bloque la décision sans écriture ni faux secours 4G.
 - `internal/network/priority.go` choisit Ethernet puis Wi-Fi client ; la 4G consomme le même résultat par `PrimaryInternet`. La boucle réseau reste indépendante du navigateur et fonctionne sans modem. Les changements passent par les tâches/verrous, uniquement après préparation NM ; `device modify` ajuste les métriques/DNS en mémoire sans réécrire les profils. Conserver trois échecs/deux minutes de retour stable et reconnaître les reconnexions. Les profils/routages complexes restent protégés. Avant une mutation de priorité, relire l’inventaire et les générations sous verrou ; une erreur d’écriture doit aussi apparaître dans le rapport consommé par la 4G.
 - `internal/network/hotspot.go` détecte AP/WPA2 via NM, sur tout matériel admissible sans branche Luna. Installation opt-in de `dnsmasq-base`/`nftables` par le mainteneur APT commun ; aucune installation au relevé. La création exige l’absence de profil Wi-Fi client actif OU en autoconnect, sur toutes les radios. Le bouton explicite désactive leurs reconnexions sans supprimer les réglages. Toute connexion Wi-Fi client est refusée tant qu’un hotspot est activé.
-- `internal/network/hotspot_radio.go` isole les seules interfaces partageant le chemin physique `phy80211` du hotspot, avant son activation. `network-hotspot-radio.json` conserve les états managed initiaux ; `96-jeego-hotspot-radio.conf` empêche leurs scans après reboot. Recharger uniquement la configuration NM, sans redémarrage. La transaction porte le retour avant/après ; arrêt et rollback restaurent les états initiaux, y compris non géré. Le moniteur adopte les hotspots existants et répare les interruptions sans tâche répétée à l’état stable. Ne pas modifier une autre radio, un matériel remplacé ou une configuration éditée par un tiers. Les journaux réseau incluent le supplicant et ses instances.
+- `internal/network/hotspot_radio.go` isole les seules interfaces partageant le chemin physique `phy80211` du hotspot, avant son activation. `network-hotspot-radio.json` conserve les états managed initiaux ; `96-jeehost-hotspot-radio.conf` empêche leurs scans après reboot. Recharger uniquement la configuration NM, sans redémarrage. La transaction porte le retour avant/après ; arrêt et rollback restaurent les états initiaux, y compris non géré. Le moniteur adopte les hotspots existants et répare les interruptions sans tâche répétée à l’état stable. Ne pas modifier une autre radio, un matériel remplacé ou une configuration éditée par un tiers. Les journaux réseau incluent le supplicant et ses instances.
 - Les actions `hotspot`, `hotspot-stop`, `wifi-disable` utilisent la transaction réseau existante et sa reprise. La première activation du hotspot est conservée sans confirmation uniquement après contrôle du profil actif et de son IPv4. Un changement de SSID/clé conserve l’ancien profil pour restauration et exige une confirmation ; arrêt et désactivation client gardent aussi leur confirmation. Les 120 secondes commencent après application, distinctes des 90 secondes d’activation NM. Les anciennes valeurs autoconnect/connexions actives sont privées et persistées avant mutation. Confirmation possible depuis Ethernet ou la CLI locale. SSID/clé dans un keyfile 0600 ; jamais de clé dans argv, rapports publics, tâches ou logs.
-- `internal/network/hotspot_firewall.go` ajoute deux sauts précis dans `DOCKER-USER` vers une chaîne privée `JEEGO-HS-*`, limitée au sous-réseau/interface du hotspot. Le match `state` évite de dépendre de `xt_comment`/`xt_conntrack` sur les noyaux embarqués ; la chaîne et ses règles sont retirées sans flush. Les anciennes règles à commentaire sont migrées uniquement si leur marqueur de propriété exact est présent. Ne jamais vider les règles, modifier une politique globale ou réécrire la configuration Docker. Un contrôle interrompu ne vaut pas un pare-feu prêt. Retirer les règles à l’arrêt/rollback et réparer les règles manquantes après reboot/Docker. NetworkManager reste responsable du DHCP/DNS/NAT.
+- `internal/network/hotspot_firewall.go` ajoute deux sauts précis dans `DOCKER-USER` vers une chaîne privée `JEEHOST-HS-*`, limitée au sous-réseau/interface du hotspot. Le match `state` évite de dépendre de `xt_comment`/`xt_conntrack` sur les noyaux embarqués ; la chaîne et ses règles sont retirées sans flush. Les anciennes règles à commentaire sont migrées uniquement si leur marqueur de propriété exact est présent. Ne jamais vider les règles, modifier une politique globale ou réécrire la configuration Docker. Un contrôle interrompu ne vaut pas un pare-feu prêt. Retirer les règles à l’arrêt/rollback et réparer les règles manquantes après reboot/Docker. NetworkManager reste responsable du DHCP/DNS/NAT.
 - `frontend/src/controllers/operations.ts` affiche les capacités, dépendances manquantes, blocage Wi-Fi et confirmation. Distinguer application et attente de confirmation, puis rafraîchir après une tâche réseau terminée ; le `checked_at` d’un relevé empêche le cache d’écraser un état plus récent, mais la transaction en attente reste toujours lue en direct. Les mots de passe sont effacés après soumission, sortie de Réseau ou déconnexion ; le polling préserve la saisie. Le parcours manuel `cellular-ui.mjs` couvre aussi le hotspot sur ordinateur/mobile. Maintenir la CI automatique courte ; ne pas y ajouter les parcours navigateur ni de qualification matérielle.
-- Le hotspot propose WPA2 (`wpa-psk`, PMF désactivé) et WPA3 (`sae`, PMF requis), avec RSN/CCMP ; aucun repli silencieux. La sécurité est relue dans le profil public, jamais la clé. Toutes les priorités `connection.autoconnect-priority` doivent rester dans -999..999 ; Jeego utilise 999. La lecture terse NM conserve les espaces des SSID.
+- Le hotspot propose WPA2 (`wpa-psk`, PMF désactivé) et WPA3 (`sae`, PMF requis), avec RSN/CCMP ; aucun repli silencieux. La sécurité est relue dans le profil public, jamais la clé. Toutes les priorités `connection.autoconnect-priority` doivent rester dans -999..999 ; Jeehost utilise 999. La lecture terse NM conserve les espaces des SSID.
 - Le choix WPA3 du hotspot exige `wpa_supplicant >= 2.10` (correctif SAE du mode AP absent en 2.9) ; une version absente ou illisible le masque aussi. `wpa3_available`/`wpa3_reason` décrivent cette restriction sans bloquer WPA2 ni changer un profil WPA3 existant. La même condition est revérifiée côté serveur avant lecture de la clé et mutation. La compatibilité matérielle reste à qualifier ; ne pas appliquer ce seuil au Wi-Fi client ni installer un paquet automatiquement.
 - `internal/network/keyfile_integration_test.go`, `.github/tests/nm-keyfiles.py` et `check-nm-keyfiles.sh` valident hors ligne les profils générés avec libnm Debian 11/12/13. Cette qualification reste exclusivement manuelle (`full_validation`). Relever les paramètres relus : un parseur peut remplacer une valeur invalide par un défaut sans faire échouer `verify()`.
 - `docs/hotspot.md` documente le parcours et les limites : capacités déclarées par le pilote, partage IPv4, forfait 4G et qualification réelle encore nécessaire.
 - Le hotspot utilise un seul formulaire dans le résumé, sans fond coloré : les valeurs passent en champs au même emplacement, puis Annuler restaure la lecture seule. Ne pas réafficher un deuxième formulaire ni un compteur de clients dans la configuration ; le seul compteur est dans la carte Connexions. La confirmation réseau/hotspot est globale, avant les onglets, avec décompte actif quel que soit l’onglet. Ne pas proposer de lien Réseau dans la confirmation du hotspot ; conserver le lien vers une nouvelle IP pour les autres changements.
-- Le web root peut révéler la clé enregistrée via `POST /api/v1/hotspot/password`, avec session/CSRF et UUID du profil affiché. La lecture utilise `nmcli --show-secrets` sous verrou partagé pour le seul hotspot possédé et activé, jamais le polling, l’API machine, une tâche ou un journal. La clé reste dans le keyfile NM 0600, sans copie persistée par Jeego. Un champ vide lors d’une modification conserve cette clé sous verrou après revalidation ; une création sans clé est refusée avant mutation et un changement WPA2/WPA3 revérifie sa compatibilité. Le navigateur ne lit la clé qu’au clic, l’efface au masquage/sortie/déconnexion/masquage de page/changement de profil et ignore les réponses tardives. Les réglages Wi-Fi sont dans le panneau de l’interface ; les interfaces du hotspot et de sa radio partagée sont exclues du sélecteur IP/DNS.
+- Le web root peut révéler la clé enregistrée via `POST /api/v1/hotspot/password`, avec session/CSRF et UUID du profil affiché. La lecture utilise `nmcli --show-secrets` sous verrou partagé pour le seul hotspot possédé et activé, jamais le polling, l’API machine, une tâche ou un journal. La clé reste dans le keyfile NM 0600, sans copie persistée par Jeehost. Un champ vide lors d’une modification conserve cette clé sous verrou après revalidation ; une création sans clé est refusée avant mutation et un changement WPA2/WPA3 revérifie sa compatibilité. Le navigateur ne lit la clé qu’au clic, l’efface au masquage/sortie/déconnexion/masquage de page/changement de profil et ignore les réponses tardives. Les réglages Wi-Fi sont dans le panneau de l’interface ; les interfaces du hotspot et de sa radio partagée sont exclues du sélecteur IP/DNS.
 - Le hotspot est exclu du compteur des connexions Internet ; sa carte indique Hotspot sans DNS/signal client. Le compteur des clients utilise les seules stations `iw` associées (drapeaux négatifs exclus), jamais les seuls baux/voisins. Les baux DHCP NM non expirés complètent nom/IP, les voisins fournissent une IP de repli sur cette interface uniquement. Une lecture indisponible ne vaut pas zéro et ne désactive pas le hotspot ; `iw` s’installe opt-in avec les dépendances existantes. Aucun scan, DNS inverse, stockage ni nouvelle boucle. Le dialogue suit les observations existantes et efface ses lignes à la fermeture/déconnexion. Le parcours manuel `cellular-ui.mjs` couvre carte, compteur, tableau, données manquantes, erreur et mobile sans ajout à la CI automatique.
 - `internal/network/hotspot_dhcp.go` gère les réservations MAC/IPv4 via le dnsmasq partagé de NetworkManager. Les règles sont limitées à l’interface et au sous-réseau, désactivées à l’arrêt et restaurées avant la réactivation lors d’un retour arrière. Le formulaire de modification et le dialogue des clients utilisent la transaction réseau existante.
 
@@ -1064,12 +1064,12 @@ moteurs/commandes simulés ; les parcours navigateur restent manuels.
 - `internal/network/hotspot_diagnostics.go` conserve séparément les erreurs de radio et de partage du hotspot. Les exposer dans `hotspot.error` et les dédupliquer dans le journal. Ne jamais les écrire dans `PriorityReport.Error`, qui pilote les décisions du secours 4G. Un diagnostic ne bloque pas l’accès aux commandes permettant de corriger le hotspot.
 
 
-Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue de configuration. Les membres des groupes gardent leur propre bouton ; aucun bouton pour un groupe abstrait ni un conteneur sans ID Docker. La lecture se fait uniquement au clic ou à l’actualisation explicite, y compris pour un conteneur arrêté ou modifié hors Jeego. Ne pas publier un inspect brut : `ContainerDetails` définit les seuls champs autorisés. Les noms/index des variables et leur caractère vide sont publics dans cette seule fiche privée ; toutes les valeurs non vides sont masquées, sans heuristique de nom. `POST /api/v1/containers/{id}/environment/reveal` exige session web/CSRF et revalide ID/index/nom sous verrou partagé avec cinq secondes de délai. Elle ne retourne que la valeur choisie, sans cache, tâche, journal ni API machine. Masquer efface la valeur ; une nouvelle révélation la relit. Actualiser, fermer, masquer la page ou changer de session annule les lectures et efface les valeurs ; les réponses tardives sont ignorées. Le parcours manuel `container-info-ui.mjs` couvre Jeedom, services simples/multiples et Compose, révélation/masquage, mobile, erreur/reprise, sélection de l’ID courant et déconnexion.
+Le bouton info Jeedom et ceux des conteneurs Services ouvrent le même dialogue de configuration. Les membres des groupes gardent leur propre bouton ; aucun bouton pour un groupe abstrait ni un conteneur sans ID Docker. La lecture se fait uniquement au clic ou à l’actualisation explicite, y compris pour un conteneur arrêté ou modifié hors Jeehost. Ne pas publier un inspect brut : `ContainerDetails` définit les seuls champs autorisés. Les noms/index des variables et leur caractère vide sont publics dans cette seule fiche privée ; toutes les valeurs non vides sont masquées, sans heuristique de nom. `POST /api/v1/containers/{id}/environment/reveal` exige session web/CSRF et revalide ID/index/nom sous verrou partagé avec cinq secondes de délai. Elle ne retourne que la valeur choisie, sans cache, tâche, journal ni API machine. Masquer efface la valeur ; une nouvelle révélation la relit. Actualiser, fermer, masquer la page ou changer de session annule les lectures et efface les valeurs ; les réponses tardives sont ignorées. Le parcours manuel `container-info-ui.mjs` couvre Jeedom, services simples/multiples et Compose, révélation/masquage, mobile, erreur/reprise, sélection de l’ID courant et déconnexion.
 
 ## Images système et EEPROM Raspberry Pi
 
 - Les images système n'embarquent aucune image Docker Jeedom. Leur unité de
-  premier démarrage appelle `jeego install full`, qui résout le registre,
+  premier démarrage appelle `jeehost install full`, qui résout le registre,
   télécharge l'image et crée/démarre le déploiement normal sans navigateur.
   Aucun fichier de déclaration locale n'est consulté. `legacy_image.go` conserve
   seulement la lecture des identités déjà enregistrées par les anciennes versions,

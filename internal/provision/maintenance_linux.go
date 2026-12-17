@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeehost/internal/host"
 )
 
 type PackageUpdate struct {

@@ -5,7 +5,7 @@ Téléchargez-les depuis le dépôt et utilisez-les avec un accès administrateu
 
 | Script | Utilité |
 | --- | --- |
-| [install.sh](../install.sh) | Installer Jeego. Jeedom s’installe ensuite depuis Accueil. |
+| [install.sh](../install.sh) | Installer Jeehost. Jeedom s’installe ensuite depuis Accueil. |
 | [luna-fix-docker.sh](../luna-fix-docker.sh) | Préparer le système, le réseau et le stockage d’une Luna. |
 | [clean-old-install.sh](../clean-old-install.sh) | Retirer une ancienne installation de Jeedom sur une machine dédiée. |
 

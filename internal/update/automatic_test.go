@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const autoTestBoot = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -61,7 +61,7 @@ func TestAutomaticBootWeeklyAndServiceRestart(t *testing.T) {
 	}
 	l.busy = false
 	due := now.Add(automaticInterval)
-	// Recreate the controller, exactly as a Jeego-only restart does.
+	// Recreate the controller, exactly as a Jeehost-only restart does.
 	restarted := NewWebController(c.Tasks, "")
 	restarted.Launcher, restarted.CheckVersion = l, c.CheckVersion
 	restarted.Automatic.Now, restarted.Automatic.BootID = a.Now, a.BootID

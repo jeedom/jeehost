@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // History contains the two distinct images used before the current image.

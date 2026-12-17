@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type ServiceStatus struct {
@@ -195,11 +195,11 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 }
 
 // validateOwnedContainer limite la reconnaissance d’un conteneur géré à ce
-// qui prouve sa propriété : nom, labels Jeego, ID enregistré, image épinglée
+// qui prouve sa propriété : nom, labels Jeehost, ID enregistré, image épinglée
 // et volumes de données nommés à leur emplacement. Les autres réglages
 // (utilisateur, commande, réseau, ports, redémarrage, journaux, permissions,
 // environnement, montages hôte ou tmpfs) peuvent avoir été modifiés hors
-// Jeego sans bloquer les actions : une recréation les rétablit.
+// Jeehost sans bloquer les actions : une recréation les rétablit.
 func validateOwnedContainer(actual docker.Container, kind, name, id, role, pinned, imageID, containerID string, mounts []docker.VolumeMount) error {
 	if actual.Name != "/"+name || !owned(actual.Config.Labels, id, role) || actual.Config.Image != pinned || actual.Image != imageID || (containerID != "" && actual.ID != containerID) {
 		return conflict(kind, name)

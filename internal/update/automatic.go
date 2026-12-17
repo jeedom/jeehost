@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const automaticInterval = 7 * 24 * time.Hour
@@ -281,17 +281,17 @@ func (a *Automatic) Tick(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		if err := p.Step("Recherche automatique de la dernière version stable de Jeego"); err != nil {
+		if err := p.Step("Recherche automatique de la dernière version stable de Jeehost"); err != nil {
 			return err
 		}
 		result, err = c.CheckVersion(ctx, Stable)
-		message := "Jeego est à jour."
+		message := "Jeehost est à jour."
 		if err == nil && result.Available {
 			s, err = readAutomatic(stateDir)
 			if err == nil {
 				policy := automaticEligible(s, result, now)
 				install = policy == nil
-				message = "Installation automatique de Jeego " + result.Latest + " prévue."
+				message = "Installation automatique de Jeehost " + result.Latest + " prévue."
 				if policy != nil {
 					message = policy.Error()
 				}

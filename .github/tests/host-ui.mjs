@@ -39,7 +39,7 @@ const server=createServer(async(req,res)=>{
   json({current_time:new Date(now).toISOString(),timezone:zone,timezones:req.url.includes('zones=1')?['Europe/Paris','America/New_York']:undefined,service:chronyInstalled?'chrony.service':'',chrony_installed:chronyInstalled,needs_setup:needsSetup,other_services:otherTimeServices,servers,enabled:timeEnabled,synchronized:!needsSetup&&timeSynchronized,server:!needsSetup?servers[0]:'',error:timeError});return;
  }
  if(req.method==='POST'&&req.url.startsWith('/api/v1/host/')){
-  assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
+  assert.equal(req.headers['x-jeehost-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);actions.push([req.url,body]);
   if(req.url===rebootSchedulePath+'/preview'){json(rebootScheduleReport(body));return;}
   if(req.url===rebootSchedulePath){rebootSchedule=body;json(rebootScheduleReport(rebootSchedule));return;}
   if(req.url===unattendedPath){
@@ -70,7 +70,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- await mkdir('/tmp/jeego-ui',{recursive:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1100},timezoneId:'America/Los_Angeles'});const confirmations=await observeConfirmations(page);
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/#hote');
@@ -108,7 +108,7 @@ try{
  }
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Chrony setup fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/chrony-install-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/chrony-install-mobile.png',fullPage:true});
  await page.click('#time-setup');
  await page.waitForFunction(()=>!document.getElementById('time-save').disabled);
  assert.equal(timeSetupCount,1);
@@ -137,7 +137,7 @@ try{
  for(const width of [1280,375,320]) {
   await page.setViewportSize({width,height:1100});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'theme settings fit '+width);
-  await page.screenshot({path:'/tmp/jeego-ui/theme-dark-'+width+'.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/theme-dark-'+width+'.png',fullPage:true});
  }
  await page.setViewportSize({width:1280,height:1100});
  await page.selectOption('#theme-preference','auto');
@@ -154,7 +154,7 @@ try{
  await page.emulateMedia({colorScheme:'dark'});
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
  assert.equal(await page.locator('#hardware-dialog').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(26, 30, 23)');
- await page.screenshot({path:'/tmp/jeego-ui/theme-dark-dialog.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/theme-dark-dialog.png'});
  await page.emulateMedia({colorScheme:'light'});
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.match(await page.textContent('#hardware-content'),/Rockchip RK3328/);
@@ -165,10 +165,10 @@ try{
  assert.deepEqual(await radios.locator('dt').allTextContents(),['Zigbee','Port Z-Wave','LoRa SX1302']);
  assert.deepEqual(await radios.locator('dd').allTextContents(),['/dev/ttyUSB0','/dev/ttyS1','/dev/spidev0.0 · EUI 0011223344556677']);
  assert.equal(await page.locator('#hardware-content script').count(),0,'USB strings cannot inject HTML');
- await page.screenshot({path:'/tmp/jeego-ui/hardware-desktop.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/hardware-desktop.png'});
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'inventory fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/hardware-mobile.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/hardware-mobile.png'});
  usbConnected=false;await page.click('#hardware-refresh');
  await page.waitForFunction(()=>document.getElementById('hardware-content').textContent.includes('Aucun périphérique USB'));
  assert.doesNotMatch(await page.textContent('#hardware-content'),/ttyUSB0/,'refresh removes disconnected devices');
@@ -241,10 +241,10 @@ try{
  assert.equal(await page.isDisabled('#host-unattended'),true,'a running task blocks automatic update settings');
  assert.equal(await page.isEnabled('#theme-preference'),true,'appearance stays available during server operations');
  tasks=[];await page.waitForFunction(()=>!document.getElementById('hostname-input').disabled);
- await page.screenshot({path:'/tmp/jeego-ui/host-time-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/host-time-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'host fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/host-time-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/host-time-mobile.png',fullPage:true});
  hostname='a'.repeat(63);await page.waitForFunction(()=>document.getElementById('hostname').textContent.length===63);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'long hostname fits mobile');
  const schedule=page.locator('.reboot-schedule');
@@ -263,7 +263,7 @@ try{
  for(const width of [320,1280]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'reboot schedule fits '+width);
-  await schedule.screenshot({path:'/tmp/jeego-ui/reboot-schedule-'+width+'.png'});
+  await schedule.screenshot({path:'/tmp/jeehost-ui/reboot-schedule-'+width+'.png'});
  }
  await scheduleSave.click();
  await page.waitForFunction(()=>document.querySelector('.reboot-schedule-footer p').textContent==='Prochain redémarrage');

@@ -29,7 +29,7 @@ defineProps({active: String});
       <div id="instance-error" class="notice error" role="alert" hidden></div>
       <div id="install-error" class="notice error" role="alert" hidden></div>
       <div class="instance-footer">
-        <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>État attendu</dt><dd id="desired-state">…</dd></div><div><dt>État technique</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeego</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
+        <details id="instance-details" class="supervision-diagnostics"><summary>Informations et diagnostic</summary><dl><div><dt>État attendu</dt><dd id="desired-state">…</dd></div><div><dt>État technique</dt><dd id="instance-health">…</dd></div><div><dt>Tentatives Jeehost</dt><dd id="recovery-attempts">…</dd></div><div><dt>Prochain essai</dt><dd id="recovery-next">…</dd></div><div><dt>Dernier résultat</dt><dd id="recovery-result">…</dd></div><div><dt>Dernière mesure des ressources</dt><dd id="resource-sampled-at">…</dd></div><div class="image-detail"><dt>Image déployée</dt><dd id="install-image" class="image-reference"></dd></div></dl></details>
         <a id="install-docker-link" data-icon="mdiOpenInNew" class="button-link" href="#services" hidden>Ouvrir Services</a>
         <button id="install-full" data-icon="mdiDownload" disabled>Installer Jeedom</button>
       </div>

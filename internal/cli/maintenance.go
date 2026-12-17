@@ -7,12 +7,12 @@ import (
 	"flag"
 	"io"
 
-	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeehost/internal/deploy"
 )
 
 func maintenance(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) < 2 || (args[1] != "check" && args[1] != "update") {
-		return errors.New("usage : jeego image|host check|update [--yes] [--force pour l'image]")
+		return errors.New("usage : jeehost image|host check|update [--yes] [--force pour l'image]")
 	}
 	f, p := flags(args[0]+" "+args[1], stderr)
 	yes := f.Bool("yes", false, "confirmer l’opération et l’interruption possible")

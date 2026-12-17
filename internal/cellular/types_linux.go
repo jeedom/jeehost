@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 var nicPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)

@@ -35,13 +35,13 @@ elif a[:2] not in (["release", "create"], ["release", "upload"], ["release", "ed
 
 class ReleaseTests(unittest.TestCase):
     def run_release(self, release="absent", tag="absent", version="0.1.1"):
-        with tempfile.TemporaryDirectory(prefix="jeego-release-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="jeehost-release-") as tmp:
             root = Path(tmp)
             (root / "VERSION").write_text(version + "\n")
             (root / "dist").mkdir()
             for arch in ("amd64", "arm64"):
                 data = arch.encode()
-                name = f"jeego_linux_{arch}.tar.gz"
+                name = f"jeehost_linux_{arch}.tar.gz"
                 (root / "dist" / name).write_bytes(data)
                 (root / "dist" / f"SHA256SUMS-{arch}").write_text(
                     f"{hashlib.sha256(data).hexdigest()}  {name}\n"
@@ -51,7 +51,7 @@ class ReleaseTests(unittest.TestCase):
             call_log = root / "calls.jsonl"
             call_log.touch()
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                   "GH_REPO": "jeedom/jeego", "RELEASE_COMMIT": "a" * 40,
+                   "GH_REPO": "jeedom/jeehost", "RELEASE_COMMIT": "a" * 40,
                    "TEST_RELEASE_STATE": release, "TEST_TAG_STATE": tag,
                    "GH_CALL_LOG": str(call_log)}
             result = subprocess.run(["bash", str(SCRIPT)], cwd=root, env=env,

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // InstallDockerWork prepares only the engine; Jeedom remains a separate action.

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 const nmUnit = "NetworkManager.service"
-const nmConfig = "/etc/NetworkManager/conf.d/95-jeego-networkmanager.conf"
+const nmConfig = "/etc/NetworkManager/conf.d/95-jeehost-networkmanager.conf"
 const nmRuntimeMask = "/run/systemd/system/NetworkManager.service"
 const setupGrace = 2 * time.Minute
 
@@ -111,7 +111,7 @@ func setupPathAllowed(path, id string) bool {
 	if strings.HasPrefix(path, "/etc/systemd/system/") && filepath.Dir(path) == "/etc/systemd/system" {
 		return setupUnitAllowed(filepath.Base(path))
 	}
-	return filepath.Dir(path) == "/etc/NetworkManager/system-connections" && strings.HasPrefix(filepath.Base(path), "jeego-import-"+id+"-") && strings.HasSuffix(path, ".nmconnection")
+	return filepath.Dir(path) == "/etc/NetworkManager/system-connections" && strings.HasPrefix(filepath.Base(path), "jeehost-import-"+id+"-") && strings.HasSuffix(path, ".nmconnection")
 }
 func (m *Manager) loadSetup() (*setupState, error) {
 	var s setupState

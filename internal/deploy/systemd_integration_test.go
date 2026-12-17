@@ -15,18 +15,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // This test installs packages and creates/deletes data only in a disposable,
 // privileged CI guest. Never set its gate on a normal developer/production host.
 func TestSystemdFullInstall(t *testing.T) {
-	if os.Getenv("JEEGO_SYSTEMD_DEPLOY_TEST") != "1" {
+	if os.Getenv("JEEHOST_SYSTEMD_DEPLOY_TEST") != "1" {
 		t.Skip("requires disposable Debian/systemd guest")
 	}
-	if os.Geteuid() != 0 || os.Getenv("JEEGO_DEPLOY_FIXTURES") != "/opt/jeego-deploy-fixtures" {
+	if os.Geteuid() != 0 || os.Getenv("JEEHOST_DEPLOY_FIXTURES") != "/opt/jeehost-deploy-fixtures" {
 		t.Fatal("unexpected test environment")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Minute)
@@ -51,11 +51,11 @@ func TestSystemdFullInstall(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Log("Docker version:", command("docker", "version", "--format", "{{.Server.Version}} / API {{.Server.APIVersion}}"))
-	command("docker", "load", "-i", "/opt/jeego-deploy-fixtures/fixture.tar")
-	command("docker", "run", "-d", "--name", "jeego-test-registry", "-p", "127.0.0.1:5000:5000", "registry:2.8.3")
-	defer func() { _ = exec.Command("docker", "rm", "-f", "jeego-test-registry").Run() }()
-	ref := "localhost:5000/jeego/fixture:0.2.0"
-	command("docker", "tag", "jeego-deploy-fixture:ci", ref)
+	command("docker", "load", "-i", "/opt/jeehost-deploy-fixtures/fixture.tar")
+	command("docker", "run", "-d", "--name", "jeehost-test-registry", "-p", "127.0.0.1:5000:5000", "registry:2.8.3")
+	defer func() { _ = exec.Command("docker", "rm", "-f", "jeehost-test-registry").Run() }()
+	ref := "localhost:5000/jeehost/fixture:0.2.0"
+	command("docker", "tag", "jeehost-deploy-fixture:ci", ref)
 	var pushOut []byte
 	var pushErr error
 	for range 30 {
@@ -68,7 +68,7 @@ func TestSystemdFullInstall(t *testing.T) {
 	if pushErr != nil {
 		t.Fatalf("push fixture: %v: %s", pushErr, pushOut)
 	}
-	command("docker", "image", "rm", ref, "jeego-deploy-fixture:ci")
+	command("docker", "image", "rm", ref, "jeehost-deploy-fixture:ci")
 	cleanup := func() {
 		t.Helper()
 		command("docker", "rm", "-f", ContainerName)
@@ -82,19 +82,19 @@ func TestSystemdFullInstall(t *testing.T) {
 	}
 	// A conflicting name must be rejected before any adoption, then remain intact.
 	command("docker", "volume", "create", HTMLVolume)
-	if out, e := exec.CommandContext(ctx, "/usr/local/bin/jeego", "install", "full", "--image", ref).CombinedOutput(); e == nil || !bytes.Contains(out, []byte("étranger")) {
+	if out, e := exec.CommandContext(ctx, "/usr/local/bin/jeehost", "install", "full", "--image", ref).CombinedOutput(); e == nil || !bytes.Contains(out, []byte("étranger")) {
 		t.Fatalf("foreign volume: %v: %s", e, out)
 	}
 	command("docker", "volume", "inspect", HTMLVolume)
 	command("docker", "volume", "rm", HTMLVolume)
-	command("/usr/local/bin/jeego", "install", "full", "--image", ref)
+	command("/usr/local/bin/jeehost", "install", "full", "--image", ref)
 	m := New(tasks.New(config.DefaultStateDir, config.DefaultRuntimeDir), "")
 	state, e := LoadState(m.StatePath)
 	if e != nil || state.Phase != "ready" {
 		t.Fatal(state, e)
 	}
 	command("docker", "exec", ContainerName, "sh", "-c", "printf html-preserved > /var/www/html/persistence; printf sql-preserved > /var/lib/mysql/persistence")
-	command("/usr/local/bin/jeego", "install", "full")
+	command("/usr/local/bin/jeehost", "install", "full")
 	again, e := LoadState(m.StatePath)
 	if e != nil || again.ID != state.ID || again.ContainerID != state.ContainerID || again.PinnedImage != state.PinnedImage {
 		t.Fatal("duplicate or changed deployment", again, e)
@@ -102,7 +102,7 @@ func TestSystemdFullInstall(t *testing.T) {
 	command("docker", "stop", "--time", "90", ContainerName)
 	// Reuse the same path through the real web API, then drop the connection.
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", "/run/jeego/control.sock")
+		return (&net.Dialer{}).DialContext(ctx, "unix", "/run/jeehost/control.sock")
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 3 * time.Second, Transport: transport}
@@ -125,7 +125,7 @@ func TestSystemdFullInstall(t *testing.T) {
 	}
 	req, _ := http.NewRequestWithContext(ctx, "POST", "http://localhost/api/v1/install/full", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Jeego-CSRF", session.Token)
+	req.Header.Set("X-Jeehost-CSRF", session.Token)
 	response, e := client.Do(req)
 	if e != nil {
 		t.Fatal(e)
@@ -169,9 +169,9 @@ func TestSystemdFullInstall(t *testing.T) {
 		t.Fatal("persistence lost")
 	}
 	// Keep this real-engine qualification opt-in with the existing Debian suite.
-	command("/usr/local/bin/jeego", "mode", "manual")
-	command("/usr/local/bin/jeego", "stop")
-	command("systemctl", "restart", "jeego.service")
+	command("/usr/local/bin/jeehost", "mode", "manual")
+	command("/usr/local/bin/jeehost", "stop")
+	command("systemctl", "restart", "jeehost.service")
 	stopped, e := LoadState(m.StatePath)
 	if e != nil || stopped.Mode != "manual" || stopped.Desired != "stopped" {
 		t.Fatal(stopped, e)
@@ -179,14 +179,14 @@ func TestSystemdFullInstall(t *testing.T) {
 	if command("docker", "inspect", "--format", "{{.State.Running}}/{{.HostConfig.RestartPolicy.Name}}", ContainerName) != "false/no" {
 		t.Fatal("manual stop not respected after manager restart")
 	}
-	command("/usr/local/bin/jeego", "mode", "maintenance")
-	command("/usr/local/bin/jeego", "mode", "resume")
-	command("/usr/local/bin/jeego", "mode", "auto")
+	command("/usr/local/bin/jeehost", "mode", "maintenance")
+	command("/usr/local/bin/jeehost", "mode", "resume")
+	command("/usr/local/bin/jeehost", "mode", "auto")
 	if command("docker", "inspect", "--format", "{{.State.Running}}/{{.HostConfig.RestartPolicy.Name}}", ContainerName) != "false/no" {
 		t.Fatal("auto mode undid voluntary stop")
 	}
-	command("/usr/local/bin/jeego", "start")
-	command("/usr/local/bin/jeego", "restart")
+	command("/usr/local/bin/jeehost", "start")
+	command("/usr/local/bin/jeehost", "restart")
 	if command("docker", "inspect", "--format", "{{.State.Running}}/{{.HostConfig.RestartPolicy.Name}}/{{.HostConfig.RestartPolicy.MaximumRetryCount}}", ContainerName) != "true/on-failure/3" {
 		t.Fatal("auto restart policy inconsistent")
 	}
@@ -199,24 +199,24 @@ func TestSystemdFullInstall(t *testing.T) {
 		return
 	}
 	// Public Jeedom image: actual initialization and persistence of HTML and SQL.
-	command("/usr/local/bin/jeego", "install", "full", "--image", DefaultImage)
+	command("/usr/local/bin/jeehost", "install", "full", "--image", DefaultImage)
 	first, e := LoadState(m.StatePath)
 	if e != nil || first.Phase != "ready" {
 		t.Fatal(first, e)
 	}
 	t.Log("Qualified public image:", first.PinnedImage, "/", first.ImageID)
 	php := `require '/var/www/html/core/config/common.config.php'; $d=$CONFIG['db']; $dsn=isset($d['socket'])?'mysql:unix_socket='.$d['socket']:'mysql:host='.$d['host'].';port='.$d['port']; $p=new PDO($dsn.';dbname='.$d['dbname'],$d['username'],$d['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]); `
-	command("docker", "exec", ContainerName, "php", "-r", php+`$p->exec("INSERT INTO config(plugin,`+"`key`"+`,value) VALUES('core','jeego_ci_persistence','kept')");`)
-	command("docker", "exec", ContainerName, "sh", "-c", "printf kept > /var/www/html/data/jeego-ci-persistence")
-	command("/usr/local/bin/jeego", "install", "full")
+	command("docker", "exec", ContainerName, "php", "-r", php+`$p->exec("INSERT INTO config(plugin,`+"`key`"+`,value) VALUES('core','jeehost_ci_persistence','kept')");`)
+	command("docker", "exec", ContainerName, "sh", "-c", "printf kept > /var/www/html/data/jeehost-ci-persistence")
+	command("/usr/local/bin/jeehost", "install", "full")
 	second, e := LoadState(m.StatePath)
 	if e != nil || second.ContainerID != first.ContainerID || second.ImageID != first.ImageID {
 		t.Fatal(second, e)
 	}
-	if command("docker", "exec", ContainerName, "php", "-r", php+`echo $p->query("SELECT value FROM config WHERE plugin='core' AND `+"`key`"+`='jeego_ci_persistence'")->fetchColumn();`) != "kept" {
+	if command("docker", "exec", ContainerName, "php", "-r", php+`echo $p->query("SELECT value FROM config WHERE plugin='core' AND `+"`key`"+`='jeehost_ci_persistence'")->fetchColumn();`) != "kept" {
 		t.Fatal("SQL data lost")
 	}
-	if command("docker", "exec", ContainerName, "cat", "/var/www/html/data/jeego-ci-persistence") != "kept" {
+	if command("docker", "exec", ContainerName, "cat", "/var/www/html/data/jeehost-ci-persistence") != "kept" {
 		t.Fatal("HTML data lost")
 	}
 	cleanup()

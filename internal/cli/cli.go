@@ -13,48 +13,48 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jeedom/jeego/internal/app"
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/buildinfo"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/tasks"
-	"github.com/jeedom/jeego/internal/update"
-	"github.com/jeedom/jeego/internal/webtls"
+	"github.com/jeedom/jeehost/internal/app"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/buildinfo"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/service"
+	"github.com/jeedom/jeehost/internal/tasks"
+	"github.com/jeedom/jeehost/internal/update"
+	"github.com/jeedom/jeehost/internal/webtls"
 )
 
-const Help = `Jeego — gestionnaire Jeedom sous Docker (Linux amd64/arm64)
+const Help = `Jeehost — gestionnaire Jeedom sous Docker (Linux amd64/arm64)
 
 Usage :
-  jeego --help
-  jeego --version
-  jeego install service [--address 0.0.0.0] [--port 81]
-  jeego install full [--image ` + deploy.DefaultImage + `] [--timezone Europe/Paris]
-  jeego run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
-  jeego status [--runtime-dir CHEMIN]
-  jeego tls info [--config CHEMIN] [--state-dir CHEMIN]
-  jeego start | stop | restart | retry
-  jeego mode auto|manual|maintenance|resume
-  jeego docker start
-  jeego api enable|rotate --yes
-  jeego image check
-  jeego image update [--force] [--strategy direct|backup|restore] --yes
-  jeego reset --confirm RESET | --resume
-  jeego network status
-  jeego network install-manager|cancel-setup
-  jeego network set --interface eth0 --mode dhcp
-  jeego network set --interface eth0 --mode static --address 192.168.1.10/24 --gateway 192.168.1.1 --dns 192.168.1.1
-  jeego network confirm|cancel --id IDENTIFIANT
-  jeego wifi status|scan --interface wlan0
-  jeego wifi connect --interface wlan0 --ssid NOM --password-file CHEMIN
-  jeego wifi disconnect --interface wlan0
-  jeego cellular status|install|disable|power
-  jeego cellular configure --modem CHEMIN [--apn APN] [--pin-file CHEMIN]
-  jeego host check
-  jeego host update --yes
-  jeego update [--check] [--channel stable|beta] [--token-file CHEMIN]
+  jeehost --help
+  jeehost --version
+  jeehost install service [--address 0.0.0.0] [--port 81]
+  jeehost install full [--image ` + deploy.DefaultImage + `] [--timezone Europe/Paris]
+  jeehost run [--config CHEMIN] [--state-dir CHEMIN] [--runtime-dir CHEMIN]
+  jeehost status [--runtime-dir CHEMIN]
+  jeehost tls info [--config CHEMIN] [--state-dir CHEMIN]
+  jeehost start | stop | restart | retry
+  jeehost mode auto|manual|maintenance|resume
+  jeehost docker start
+  jeehost api enable|rotate --yes
+  jeehost image check
+  jeehost image update [--force] [--strategy direct|backup|restore] --yes
+  jeehost reset --confirm RESET | --resume
+  jeehost network status
+  jeehost network install-manager|cancel-setup
+  jeehost network set --interface eth0 --mode dhcp
+  jeehost network set --interface eth0 --mode static --address 192.168.1.10/24 --gateway 192.168.1.1 --dns 192.168.1.1
+  jeehost network confirm|cancel --id IDENTIFIANT
+  jeehost wifi status|scan --interface wlan0
+  jeehost wifi connect --interface wlan0 --ssid NOM --password-file CHEMIN
+  jeehost wifi disconnect --interface wlan0
+  jeehost cellular status|install|disable|power
+  jeehost cellular configure --modem CHEMIN [--apn APN] [--pin-file CHEMIN]
+  jeehost host check
+  jeehost host update --yes
+  jeehost update [--check] [--channel stable|beta] [--token-file CHEMIN]
 
 Le canal est mémorisé et partagé avec l'interface web ; stable par défaut.
 Le canal beta inclut les préversions publiées. Aucun downgrade automatique.
@@ -96,7 +96,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return auth.RunPAM(os.Stdin, out)
 	case "tls":
 		if len(args) < 2 || args[1] != "info" {
-			return errors.New("usage : jeego tls info")
+			return errors.New("usage : jeehost tls info")
 		}
 		f, p := flags("tls info", stderr)
 		if err := f.Parse(args[2:]); err != nil {
@@ -124,7 +124,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		fmt.Fprint(out, Help)
 		return nil
 	case "--version", "version":
-		fmt.Fprintf(out, "jeego %s (%s, %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
+		fmt.Fprintf(out, "jeehost %s (%s, %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
 		return nil
 	case "_update-worker":
 		f := flag.NewFlagSet("_update-worker", flag.ContinueOnError)
@@ -168,8 +168,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 				return err
 			}
 		}
-		if _, err := os.Stat("/etc/systemd/system/jeego.service"); err != nil && !*check {
-			return errors.New("installez d'abord le service avec jeego install service")
+		if _, err := os.Stat("/etc/systemd/system/jeehost.service"); err != nil && !*check {
+			return errors.New("installez d'abord le service avec jeehost install service")
 		}
 		channel, err := selectUpdateChannel(*stateDir, *runtimeDir, *channelName)
 		if err != nil {
@@ -202,17 +202,17 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		fmt.Fprintf(out, "Canal : %s\nVersion installée : %s\nDernière release : %s\n", channel, result.Current, result.Latest)
 		if result.Updated {
-			fmt.Fprintln(out, "Mise à jour Jeego terminée.")
+			fmt.Fprintln(out, "Mise à jour Jeehost terminée.")
 		} else if result.Restarted {
 			fmt.Fprintln(out, "Binaire à jour ; service redémarré.")
 		} else if *check {
 			if result.Available {
-				fmt.Fprintln(out, "Mise à jour disponible ; lancez sudo jeego update pour l'installer.")
+				fmt.Fprintln(out, "Mise à jour disponible ; lancez sudo jeehost update pour l'installer.")
 			} else {
-				fmt.Fprintln(out, "Jeego est déjà à jour (aucun downgrade).")
+				fmt.Fprintln(out, "Jeehost est déjà à jour (aucun downgrade).")
 			}
 		} else {
-			fmt.Fprintln(out, "Jeego est déjà à jour (aucun downgrade).")
+			fmt.Fprintln(out, "Jeehost est déjà à jour (aucun downgrade).")
 		}
 		return nil
 	case "run", "status":
@@ -242,13 +242,13 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		action, mode, remaining := args[0], "", args[1:]
 		if action == "mode" {
 			if len(remaining) == 0 {
-				return errors.New("usage : jeego mode auto|manual|maintenance|resume")
+				return errors.New("usage : jeehost mode auto|manual|maintenance|resume")
 			}
 			mode, remaining = remaining[0], remaining[1:]
 		}
 		if action == "docker" {
 			if len(remaining) == 0 || remaining[0] != "start" {
-				return errors.New("usage : jeego docker start")
+				return errors.New("usage : jeehost docker start")
 			}
 			action, remaining = "docker-start", remaining[1:]
 		}
@@ -276,10 +276,10 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return err
 	case "install":
 		if len(args) < 2 {
-			return errors.New("usage : jeego install service|full")
+			return errors.New("usage : jeehost install service|full")
 		}
 		if args[1] != "service" && args[1] != "full" {
-			return errors.New("usage : jeego install service|full")
+			return errors.New("usage : jeehost install service|full")
 		}
 		f := flag.NewFlagSet("install "+args[1], flag.ContinueOnError)
 		f.SetOutput(stderr)
@@ -316,7 +316,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 				return err
 			}
 			if c.Web.Port == 80 {
-				return errors.New("les ports de Jeego et Jeedom doivent être distincts")
+				return errors.New("les ports de Jeehost et Jeedom doivent être distincts")
 			}
 		}
 		if warning := auth.RootAccessWarning("/etc/shadow"); warning != "" {
@@ -347,13 +347,13 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 				fmt.Fprintln(out, "Installation vérifiée ; mode et état souhaité conservés.")
 			}
 		}
-		fmt.Fprintf(out, "Service Jeego installé, activé au démarrage et actif.\nInterface : https://%s (remplacez l'adresse générique par l'IP de la machine).\nConnexion : root et son mot de passe, distinct de celui de votre utilisateur sudo.\nLa configuration existante est conservée.\n", active.Address())
+		fmt.Fprintf(out, "Service Jeehost installé, activé au démarrage et actif.\nInterface : https://%s (remplacez l'adresse générique par l'IP de la machine).\nConnexion : root et son mot de passe, distinct de celui de votre utilisateur sudo.\nLa configuration existante est conservée.\n", active.Address())
 		if warning := auth.RootAccessWarning("/etc/shadow"); warning != "" {
 			fmt.Fprintln(stderr, warning)
 		}
 		return nil
 	default:
-		return fmt.Errorf("commande inconnue %q ; consultez jeego --help", args[0])
+		return fmt.Errorf("commande inconnue %q ; consultez jeehost --help", args[0])
 	}
 	return nil
 }
@@ -405,7 +405,7 @@ func status(ctx context.Context, runtimeDir string, out io.Writer) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/status", nil)
 	r, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("service Jeego inaccessible ; vérifiez son état, vos droits et le répertoire runtime : %w", err)
+		return fmt.Errorf("service Jeehost inaccessible ; vérifiez son état, vos droits et le répertoire runtime : %w", err)
 	}
 	defer r.Body.Close()
 	if r.StatusCode != 200 {

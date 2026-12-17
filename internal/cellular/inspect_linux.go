@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 func (m *Manager) load() (*state, error) {
@@ -175,7 +175,7 @@ func (m *Manager) Refresh(ctx context.Context) Report {
 			case deviceErr != nil:
 				r.Phase, r.Reason = "error", "État de la connexion 4G indisponible."
 			case device == "" || s.NeedsApply:
-				r.Phase, r.Reason = "connecting", "Connexion du modem en attente ; Jeego réessaie automatiquement."
+				r.Phase, r.Reason = "connecting", "Connexion du modem en attente ; Jeehost réessaie automatiquement."
 			case s.Fallback:
 				r.Phase = "fallback"
 			}

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 func TestJournalSourcesHaveFixedBoundedArguments(t *testing.T) {
@@ -30,7 +30,7 @@ func TestJournalSourcesHaveFixedBoundedArguments(t *testing.T) {
 		}
 		return logs.Snapshot{Logs: strings.Join(args, " ")}, nil
 	}}
-	for source, filter := range map[string]string{"system": "", "jeego": "--unit=jeego.service", "docker": "--unit=docker.service", "kernel": "--dmesg", "network": "--unit=NetworkManager.service"} {
+	for source, filter := range map[string]string{"system": "", "jeehost": "--unit=jeehost.service", "docker": "--unit=docker.service", "kernel": "--dmesg", "network": "--unit=NetworkManager.service"} {
 		s, err := c.Logs(context.Background(), source)
 		if err != nil || !strings.Contains(s.Logs, filter) {
 			t.Fatal(s, err)
@@ -80,7 +80,7 @@ func TestJournalExportReadsRecentEntriesFirstAndStopsAtByteCap(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0700)
 	c := &Controller{Root: root, LogExportRun: func(ctx context.Context, args ...string) (logs.Snapshot, error) {
-		if !slices.Contains(args, "--reverse") || !slices.Contains(args, "--lines=all") || !slices.Contains(args, "--unit=jeego.service") {
+		if !slices.Contains(args, "--reverse") || !slices.Contains(args, "--lines=all") || !slices.Contains(args, "--unit=jeehost.service") {
 			t.Fatal(args)
 		}
 		if _, ok := ctx.Deadline(); !ok {
@@ -88,10 +88,10 @@ func TestJournalExportReadsRecentEntriesFirstAndStopsAtByteCap(t *testing.T) {
 		}
 		return logs.Snapshot{}, nil
 	}}
-	if _, err = c.ExportLogs(context.Background(), "jeego"); err != nil {
+	if _, err = c.ExportLogs(context.Background(), "jeehost"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.ExportLogs(context.Background(), "jeego;id"); err == nil {
+	if _, err = c.ExportLogs(context.Background(), "jeehost;id"); err == nil {
 		t.Fatal("untrusted source accepted")
 	}
 }
@@ -100,7 +100,7 @@ func TestNetworkLogsAndExportSelectTheSameFixedUnits(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0700)
 	check := func(_ context.Context, args ...string) (logs.Snapshot, error) {
-		for _, unit := range []string{"jeego.service", "NetworkManager.service", "ModemManager.service", "systemd-resolved.service", "wpa_supplicant.service", "wpa_supplicant@*.service", "wpa_supplicant-nl80211@*.service"} {
+		for _, unit := range []string{"jeehost.service", "NetworkManager.service", "ModemManager.service", "systemd-resolved.service", "wpa_supplicant.service", "wpa_supplicant@*.service", "wpa_supplicant-nl80211@*.service"} {
 			if !slices.Contains(args, "--unit="+unit) {
 				t.Fatal(args)
 			}
@@ -123,7 +123,7 @@ func TestJournalPagesUseExclusiveReverseCursor(t *testing.T) {
 		return "{\"__CURSOR\":\"" + cursor + "\",\"__REALTIME_TIMESTAMP\":\"1763452800000000\",\"MESSAGE\":\"" + message + "\"}\n"
 	}
 	c := &Controller{Root: root, LogRun: func(_ context.Context, args ...string) (logs.Snapshot, error) {
-		if !slices.Contains(args, "--reverse") || !slices.Contains(args, "--lines=301") || !slices.Contains(args, "--unit=jeego.service") {
+		if !slices.Contains(args, "--reverse") || !slices.Contains(args, "--lines=301") || !slices.Contains(args, "--unit=jeehost.service") {
 			t.Fatal(args)
 		}
 		if slices.Contains(args, "--after-cursor=latest") {
@@ -131,11 +131,11 @@ func TestJournalPagesUseExclusiveReverseCursor(t *testing.T) {
 		}
 		return logs.Snapshot{Logs: strings.Repeat(entry("latest", "message récent"), 300) + entry("first", "message ancien")}, nil
 	}}
-	page, err := c.LogPage(context.Background(), "jeego", "")
+	page, err := c.LogPage(context.Background(), "jeehost", "")
 	if err != nil || page.PreviousCursor == "" || strings.Contains(page.Logs, "message ancien") {
 		t.Fatal("invalid initial journal page", err)
 	}
-	previous, err := c.LogPage(context.Background(), "jeego", page.PreviousCursor)
+	previous, err := c.LogPage(context.Background(), "jeehost", page.PreviousCursor)
 	if err != nil || !strings.HasSuffix(previous.Logs, "message ancien") || previous.PreviousCursor != "" {
 		t.Fatal("invalid previous journal page", previous, err)
 	}

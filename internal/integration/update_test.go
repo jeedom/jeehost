@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeehost/internal/update"
 )
 
 type fakeSelfUpdater struct {

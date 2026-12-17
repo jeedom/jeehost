@@ -26,7 +26,7 @@ const (
 	BlinkOrange
 	SolidYellow
 	BlinkYellow
-	JeegoStarting
+	JeehostStarting
 	NetworkOffline
 	RegistryUnavailable
 )
@@ -59,7 +59,7 @@ func (r *Ring) Show(state RingState, logger *slog.Logger) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if state == JeegoStarting {
+	if state == JeehostStarting {
 		r.base = progressFrame(2, SolidYellow, BlinkYellow)
 	} else {
 		r.base = wholeRing(state)

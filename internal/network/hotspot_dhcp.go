@@ -10,12 +10,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 const (
-	hotspotDHCPPath        = "/etc/NetworkManager/dnsmasq-shared.d/90-jeego-hotspot.conf"
-	hotspotDHCPHeader      = "# Jeego hotspot DHCP "
+	hotspotDHCPPath        = "/etc/NetworkManager/dnsmasq-shared.d/90-jeehost-hotspot.conf"
+	hotspotDHCPHeader      = "# Jeehost hotspot DHCP "
 	maxHotspotReservations = 253
 )
 
@@ -134,7 +134,7 @@ func (m *Manager) readHotspotDHCP() (*hotspotDHCPConfig, error) {
 	metadata, owned := bytes.CutPrefix(line, []byte(hotspotDHCPHeader))
 	var config hotspotDHCPConfig
 	if !owned || json.Unmarshal(metadata, &config) != nil || config.validate() != nil || !bytes.Equal(data, config.contents()) {
-		return nil, errors.New("configuration des réservations DHCP invalide ou modifiée hors de Jeego")
+		return nil, errors.New("configuration des réservations DHCP invalide ou modifiée hors de Jeehost")
 	}
 	return &config, nil
 }
@@ -178,7 +178,7 @@ func (m *Manager) changeHotspotDHCP(ctx context.Context, change *hotspotDHCPChan
 		return nil
 	}
 	if !bytes.Equal(current.contents(), from.contents()) {
-		return errors.New("réservations DHCP modifiées hors de Jeego")
+		return errors.New("réservations DHCP modifiées hors de Jeehost")
 	}
 	path := m.path(hotspotDHCPPath)
 	if to == nil {

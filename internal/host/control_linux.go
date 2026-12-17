@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type Runner func(context.Context, string, ...string) ([]byte, error)
@@ -46,7 +46,7 @@ func (c *Controller) check() error {
 }
 
 // Schedule a normal systemd shutdown. The short timer lets the HTTP response
-// and task journal reach disk before Jeego and Docker are stopped by systemd.
+// and task journal reach disk before Jeehost and Docker are stopped by systemd.
 func (c *Controller) Power(ctx context.Context, action string) error {
 	if action != "reboot" && action != "poweroff" {
 		return errors.New("action hôte inconnue")
@@ -54,6 +54,6 @@ func (c *Controller) Power(ctx context.Context, action string) error {
 	if err := c.check(); err != nil {
 		return err
 	}
-	_, err := c.command(ctx, "systemd-run", "--unit=jeego-host-power", "--on-active=5s", "--timer-property=AccuracySec=1s", "--collect", "--no-ask-password", "--", "systemctl", "--no-block", action)
+	_, err := c.command(ctx, "systemd-run", "--unit=jeehost-host-power", "--on-active=5s", "--timer-property=AccuracySec=1s", "--collect", "--no-ask-password", "--", "systemctl", "--no-block", action)
 	return err
 }

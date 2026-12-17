@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 // HotspotPassword is an explicit private read, never part of an observation or
@@ -31,10 +31,10 @@ func (m *Manager) HotspotPassword(ctx context.Context, profile string) (string, 
 }
 
 // NetworkManager retains the key in its existing root-only keyfile. Do not
-// duplicate it in Jeego state or include it in command arguments or errors.
+// duplicate it in Jeehost state or include it in command arguments or errors.
 func (m *Manager) hotspotProfilePassword(ctx context.Context, p wifiProfile) (string, error) {
 	if !p.Owned || p.Mode != "ap" || !uuidPattern.MatchString(p.UUID) {
-		return "", errors.New("mot de passe réservé au hotspot géré par Jeego")
+		return "", errors.New("mot de passe réservé au hotspot géré par Jeehost")
 	}
 	password, err := m.nm(ctx, "--show-secrets", "--get-values", "802-11-wireless-security.psk", "connection", "show", "uuid", p.UUID)
 	if err != nil || password == "" {

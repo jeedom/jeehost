@@ -5,9 +5,9 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type Source struct {
@@ -50,7 +50,7 @@ func (c Catalog) Sources(services []deploy.ServiceStatus, external deploy.Extern
 			if len(service.Containers) > 1 {
 				label += " / " + member.ID
 			}
-			sources = append(sources, Source{ID: "service:" + service.ID + ":" + member.ID, Label: label, Group: "Services Jeego"})
+			sources = append(sources, Source{ID: "service:" + service.ID + ":" + member.ID, Label: label, Group: "Services Jeehost"})
 		}
 	}
 	for _, container := range external.Containers {

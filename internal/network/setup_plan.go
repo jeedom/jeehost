@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, installed, allocate bool) (*setupState, error) {
@@ -153,7 +153,7 @@ func (m *Manager) setupPlan(ctx context.Context, units map[string]unitState, ins
 				}
 				p, e := parseNetworkdImport(data, name)
 				if e != nil {
-					return nil, fmt.Errorf("Jeego ne peut pas migrer automatiquement %s vers NetworkManager avec le fichier %s (%w). La configuration réseau actuelle est conservée.", name, path, e)
+					return nil, fmt.Errorf("Jeehost ne peut pas migrer automatiquement %s vers NetworkManager avec le fichier %s (%w). La configuration réseau actuelle est conservée.", name, path, e)
 				}
 				profiles[name] = &p
 				s.Sources = append(s.Sources, sourceRevision{Path: path, Hash: digest([]byte(data))})
@@ -311,7 +311,7 @@ func (m *Manager) SetupStatus(ctx context.Context) SetupReport {
 		r.Interfaces = append(r.Interfaces, p.Name)
 	}
 	if !r.Installed {
-		r.Reason = "Installez NetworkManager pour gérer le réseau dans Jeego."
+		r.Reason = "Installez NetworkManager pour gérer le réseau dans Jeehost."
 	} else if !r.Active {
 		r.Reason = "Activez NetworkManager et désactivez les autres gestionnaires pour gérer le réseau."
 	} else {

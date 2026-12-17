@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeehost/internal/host"
 )
 
 // CellularPackages is an allow-list, never a package name supplied by an API client.

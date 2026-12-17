@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
@@ -45,7 +45,7 @@ func TestHostActionsBoundaryAndSharedLock(t *testing.T) {
 		cancel()
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/host/"+path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
@@ -147,7 +147,7 @@ func TestHostnameTaskSurvivesBrowserCancellation(t *testing.T) {
 	cancel()
 	r := httptest.NewRequest("POST", "http://localhost/api/v1/host/hostname", strings.NewReader(`{"hostname":"jeedom-luna"}`)).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Jeego-CSRF", session.Token)
+	r.Header.Set("X-Jeehost-CSRF", session.Token)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 202 {
@@ -244,7 +244,7 @@ func TestHostRebootSchedulePreviewAndSave(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://localhost/api/v1/host/reboot-schedule"+suffix, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != want {

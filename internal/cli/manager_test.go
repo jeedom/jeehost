@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/app"
+	"github.com/jeedom/jeehost/internal/app"
 )
 
 func TestCLIManagerSharedPreamble(t *testing.T) {

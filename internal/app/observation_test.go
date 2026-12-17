@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/luna"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/luna"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestLunaRingFollowsJeedom(t *testing.T) {
@@ -23,8 +23,8 @@ func TestLunaRingFollowsJeedom(t *testing.T) {
 		state  *deploy.State
 		want   luna.RingState
 	}{
-		{"absent", nil, luna.JeegoStarting},
-		{"absent", &deploy.State{Phase: "planned"}, luna.JeegoStarting},
+		{"absent", nil, luna.JeehostStarting},
+		{"absent", &deploy.State{Phase: "planned"}, luna.JeehostStarting},
 		{"absent", &deploy.State{Phase: "planned", ImageID: "cached-image"}, luna.BlinkGreen},
 		{"starting", auto, luna.BlinkGreen},
 		{"healthy", auto, luna.SolidGreen},
@@ -145,29 +145,29 @@ func TestLunaCableAndRegistryDuringInstall(t *testing.T) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
 	}
-	check(luna.JeegoStarting, false, pull, 0)
-	check(luna.JeegoStarting, true, pull, luna.NetworkOffline)
-	check(luna.JeegoStarting, false, pull, luna.NetworkOffline)
+	check(luna.JeehostStarting, false, pull, 0)
+	check(luna.JeehostStarting, true, pull, luna.NetworkOffline)
+	check(luna.JeehostStarting, false, pull, luna.NetworkOffline)
 	old := tasks.ImageInstallStatus{FailedTaskID: "first", RegistryUnavailable: true}
-	check(luna.JeegoStarting, false, old, luna.NetworkOffline)
-	check(luna.JeegoStarting, true, old, luna.NetworkOffline)
-	check(luna.JeegoStarting, false, old, luna.NetworkOffline)
+	check(luna.JeehostStarting, false, old, luna.NetworkOffline)
+	check(luna.JeehostStarting, true, old, luna.NetworkOffline)
+	check(luna.JeehostStarting, false, old, luna.NetworkOffline)
 	pull.TaskID = "retry"
 	pull.Percent = 0
 	pull.RegistryUnavailable = true
 	pull.FailedTaskID = "first"
-	check(luna.JeegoStarting, false, pull, luna.NetworkOffline)
-	check(luna.JeegoStarting, false, tasks.ImageInstallStatus{FailedTaskID: "retry", RegistryUnavailable: true}, luna.RegistryUnavailable)
+	check(luna.JeehostStarting, false, pull, luna.NetworkOffline)
+	check(luna.JeehostStarting, false, tasks.ImageInstallStatus{FailedTaskID: "retry", RegistryUnavailable: true}, luna.RegistryUnavailable)
 	pull.TaskID = "third"
 	pull.FailedTaskID = "retry"
-	check(luna.JeegoStarting, false, pull, luna.RegistryUnavailable)
+	check(luna.JeehostStarting, false, pull, luna.RegistryUnavailable)
 	pull.Percent = 1
 	pull.RegistryUnavailable = false
-	check(luna.JeegoStarting, false, pull, 0)
-	check(luna.JeegoStarting, true, pull, luna.NetworkOffline)
+	check(luna.JeehostStarting, false, pull, 0)
+	check(luna.JeehostStarting, true, pull, luna.NetworkOffline)
 	pull.Percent++
-	check(luna.JeegoStarting, false, pull, 0)
-	check(luna.JeegoStarting, false, tasks.ImageInstallStatus{FailedTaskID: "third", RegistryUnavailable: true}, luna.RegistryUnavailable)
+	check(luna.JeehostStarting, false, pull, 0)
+	check(luna.JeehostStarting, false, tasks.ImageInstallStatus{FailedTaskID: "third", RegistryUnavailable: true}, luna.RegistryUnavailable)
 	check(luna.SolidGreen, true, pull, luna.NetworkOffline)
 	check(luna.SolidGreen, false, pull, luna.SolidGreen)
 	check(luna.SolidRed, false, pull, luna.SolidRed)

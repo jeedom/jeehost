@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func registerMQTTTestService(t *testing.T, d *deploy.Manager) {
@@ -54,7 +54,7 @@ func TestServiceCommandsRequireCSRFAndHaveFixedScope(t *testing.T) {
 	} {
 		r := httptest.NewRequest(tc.method, "http://localhost/api/v1/services/"+tc.path, strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", tc.token)
+		r.Header.Set("X-Jeehost-CSRF", tc.token)
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if w.Code != tc.code {

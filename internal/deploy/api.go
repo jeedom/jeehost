@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/jeedom/jeego/internal/apikey"
-	"github.com/jeedom/jeego/internal/config"
+	"github.com/jeedom/jeehost/internal/apikey"
+	"github.com/jeedom/jeehost/internal/config"
 )
 
 func (m *Manager) checkAPIKeyFile() error {
@@ -63,6 +63,6 @@ func (m *Manager) createJeedom(ctx context.Context, engine Engine, s State) (str
 		url = loaded.Config.APIURL()
 	}
 	spec := m.spec(s)
-	spec.Env = append(spec.Env, "JEEGO_API_URL="+url, "JEEGO_API_KEY="+c.Key)
+	spec.Env = append(spec.Env, "JEEHOST_API_URL="+url, "JEEHOST_API_KEY="+c.Key)
 	return engine.CreateContainer(ctx, ContainerName, spec)
 }

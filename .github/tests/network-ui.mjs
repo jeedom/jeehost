@@ -16,7 +16,7 @@ const network=()=>({interfaces:interfaces(),pending,scans:aps});
 const server=createServer(async(req,res)=>{
  const json=(data,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(req.method==='POST'){
-  assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
+  assert.equal(req.headers['x-jeehost-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
   if(req.url==='/api/v1/network/apply'){pending={id:'test-change',interface:body.interface,phase:'waiting',deadline:new Date(Date.now()+120000).toISOString(),expected_ip:body.address?.split('/')[0],action:body.action};}
   if(req.url==='/api/v1/network/confirm'||req.url==='/api/v1/network/cancel'){assert.equal(body.id,'test-change');pending=null;}
   if(req.url==='/api/v1/wifi/scan')aps.wlan0=[{ssid:'Maison <script>',signal:82,security:'WPA2'},{ssid:'Invités',signal:50,security:'--'}];
@@ -83,16 +83,16 @@ try{
  confirmations.once(d=>d.accept());await page.click('#network-apply');await wait(()=>!document.getElementById('network-pending').hidden);
  assert.deepEqual(calls[0].body,{interface:'eth0',mode:'static',address:'192.168.1.20/24',gateway:'192.168.1.1',dns:['192.168.1.1','1.1.1.1']});
  assert.match(await page.getAttribute('#network-link','href'),/192.168.1.20/);assert.equal(await page.isEnabled('#network-apply'),false);
- await page.screenshot({path:'/tmp/jeego-ui/network-desktop.png',fullPage:true});
- await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'/tmp/jeego-ui/network-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/network-desktop.png',fullPage:true});
+ await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'/tmp/jeehost-ui/network-mobile.png',fullPage:true});
  await page.reload();await wait(()=>!document.getElementById('network-confirm').disabled);await page.click('#network-confirm');await wait(()=>document.getElementById('network-pending').hidden);
  await page.click('#network-refresh');await page.selectOption('#network-interface','wlan0');await wait(()=>!document.getElementById('wifi-panel').hidden);
  await page.setViewportSize({width:1280,height:1000});
  for(const id of ['wifi-ssid','wifi-security','wifi-password']) assert.ok(await page.locator('#'+id).evaluate(e=>e.getBoundingClientRect().width)>260,'Wi-Fi fields use full desktop width: '+id);
- await page.screenshot({path:'/tmp/jeego-ui/network-connections-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/network-connections-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'active networks and wider Wi-Fi fields fit mobile');
- await page.screenshot({path:'/tmp/jeego-ui/network-connections-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/network-connections-mobile.png',fullPage:true});
  assert.equal(await page.isEnabled('#wifi-connect'),true,'Wi-Fi works without any host model field');
  assert.match(await page.textContent('#network-summary'),/Radio phy0 partagée avec wlan1/);
  assert.match(await page.textContent('#network-interface'),/wlan0 · Wi-Fi \(phy0\)/);
@@ -102,7 +102,7 @@ try{
  await page.fill('#wifi-password','S3cret wifi');confirmations.once(d=>d.accept());await page.click('#wifi-connect');
  await wait(()=>!document.getElementById('network-pending').hidden);assert.equal(await page.inputValue('#wifi-password'),'');assert.equal(calls.at(-1).body.password,'S3cret wifi');
  assert.equal((await page.textContent('body')).includes('S3cret wifi'),false);
- await page.screenshot({path:'/tmp/jeego-ui/wifi-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/wifi-mobile.png',fullPage:true});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.click('#network-cancel');await wait(()=>document.getElementById('network-pending').hidden);
  metricsUnavailable=true;await page.click('#network-refresh');

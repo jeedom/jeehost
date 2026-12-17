@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/luna"
+	"github.com/jeedom/jeehost/internal/luna"
 )
 
 func hardwareFixture(t *testing.T, root, path, value string) {
@@ -101,7 +101,7 @@ func TestMachineTypesUseFirmwareMarkers(t *testing.T) {
 	}
 	root := t.TempDir()
 	// Same confirmed Luna identity used by physical recovery, with its real hook.
-	hardwareFixture(t, root, "etc/jeego/hardware", "luna")
+	hardwareFixture(t, root, "etc/jeehost/hardware", "luna")
 	hardwareFixture(t, root, "etc/rc.button/battery_power_switch", "#!/bin/sh\nexit 0\n")
 	handler := filepath.Join(root, "etc/rc.button/battery_power_switch")
 	if err := os.Chmod(handler, 0755); err != nil {
@@ -109,7 +109,7 @@ func TestMachineTypesUseFirmwareMarkers(t *testing.T) {
 	}
 	b := luna.DefaultButton()
 	b.HandlerPath = handler
-	b.ProfilePath = filepath.Join(root, "etc/jeego/hardware")
+	b.ProfilePath = filepath.Join(root, "etc/jeehost/hardware")
 	if err := b.Ensure(); err != nil {
 		t.Fatal(err)
 	}

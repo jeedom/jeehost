@@ -1,6 +1,6 @@
 package app
 
-import "github.com/jeedom/jeego/internal/deploy"
+import "github.com/jeedom/jeehost/internal/deploy"
 
 // The operation lock prevents observation, not execution of existing containers.
 // Keep the last successful snapshot across HTTP clients and page reloads. Genuine

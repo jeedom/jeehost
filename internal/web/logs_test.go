@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 func TestLogRoutesValidateSourceAndPreserveWebGuards(t *testing.T) {
@@ -28,7 +28,7 @@ func TestLogRoutesValidateSourceAndPreserveWebGuards(t *testing.T) {
 		source, host, site string
 		code               int
 	}{
-		{"system", "localhost", "", 200}, {"network", "localhost", "", 200}, {"jeego", "localhost", "", 200}, {"docker", "localhost", "", 200}, {"kernel", "localhost", "", 200},
+		{"system", "localhost", "", 200}, {"network", "localhost", "", 200}, {"jeehost", "localhost", "", 200}, {"docker", "localhost", "", 200}, {"kernel", "localhost", "", 200},
 		{"../../etc/shadow", "localhost", "", 400}, {"", "localhost", "", 400},
 		{"jeedom", "localhost", "", 409}, {"mosquitto", "localhost", "", 400},
 		{"system", "attacker.invalid", "", 403}, {"system", "localhost", "cross-site", 403},

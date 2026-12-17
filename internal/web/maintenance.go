@@ -3,8 +3,8 @@ package web
 import (
 	"net/http"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {

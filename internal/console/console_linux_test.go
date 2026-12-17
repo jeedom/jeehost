@@ -11,7 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeehost/internal/auth"
 )
 
 type permitBackend struct{}
@@ -39,7 +39,7 @@ func TestInteractivePTYResizeFlowControlAndRevocation(t *testing.T) {
 	defer server.Close()
 	ctx, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	conn, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(server.URL, "https"), &websocket.DialOptions{HTTPClient: server.Client(), HTTPHeader: http.Header{"Origin": []string{server.URL}}, Subprotocols: []string{"jeego-console", token}})
+	conn, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(server.URL, "https"), &websocket.DialOptions{HTTPClient: server.Client(), HTTPHeader: http.Header{"Origin": []string{server.URL}}, Subprotocols: []string{"jeehost-console", token}})
 	if err != nil {
 		t.Fatal(err)
 	}

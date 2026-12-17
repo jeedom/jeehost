@@ -3,7 +3,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/jeedom/jeego/internal/sshkeys"
+	"github.com/jeedom/jeehost/internal/sshkeys"
 )
 
 func (a *API) sshKeys(w http.ResponseWriter, r *http.Request) {

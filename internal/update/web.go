@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type WorkerRequest struct {
@@ -270,7 +270,7 @@ func (c *WebController) startLocked(ctx context.Context, version string, channel
 	return r, nil
 }
 
-// RunWorker is executed in a separate systemd unit so restarting jeego.service
+// RunWorker is executed in a separate systemd unit so restarting jeehost.service
 // cannot kill the updater or its rollback. Tokens never enter the unit arguments.
 func RunWorker(ctx context.Context, id, version string) error {
 	path := filepath.Join(config.DefaultStateDir, "self-update-worker.json")

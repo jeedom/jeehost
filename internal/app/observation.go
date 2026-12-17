@@ -5,10 +5,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/luna"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/luna"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func lunaRingState(report deploy.Report) luna.RingState {
@@ -20,7 +20,7 @@ func lunaRingState(report deploy.Report) luna.RingState {
 	case report.State != nil && report.State.Recovery.Suspended:
 		return luna.SolidRed
 	case report.State == nil || (report.State.Phase == "planned" && report.State.ImageID == ""):
-		return luna.JeegoStarting
+		return luna.JeehostStarting
 	default:
 		return luna.BlinkGreen
 	}
@@ -38,7 +38,7 @@ type lunaDownloadWait struct {
 // A zero display requests the normal per-segment progress frame.
 func (w *lunaDownloadWait) display(base luna.RingState, offline bool, install tasks.ImageInstallStatus) luna.RingState {
 	if offline {
-		w.waiting = base == luna.JeegoStarting
+		w.waiting = base == luna.JeehostStarting
 		w.taskID, w.percent = install.TaskID, install.Percent
 		w.failedOffline = install.FailedTaskID
 		return luna.NetworkOffline
@@ -46,7 +46,7 @@ func (w *lunaDownloadWait) display(base luna.RingState, offline bool, install ta
 	// A retry inherits the previous failure until the first bytes arrive.
 	// Ignore both a finished failure and an in-flight attempt seen offline.
 	freshFailure := install.FailedTaskID != "" && install.FailedTaskID != w.failedOffline && install.FailedTaskID != w.taskID
-	if base != luna.JeegoStarting || (freshFailure && install.OtherFailure) {
+	if base != luna.JeehostStarting || (freshFailure && install.OtherFailure) {
 		w.waiting = false
 		return base
 	}

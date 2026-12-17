@@ -1,13 +1,13 @@
 [Unit]
-Description=Jeego - gestionnaire Jeedom
-Documentation=https://github.com/jeedom/jeego
+Description=Jeehost - gestionnaire Jeedom
+Documentation=https://github.com/jeedom/jeehost
 After=network.target
 StartLimitIntervalSec=0
 
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStart=/usr/local/bin/jeego run
+ExecStart=/usr/local/bin/jeehost run
 Restart=always
 RestartSec=5s
 WatchdogSec=45s
@@ -17,17 +17,17 @@ TimeoutStartSec=60s
 TimeoutStopSec=20s
 User=root
 UMask=0077
-ConfigurationDirectory=jeego
+ConfigurationDirectory=jeehost
 ConfigurationDirectoryMode=0700
-StateDirectory=jeego
+StateDirectory=jeehost
 StateDirectoryMode=0700
-RuntimeDirectory=jeego
+RuntimeDirectory=jeehost
 RuntimeDirectoryMode=0700
 # Keep lock inodes stable while CLI operations run during a service restart.
 RuntimeDirectoryPreserve=yes
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=jeego
+SyslogIdentifier=jeehost
 LimitCORE=0
 
 [Install]

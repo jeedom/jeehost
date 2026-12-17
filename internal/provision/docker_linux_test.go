@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 func setup(t *testing.T, release, packages string) (Installer, *[]string) {
@@ -48,7 +48,7 @@ func TestInstallUsesCorrectSuiteAndPinnedVersionWithoutRemoval(t *testing.T) {
 				t.Fatal(e)
 			}
 			suite, version, _ := EngineVersion(release)
-			b, e := os.ReadFile(i.path("/etc/apt/sources.list.d/jeego-docker.sources"))
+			b, e := os.ReadFile(i.path("/etc/apt/sources.list.d/jeehost-docker.sources"))
 			if e != nil || !strings.Contains(string(b), "Suites: "+suite) {
 				t.Fatal(string(b), e)
 			}
@@ -238,7 +238,7 @@ func TestInvalidKeyIsNotTrusted(t *testing.T) {
 	if e := i.Ensure(context.Background(), func(string) error { return nil }); e == nil {
 		t.Fatal("invalid key accepted")
 	}
-	if _, e := os.Stat(i.path("/etc/apt/sources.list.d/jeego-docker.sources")); !errors.Is(e, os.ErrNotExist) {
+	if _, e := os.Stat(i.path("/etc/apt/sources.list.d/jeehost-docker.sources")); !errors.Is(e, os.ErrNotExist) {
 		t.Fatal("source written before key verification")
 	}
 }

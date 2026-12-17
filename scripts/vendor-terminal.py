@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce the pinned terminal assets; not needed when building Jeego."""
+"""Reproduce the pinned terminal assets; not needed when building Jeehost."""
 import base64
 import hashlib
 import io

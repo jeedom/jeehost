@@ -9,7 +9,7 @@ import (
 // RootAccessWarning is an installation diagnostic, never a public login probe.
 // It reads no password into a task, log or error and never changes the account.
 func RootAccessWarning(shadowPath string) string {
-	const unavailable = "Impossible de vérifier l’accès root. Jeego demande le mot de passe root, distinct de celui de votre utilisateur sudo."
+	const unavailable = "Impossible de vérifier l’accès root. Jeehost demande le mot de passe root, distinct de celui de votre utilisateur sudo."
 	f, err := os.Open(shadowPath)
 	if err != nil {
 		return unavailable

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 func TestDownloadLogsReturnsPrivateRedactedZipAndContinuesOnUnavailableSource(t *testing.T) {
@@ -98,7 +98,7 @@ func TestLogExportConcurrencyDoesNotBlockLiveLogsOrHealth(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		code int
-	}{{"/api/v1/logs/download", 429}, {"/api/v1/logs?source=jeego", 200}, {"/api/v1/health", 200}} {
+	}{{"/api/v1/logs/download", 429}, {"/api/v1/logs?source=jeehost", 200}, {"/api/v1/health", 200}} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "https://localhost"+tc.path, nil))
 		if w.Code != tc.code {

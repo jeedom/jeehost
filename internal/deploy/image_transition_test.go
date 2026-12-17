@@ -53,7 +53,7 @@ func (e *transitionEngine) ExecMaintenance(ctx context.Context, id string, argv 
 	if e.container == nil || e.container.ID != id || !e.container.State.Running {
 		e.t.Fatal("maintenance ran on an unrecognized/stopped container")
 	}
-	if len(argv) != 10 || strings.Join(argv[:8], "|") != "flock|--nonblock|/tmp/jeego-image-maintenance.lock|timeout|--signal=TERM|--kill-after=30s|1800s|php" || argv[8] != "-r" {
+	if len(argv) != 10 || strings.Join(argv[:8], "|") != "flock|--nonblock|/tmp/jeehost-image-maintenance.lock|timeout|--signal=TERM|--kill-after=30s|1800s|php" || argv[8] != "-r" {
 		e.t.Fatal("unbounded maintenance command", argv[:len(argv)-1])
 	}
 	script := argv[len(argv)-1]
@@ -80,14 +80,14 @@ func (e *transitionEngine) ExecMaintenance(ctx context.Context, id string, argv 
 	if len(e.volumeRemoves) != 2 {
 		e.t.Fatal("restore without resetting both volumes")
 	}
-	entries, err := filepath.Glob(filepath.Join(e.root, "backup/backup-jeego-image-*.tar.gz"))
+	entries, err := filepath.Glob(filepath.Join(e.root, "backup/backup-jeehost-image-*.tar.gz"))
 	if err != nil || len(entries) != 1 {
 		e.t.Fatal("protected backup not copied to fresh Jeedom")
 	}
 	if !strings.Contains(script, "$BACKUP_FILE") || !strings.Contains(script, "[END RESTORE SUCCESS]") || !strings.Contains(script, "$marker") {
 		e.t.Fatal("restore has no explicit file/result guard")
 	}
-	return []byte("JEEGO_RESTORE_OK"), e.restoreErr
+	return []byte("JEEHOST_RESTORE_OK"), e.restoreErr
 }
 
 func (e *transitionEngine) RemoveVolume(ctx context.Context, name string) error {

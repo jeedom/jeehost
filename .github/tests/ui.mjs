@@ -35,7 +35,7 @@ const server = createServer(async (req, res) => {
   const json = (data, code = 200) => {res.writeHead(code, {'Content-Type':'application/json', 'Cache-Control':'no-store'}); res.end(JSON.stringify(data));};
   if (req.method === 'POST') {
     let raw = ''; for await (const part of req) raw += part;
-    if (req.headers['x-jeego-csrf'] !== 'csrf-' + version) {json({error:'Protection expirée'},403); return;}
+    if (req.headers['x-jeehost-csrf'] !== 'csrf-' + version) {json({error:'Protection expirée'},403); return;}
     if (req.url === '/api/v1/reset') {
       const body = JSON.parse(raw);
       assert.equal(body.instance_id,instanceID);
@@ -120,12 +120,12 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/v1/status') {
     const allTasks = [...liveTasks(), ...historyRecords];
     json({version, started_at:new Date().toISOString(), config:{web:{address:'0.0.0.0',port:81}}, config_source:'principale', observation:false,
-      host:{name:'jeego-local',docker:{state:dockerAvailable?'available':dockerInstalled?'unavailable':'absent',version:dockerAvailable?'29.8.2':'',api_version:dockerAvailable?'1.47':'',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,total_bytes:64*1024**3,used_bytes:54*1024**3,storage_path:'/var/lib/jeego',resources:hostMetricsUnavailable?null:{cpu_percent:27.5,cpu_count:4,memory_bytes:3*1024**3,memory_total_bytes:8*1024**3,memory_percent:37.5,sampled_at:new Date().toISOString()},checked_at:new Date().toISOString()},
+      host:{name:'jeehost-local',docker:{state:dockerAvailable?'available':dockerInstalled?'unavailable':'absent',version:dockerAvailable?'29.8.2':'',api_version:dockerAvailable?'1.47':'',detail:'Moteur local'},distribution:'Debian 13',architecture:'amd64',systemd:true,supported:true,free_bytes:10*1024**3,total_bytes:64*1024**3,used_bytes:54*1024**3,storage_path:'/var/lib/jeehost',resources:hostMetricsUnavailable?null:{cpu_percent:27.5,cpu_count:4,memory_bytes:3*1024**3,memory_total_bytes:8*1024**3,memory_percent:37.5,sampled_at:new Date().toISOString()},checked_at:new Date().toISOString()},
       image_update:imageUpdate,host_update:hostUpdate,
       tasks: historyMetadata ? allTasks.slice(0,100) : liveTasks(),
       tasks_truncated: historyMetadata ? allTasks.length > 100 : undefined,
       installation:{enabled:true,settings:{image:'ghcr.io/jeedom/core:4.6.2'},resources:installationDone&&desired==='running'&&!metricsUnavailable?{cpu_percent:cpuPercent,cpu_count:4,memory_bytes:384*1024**2,memory_limit_bytes:2*1024**3,memory_percent:18.75,sampled_at:new Date().toISOString()}:null,resources_error:metricsUnavailable?'Mesures CPU/RAM temporairement indisponibles':'',instance_status:installationDone?(desired==='running'?'healthy':'stopped'):'absent',container_status:installationDone?(desired==='running'?'running':'exited'):'not-installed',health:installationDone&&desired==='running'?'healthy':'',state:installationDone?{id:instanceID,reset:resetPending,phase:'ready',mode,desired,previous_mode:previousMode,recovery,pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}:null},
-      self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker,automatic:{enabled:automaticEnabled,reason:channel==='beta'?'Suspendues sur le canal bêta.':'',next_check_at:'2026-11-01T12:00:00Z',last_check_at:'2026-10-25T12:00:00Z',message:'Jeego est à jour.'}}}); return;
+      self_update:{enabled:true,channel,state,result:{latest:latest(),available:state==='available'},worker,automatic:{enabled:automaticEnabled,reason:channel==='beta'?'Suspendues sur le canal bêta.':'',next_check_at:'2026-11-01T12:00:00Z',last_check_at:'2026-10-25T12:00:00Z',message:'Jeehost est à jour.'}}}); return;
   }
   const files = {'/theme.js':'theme.js','/auth.js':'auth.js','/console.js':'console.js','/xterm.js':'xterm.js','/xterm-fit.js':'xterm-fit.js','/xterm.css':'xterm.css','/':'index.html','/app.js':'app.js','/style.css':'style.css','/jeedom-logo.png':'jeedom-logo.png','/jeedom-symbol.png':'jeedom-symbol.png'};
   if (!files[req.url]) {res.writeHead(404); res.end(); return;}
@@ -171,7 +171,7 @@ try {
   failAutomaticSetting = false;
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'automatic controls fit mobile');
-  await page.screenshot({path:'/tmp/jeego-ui/automatic-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/automatic-mobile.png',fullPage:true});
   await page.setViewportSize({width:1280,height:1100});
   await waitFor(() => document.getElementById('host-cpu').textContent === '27,5 %');
   assert.equal(await page.locator('#host-cpu-meter').evaluate(n=>n.value),27.5);
@@ -233,7 +233,7 @@ try {
   await page.click('#update-check');
   await waitFor(() => !document.getElementById('update-install').hidden && !document.getElementById('update-install').disabled);
   assert.match(await page.textContent('#update-message'),/0\.1\.2 disponible/);
-  await page.screenshot({path:'/tmp/jeego-ui/available.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/available.png',fullPage:true});
   await page.click('#update-install');
   await waitFor(() => document.getElementById('update-step').textContent.includes('Reconnexion automatique'));
   assert.equal(await page.isHidden('#error'),true);
@@ -242,7 +242,7 @@ try {
   assert.equal(installs,1,'update POST is never retried on reconnect');
   assert.match(await page.textContent('#update-message'),/Opération terminée/);
   await page.click('#update-check');
-  await waitFor(() => document.getElementById('update-message').textContent.includes('Jeego est à jour'));
+  await waitFor(() => document.getElementById('update-message').textContent.includes('Jeehost est à jour'));
   assert.equal(checks,2,'new CSRF session used after restart');
   assert.equal(await page.inputValue('#update-channel'),'stable');
   await page.selectOption('#update-channel','beta');
@@ -252,13 +252,13 @@ try {
   assert.equal(await page.isChecked('#update-automatic'),true,'beta suspends automatic installs without erasing the preference');
   await page.reload();
   await waitFor(() => document.getElementById('update-channel').value === 'beta' && !document.getElementById('update-install').disabled);
-  await page.screenshot({path:'/tmp/jeego-ui/beta.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/beta.png',fullPage:true});
   await page.click('#update-install');
   await waitFor(() => document.getElementById('version').textContent === '0.2.0-beta.2');
   assert.equal(await page.inputValue('#update-channel'),'beta','beta preference survives update restart');
   assert.equal(installs,2,'beta is installed once');
   await page.selectOption('#update-channel','stable');
-  await waitFor(() => document.getElementById('update-message').textContent.includes('Jeego est à jour'));
+  await waitFor(() => document.getElementById('update-message').textContent.includes('Jeehost est à jour'));
   assert.equal(await page.isHidden('#update-install'),true,'return to stable does not offer an older release');
   failCheck = true;
   await page.click('#update-check');
@@ -270,7 +270,7 @@ try {
   await waitFor(() => !document.getElementById('panel-services').hidden);
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'Docker installation fits mobile');
-  await page.screenshot({path:'/tmp/jeego-ui/docker-install-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/docker-install-mobile.png',fullPage:true});
   await page.click('#docker-install');
   await waitFor(() => !document.getElementById('docker-error').hidden);
   assert.match(await page.textContent('#docker-error'),/réseau indisponible/);
@@ -298,7 +298,7 @@ try {
   assert.equal(await page.isEnabled('#update-check'),false,'installation blocks self-update');
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'download progress fits mobile');
-  await page.screenshot({path:'/tmp/jeego-ui/image-download-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/image-download-mobile.png',fullPage:true});
   await page.setViewportSize({width:1280,height:1100});
   installationStep = 'Image : 2 couches détectées · 2 téléchargées · 1 extraites — Couche aaaaaaaaaaaa : Extraction : 30 % (30.0 Mio / 100.0 Mio)';
   await waitFor(() => document.getElementById('install-message').textContent.includes('Extraction : 30 %'));
@@ -310,8 +310,8 @@ try {
   assert.match(await page.getAttribute('#jeedom-link','href'),/^http:\/\/127\.0\.0\.1\/$/);
   assert.equal(await page.getAttribute('#jeedom-link','target'),'_blank');assert.match(await page.getAttribute('#jeedom-link','rel'),/noopener/);
   await page.context().route('http://127.0.0.1/',route=>route.fulfill({contentType:'text/html',body:'<p>Jeedom fixture</p>'}));
-  const jeegoURL=page.url(),jeedomPopupPromise=page.waitForEvent('popup');await page.click('#jeedom-link');const jeedomPopup=await jeedomPopupPromise;await jeedomPopup.waitForLoadState();
-  assert.equal(jeedomPopup.url(),'http://127.0.0.1/');assert.equal(page.url(),jeegoURL);await jeedomPopup.close();
+  const jeehostURL=page.url(),jeedomPopupPromise=page.waitForEvent('popup');await page.click('#jeedom-link');const jeedomPopup=await jeedomPopupPromise;await jeedomPopup.waitForLoadState();
+  assert.equal(jeedomPopup.url(),'http://127.0.0.1/');assert.equal(page.url(),jeehostURL);await jeedomPopup.close();
   await waitFor(() => !document.getElementById('instance-mode').disabled);
   await waitFor(() => document.getElementById('instance-cpu').textContent === '12,5 %');
   assert.equal(await page.locator('#instance-cpu').evaluate(n=>n.closest('.resource-card').querySelectorAll('.resource-unit').length),0);
@@ -357,15 +357,15 @@ try {
   await page.click('#tab-accueil');
   await waitFor(() => !document.getElementById('panel-accueil').hidden);
   assert.deepEqual(actions,['mode','mode','mode','stop','start','mode','retry','restart','docker-start']);
-  await page.screenshot({path:'/tmp/jeego-ui/supervision.png',fullPage:true});
-  await page.locator('.install-panel').screenshot({path:'/tmp/jeego-ui/jeedom-031.png'});
+  await page.screenshot({path:'/tmp/jeehost-ui/supervision.png',fullPage:true});
+  await page.locator('.install-panel').screenshot({path:'/tmp/jeehost-ui/jeedom-031.png'});
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'no horizontal overflow on mobile');
-  await page.screenshot({path:'/tmp/jeego-ui/mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/mobile.png',fullPage:true});
   await page.click('#instance-details summary');
   assert.equal(await page.isVisible('#install-image'),true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'long image digest fits mobile details');
-  await page.screenshot({path:'/tmp/jeego-ui/mobile-details.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/mobile-details.png',fullPage:true});
   await page.setViewportSize({width:1280,height:1100});
   await waitFor(() => !document.getElementById('image-check').disabled);
   await page.click('#image-check');
@@ -389,17 +389,17 @@ try {
   await waitFor(() => !document.getElementById('host-update').disabled);
   await page.click('#host-packages-details summary');
   assert.match(await page.textContent('#host-packages'),/docker-ce → 29.8.3/);
-  await page.screenshot({path:'/tmp/jeego-ui/host-desktop.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/host-desktop.png',fullPage:true});
   confirmations.once( d => d.accept());
   await page.click('#host-update');
   await waitFor(() => document.getElementById('host-message').textContent.includes('Redémarrage de la machine requis'));
   await page.setViewportSize({width:375,height:900});
-  await page.screenshot({path:'/tmp/jeego-ui/host-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/host-mobile.png',fullPage:true});
   await page.click('#tab-accueil');
   await waitFor(() => !document.getElementById('panel-accueil').hidden);
   await page.locator('[aria-labelledby="image-title"] summary').click();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'maintenance digests fit mobile');
-  await page.screenshot({path:'/tmp/jeego-ui/maintenance-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/maintenance-mobile.png',fullPage:true});
   imageUpdate = {status:'unknown',error:'Registre inaccessible',checked_at:new Date().toISOString()};
   await waitFor(() => document.getElementById('image-message').textContent.includes('Vérification impossible'));
   assert.equal(await page.isEnabled('#image-update'),false,'registry failure is never shown as current');
@@ -407,9 +407,9 @@ try {
   await waitFor(() => !document.getElementById('operation-banner').hidden);
   await page.click('#operation-banner a');
   await waitFor(() => document.getElementById('tasks').textContent.includes('Démarrage après reboot'));
-  await page.screenshot({path:'/tmp/jeego-ui/history-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/history-mobile.png',fullPage:true});
   await page.setViewportSize({width:1280,height:1100});
-  await page.screenshot({path:'/tmp/jeego-ui/history-desktop.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/history-desktop.png',fullPage:true});
   assert.match(await page.textContent('#tasks'),/budget de récupération conservé : 0\/3/);
   maintenanceTask = null;
   await page.click('#tab-accueil');
@@ -424,10 +424,10 @@ try {
   assert.equal(resetCalls.length,0,'cancelled reset sent no request');
   await page.click('#reset-open');
   await page.fill('#reset-confirm','RESET');
-  await page.screenshot({path:'/tmp/jeego-ui/reset-desktop.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/reset-desktop.png',fullPage:true});
   await page.setViewportSize({width:375,height:900});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,'reset dialog fits mobile');
-  await page.screenshot({path:'/tmp/jeego-ui/reset-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/reset-mobile.png',fullPage:true});
   await page.click('#reset-submit');
   await waitFor(() => document.getElementById('operation-title').textContent === 'Réinitialisation de Jeedom');
   assert.equal(resetCalls.length,1);

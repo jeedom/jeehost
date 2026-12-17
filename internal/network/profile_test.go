@@ -81,13 +81,13 @@ func TestUplinkInventoryBatchesAndRevalidatesCustomRoutes(t *testing.T) {
 func TestWifiProfileInventorySharesOneCompleteRead(t *testing.T) {
 	m, _ := fixture(t)
 	values := map[string]string{
-		"802-11-wireless.mode": "ap", "connection.id": "jeego-" + wifiUUID,
-		"802-11-wireless.ssid": "Jeego : maison", "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24",
+		"802-11-wireless.mode": "ap", "connection.id": "jeehost-" + wifiUUID,
+		"802-11-wireless.ssid": "Jeehost : maison", "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24",
 	}
 	reads := 0
 	m.Run = func(_ context.Context, _ string, args ...string) (string, error) {
 		if strings.Contains(strings.Join(args, " "), "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME") {
-			return wifiUUID + ":802-11-wireless:yes:--:/etc/NetworkManager/system-connections/jeego-" + wifiUUID + ".nmconnection", nil
+			return wifiUUID + ":802-11-wireless:yes:--:/etc/NetworkManager/system-connections/jeehost-" + wifiUUID + ".nmconnection", nil
 		}
 		reads++
 		return profileReply(args[8], values), nil
