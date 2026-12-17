@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // RebootSchedule keeps the time in the host's local clock and uses ISO

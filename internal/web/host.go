@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/host"
+	"github.com/jeedom/jeehost/internal/host"
 )
 
 func (a *API) hostHardware(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +46,7 @@ func (a *API) hostMutationBlock() string {
 		return "Observation seule : corrigez la configuration avant une opération hôte"
 	}
 	if a.options.Updates != nil && a.options.Updates.Status().WorkerActive() {
-		return "Mise à jour Jeego en cours"
+		return "Mise à jour Jeehost en cours"
 	}
 	return ""
 }

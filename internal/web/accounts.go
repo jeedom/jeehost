@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeehost/internal/deploy"
 )
 
 func (a *API) accounts(w http.ResponseWriter, r *http.Request) {

@@ -35,7 +35,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- await mkdir('/tmp/jeego-ui',{recursive:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.waitForSelector('#jeedom-info:not([hidden])');
@@ -63,7 +63,7 @@ try{
  assert.equal(await page.locator('#container-info-content img').count(),0,'environment values are text, never HTML');
  await page.evaluate(()=>window.lastEnvironmentField=document.getElementById('container-env-1'));
  await page.click('#container-info-dialog .container-info-advanced summary');assert.match(await page.textContent('#container-info-content'),/512 Mio/);
- await page.screenshot({path:'/tmp/jeego-ui/container-info-desktop.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/container-info-desktop.png'});
  await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.getElementById('container-info-dialog').open);
  assert.equal(await page.textContent('#container-info-content'),'');assert.equal(await page.evaluate(()=>window.lastEnvironmentField.value),'','close wipes revealed values before removing fields');
  await page.goto('http://127.0.0.1:'+server.address().port+'/#services');
@@ -83,8 +83,8 @@ try{
  redisID='f'.repeat(64);await page.waitForFunction(id=>document.querySelector('#service-redis .container-info-button').dataset.containerInfo===id,redisID);
  await page.setViewportSize({width:360,height:820});await page.locator('#service-redis .container-info-button').click();await page.waitForSelector('#container-info-content .hardware-section');assert.equal(reads.at(-1),redisID);
  assert.equal(await page.evaluate(()=>{const d=document.getElementById('container-info-dialog');return d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth;}),true,'mobile has no horizontal scroll');
- await page.screenshot({path:'/tmp/jeego-ui/container-info-mobile.png'});
- await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});await page.screenshot({path:'/tmp/jeego-ui/container-info-dark.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/container-info-mobile.png'});
+ await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});await page.screenshot({path:'/tmp/jeehost-ui/container-info-dark.png'});
  const count=reads.length,secretCount=environmentReads.length;await page.waitForTimeout(2800);assert.equal(reads.length,count,'open dialog does not inspect on each poll');assert.equal(environmentReads.length,secretCount,'values are not polled');
  environmentDelay=300;await page.locator('button[aria-controls="container-env-1"]').click();
  await page.waitForFunction(()=>document.querySelector('button[aria-controls="container-env-1"]').disabled);
@@ -96,13 +96,13 @@ try{
  await page.locator('#service-redis .container-info-button').click();await page.waitForSelector('#container-env-1');
  environmentDelay=300;await page.locator('#container-env-1').click();
  await page.waitForFunction(()=>document.querySelector('button[aria-controls="container-env-1"]').disabled);
- await page.evaluate(()=>{window.lastEnvironmentField=document.getElementById('container-env-1');window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false}));});
+ await page.evaluate(()=>{window.lastEnvironmentField=document.getElementById('container-env-1');window.dispatchEvent(new CustomEvent('jeehost-auth',{detail:false}));});
  await page.waitForTimeout(400);assert.equal(await page.evaluate(()=>window.lastEnvironmentField.value),'','late reveal after logout ignored');environmentDelay=0;
  await page.locator('#service-redis .container-info-button').evaluate(button=>{button.hidden=false;button.dataset.containerInfo='f'.repeat(64);});
  await page.locator('#service-redis .container-info-button').click();await page.waitForSelector('#container-info-content .hardware-section');
  await page.click('#container-info-close');delay=300;await page.locator('#service-redis .container-info-button').click();
  await page.waitForFunction(()=>document.getElementById('container-info-dialog').open);
- await page.evaluate(()=>window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false})));
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('jeehost-auth',{detail:false})));
  await page.waitForTimeout(400);assert.equal(await page.isVisible('#container-info-dialog'),false);assert.equal(await page.textContent('#container-info-content'),'','late response after logout ignored');
  assert.deepEqual(mutations,[],'configuration view is read-only');assert.deepEqual(errors,[]);
  console.log('Container configuration: Jeedom, stopped service, multi-container, Compose, exact ID, errors/retry, mobile, masked environment, isolated reveal, wipe, no polling, logout: OK');

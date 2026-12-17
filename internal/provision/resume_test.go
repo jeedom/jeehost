@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 func TestExistingDockerRepositoryIsReused(t *testing.T) {
@@ -15,7 +15,7 @@ func TestExistingDockerRepositoryIsReused(t *testing.T) {
 		{"/etc/apt/sources.list", "deb https://download.docker.com/linux/debian trixie stable\n"},
 		{"/etc/apt/sources.list.d/docker.list", "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable\n"},
 		{"/etc/apt/sources.list.d/docker.sources", "Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: trixie\nComponents: stable\nSigned-By: /etc/apt/keyrings/docker.asc\n"},
-		{"/etc/apt/sources.list.d/jeego-docker.sources", "Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: trixie\nComponents: stable\n"},
+		{"/etc/apt/sources.list.d/jeehost-docker.sources", "Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: trixie\nComponents: stable\n"},
 	} {
 		t.Run(file.path, func(t *testing.T) {
 			i, calls := setup(t, "13", "docker-ce-cli\tinstalled\ncontainerd.io\tunpacked\n")
@@ -31,8 +31,8 @@ func TestExistingDockerRepositoryIsReused(t *testing.T) {
 			if e != nil || string(b) != file.content {
 				t.Fatal("existing repository modified", e)
 			}
-			if file.path != "/etc/apt/sources.list.d/jeego-docker.sources" {
-				if _, e = os.Stat(i.path("/etc/apt/sources.list.d/jeego-docker.sources")); !errors.Is(e, os.ErrNotExist) {
+			if file.path != "/etc/apt/sources.list.d/jeehost-docker.sources" {
+				if _, e = os.Stat(i.path("/etc/apt/sources.list.d/jeehost-docker.sources")); !errors.Is(e, os.ErrNotExist) {
 					t.Fatal("duplicate repository created", e)
 				}
 			}
@@ -64,7 +64,7 @@ func TestPartialDockerPackagesAreCompletedWithoutChangingFamily(t *testing.T) {
 				t.Fatal(joined)
 			}
 			if tc.want == "docker.io" {
-				if _, e := os.Stat(i.path("/etc/apt/sources.list.d/jeego-docker.sources")); !errors.Is(e, os.ErrNotExist) {
+				if _, e := os.Stat(i.path("/etc/apt/sources.list.d/jeehost-docker.sources")); !errors.Is(e, os.ErrNotExist) {
 					t.Fatal("Docker CE repository added for Debian runtime", e)
 				}
 			}

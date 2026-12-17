@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 var ErrServiceDefinitionConflict = errors.New("identifiant de service déjà attribué")

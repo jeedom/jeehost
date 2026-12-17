@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"unicode"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/lock"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -80,7 +80,7 @@ func parseLine(line []byte) (Key, bool) {
 		return Key{}, false
 	}
 	key := Key{Fingerprint: ssh.FingerprintSHA256(public), Name: comment, Type: public.Type()}
-	if parts := strings.SplitN(comment, ":", 3); len(parts) == 3 && parts[0] == "jeego" && len(parts[1]) == 16 {
+	if parts := strings.SplitN(comment, ":", 3); len(parts) == 3 && parts[0] == "jeehost" && len(parts[1]) == 16 {
 		if _, err := hex.DecodeString(parts[1]); err == nil {
 			key.Managed = true
 			key.Name = parts[2]
@@ -167,14 +167,14 @@ func (m *Manager) add(name string, public ssh.PublicKey) (Key, error) {
 		}
 	}
 	if count >= 64 {
-		return Key{}, errors.New("Limite de 64 clés Jeego atteinte")
+		return Key{}, errors.New("Limite de 64 clés Jeehost atteinte")
 	}
 	id := make([]byte, 8)
 	if _, err = rand.Read(id); err != nil {
 		return Key{}, err
 	}
 	line := bytes.TrimSpace(ssh.MarshalAuthorizedKey(public))
-	line = append(line, []byte(" jeego:"+hex.EncodeToString(id)+":"+name+"\n")...)
+	line = append(line, []byte(" jeehost:"+hex.EncodeToString(id)+":"+name+"\n")...)
 	// Preserve existing comments, options, unsupported keys and blank lines.
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		data = append(data, '\n')
@@ -217,7 +217,7 @@ func (m *Manager) Remove(fingerprint string) error {
 		output = append(output, line...)
 	}
 	if !found {
-		return errors.New("Clé Jeego introuvable ; actualisez la liste")
+		return errors.New("Clé Jeehost introuvable ; actualisez la liste")
 	}
 	return atomicfile.Write(m.path(), output, 0600)
 }

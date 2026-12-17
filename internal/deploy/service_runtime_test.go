@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type catalogEngine struct {
@@ -163,17 +163,17 @@ func TestCatalogStackLifecycleAndConfiguration(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{Parameters: map[string]string{"port": "8088"}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.members) != 2 || e.members["jeego-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort != "8088" {
+	if len(e.members) != 2 || e.members["jeehost-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort != "8088" {
 		t.Fatal(e.members)
 	}
-	if !reflect.DeepEqual(e.calls, []string{"create:jeego-stack-db", "start:jeego-stack-db", "create:jeego-stack-app", "start:jeego-stack-app"}) {
+	if !reflect.DeepEqual(e.calls, []string{"create:jeehost-stack-db", "start:jeehost-stack-db", "create:jeehost-stack-app", "start:jeehost-stack-app"}) {
 		t.Fatal(e.calls)
 	}
 	s, err := m.loadServiceState(d.ID)
 	if err != nil || s.Pending != nil {
 		t.Fatal(s, err)
 	}
-	volume := e.volumes["jeego-stack-data"]
+	volume := e.volumes["jeehost-stack-data"]
 	status := m.ServiceStatus(context.Background(), d)
 	if status.Status != "running" || len(status.Containers) != 2 || status.Parameters["port"] != "8088" {
 		t.Fatal(status)
@@ -187,7 +187,7 @@ func TestCatalogStackLifecycleAndConfiguration(t *testing.T) {
 	if err = runCatalog(m, d, "configure", ServiceRequest{Parameters: map[string]string{"port": "8089"}}); err != nil {
 		t.Fatal(err)
 	}
-	if e.calls[0] != "stop:jeego-stack-app" || e.calls[1] != "stop:jeego-stack-db" || e.members["jeego-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort != "8089" {
+	if e.calls[0] != "stop:jeehost-stack-app" || e.calls[1] != "stop:jeehost-stack-db" || e.members["jeehost-stack-app"].HostConfig.PortBindings["80/tcp"][0].HostPort != "8089" {
 		t.Fatal(e.calls, e.members)
 	}
 	creates := e.creates
@@ -199,11 +199,11 @@ func TestCatalogStackLifecycleAndConfiguration(t *testing.T) {
 			t.Fatal(action, err)
 		}
 	}
-	if !reflect.DeepEqual(volume, e.volumes["jeego-stack-data"]) || len(e.volumeRemoves) > 0 {
+	if !reflect.DeepEqual(volume, e.volumes["jeehost-stack-data"]) || len(e.volumeRemoves) > 0 {
 		t.Fatal("volume replaced")
 	}
 	log, err := m.ServiceLogSnapshot(context.Background(), d.ID, "app")
-	if err != nil || log.Logs != e.members["jeego-stack-app"].ID {
+	if err != nil || log.Logs != e.members["jeehost-stack-app"].ID {
 		t.Fatal(log, err)
 	}
 }
@@ -219,7 +219,7 @@ func TestCatalogResumesLostCreateAndPartialReplacements(t *testing.T) {
 			} else if failure == "create response" {
 				e.dieAfterCreate = true
 			} else {
-				e.failCreate = "jeego-stack-app"
+				e.failCreate = "jeehost-stack-app"
 			}
 			action := "install"
 			if failure == "remove response" {
@@ -234,7 +234,7 @@ func TestCatalogResumesLostCreateAndPartialReplacements(t *testing.T) {
 				t.Fatal(pending, err)
 			}
 			resolutions := e.platformCalls
-			firstDB := e.members["jeego-stack-db"].ID
+			firstDB := e.members["jeehost-stack-db"].ID
 			e.failCreate = ""
 			e.next = false
 			if err := runCatalog(m, d, "recreate", ServiceRequest{}); err != nil {
@@ -243,7 +243,7 @@ func TestCatalogResumesLostCreateAndPartialReplacements(t *testing.T) {
 			if e.platformCalls != resolutions {
 				t.Fatal("resolved a new target during resume")
 			}
-			if failure != "remove response" && e.members["jeego-stack-db"].ID != firstDB {
+			if failure != "remove response" && e.members["jeehost-stack-db"].ID != firstDB {
 				t.Fatal("already created database was replaced during resume")
 			}
 			after, err := m.loadServiceState(d.ID)
@@ -263,9 +263,9 @@ func TestCatalogDownloadFailureAndForeignResourcesPreserveMembers(t *testing.T) 
 		t.Fatal(err, e.stops)
 	}
 	e.pullErr = nil
-	foreign := e.members["jeego-stack-app"]
+	foreign := e.members["jeehost-stack-app"]
 	foreign.Config.Labels = map[string]string{}
-	e.members["jeego-stack-app"] = foreign
+	e.members["jeehost-stack-app"] = foreign
 	if err := runCatalog(m, d, "remove", ServiceRequest{}); err == nil || e.stops != 0 {
 		t.Fatal("foreign member mutated", err)
 	}
@@ -279,9 +279,9 @@ func TestCatalogMissingOrForeignVolumesAreNeverRecreated(t *testing.T) {
 			}
 			switch failure {
 			case "missing":
-				delete(e.volumes, "jeego-stack-data")
+				delete(e.volumes, "jeehost-stack-data")
 			case "ownership":
-				v := e.volumes["jeego-stack-data"]
+				v := e.volumes["jeehost-stack-data"]
 				v.Labels = nil
 				e.volumes[v.Name] = v
 			}
@@ -289,7 +289,7 @@ func TestCatalogMissingOrForeignVolumesAreNeverRecreated(t *testing.T) {
 				t.Fatal("unsafe storage changed", err, e.stops)
 			}
 			if failure == "missing" {
-				if _, ok := e.volumes["jeego-stack-data"]; ok {
+				if _, ok := e.volumes["jeehost-stack-data"]; ok {
 					t.Fatal("lost data silently replaced")
 				}
 			}
@@ -443,7 +443,7 @@ func TestServicePortFailureDoesNotInterruptOldService(t *testing.T) {
 }
 func TestPendingServiceCanBeRemovedAndReconfigured(t *testing.T) {
 	m, e, d := catalogFixture(t)
-	e.failCreate = "jeego-stack-app"
+	e.failCreate = "jeehost-stack-app"
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err == nil {
 		t.Fatal("failure not exercised")
 	}
@@ -464,7 +464,7 @@ func TestRemovedServiceAcceptsNewManifestWithoutReplacingVolumes(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	volume := e.volumes["jeego-stack-data"]
+	volume := e.volumes["jeehost-stack-data"]
 	if err := runCatalog(m, d, "remove", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestRemovedServiceAcceptsNewManifestWithoutReplacingVolumes(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.members) != 3 || !reflect.DeepEqual(e.volumes["jeego-stack-data"], volume) {
+	if len(e.members) != 3 || !reflect.DeepEqual(e.volumes["jeehost-stack-data"], volume) {
 		t.Fatal(e.members, e.volumes)
 	}
 }
@@ -491,7 +491,7 @@ func TestServiceUpdatePersistsNewImageVolumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mounts := serviceMemberSpec(s, s.Current, 0).HostConfig.Mounts
-	if len(mounts) != 2 || mounts[0].Source != "jeego-stack-data" || mounts[1].Target != "/cache" || mounts[1].VolumeOptions != nil {
+	if len(mounts) != 2 || mounts[0].Source != "jeehost-stack-data" || mounts[1].Target != "/cache" || mounts[1].VolumeOptions != nil {
 		t.Fatalf("expected existing data mount and a new volume populated by the image: %+v", mounts)
 	}
 	volume := e.volumes[mounts[1].Source]
@@ -530,7 +530,7 @@ func TestServiceStorageProtectsCurrentHistoryAndPendingImages(t *testing.T) {
 	}
 	e.nextDigest = "sha256:" + strings.Repeat("1", 64)
 	e.nextImageID = "sha256:" + strings.Repeat("2", 64)
-	e.failCreate = "jeego-stack-app"
+	e.failCreate = "jeehost-stack-app"
 	if err := runCatalog(m, d, "update", ServiceRequest{}); err == nil {
 		t.Fatal("failure not exercised")
 	}

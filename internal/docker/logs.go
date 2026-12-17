@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 // Logs preserves the short excerpt used by the service and integration APIs.

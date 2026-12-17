@@ -5,7 +5,7 @@ import {session, passwordState, clearPasswordForm, changePassword, closePassword
 <dialog id="root-password-dialog" @cancel="passwordState.busy && $event.preventDefault()" @close="clearPasswordForm" aria-labelledby="root-password-title">
     <form id="root-password-form" @submit.prevent="changePassword" class="network-form">
       <h2 id="root-password-title">{{ session.restricted ? 'Remplacer le mot de passe usine' : 'Modifier le mot de passe root' }}</h2>
-      <p class="muted">Modifie le mot de passe Debian de la box et déconnecte toutes les sessions Jeego.</p>
+      <p class="muted">Modifie le mot de passe Debian de la box et déconnecte toutes les sessions Jeehost.</p>
       <input name="username" value="root" autocomplete="username" hidden>
       <div><label for="root-password-current">Mot de passe actuel</label><input id="root-password-current" v-model="passwordState.current" :disabled="passwordState.busy" type="password" autocomplete="current-password" maxlength="1024" required></div>
       <div><label for="root-password-new">Nouveau mot de passe</label><input id="root-password-new" v-model="passwordState.password" :disabled="passwordState.busy" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></div>

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 const testBrokerReference = "docker.io/library/eclipse-mosquitto:2.0"
@@ -58,7 +58,7 @@ func TestMQTTManagerUsesTheGenericServiceLifecycle(t *testing.T) {
 	if err = os.WriteFile(persistence, []byte("retained-message"), 0640); err != nil {
 		t.Fatal(err)
 	}
-	legacy := docker.Volume{Name: "jeego-mosquitto-data", Driver: "local", Labels: labels("legacy", "mosquitto-data")}
+	legacy := docker.Volume{Name: "jeehost-mosquitto-data", Driver: "local", Labels: labels("legacy", "mosquitto-data")}
 	engine.volumes[legacy.Name] = legacy
 	if status := service.Status(t.Context()); !status.ConfigReady || status.Installed {
 		t.Fatal(status)
@@ -66,8 +66,8 @@ func TestMQTTManagerUsesTheGenericServiceLifecycle(t *testing.T) {
 	if err = runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	container := engine.members["jeego-mosquitto-broker"]
-	if container.Config.User != "33:33" || !maps.Equal(container.Config.Labels, labels(container.Config.Labels["io.jeego.instance"], "service-mosquitto-broker")) || len(container.HostConfig.PortBindings) != 2 {
+	container := engine.members["jeehost-mosquitto-broker"]
+	if container.Config.User != "33:33" || !maps.Equal(container.Config.Labels, labels(container.Config.Labels["io.jeehost.instance"], "service-mosquitto-broker")) || len(container.HostConfig.PortBindings) != 2 {
 		t.Fatal("unexpected generic MQTT service configuration", container.Config)
 	}
 	for _, action := range []string{"stop", "start", "restart", "recreate", "remove", "install"} {

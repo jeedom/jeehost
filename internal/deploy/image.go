@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type ImageStatus struct {
@@ -178,7 +178,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		defer e.Close()
 		if v.Arch != m.Arch {
-			return errors.New("architecture Docker différente de Jeego")
+			return errors.New("architecture Docker différente de Jeehost")
 		}
 		if s.ImageChange == nil {
 			c, err := e.Container(ctx, ContainerName)

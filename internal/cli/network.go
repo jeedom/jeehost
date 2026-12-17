@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/cellular"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeehost/internal/cellular"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/service"
 )
 
 func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("usage : jeego network status|set|confirm|cancel ; jeego wifi status|scan|connect|disconnect")
+		return errors.New("usage : jeehost network status|set|confirm|cancel ; jeehost wifi status|scan|connect|disconnect")
 	}
 	scope, action := args[0], args[1]
 	f, p := flags(scope+" "+action, stderr)
@@ -146,7 +146,7 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/session", nil)
 		res, err := client.Do(req)
 		if err != nil {
-			return errors.New("service Jeego inaccessible ; démarrez-le pour conserver le retour réseau indépendant de la CLI")
+			return errors.New("service Jeehost inaccessible ; démarrez-le pour conserver le retour réseau indépendant de la CLI")
 		}
 		var session struct {
 			Token string `json:"csrf_token"`
@@ -164,10 +164,10 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	}
 	req, _ := http.NewRequestWithContext(ctx, method, "http://localhost"+path, bytes.NewReader(data))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Jeego-CSRF", token)
+	req.Header.Set("X-Jeehost-CSRF", token)
 	res, err := client.Do(req)
 	if err != nil {
-		return errors.New("service Jeego inaccessible ; vérifiez le service et vos droits root")
+		return errors.New("service Jeehost inaccessible ; vérifiez le service et vos droits root")
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
@@ -199,20 +199,20 @@ func networkCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	}
 	if method == http.MethodPost {
 		if scope == "cellular" {
-			fmt.Fprintln(out, "Demande 4G acceptée ; consultez jeego cellular status et les événements.")
+			fmt.Fprintln(out, "Demande 4G acceptée ; consultez jeehost cellular status et les événements.")
 			return nil
 		}
 		switch action {
 		case "install-manager", "cancel-setup":
-			fmt.Fprintln(out, "Préparation réseau demandée ; consultez setup dans jeego network status pour le besoin de redémarrage et le résultat.")
+			fmt.Fprintln(out, "Préparation réseau demandée ; consultez setup dans jeehost network status pour le besoin de redémarrage et le résultat.")
 		case "confirm":
 			fmt.Fprintln(out, "Configuration réseau confirmée.")
 		case "cancel":
 			fmt.Fprintln(out, "Retour aux réglages précédents demandé.")
 		case "scan":
-			fmt.Fprintln(out, "Recherche lancée ; consultez scans dans jeego network status.")
+			fmt.Fprintln(out, "Recherche lancée ; consultez scans dans jeehost network status.")
 		default:
-			fmt.Fprintln(out, "Demande acceptée. Consultez jeego network status et l'historique. Après application, confirmez avec jeego network confirm --id IDENTIFIANT sous 120 secondes ; sinon l'ancien réseau est rétabli.")
+			fmt.Fprintln(out, "Demande acceptée. Consultez jeehost network status et l'historique. Après application, confirmez avec jeehost network confirm --id IDENTIFIANT sous 120 secondes ; sinon l'ancien réseau est rétabli.")
 		}
 	}
 	return nil

@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/logaccess"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/logaccess"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/service"
 )
 
 func logPageQuery(w http.ResponseWriter, r *http.Request) ([]string, bool) {

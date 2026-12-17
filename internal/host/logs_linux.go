@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type JournalSource struct {
@@ -25,7 +25,7 @@ var journalSources = []JournalSource{
 	{ID: "system", Label: "Système · toutes les unités"},
 	{ID: "kernel", Label: "Système · noyau", args: []string{"--dmesg"}},
 	{ID: "network", Label: "Réseau et secours 4G", args: networkJournalUnits},
-	{ID: "jeego", Label: "Service Jeego", args: []string{"--unit=jeego.service"}},
+	{ID: "jeehost", Label: "Service Jeehost", args: []string{"--unit=jeehost.service"}},
 	{ID: "docker", Label: "Moteur Docker", args: []string{"--unit=docker.service"}},
 }
 
@@ -125,8 +125,8 @@ func (c *Controller) Logs(ctx context.Context, source string) (logs.Snapshot, er
 	return run(ctx, args...)
 }
 
-// Jeego supplies the failover decisions; the daemons supply link/modem details.
-var networkJournalUnits = []string{"--unit=jeego.service", "--unit=NetworkManager.service", "--unit=ModemManager.service", "--unit=systemd-resolved.service", "--unit=wpa_supplicant.service", "--unit=wpa_supplicant@*.service", "--unit=wpa_supplicant-nl80211@*.service"}
+// Jeehost supplies the failover decisions; the daemons supply link/modem details.
+var networkJournalUnits = []string{"--unit=jeehost.service", "--unit=NetworkManager.service", "--unit=ModemManager.service", "--unit=systemd-resolved.service", "--unit=wpa_supplicant.service", "--unit=wpa_supplicant@*.service", "--unit=wpa_supplicant-nl80211@*.service"}
 
 func journalCommand(ctx context.Context, args ...string) (logs.Snapshot, error) {
 	cmd := exec.CommandContext(ctx, "journalctl", args...)

@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 func TestServiceObservationDuringOtherInstallationKeepsLastState(t *testing.T) {

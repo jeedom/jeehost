@@ -8,17 +8,17 @@ function fixture({stored = null, template = null, dark = false, blocked = false}
   system.matches = dark;
   const select = new EventTarget();
   const templateSelect = new EventTarget();
-  const values = new Map([['jeego-theme', stored], ['jeego-template', template]]);
+  const values = new Map([['jeehost-theme', stored], ['jeehost-template', template]]);
   const hint = {textContent: ''};
   let ready = false, changes = 0;
   document.documentElement = {dataset: {}};
   document.getElementById = id => ready ? {'theme-preference': select, 'template-preference': templateSelect, 'theme-hint': hint}[id] : null;
   const storage = {
     getItem(key) { if (blocked) throw new Error('Storage disabled'); return values.get(key); },
-    setItem(key, value) { if (blocked) throw new Error('Storage disabled'); assert.ok(['jeego-theme', 'jeego-template'].includes(key)); values.set(key, value); }
+    setItem(key, value) { if (blocked) throw new Error('Storage disabled'); assert.ok(['jeehost-theme', 'jeehost-template'].includes(key)); values.set(key, value); }
   };
   window.matchMedia = query => { assert.equal(query, '(prefers-color-scheme: dark)'); return system; };
-  window.addEventListener('jeego-theme', () => changes++);
+  window.addEventListener('jeehost-theme', () => changes++);
   vm.runInNewContext(source, {window, document, localStorage: storage, CustomEvent});
   const theme = () => document.documentElement.dataset.theme;
   const style = () => document.documentElement.dataset.template;
@@ -26,8 +26,8 @@ function fixture({stored = null, template = null, dark = false, blocked = false}
   const choose = value => { select.value = value; select.dispatchEvent(new Event('change')); };
   const chooseTemplate = value => { templateSelect.value = value; templateSelect.dispatchEvent(new Event('change')); };
   const appearance = value => { system.matches = value; system.dispatchEvent(new Event('change')); };
-  const sync = (value, key = 'jeego-theme') => { if (key === null) values.clear(); else values.set(key, value); const event = new Event('storage'); event.key = key; window.dispatchEvent(event); };
-  return {theme, style, start, choose, chooseTemplate, appearance, sync, select, templateSelect, hint, stored: () => values.get('jeego-theme'), storedTemplate: () => values.get('jeego-template'), changes: () => changes};
+  const sync = (value, key = 'jeehost-theme') => { if (key === null) values.clear(); else values.set(key, value); const event = new Event('storage'); event.key = key; window.dispatchEvent(event); };
+  return {theme, style, start, choose, chooseTemplate, appearance, sync, select, templateSelect, hint, stored: () => values.get('jeehost-theme'), storedTemplate: () => values.get('jeehost-template'), changes: () => changes};
 }
 
 for (const dark of [false, true]) {
@@ -87,7 +87,7 @@ assert.equal(pro.style(), 'pro');
 const reload = fixture({stored: pro.stored(), template: pro.storedTemplate()});
 assert.equal(reload.style(), 'pro');
 assert.equal(reload.theme(), 'light');
-pro.sync('moderne', 'jeego-template');
+pro.sync('moderne', 'jeehost-template');
 assert.equal(pro.templateSelect.value, 'moderne', 'other tabs update the template selector');
 pro.sync('dark');
 assert.equal(pro.style(), 'moderne');

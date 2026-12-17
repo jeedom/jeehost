@@ -29,7 +29,7 @@ async function select(name: string, focus = false) {
   const previous = active.value, next = resolve(name);
   active.value = next;
   if (location.hash !== '#' + next) location.hash = next;
-  document.title = 'Jeego · ' + views[next];
+  document.title = 'Jeehost · ' + views[next];
   await nextTick();
   reveal();
   if (focus) document.getElementById('tab-' + next)?.focus();
@@ -48,9 +48,9 @@ function keydown(event: KeyboardEvent) {
 }
 window.addEventListener('hashchange', () => select(location.hash.slice(1)));
 window.addEventListener('resize', layoutChanged);
-window.addEventListener('jeego-theme', layoutChanged);
+window.addEventListener('jeehost-theme', layoutChanged);
 layoutChanged();
-document.title = 'Jeego · ' + views[active.value];
+document.title = 'Jeehost · ' + views[active.value];
 
 export const navigation = {
   active, vertical, title: computed(() => views[active.value]), select, keydown,

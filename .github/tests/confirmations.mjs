@@ -2,7 +2,7 @@
 // replaces Playwright's browser-confirm event in existing operation fixtures.
 export async function observeConfirmations(page) {
   const listeners = new Set(), once = [];
-  await page.exposeBinding('__jeegoTestConfirmation', async (_source, message) => {
+  await page.exposeBinding('__jeehostTestConfirmation', async (_source, message) => {
     const dialog = {
       message: () => message,
       accept: () => page.locator('#action-confirm-submit').click(),
@@ -19,7 +19,7 @@ export async function observeConfirmations(page) {
       const visible = !!dialog?.open;
       if (visible && !open) {
         open = true;
-        window.__jeegoTestConfirmation(document.getElementById('action-confirm-message').textContent);
+        window.__jeehostTestConfirmation(document.getElementById('action-confirm-message').textContent);
       } else if (!visible) open = false;
     }).observe(document, {subtree: true, attributes: true, childList: true});
   });

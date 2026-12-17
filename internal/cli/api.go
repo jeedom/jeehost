@@ -10,7 +10,7 @@ import (
 
 func apiCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) < 2 || (args[1] != "enable" && args[1] != "rotate") {
-		return errors.New("usage : jeego api enable|rotate --yes")
+		return errors.New("usage : jeehost api enable|rotate --yes")
 	}
 	f, p := flags("api "+args[1], stderr)
 	yes := f.Bool("yes", false, "confirmer la recréation de Jeedom sur la même image avec conservation des données")
@@ -26,7 +26,7 @@ func apiCommand(ctx context.Context, args []string, out, stderr io.Writer) error
 	if !*yes {
 		return errors.New("confirmez avec --yes : Jeedom sera recréé sur la même image locale pour injecter la clé API ; données conservées")
 	}
-	// Avec les chemins standard, SettingsPath vaut déjà /etc/jeego/jeedom.json.
+	// Avec les chemins standard, SettingsPath vaut déjà /etc/jeehost/jeedom.json.
 	m, loaded, err := newCLIManager(p, stderr, true)
 	if err != nil {
 		return err

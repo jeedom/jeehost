@@ -149,7 +149,7 @@ func TestAutomaticIdentityFailsClosed(t *testing.T) {
 
 func TestButtonRequiresPositiveIdentityAndExistingHandler(t *testing.T) {
 	dir := t.TempDir()
-	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeego"}
+	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeehost"}
 	if b.Available() {
 		t.Fatal("absent button detected")
 	}
@@ -237,7 +237,7 @@ func TestButtonRefusesSymlinksAndUnknownHooks(t *testing.T) {
 	os.WriteFile(target, []byte("#!/bin/sh\n"), 0700)
 	profile := filepath.Join(dir, "hardware")
 	os.WriteFile(profile, []byte("luna"), 0600)
-	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: profile, Executable: "/usr/local/bin/jeego"}
+	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: profile, Executable: "/usr/local/bin/jeehost"}
 	os.Symlink(target, b.HandlerPath)
 	if _, _, ok := b.identified(); ok {
 		t.Fatal("symlink handler accepted")
@@ -251,7 +251,7 @@ func TestButtonRefusesSymlinksAndUnknownHooks(t *testing.T) {
 
 func TestButtonRejectsNonExecutableAndNonRegularHandlers(t *testing.T) {
 	dir := t.TempDir()
-	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeego"}
+	b := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeehost"}
 	if err := os.WriteFile(b.ProfilePath, []byte("luna\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestButtonRejectsNonExecutableAndNonRegularHandlers(t *testing.T) {
 
 func BenchmarkButtonAvailable(b *testing.B) {
 	dir := b.TempDir()
-	button := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeego"}
+	button := &Button{HandlerPath: filepath.Join(dir, "button"), ProfilePath: filepath.Join(dir, "hardware"), Executable: "/usr/local/bin/jeehost"}
 	if err := os.WriteFile(button.HandlerPath, []byte("#!/bin/sh\n"+strings.Repeat("# manufacturer handler\n", 150)), 0700); err != nil {
 		b.Fatal(err)
 	}

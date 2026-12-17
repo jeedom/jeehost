@@ -21,15 +21,15 @@ import sys
 import tempfile
 import urllib.parse
 
-BASE = Path('/mnt/jeego-data')
+BASE = Path('/mnt/jeehost-data')
 ROOTS = (Path('/var/lib/docker'), Path('/var/lib/containerd'))
 FSTAB = Path('/etc/fstab')
 UNIT_DIR = Path('/etc/systemd/system')
-BEGIN, END = '# BEGIN JEEGO LUNA STORAGE', '# END JEEGO LUNA STORAGE'
+BEGIN, END = '# BEGIN JEEHOST LUNA STORAGE', '# END JEEHOST LUNA STORAGE'
 WMSGD_UNIT = 'wmsgd.service'
 WMSGD_FILES = (Path('/etc/init.d/wmsgd'), Path('/usr/bin/wmsgd'))
 # Keep this allow-list aligned with internal/network legacyUnits. The standalone
-# preparation script must work before Jeego is installed.
+# preparation script must work before Jeehost is installed.
 NETWORK_UNITS = (
     'networking.service', 'ifup@.service', 'systemd-networkd.service',
     'systemd-networkd.socket', 'systemd-networkd-wait-online.service',
@@ -39,8 +39,8 @@ NETWORK_UNITS = (
     'wpa_supplicant-wired@.service',
 )
 NET_CLASS = Path('/sys/class/net')
-NETWORK_SETUP = Path('/var/lib/jeego/network-setup.json')
-NETWORK_PENDING = Path('/var/lib/jeego/network-pending.json')
+NETWORK_SETUP = Path('/var/lib/jeehost/network-setup.json')
+NETWORK_PENDING = Path('/var/lib/jeehost/network-pending.json')
 NETWORK_LINKS = Path('/run/systemd/netif/links')
 NETWORK_PROFILE_DIRS = (Path('/etc/NetworkManager/system-connections'), Path('/usr/lib/NetworkManager/system-connections'))
 
@@ -75,7 +75,7 @@ def transform_list(text):
             result.append(line)
             continue
         if match[4] == 'bullseye-backports':
-            result.append('# Désactivé par Jeego (Bullseye Backports) : ' + line)
+            result.append('# Désactivé par Jeehost (Bullseye Backports) : ' + line)
             continue
         options = re.sub(r'\bcheck-valid-until=\S+', '', match[2] or '').split()
         options.append('check-valid-until=no')
@@ -136,7 +136,7 @@ class SavedFiles:
         metadata = path.lstat() if link or original is not None else None
         self.originals[path] = (original, metadata)
         if self.directory is None:
-            self.directory = Path(tempfile.mkdtemp(prefix='jeego-luna-fix-', dir=self.parent))
+            self.directory = Path(tempfile.mkdtemp(prefix='jeehost-luna-fix-', dir=self.parent))
         backup = self.directory / str(path).lstrip('/')
         backup.parent.mkdir(parents=True, exist_ok=True)
         if link:
@@ -262,28 +262,28 @@ def select_userdata(requested):
 
 def render_fstab(text, device, uuid):
     expected = {str(BASE): {'UUID=' + uuid, device}}
-    expected.update({str(root): {str(BASE / 'jeego-runtime' / root.name)} for root in ROOTS})
+    expected.update({str(root): {str(BASE / 'jeehost-runtime' / root.name)} for root in ROOTS})
     lines, managed = [], False
     for line in text.splitlines():
         if line == BEGIN:
             if managed:
-                raise RuntimeError('Bloc Jeego fstab imbriqué.')
+                raise RuntimeError('Bloc Jeehost fstab imbriqué.')
             managed = True
         elif line == END:
             if not managed:
-                raise RuntimeError('Bloc Jeego fstab incomplet.')
+                raise RuntimeError('Bloc Jeehost fstab incomplet.')
             managed = False
         elif not managed:
             fields = line.split()
             if len(fields) >= 2 and not line.lstrip().startswith('#') and fields[1] in expected:
                 if fields[0] not in expected[fields[1]]:
                     raise RuntimeError('Entrée fstab différente déjà présente pour %s.' % fields[1])
-            elif line != '# Stockage Docker Jeego sur la partition userdata':
+            elif line != '# Stockage Docker Jeehost sur la partition userdata':
                 lines.append(line)
     if managed:
-        raise RuntimeError('Bloc Jeego fstab incomplet.')
+        raise RuntimeError('Bloc Jeehost fstab incomplet.')
     block = [BEGIN, 'UUID=%s %s ext4 defaults,nofail,x-systemd.device-timeout=15s 0 0' % (uuid, BASE)]
-    block += ['%s %s none bind,nofail,x-systemd.requires-mounts-for=%s 0 0' % (BASE / 'jeego-runtime' / root.name, root, BASE) for root in ROOTS]
+    block += ['%s %s none bind,nofail,x-systemd.requires-mounts-for=%s 0 0' % (BASE / 'jeehost-runtime' / root.name, root, BASE) for root in ROOTS]
     return '\n'.join(lines).rstrip() + '\n\n' + '\n'.join(block + [END]) + '\n'
 
 
@@ -416,11 +416,11 @@ def network_inventory():
 
 def verify_network_manager(manager):
     if NETWORK_PENDING.exists():
-        raise RuntimeError('Un changement réseau Jeego attend sa validation ou son retour ; le terminer avant cette préparation.')
+        raise RuntimeError('Un changement réseau Jeehost attend sa validation ou son retour ; le terminer avant cette préparation.')
     if NETWORK_SETUP.exists() and json.loads(NETWORK_SETUP.read_text()).get('phase') not in ('complete', 'rolled-back'):
-        raise RuntimeError('Une migration réseau Jeego est déjà préparée ; la terminer ou l’annuler depuis Jeego.')
+        raise RuntimeError('Une migration réseau Jeehost est déjà préparée ; la terminer ou l’annuler depuis Jeehost.')
     if manager['active'] != 'active' or not manager['enabled'] or manager['enabled'].startswith('masked'):
-        raise RuntimeError('NetworkManager doit être installé, actif et non masqué ; utiliser la préparation réseau de Jeego pour migrer un autre gestionnaire.')
+        raise RuntimeError('NetworkManager doit être installé, actif et non masqué ; utiliser la préparation réseau de Jeehost pour migrer un autre gestionnaire.')
     config = command('NetworkManager', '--print-config')
     if re.search(r'^\s*wifi\.backend\s*=\s*iwd\s*(?:[#;].*)?$', config, re.M):
         raise RuntimeError('NetworkManager utilise iwd ; migrer son backend Wi-Fi avant de désactiver iwd.')
@@ -456,13 +456,13 @@ def verify_network_manager(manager):
         state = device.get('GENERAL.STATE', '')
         code = state.split()[0] if state else ''
         if not code.isdigit() or int(code) < 20 or 'externally' in state or require_connection and code != '100':
-            raise RuntimeError('%s n’est pas pilotée par NetworkManager ; migrer cette interface depuis Jeego avant de désactiver les autres gestionnaires.' % name)
+            raise RuntimeError('%s n’est pas pilotée par NetworkManager ; migrer cette interface depuis Jeehost avant de désactiver les autres gestionnaires.' % name)
         if code == '100':
             uuid = device.get('GENERAL.CON-UUID', '')
             if not re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', uuid):
                 raise RuntimeError('Profil NetworkManager actif indéterminé pour %s.' % name)
             if uuid not in persistent:
-                raise RuntimeError('Le profil actif de %s doit être enregistré durablement ; effectuer la migration depuis Jeego avant cette préparation.' % name)
+                raise RuntimeError('Le profil actif de %s doit être enregistré durablement ; effectuer la migration depuis Jeehost avant cette préparation.' % name)
             if command('nmcli', '--wait', '15', '--get-values', 'connection.autoconnect', 'connection', 'show', 'uuid', uuid) != 'yes':
                 raise RuntimeError('Le profil actif de %s doit être en connexion automatique avant cette préparation.' % name)
 
@@ -556,7 +556,7 @@ def fix_storage(args, saved):
             raise RuntimeError('Chemin de stockage symbolique refusé : %s' % path)
     inherited = [mount_info(root)['fstype'] for root in ROOTS]
     managed_roots = [mount_info(root, exact=True) for root in ROOTS]
-    if 'overlay' not in inherited and not any(info and info.get('fsroot') == '/jeego-runtime/' + root.name for root, info in zip(ROOTS, managed_roots)):
+    if 'overlay' not in inherited and not any(info and info.get('fsroot') == '/jeehost-runtime/' + root.name for root, info in zip(ROOTS, managed_roots)):
         say('Docker : les emplacements de stockage sont hors OverlayFS ; aucune correction nécessaire.')
         return
     verify_default_roots()
@@ -564,7 +564,7 @@ def fix_storage(args, saved):
     pending = []
     for root, info in zip(ROOTS, managed_roots):
         if info:
-            if info.get('fstype') != 'ext4' or info.get('uuid') != uuid or info.get('fsroot') != '/jeego-runtime/' + root.name:
+            if info.get('fstype') != 'ext4' or info.get('uuid') != uuid or info.get('fsroot') != '/jeehost-runtime/' + root.name:
                 raise RuntimeError('Montage existant différent pour %s ; aucune migration automatique.' % root)
         else:
             pending.append(root)
@@ -584,10 +584,10 @@ def fix_storage(args, saved):
         elif any((ROOTS[0] / 'containers').glob('*/config.v2.json')):
             raise RuntimeError('Conteneurs Docker enregistrés : démarrer le moteur pour examiner leur état avant migration.')
         for root in pending:
-            destination = BASE / 'jeego-runtime' / root.name
+            destination = BASE / 'jeehost-runtime' / root.name
             if base_info and destination.exists():
                 raise RuntimeError('Copie existante non montée : %s ; la conserver et examiner la précédente tentative.' % destination)
-    say('Docker : %s sera exposée sous %s (ext4), avec les deux stockages dans jeego-runtime/.' % (device, BASE))
+    say('Docker : %s sera exposée sous %s (ext4), avec les deux stockages dans jeehost-runtime/.' % (device, BASE))
     if args.check:
         return
     created_mounts, changed_configs = [], []
@@ -603,22 +603,22 @@ def fix_storage(args, saved):
         if not (BASE / 'upper').is_dir() or not (BASE / 'work').is_dir():
             raise RuntimeError('Structure userdata inattendue : upper/work absents.')
         for root in pending:
-            if (BASE / 'jeego-runtime' / root.name).exists():
+            if (BASE / 'jeehost-runtime' / root.name).exists():
                 raise RuntimeError('Une copie non montée existe déjà ; aucun écrasement automatique.')
         required = sum(int(command('du', '-sx', '--block-size=1', root).split()[0]) for root in pending if root.exists())
         space = os.statvfs(BASE)
         if pending and space.f_bavail * space.f_frsize < required + (512 << 20):
             raise RuntimeError('Espace insuffisant pour copier les deux stockages en conservant les originaux.')
         if pending:
-            states = {unit: active(unit) for unit in ('jeego.service', 'docker.service', 'docker.socket', 'containerd.service') if service_exists(unit)}
-            for unit in ('jeego.service', 'docker.socket', 'docker.service', 'containerd.service'):
+            states = {unit: active(unit) for unit in ('jeehost.service', 'docker.service', 'docker.socket', 'containerd.service') if service_exists(unit)}
+            for unit in ('jeehost.service', 'docker.socket', 'docker.service', 'containerd.service'):
                 if unit in states:
                     command('systemctl', 'stop', unit)
             mounts = json.loads(command('findmnt', '--json', '--list', '--output', 'TARGET')).get('filesystems', [])
             if any(str(entry.get('target', '')).startswith(str(root) + '/') for entry in mounts for root in pending):
                 raise RuntimeError('Sous-montage encore présent dans le stockage Docker ; copie interrompue.')
             for root in pending:
-                destination = BASE / 'jeego-runtime' / root.name
+                destination = BASE / 'jeehost-runtime' / root.name
                 destination.mkdir(parents=True, mode=0o700)
                 if root.exists():
                     say('Copie de %s vers %s' % (root, destination))
@@ -629,7 +629,7 @@ def fix_storage(args, saved):
                 created_mounts.append(root)
         configurations = {fstab: updated_fstab}
         dropin = '[Unit]\nRequiresMountsFor=/var/lib/docker /var/lib/containerd\n\n[Service]\nExecStartPre=/usr/bin/mountpoint -q /var/lib/docker\nExecStartPre=/usr/bin/mountpoint -q /var/lib/containerd\n'
-        configurations.update({UNIT_DIR / (unit + '.service.d') / '90-jeego-storage.conf': dropin for unit in ('docker', 'containerd')})
+        configurations.update({UNIT_DIR / (unit + '.service.d') / '90-jeehost-storage.conf': dropin for unit in ('docker', 'containerd')})
         for path, content in configurations.items():
             if saved.save(path, content):
                 changed_configs.append(path)
@@ -651,8 +651,8 @@ def fix_storage(args, saved):
                     print('Montage à examiner : %s' % mount, file=sys.stderr)
             command('systemctl', 'daemon-reload', check=False)
         failed_services = []
-        for unit in ('containerd.service', 'docker.socket', 'docker.service', 'jeego.service'):
-            if states.get(unit) and (unit == 'jeego.service' or not committed):
+        for unit in ('containerd.service', 'docker.socket', 'docker.service', 'jeehost.service'):
+            if states.get(unit) and (unit == 'jeehost.service' or not committed):
                 result = command('systemctl', 'start', unit, check=False)
                 if result.returncode:
                     print('Service à relancer manuellement : %s' % unit, file=sys.stderr)
@@ -678,18 +678,18 @@ def main():
     os.environ.pop('DOCKER_HOST', None)
     os.environ.pop('DOCKER_CONTEXT', None)
     saved = SavedFiles()
-    with open('/run/lock/jeego-luna-fix.lock', 'a') as lock, ExitStack() as resources:
+    with open('/run/lock/jeehost-luna-fix.lock', 'a') as lock, ExitStack() as resources:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError('Un correctif Luna est déjà en cours.') from None
-        operation = Path('/run/jeego/operation.lock')
+        operation = Path('/run/jeehost/operation.lock')
         if not args.apt_only and not args.check and operation.exists():
             operation_lock = resources.enter_context(operation.open('r+'))
             try:
                 fcntl.flock(operation_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise RuntimeError('Une opération Jeego est en cours ; attendre sa fin avant la correction.') from None
+                raise RuntimeError('Une opération Jeehost est en cours ; attendre sa fin avant la correction.') from None
         try:
             if not args.docker_only and not args.network_only:
                 fix_apt(release['VERSION_ID'], args.check, saved)

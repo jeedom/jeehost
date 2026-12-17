@@ -18,11 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const composeProjectLabel = "com.docker.compose.project"
@@ -85,7 +85,7 @@ func ValidateExternalRequest(action string, r ExternalRequest) error {
 
 func externalProtected(c docker.Container) bool {
 	name := strings.TrimPrefix(c.Name, "/")
-	return name == ContainerName || c.Config.Labels["io.jeego.managed"] != ""
+	return name == ContainerName || c.Config.Labels["io.jeehost.managed"] != ""
 }
 
 func externalControlled(c docker.Container) bool {
@@ -220,12 +220,12 @@ func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 		if externalProtected(c) || !containerIDPattern.MatchString(c.ID) {
 			continue
 		}
-		if planErr == nil && (c.ID == plan.Original.ID || c.ID == plan.NewID || c.Config.Labels["io.jeego.replacement"] == plan.Original.ID) {
+		if planErr == nil && (c.ID == plan.Original.ID || c.ID == plan.NewID || c.Config.Labels["io.jeehost.replacement"] == plan.Original.ID) {
 			continue
 		}
 		entry := ExternalContainer{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Image: c.Config.Image, Status: c.State.Status, Project: c.Config.Labels[composeProjectLabel], Service: c.Config.Labels[composeServiceLabel], Revision: externalRevision([]docker.Container{c}), Actions: []string{"start", "stop", "restart", "remove", "recreate", "update"}}
 		entry.Disk = m.externalVolumeResources(c.Mounts)
-		if reference := c.Config.Labels["io.jeego.image-reference"]; reference != "" {
+		if reference := c.Config.Labels["io.jeehost.image-reference"]; reference != "" {
 			entry.Image = reference
 		}
 		if externalControlled(c) || c.State.Paused {
@@ -504,7 +504,7 @@ func (m *Manager) externalRecreatable(ctx context.Context, engine snapshotEngine
 func composeCommand(ctx context.Context, directory string, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "docker", args...)
 	command.Dir = directory
-	// Do not inherit a remote Docker context or Compose options from Jeego's
+	// Do not inherit a remote Docker context or Compose options from Jeehost's
 	// own environment. All deployment selection is passed as separate arguments.
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
@@ -565,8 +565,8 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 	for _, c := range items {
 		name := c.Config.Labels[composeServiceLabel]
 		definition, ok := config.Services[name]
-		if !ok || name == "" || strings.HasPrefix(name, "-") || definition.ContainerName == ContainerName || definition.Labels["io.jeego.managed"] != "" {
-			return errors.New("service Compose absent ou réservé à Jeego")
+		if !ok || name == "" || strings.HasPrefix(name, "-") || definition.ContainerName == ContainerName || definition.Labels["io.jeehost.managed"] != "" {
+			return errors.New("service Compose absent ou réservé à Jeehost")
 		}
 		counts[name]++
 	}
@@ -589,7 +589,7 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 			if err != nil {
 				return err
 			}
-			tracked := c.Config.Labels["io.jeego.image-reference"]
+			tracked := c.Config.Labels["io.jeehost.image-reference"]
 			if tracked == "" {
 				tracked = c.Config.Image
 			}
@@ -601,7 +601,7 @@ func (m *Manager) composeRecreate(ctx context.Context, e Engine, items []docker.
 			if err != nil {
 				return err
 			}
-			override[name] = pinnedService{Image: Repository(reference) + "@" + manifest.Digest, Labels: map[string]string{"io.jeego.image-reference": reference}}
+			override[name] = pinnedService{Image: Repository(reference) + "@" + manifest.Digest, Labels: map[string]string{"io.jeehost.image-reference": reference}}
 		}
 		path := m.composeImageOverridePath(source.Project)
 		if err = atomicfile.WriteJSON(path, map[string]any{"services": override}); err != nil {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Installe Jeego depuis une release GitHub publique, sans Python ni analyse JSON.
+# Installe Jeehost depuis une release GitHub publique, sans Python ni analyse JSON.
 set -Eeuo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
 umask 077
 
-RELEASES=https://github.com/jeedom/jeego/releases
+RELEASES=https://github.com/jeedom/jeehost/releases
 VERSION_PATTERN='^v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$'
 MAX_BINARY_SIZE=$((64 * 1024 * 1024))
 
@@ -61,9 +61,9 @@ latest_tag() {
 
 installed_version() {
     local output version
-    [[ -f /usr/local/bin/jeego ]] || return 0
-    output=$(timeout 15 /usr/local/bin/jeego --version 2>/dev/null) || return 0
-    if [[ $output =~ ^jeego\ ([^[:space:]]+) ]]; then
+    [[ -f /usr/local/bin/jeehost ]] || return 0
+    output=$(timeout 15 /usr/local/bin/jeehost --version 2>/dev/null) || return 0
+    if [[ $output =~ ^jeehost\ ([^[:space:]]+) ]]; then
         version=${BASH_REMATCH[1]}
         [[ $version =~ $VERSION_PATTERN ]] || return 0
         echo "$version"
@@ -122,10 +122,10 @@ verify_checksum() {
 extract_binary() {
     local archive=$1 binary=$2 arch=$3 entry header machine
     # Lire un unique fichier régulier vers stdout, sans extraire les chemins de l'archive.
-    entry=$(tar -tvzf "$archive" --numeric-owner --quoting-style=literal --no-recursion -- jeego) ||
+    entry=$(tar -tvzf "$archive" --numeric-owner --quoting-style=literal --no-recursion -- jeehost) ||
         die 'Archive invalide.'
-    [[ $entry == -* && $entry != *$'\n'* ]] || die 'Archive invalide : un unique fichier Jeego régulier est requis.'
-    tar -xOzf "$archive" --no-recursion -- jeego | head -c "$((MAX_BINARY_SIZE + 1))" > "$binary" ||
+    [[ $entry == -* && $entry != *$'\n'* ]] || die 'Archive invalide : un unique fichier Jeehost régulier est requis.'
+    tar -xOzf "$archive" --no-recursion -- jeehost | head -c "$((MAX_BINARY_SIZE + 1))" > "$binary" ||
         die 'Extraction du binaire impossible.'
     (( $(stat -c %s "$binary") <= MAX_BINARY_SIZE )) || die 'Binaire trop volumineux.'
     header=$(od -An -v -tx1 -N20 "$binary")
@@ -136,7 +136,7 @@ extract_binary() {
     chmod 755 "$binary"
 }
 
-run_jeego() {
+run_jeehost() {
     local binary=$1
     shift
     "$binary" install service "$@"
@@ -145,17 +145,17 @@ run_jeego() {
 install_release() (
     local tag=$1 arch=$2 name directory
     shift 2
-    name=jeego_linux_$arch.tar.gz
-    directory=$(mktemp -d -t jeego-install-XXXXXXXX)
+    name=jeehost_linux_$arch.tar.gz
+    directory=$(mktemp -d -t jeehost-install-XXXXXXXX)
     trap 'rm -rf -- "$directory"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    echo "Jeego $tag — linux/$arch : téléchargement et vérification."
+    echo "Jeehost $tag — linux/$arch : téléchargement et vérification."
     download "$RELEASES/download/$tag/$name" "$directory/$name" "$MAX_BINARY_SIZE"
     download "$RELEASES/download/$tag/SHA256SUMS" "$directory/SHA256SUMS" 65536
     verify_checksum "$directory" "$name"
-    extract_binary "$directory/$name" "$directory/jeego" "$arch"
-    run_jeego "$directory/jeego" "$@"
+    extract_binary "$directory/$name" "$directory/jeehost" "$arch"
+    run_jeehost "$directory/jeehost" "$@"
 )
 
 main() {
@@ -192,7 +192,7 @@ main() {
         tag=$(latest_tag)
         current=$(installed_version)
         if [[ -n $current ]] && version_newer "$current" "$tag"; then
-            die "Jeego $current est plus récent que la dernière stable ; utiliser jeego update ou demander une --version explicite."
+            die "Jeehost $current est plus récent que la dernière stable ; utiliser jeehost update ou demander une --version explicite."
         fi
     fi
     install_release "$tag" "$arch" "${arguments[@]}"

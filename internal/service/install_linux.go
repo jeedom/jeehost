@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
-//go:embed jeego.service
+//go:embed jeehost.service
 var Unit []byte
 
 type Installer struct {
@@ -31,31 +31,31 @@ type Installer struct {
 	StateDir     string
 	RuntimeDir   string
 	Executable   string
-	ReuseRunning bool // install full may retry while Jeego is supervising the box.
+	ReuseRunning bool // install full may retry while Jeehost is supervising the box.
 	Command      func(context.Context, string, ...string) error
-	// Restart redémarre jeego.service ; nil passe par Command.
+	// Restart redémarre jeehost.service ; nil passe par Command.
 	Restart func(context.Context) error
 }
 
-// RestartUnit redémarre jeego.service avec un délai supérieur à TimeoutStartSec.
+// RestartUnit redémarre jeehost.service avec un délai supérieur à TimeoutStartSec.
 func RestartUnit(ctx context.Context) error {
-	return RunCommandTimeout(ctx, RestartTimeout, "systemctl", "restart", "jeego.service")
+	return RunCommandTimeout(ctx, RestartTimeout, "systemctl", "restart", "jeehost.service")
 }
 
 func DefaultInstaller() Installer {
-	return Installer{BinaryPath: "/usr/local/bin/jeego", UnitPath: "/etc/systemd/system/jeego.service", ConfigPath: config.DefaultPath,
+	return Installer{BinaryPath: "/usr/local/bin/jeehost", UnitPath: "/etc/systemd/system/jeehost.service", ConfigPath: config.DefaultPath,
 		StateDir: config.DefaultStateDir, RuntimeDir: config.DefaultRuntimeDir, Command: RunCommand, Restart: RestartUnit}
 }
 
-// CommandTimeout borne les commandes systemd/APT ordinaires lancées par Jeego.
+// CommandTimeout borne les commandes systemd/APT ordinaires lancées par Jeehost.
 const CommandTimeout = 45 * time.Second
 
-// UnitStartTimeout doit rester égal à TimeoutStartSec dans jeego.service :
+// UnitStartTimeout doit rester égal à TimeoutStartSec dans jeehost.service :
 // READY n'est notifié qu'après la première observation complète.
 const UnitStartTimeout = 60 * time.Second
 
 // RestartTimeout laisse systemd conclure lui-même un démarrage lent avant que
-// Jeego n'abandonne `systemctl restart` (et ne déclenche un retour arrière).
+// Jeehost n'abandonne `systemctl restart` (et ne déclenche un retour arrière).
 const RestartTimeout = UnitStartTimeout + 30*time.Second
 
 func RunCommand(ctx context.Context, name string, args ...string) error {
@@ -92,7 +92,7 @@ func CheckInstall() error {
 	return err
 }
 
-// Install only installs Jeego. It never installs or changes Docker or Jeedom.
+// Install only installs Jeehost. It never installs or changes Docker or Jeedom.
 func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.Task, error) {
 	if err := requested.Validate(); err != nil {
 		return tasks.Task{}, err
@@ -164,7 +164,7 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 		current, _ = os.ReadFile(i.UnitPath)
 		if bytes.Equal(current, Unit) {
 			if i.ReuseRunning && !newConfig && !binaryChanged && runningInstalledService(ctx, i.BinaryPath) {
-				return p.Step("Service Jeego déjà installé, activé et actif")
+				return p.Step("Service Jeehost déjà installé, activé et actif")
 			}
 		} else {
 			if err := atomicfile.Write(i.UnitPath, Unit, 0644); err != nil {
@@ -174,7 +174,7 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 		if err := i.Command(ctx, "systemctl", "daemon-reload"); err != nil {
 			return err
 		}
-		if err := i.Command(ctx, "systemctl", "enable", "jeego.service"); err != nil {
+		if err := i.Command(ctx, "systemctl", "enable", "jeehost.service"); err != nil {
 			return err
 		}
 		if err := p.Step("Fichiers installés ; démarrage du service"); err != nil {
@@ -184,12 +184,12 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 		// leaves this live CLI task alone during its recovery pass.
 		restart := i.Restart
 		if restart == nil {
-			restart = func(ctx context.Context) error { return i.Command(ctx, "systemctl", "restart", "jeego.service") }
+			restart = func(ctx context.Context) error { return i.Command(ctx, "systemctl", "restart", "jeehost.service") }
 		}
 		if err := restart(ctx); err != nil {
 			return err
 		}
-		if err := i.Command(ctx, "systemctl", "is-active", "--quiet", "jeego.service"); err != nil {
+		if err := i.Command(ctx, "systemctl", "is-active", "--quiet", "jeehost.service"); err != nil {
 			return err
 		}
 		return p.Step("Service installé, activé au démarrage et actif")
@@ -201,7 +201,7 @@ func (i Installer) Install(ctx context.Context, requested config.Config) (tasks.
 func runningInstalledService(ctx context.Context, path string) bool {
 	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "systemctl", "show", "jeego.service",
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "jeehost.service",
 		"--property=ActiveState,UnitFileState,NeedDaemonReload,MainPID").Output()
 	if err != nil {
 		return false

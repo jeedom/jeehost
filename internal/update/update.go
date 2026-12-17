@@ -1,4 +1,4 @@
-// Package update replaces only the installed Jeego binary using GitHub Releases.
+// Package update replaces only the installed Jeehost binary using GitHub Releases.
 package update
 
 import (
@@ -20,12 +20,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/service"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
-const BinaryPath = "/usr/local/bin/jeego"
+const BinaryPath = "/usr/local/bin/jeehost"
 
 type Source interface {
 	Latest(context.Context) (Release, error)
@@ -98,9 +98,9 @@ func (u Updater) Run(ctx context.Context) (Result, error) {
 	_, err := m.Run(ctx, "self-update", func(ctx context.Context, p *tasks.Progress) error {
 		info, err := os.Lstat(u.Target)
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxArchive {
-			return errors.New("binaire installé absent ou invalide ; lancez d'abord jeego install service")
+			return errors.New("binaire installé absent ou invalide ; lancez d'abord jeehost install service")
 		}
-		if err := p.Step("Recherche de la dernière release publiée de Jeego"); err != nil {
+		if err := p.Step("Recherche de la dernière release publiée de Jeehost"); err != nil {
 			return err
 		}
 		var release Release
@@ -148,7 +148,7 @@ func (u Updater) Run(ctx context.Context) (Result, error) {
 					result.Restarted = true
 				}
 			}
-			return p.Step("Jeego est déjà à jour")
+			return p.Step("Jeehost est déjà à jour")
 		}
 		return u.apply(ctx, p, &result, release)
 	})
@@ -157,7 +157,7 @@ func (u Updater) Run(ctx context.Context) (Result, error) {
 
 func (u Updater) apply(ctx context.Context, p *tasks.Progress, result *Result, r Release) (err error) {
 	// Release and asset IDs remain pinned even if latest changes while downloading.
-	name := "jeego_linux_" + u.Arch + ".tar.gz"
+	name := "jeehost_linux_" + u.Arch + ".tar.gz"
 	archive, err := asset(r, name, maxArchive)
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ func (u Updater) apply(ctx context.Context, p *tasks.Progress, result *Result, r
 	if err := p.Step("Téléchargement et vérification SHA-256 de " + r.Tag + " (" + u.Arch + ")"); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(filepath.Dir(u.Target), ".jeego-update-")
+	dir, err := os.MkdirTemp(filepath.Dir(u.Target), ".jeehost-update-")
 	if err != nil {
 		return err
 	}
@@ -246,14 +246,14 @@ func (u Updater) apply(ctx context.Context, p *tasks.Progress, result *Result, r
 		return err
 	}
 	if active {
-		if err := p.Step("Redémarrage et contrôle de la version du service Jeego"); err != nil {
+		if err := p.Step("Redémarrage et contrôle de la version du service Jeehost"); err != nil {
 			return err
 		}
 		if err := u.restart(ctx, result.Latest); err != nil {
 			return err
 		}
 	}
-	if err := p.Step("Mise à jour Jeego terminée ; configuration et données conservées"); err != nil {
+	if err := p.Step("Mise à jour Jeehost terminée ; configuration et données conservées"); err != nil {
 		return err
 	}
 	if u.Automatic {
@@ -278,7 +278,7 @@ func (u Updater) apply(ctx context.Context, p *tasks.Progress, result *Result, r
 
 func (u Updater) restart(ctx context.Context, wanted string) error {
 	if err := u.Service.Restart(ctx); err != nil {
-		return errors.New("le nouveau service Jeego n'a pas démarré")
+		return errors.New("le nouveau service Jeehost n'a pas démarré")
 	}
 	actual, err := u.Service.Version(ctx)
 	if err != nil || actual != wanted {
@@ -326,7 +326,7 @@ func backup(source, target string) error {
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(target), ".jeego-link-")
+	f, err := os.CreateTemp(filepath.Dir(target), ".jeehost-link-")
 	if err != nil {
 		return err
 	}
@@ -377,13 +377,13 @@ func extract(archive, dir, arch string) (string, error) {
 		if h.Typeflag != tar.TypeReg || h.Size < 0 || h.Size > maxArchive || h.Name != path.Clean(h.Name) || strings.HasPrefix(h.Name, "/") || strings.HasPrefix(h.Name, "../") {
 			return "", errors.New("entrée d'archive non autorisée")
 		}
-		if h.Name != "jeego" {
+		if h.Name != "jeehost" {
 			continue
 		}
 		if found != "" {
 			return "", errors.New("binaire dupliqué dans l'archive")
 		}
-		found = filepath.Join(dir, "jeego")
+		found = filepath.Join(dir, "jeehost")
 		out, err := os.OpenFile(found, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0755)
 		if err != nil {
 			return "", err
@@ -407,7 +407,7 @@ func extract(archive, dir, arch string) (string, error) {
 		return "", errors.New("archive décompressée trop volumineuse")
 	}
 	if found == "" {
-		return "", errors.New("binaire jeego absent de l'archive")
+		return "", errors.New("binaire jeehost absent de l'archive")
 	}
 	if err := checkELF(found, arch); err != nil {
 		return "", err
@@ -438,11 +438,11 @@ func BinaryVersion(ctx context.Context, file string) (string, error) {
 	cmd.Stdout = &boundedOutput{buf: &out, limit: 4096}
 	cmd.Stderr = io.Discard
 	if err := cmd.Run(); err != nil {
-		return "", errors.New("impossible de lire la version du binaire Jeego")
+		return "", errors.New("impossible de lire la version du binaire Jeehost")
 	}
 	parts := strings.Fields(out.String())
-	if len(parts) < 2 || parts[0] != "jeego" {
-		return "", errors.New("sortie de version Jeego invalide")
+	if len(parts) < 2 || parts[0] != "jeehost" {
+		return "", errors.New("sortie de version Jeehost invalide")
 	}
 	if _, err := parseVersion(parts[1]); err != nil {
 		return "", fmt.Errorf("version du binaire invalide : %w", err)

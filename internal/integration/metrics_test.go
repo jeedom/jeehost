@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/metrics"
+	"github.com/jeedom/jeehost/internal/metrics"
 )
 
 func TestMetricsHistoryReadsTheSameStoreAsTheWeb(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 const (

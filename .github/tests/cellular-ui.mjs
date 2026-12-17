@@ -15,7 +15,7 @@ const network={get pending(){return networkPendingChange;},get checked_at(){retu
 const server=createServer(async(req,res)=>{
  const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.method==='POST'){
-  assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
+  assert.equal(req.headers['x-jeehost-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});
   if(req.url==='/api/v1/network/internet-check'){
    internetCheckEnabled=body.enabled;
   }
@@ -137,7 +137,7 @@ try {
  assert.equal(await page.isVisible('#hotspot-ssid'),false,'installing packages never disables client Wi-Fi');
  await page.click('#hotspot-client-disable');await page.waitForSelector('#hotspot-ssid',{state:'visible'});
  assert.deepEqual(calls.at(-1),{path:'/api/v1/network/apply',body:{interface:'wlan0',action:'wifi-disable'}});
- await page.fill('#hotspot-ssid','Jeego maison');await page.fill('#hotspot-password','hotspot-private');
+ await page.fill('#hotspot-ssid','Jeehost maison');await page.fill('#hotspot-password','hotspot-private');
  await page.click('#hotspot-password-toggle');assert.equal(await page.getAttribute('#hotspot-password','type'),'text');
  await page.click('#hotspot-password-toggle');assert.equal(await page.getAttribute('#hotspot-password','type'),'password');
  await nextStatus(page);assert.equal(await page.inputValue('#hotspot-password'),'hotspot-private','polling preserves hotspot input');
@@ -149,7 +149,7 @@ try {
  assert.equal(await page.inputValue('#hotspot-security'),'wpa-psk');
  assert.match(await page.textContent('#hotspot-security-hint'),/wpa_supplicant 2\.9/);
  assert.equal(await page.isDisabled('#hotspot-start'),false,'WPA2 remains usable');
- assert.equal(await page.inputValue('#hotspot-ssid'),'Jeego maison');
+ assert.equal(await page.inputValue('#hotspot-ssid'),'Jeehost maison');
  assert.equal(await page.inputValue('#hotspot-password'),'hotspot-private');
  assert.equal(calls.length,callsBeforeRestriction,'a version observation never applies a security change');
  hotspot={...hotspot,wpa3_reason:'WPA3 indisponible : version de wpa_supplicant indéterminée.'};await nextStatus(page);
@@ -164,14 +164,14 @@ try {
  assert.equal(await page.isVisible('#network-pending'),false,'initial activation never asks to confirm access');
  assert.equal(await page.locator('#hotspot-link').count(),0,'the redundant hotspot Open button is removed');
  hotspot={...hotspot,clients_known:true,clients:[{name:'Téléphone <script>',mac:'02:11:22:33:44:55',ip:'10.42.0.42'},{mac:'02:11:22:33:44:66'}]};
- const hotspotNic={name:'wlan0',radio:'phy0',connected:true,up:true,wireless:true,hotspot:true,ssid:'Jeego maison',manager:'NetworkManager',mode:'shared',addresses:['10.42.0.1/24'],dns:[],signal:0};
+ const hotspotNic={name:'wlan0',radio:'phy0',connected:true,up:true,wireless:true,hotspot:true,ssid:'Jeehost maison',manager:'NetworkManager',mode:'shared',addresses:['10.42.0.1/24'],dns:[],signal:0};
  network.interfaces.push(hotspotNic);
  network.interfaces.push({name:'wlan1',radio:'phy0',connected:false,wireless:true,manager:'NetworkManager',addresses:[],dns:[]});
  await nextStatus(page);
  assert.equal(await page.locator('.network-panel #wifi-panel').count(),1,'Wi-Fi settings belong to network configuration');
  assert.deepEqual(await page.locator('#network-interface option').evaluateAll(nodes=>nodes.map(n=>n.value)),['eth0'],'all interfaces reserved for the hotspot radio are removed from IP settings');
  assert.equal(await page.textContent('#connections-count'),'1 connexion active','the hotspot is excluded from the uplink count');
- const hotspotCard=page.locator('.connection-card').filter({hasText:'Hotspot · Jeego maison'});
+ const hotspotCard=page.locator('.connection-card').filter({hasText:'Hotspot · Jeehost maison'});
  assert.equal(await hotspotCard.count(),1);
  assert.equal(await hotspotCard.locator('.pill').textContent(),'Actif');
  assert.equal(await hotspotCard.getByText('DNS actifs',{exact:true}).count(),0);
@@ -187,9 +187,9 @@ try {
  assert.equal(await page.locator('#hotspot-clients-rows script').count(),0,'DHCP hostnames are text, never HTML');
  assert.match(await page.locator('#hotspot-clients-rows tr').last().textContent(),/Nom indisponible.*Indisponible/);
  assert.equal(await page.evaluate(()=>{const d=document.getElementById('hotspot-clients-dialog');return d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth;}),true,'client table stays within a mobile dialog');
- await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/hotspot-clients-mobile.png'});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});await page.screenshot({path:'/tmp/jeehost-ui/hotspot-clients-mobile.png'});
  await page.setViewportSize({width:1280,height:1000});
- await page.screenshot({path:'/tmp/jeego-ui/hotspot-clients-desktop.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/hotspot-clients-desktop.png'});
  await page.locator('#hotspot-clients-rows tr').first().getByRole('button').click();
  const reservations=page.locator('#hotspot-reservation-rows');
  assert.equal(await reservations.getByLabel('Adresse MAC').inputValue(),'02:11:22:33:44:55');
@@ -209,7 +209,7 @@ try {
  assert.equal(await page.locator('.connection-card').count(),1);
  network.interfaces.unshift({name:'eth0',connected:true,up:true,addresses:['192.168.1.10/24'],dns:[]});
  await page.setViewportSize({width:375,height:900});
- assert.deepEqual(calls.at(-1),{path:'/api/v1/network/apply',body:{interface:'wlan0',action:'hotspot',ssid:'Jeego maison',password:'hotspot-private',security:'wpa-psk'}});
+ assert.deepEqual(calls.at(-1),{path:'/api/v1/network/apply',body:{interface:'wlan0',action:'hotspot',ssid:'Jeehost maison',password:'hotspot-private',security:'wpa-psk'}});
  assert.equal(calls.some(c=>c.path==='/api/v1/hotspot/password'),false,'polling never fetches the saved key');
  assert.equal(await page.inputValue('#hotspot-saved-password'),'');
  await page.click('#hotspot-saved-password-toggle');await page.waitForFunction(()=>document.getElementById('hotspot-saved-password').type==='text');
@@ -220,8 +220,8 @@ try {
  assert.equal(await page.inputValue('#hotspot-password'),'');
  assert.equal(await page.isVisible('#hotspot-ssid'),false);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'hotspot mobile layout does not overflow');
- await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/hotspot-mobile.png',fullPage:true});
- await page.setViewportSize({width:1280,height:1000});await page.screenshot({path:'/tmp/jeego-ui/hotspot-desktop.png',fullPage:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});await page.screenshot({path:'/tmp/jeehost-ui/hotspot-mobile.png',fullPage:true});
+ await page.setViewportSize({width:1280,height:1000});await page.screenshot({path:'/tmp/jeehost-ui/hotspot-desktop.png',fullPage:true});
  await page.click('#hotspot-edit');await page.waitForSelector('#hotspot-ssid',{state:'visible'});
  assert.equal(await page.isVisible('#hotspot-current-ssid'),false,'the same setting changes to an input without a duplicate summary');
  assert.equal(await page.isVisible('#hotspot-current-security'),false);
@@ -233,7 +233,7 @@ try {
  assert.equal(await page.isVisible('#hotspot-current-ssid'),true);
  assert.equal(await page.isVisible('#hotspot-ssid'),false);
  await page.click('#hotspot-edit');
- await page.fill('#hotspot-ssid','Jeego modifié');await page.selectOption('#hotspot-security','sae');
+ await page.fill('#hotspot-ssid','Jeehost modifié');await page.selectOption('#hotspot-security','sae');
  await page.click('#hotspot-reservation-add');
  await reservations.getByLabel('Adresse MAC').fill('02:11:22:33:44:55');
  await reservations.getByLabel('IPv4 réservée').fill('10.42.0.42');
@@ -282,6 +282,6 @@ try {
  await nextStatus(page);
  await page.click('#hotspot-stop');await page.waitForSelector('#hotspot-ssid',{state:'visible'});
  await page.fill('#hotspot-password','not-retained');await page.click('#tab-hote');await page.waitForFunction(()=>document.getElementById('hotspot-password').value==='');await page.click('#tab-reseau');
- await page.evaluate(()=>{document.getElementById('cellular-pin').value='1234';window.dispatchEvent(new CustomEvent('jeego-auth',{detail:false}));});assert.equal(await page.inputValue('#cellular-pin'),'');
+ await page.evaluate(()=>{document.getElementById('cellular-pin').value='1234';window.dispatchEvent(new CustomEvent('jeehost-auth',{detail:false}));});assert.equal(await page.inputValue('#cellular-pin'),'');
  assert.deepEqual(errors,[]);console.log('NetworkManager/Cellular UI: install, reboot notice, cancellation, no-reboot activation, guards, installation, errors, modem discovery, secrets, failover, disable and mobile passed');
 } finally {await browser.close();await new Promise(r=>server.close(r));}

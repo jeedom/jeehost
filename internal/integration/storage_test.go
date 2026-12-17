@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeehost/internal/deploy"
 )
 
 func TestStorageCleanupRequiresAuthenticationAndConfirmedRevision(t *testing.T) {

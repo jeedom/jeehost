@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // Copy the complete installed state, including the deployment identity, key,
@@ -87,12 +87,12 @@ func TestFullInstalledDiskClonesGetDifferentKeysAutomatically(t *testing.T) {
 		if state.ID != template.ID || state.PinnedImage != template.PinnedImage || state.ImageID != template.ImageID || state.Recovery.Attempts != 2 || f.pulls != original.pulls || f.resolveCalls != original.resolveCalls || f.platformCalls != original.platformCalls || f.creates != 2 || len(f.volumes) != 2 || len(f.volumeRemoves) != 0 || state.ImageChange != nil {
 			t.Fatal("personalization changed image, volumes or recovery budget")
 		}
-		// Restarting only Jeego in the same host boot must not rotate again.
+		// Restarting only Jeehost in the same host boot must not rotate again.
 		restarted := *m
 		restarted.Tasks = tasks.New(filepath.Dir(m.Tasks.Dir), filepath.Dir(m.Tasks.LockPath))
 		tick(t, &restarted)
 		if containerAPIKey(t, f) != key || f.creates != 2 || !restarted.AuthenticateAPI(key) {
-			t.Fatal("Jeego process restart rotated the credential")
+			t.Fatal("Jeehost process restart rotated the credential")
 		}
 		nextBoot(m, n+2)
 		if m.AuthenticateAPI(key) {

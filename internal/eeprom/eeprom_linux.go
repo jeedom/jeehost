@@ -1,5 +1,5 @@
 // Package eeprom manages deferred Raspberry Pi bootloader updates. All work is
-// run by tasks.Manager under Jeego's cross-process operation lock.
+// run by tasks.Manager under Jeehost's cross-process operation lock.
 package eeprom
 
 import (
@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type Plan struct {
@@ -172,7 +172,7 @@ func protection(v map[string]string) string {
 		return "flashage immédiat configuré sur l'hôte ; préparation différée indisponible"
 	}
 	if v["RPI_EEPROM_ALLOW_DOWNGRADE"] != "" && v["RPI_EEPROM_ALLOW_DOWNGRADE"] != "0" {
-		return "downgrade autorisé sur l'hôte ; préparation Jeego refusée"
+		return "downgrade autorisé sur l'hôte ; préparation Jeehost refusée"
 	}
 	if v["STRICT_MIN_VER_CHECK"] == "0" {
 		return "contrôle matériel minimal désactivé sur l'hôte"

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/tasks"
 
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 const oldUUID = "11111111-1111-4111-8111-111111111111"
@@ -92,11 +92,11 @@ func (f *nmFake) run(_ context.Context, name string, args ...string) (string, er
 			f.assertUndoArmed()
 		}
 		f.candidate = true
-	case strings.Contains(s, "connection show id jeego-"):
+	case strings.Contains(s, "connection show id jeehost-"):
 		if !f.candidate {
 			return "", errors.New("not found")
 		}
-	case strings.Contains(s, "connection up id jeego-"):
+	case strings.Contains(s, "connection up id jeehost-"):
 		if f.failUp {
 			return "", errors.New("authentication failure with secret that must not be logged")
 		}
@@ -273,7 +273,7 @@ func TestRestartRollsBackUnconfirmedAndRetainsConfirmed(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			m, f := fixture(t)
 			id, _ := nmutil.NewUUID()
-			p := &Pending{ID: id, Interface: "eth0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Hour), Phase: phase, OldProfile: oldUUID, Candidate: "jeego-" + id}
+			p := &Pending{ID: id, Interface: "eth0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Hour), Phase: phase, OldProfile: oldUUID, Candidate: "jeehost-" + id}
 			f.candidate = true
 			f.calls = append(f.calls, "connection clone uuid "+oldUUID+" "+p.Candidate)
 			if e := m.save(p); e != nil {
@@ -342,7 +342,7 @@ func TestFileRollbackDoesNotOverwriteExternalChanges(t *testing.T) {
 }
 func TestWiFiSecrets(t *testing.T) {
 	id, _ := nmutil.NewUUID()
-	p := &Pending{ID: id, Interface: "wlan0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Minute), Phase: "applying", Candidate: "jeego-" + id}
+	p := &Pending{ID: id, Interface: "wlan0", Manager: "NetworkManager", Deadline: time.Now().Add(time.Minute), Phase: "applying", Candidate: "jeehost-" + id}
 	r := Request{Interface: "wlan0", Action: "connect", SSID: "a:b\\ c", Security: "wpa-psk", Password: "my secret\\word"}
 	if e := r.Validate(); e != nil {
 		t.Fatal(e)
@@ -484,7 +484,7 @@ func TestWiFiWithoutHardwareModelAndSharedRadio(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Tasks.Wait()
-	profile := "/etc/NetworkManager/system-connections/jeego-" + pending.ID + ".nmconnection"
+	profile := "/etc/NetworkManager/system-connections/jeehost-" + pending.ID + ".nmconnection"
 	info, err := os.Stat(m.path(profile))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
@@ -528,7 +528,7 @@ func TestConfirmationWindowStartsAfterSlowActivation(t *testing.T) {
 	m.Timeout = 3 * time.Second
 	activationFinished := make(chan time.Time, 1)
 	m.Run = func(ctx context.Context, n string, args ...string) (string, error) {
-		if strings.Contains(strings.Join(args, " "), "connection up id jeego-") {
+		if strings.Contains(strings.Join(args, " "), "connection up id jeehost-") {
 			time.Sleep(250 * time.Millisecond)
 			out, err := f.run(ctx, n, args...)
 			activationFinished <- time.Now()

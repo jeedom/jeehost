@@ -3,7 +3,7 @@ package integration
 import (
 	"net/http"
 
-	"github.com/jeedom/jeego/internal/metrics"
+	"github.com/jeedom/jeehost/internal/metrics"
 )
 
 func (a *API) metricsHistory(w http.ResponseWriter, r *http.Request) {

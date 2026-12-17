@@ -1,10 +1,10 @@
-# Accéder à Jeego
+# Accéder à Jeehost
 
 Ouvrez `https://IP-DE-LA-MACHINE:81`, puis utilisez le compte **root** et le
 mot de passe root de la machine. Ce mot de passe est distinct de celui de Jeedom
 et de celui de votre utilisateur habituel.
 
-Si vous ouvrez `http://IP-DE-LA-MACHINE:81`, Jeego vous redirige automatiquement
+Si vous ouvrez `http://IP-DE-LA-MACHINE:81`, Jeehost vous redirige automatiquement
 vers la même adresse en HTTPS avant la connexion.
 
 Sur Debian, si root est verrouillé ou sans mot de passe, utilisez votre accès
@@ -29,11 +29,11 @@ différent d’au moins huit caractères.
 Sur une Luna compatible, cliquez sur **Mot de passe oublié**, puis suivez
 les instructions. Appuyez brièvement sur **Alimentation**, jamais sur **Reset**.
 Sur l’image Debian native, les six voyants passent au **violet fixe** quand
-Jeego attend votre confirmation. Relâchez **Alimentation** en moins d’une
+Jeehost attend votre confirmation. Relâchez **Alimentation** en moins d’une
 seconde. L’anneau reprend son affichage dès la confirmation, à l’annulation
 ou au bout des deux minutes accordées pour appuyer.
 Conservez le nouveau mot de passe avant de fermer la fenêtre. Il s’applique
-au compte root de Jeego et de SSH. Le mot de passe administrateur de Jeedom est indépendant.
+au compte root de Jeehost et de SSH. Le mot de passe administrateur de Jeedom est indépendant.
 
 Une seule demande peut être en attente. Si une demande se termine sans appui,
 une nouvelle demande n’est possible qu’après une courte attente, de quelques

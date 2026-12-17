@@ -19,7 +19,7 @@ func TestBetaSelectsHighestPublishedVersionAcrossPages(t *testing.T) {
 	calls := 0
 	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.Path != "/repos/jeedom/jeego/releases" || r.URL.Query().Get("per_page") != "100" || r.Header.Get("Authorization") != "Bearer private-token" {
+		if r.URL.Path != "/repos/jeedom/jeehost/releases" || r.URL.Query().Get("per_page") != "100" || r.Header.Get("Authorization") != "Bearer private-token" {
 			t.Fatal("wrong beta API request", r.URL)
 		}
 		releases := []Release{{Tag: "v0.3.0-beta.2", Prerelease: true}, {Tag: "v0.2.1"}, {Tag: "v99.0.0", Draft: true}, {Tag: "invalid"}}
@@ -142,7 +142,7 @@ func TestStableReportsInvalidVersionSeparatelyFromPrerelease(t *testing.T) {
 }
 
 func TestTokenFilePermissionsAndChecksums(t *testing.T) {
-	t.Setenv("JEEGO_GITHUB_TOKEN", "")
+	t.Setenv("JEEHOST_GITHUB_TOKEN", "")
 	p := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(p, []byte("test-token\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestTokenFilePermissionsAndChecksums(t *testing.T) {
 	if _, err := ReadToken(p); err == nil {
 		t.Fatal("readable token file accepted")
 	}
-	t.Setenv("JEEGO_GITHUB_TOKEN", "env-token")
+	t.Setenv("JEEHOST_GITHUB_TOKEN", "env-token")
 	if token, err := ReadToken(p); err != nil || token != "env-token" {
 		t.Fatal("environment token ignored", err)
 	}

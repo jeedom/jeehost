@@ -25,7 +25,7 @@ func redirectTestServer(t *testing.T) (net.Listener, *http.Client, *atomic.Int32
 	}
 	listener := RedirectHTTP(raw, func(host string) bool {
 		name, _, err := net.SplitHostPort(host)
-		return err == nil && (name == "127.0.0.1" || name == "::1" || name == "localhost" || name == "jeego.example")
+		return err == nil && (name == "127.0.0.1" || name == "::1" || name == "localhost" || name == "jeehost.example")
 	})
 	calls := &atomic.Int32{}
 	server := &http.Server{
@@ -97,7 +97,7 @@ func TestPlaintextOnlyRedirectsSafeRequestsWithoutServingPrivateData(t *testing.
 	}{
 		{"path and query", "GET /a%2Fb?x=a%2Fb HTTP/1.1\r\nHost: " + address + "\r\n\r\n", "https://" + address + "/a%2Fb?x=a%2Fb"},
 		{"head and IPv6", "HEAD / HTTP/1.1\r\nHost: [::1]:81\r\n\r\n", "https://[::1]:81/"},
-		{"configured DNS and port", "GET /? HTTP/1.1\r\nHost: jeego.example:8181\r\n\r\n", "https://jeego.example:8181/?"},
+		{"configured DNS and port", "GET /? HTTP/1.1\r\nHost: jeehost.example:8181\r\n\r\n", "https://jeehost.example:8181/?"},
 		{"forwarded host ignored", "GET / HTTP/1.1\r\nHost: " + address + "\r\nForwarded: host=attacker.example;proto=http\r\nX-Forwarded-Host: attacker.example\r\n\r\n", "https://" + address + "/"},
 		{"network path stays local", "GET //attacker.example/path HTTP/1.1\r\nHost: " + address + "\r\n\r\n", "https://" + address + "//attacker.example/path"},
 		{"foreign host", "GET / HTTP/1.1\r\nHost: attacker.example:81\r\n\r\n", ""},

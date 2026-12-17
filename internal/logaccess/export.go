@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type Access struct {
@@ -32,7 +32,7 @@ func (a *Access) Export(ctx context.Context) (*os.File, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	f, err := os.CreateTemp("", "jeego-logs-*.zip")
+	f, err := os.CreateTemp("", "jeehost-logs-*.zip")
 	if err != nil {
 		return nil, err
 	}

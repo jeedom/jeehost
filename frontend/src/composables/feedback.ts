@@ -25,5 +25,5 @@ export function notify(message: string) {
   toasts.value = [...toasts.value.slice(-2), {id, message}];
   setTimeout(() => dismissToast(id), 4000);
 }
-window.addEventListener('jeego-auth', () => { finishConfirmation(false); toasts.value = []; });
+window.addEventListener('jeehost-auth', () => { finishConfirmation(false); toasts.value = []; });
 window.addEventListener('pagehide', () => finishConfirmation(false));

@@ -7,7 +7,7 @@ import (
 	"flag"
 	"io"
 
-	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeehost/internal/deploy"
 )
 
 func reset(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -21,7 +21,7 @@ func reset(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return err
 	}
 	if f.NArg() != 0 {
-		return errors.New("usage : jeego reset --confirm RESET | --resume")
+		return errors.New("usage : jeehost reset --confirm RESET | --resume")
 	}
 	request := deploy.ResetRequest{Confirm: *confirm, Resume: *resume}
 	if err := request.Validate(); err != nil {

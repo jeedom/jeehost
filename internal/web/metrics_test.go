@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/metrics"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/metrics"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestMetricsPrivateReadAndTarget(t *testing.T) {

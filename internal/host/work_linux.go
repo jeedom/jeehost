@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func (c *Controller) ConfigureHostnameWork(request HostnameRequest) tasks.Work {

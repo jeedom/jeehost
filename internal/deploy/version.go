@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 // ImageReference selects a tag or registry digest within an existing repository.

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const (
@@ -111,7 +111,7 @@ type maintenanceExecutor interface {
 
 // Core scripts can print secrets and can signal errors without a nonzero exit.
 // Keep only a bounded tail in PHP, require the explicit success marker, and
-// return a small result. flock and timeout apply even after Jeego disconnects.
+// return a small result. flock and timeout apply even after Jeehost disconnects.
 func coreMaintenance(ctx context.Context, e Engine, id, operation, extra string) ([]byte, error) {
 	x, ok := e.(maintenanceExecutor)
 	if !ok {
@@ -121,10 +121,10 @@ func coreMaintenance(ctx context.Context, e Engine, id, operation, extra string)
 	if operation == "backup" {
 		script += `echo json_encode(array('path' => realpath($backup_fullname)));`
 	} else {
-		script += `if (file_put_contents($marker, $checksum, LOCK_EX) === false) { exit(1); } echo 'JEEGO_RESTORE_OK';`
+		script += `if (file_put_contents($marker, $checksum, LOCK_EX) === false) { exit(1); } echo 'JEEHOST_RESTORE_OK';`
 	}
 	script += ` } catch (Throwable $e) { while (ob_get_level()) { ob_end_clean(); } exit(1); }`
-	return x.ExecMaintenance(ctx, id, []string{"flock", "--nonblock", "/tmp/jeego-image-maintenance.lock", "timeout", "--signal=TERM", "--kill-after=30s", "1800s", "php", "-r", script})
+	return x.ExecMaintenance(ctx, id, []string{"flock", "--nonblock", "/tmp/jeehost-image-maintenance.lock", "timeout", "--signal=TERM", "--kill-after=30s", "1800s", "php", "-r", script})
 }
 
 func imageVolumeRoot(ctx context.Context, e Engine, s State) (*os.Root, error) {
@@ -365,7 +365,7 @@ func (m *Manager) restoreImageBackup(ctx context.Context, e Engine, s State, p *
 	if err = root.MkdirAll("backup", 0750); err != nil {
 		return err
 	}
-	name := "backup/backup-jeego-image-" + c.BackupID + ".tar.gz"
+	name := "backup/backup-jeehost-image-" + c.BackupID + ".tar.gz"
 	tmpName := name + ".tmp"
 	if err = root.Remove(tmpName); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -417,9 +417,9 @@ func (m *Manager) restoreImageBackup(ctx context.Context, e Engine, s State, p *
 	if err = p.Step("Restauration de la sauvegarde Jeedom sur la nouvelle image"); err != nil {
 		return err
 	}
-	extra := `$BACKUP_FILE = '/var/www/html/` + name + `'; $checksum = '` + c.BackupSHA256 + `'; $marker = '/var/www/html/backup/.jeego-restore-` + c.BackupID + `'; if (@file_get_contents($marker) === $checksum) { ob_end_clean(); echo 'JEEGO_RESTORE_OK'; return; }`
+	extra := `$BACKUP_FILE = '/var/www/html/` + name + `'; $checksum = '` + c.BackupSHA256 + `'; $marker = '/var/www/html/backup/.jeehost-restore-` + c.BackupID + `'; if (@file_get_contents($marker) === $checksum) { ob_end_clean(); echo 'JEEHOST_RESTORE_OK'; return; }`
 	out, err := coreMaintenance(ctx, e, candidate.ContainerID, "restore", extra)
-	if err != nil || string(out) != "JEEGO_RESTORE_OK" {
+	if err != nil || string(out) != "JEEHOST_RESTORE_OK" {
 		return errors.New("restauration Jeedom non confirmée ; maintenance et sauvegarde protégée conservées, reprenez le changement d’image")
 	}
 	return nil

@@ -19,7 +19,7 @@ defineProps({active: String});
         </div>
         <p id="network-message" class="hint" role="status" hidden></p><div id="network-error" class="notice error" role="alert" hidden></div>
         <label class="automatic-toggle"><input id="network-internet-check" type="checkbox" checked disabled aria-describedby="network-internet-check-hint"><span>Vérifier l’accès Internet</span></label>
-        <p id="network-internet-check-hint" class="hint">Sans contrôle Internet, Jeego privilégie Ethernet, puis le Wi-Fi client selon les routes disponibles. La 4G reste disponible en secours.</p>
+        <p id="network-internet-check-hint" class="hint">Sans contrôle Internet, Jeehost privilégie Ethernet, puis le Wi-Fi client selon les routes disponibles. La 4G reste disponible en secours.</p>
         <label class="network-label" for="network-interface">Connexion à configurer</label><select id="network-interface"></select>
         <p id="network-hotspot-note" class="hint" hidden>La connexion du hotspot se règle dans Hotspot Wi-Fi.</p>
         <p id="network-summary" class="network-summary muted" hidden></p>
@@ -53,7 +53,7 @@ defineProps({active: String});
         <form id="hotspot-form" class="network-form" hidden>
           <div id="hotspot-overview" class="hotspot-overview">
             <div class="network-choice-grid hotspot-settings-grid">
-              <div><label for="hotspot-ssid">Nom du réseau</label><p id="hotspot-current-ssid" class="hotspot-value"></p><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeego" hidden></div>
+              <div><label for="hotspot-ssid">Nom du réseau</label><p id="hotspot-current-ssid" class="hotspot-value"></p><input id="hotspot-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Jeehost" hidden></div>
               <div><label for="hotspot-security">Sécurité Wi-Fi</label><p id="hotspot-current-security" class="hotspot-value"></p><select id="hotspot-security" hidden><option value="wpa-psk">WPA2 personnel</option></select><p id="hotspot-security-hint" class="hint" hidden></p></div>
               <div><label for="hotspot-interface">Interface Wi-Fi</label><p id="hotspot-current-interface" class="hotspot-value"></p><select id="hotspot-interface" required hidden></select></div>
               <div id="hotspot-address-field"><span class="network-field-label">Adresse du hotspot</span><p id="hotspot-current-address" class="hotspot-value"></p></div>

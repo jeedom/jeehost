@@ -1,8 +1,8 @@
 'use strict';
 // Apply both independent preferences before CSS, including on the login screen.
 (() => {
-    const key = 'jeego-theme';
-    const templateKey = 'jeego-template';
+    const key = 'jeehost-theme';
+    const templateKey = 'jeehost-template';
     const system = window.matchMedia('(prefers-color-scheme: dark)');
     const valid = (value) => value === 'light' || value === 'dark' ? value : 'auto';
     const validTemplate = (value) => value === 'pro' ? value : 'moderne';
@@ -28,7 +28,7 @@
         if (templateSelect)
             templateSelect.value = template;
         if (changed)
-            window.dispatchEvent(new CustomEvent('jeego-theme'));
+            window.dispatchEvent(new CustomEvent('jeehost-theme'));
     }
     apply();
     system.addEventListener('change', apply);

@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 var ErrBackupChanged = errors.New("sauvegarde modifiée depuis le relevé ; actualisez la liste")

@@ -21,7 +21,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/v1/status'){
   json({version:'0.7.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeedom Luna',docker:{state:'available'},distribution:'Debian 11',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{disk:jeedomDisk,enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:external,log_sources:[
     {id:'system',label:'Système · toutes les unités'},
-    ...(installed?[{id:'service:mosquitto:broker',label:'Mosquitto',group:'Services Jeego'}]:[]),
+    ...(installed?[{id:'service:mosquitto:broker',label:'Mosquitto',group:'Services Jeehost'}]:[]),
     ...external.containers.map(c=>({id:'container:'+c.id,label:c.project?c.project+' / '+c.name:c.name,group:'Autres conteneurs'})),
   ],service_catalog:catalog,services:[{name:'Mosquitto',image:'docker.io/library/eclipse-mosquitto:2.0',status,installed,config_ready:ready,resources:metrics,disk,error:status==='busy'?'Une opération est en cours':status==='conflict'?'Configuration Docker modifiée':undefined}]});return;
  }
@@ -34,7 +34,7 @@ const server=createServer(async(req,res)=>{
  }
  if(req.url.startsWith('/api/v1/logs?source=')){const source=new URL(req.url,'http://localhost').searchParams.get('source');logReads.push(source);json({logs:source==='mosquitto'?'Broker actif <script>test</script>\n':'Journal '+source});return;}
  if(req.method==='POST'&&req.url.startsWith('/api/v1/docker-services/')){
-  assert.equal(req.headers['x-jeego-csrf'],'test');
+  assert.equal(req.headers['x-jeehost-csrf'],'test');
   let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);
   const action=req.url.split('/').at(-1);externalCalls.push({action,...body});
   assert.match(body.revision,/^[a-f0-9]{64}$/);
@@ -46,7 +46,7 @@ const server=createServer(async(req,res)=>{
  }
  if(req.url.startsWith('/api/v1/services/mosquitto/logs')){json({logs:'Broker actif <script>test</script>\n'});return;}
  if(req.method==='POST'&&req.url.startsWith('/api/v1/services/mosquitto/')){
-  assert.equal(req.headers['x-jeego-csrf'],'test');
+  assert.equal(req.headers['x-jeehost-csrf'],'test');
   let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);
   const action=req.url.split('/').at(-1);actions.push(action);
   if(['update','recreate','remove'].includes(action))assert.equal(body.confirm,true);
@@ -70,10 +70,10 @@ try{
  assert.equal(await page.inputValue('#service-type'),'mosquitto');
  assert.equal(await page.isDisabled('#service-install'),true,'configuration must be prepared first');
  assert.equal(await page.isVisible('#service-setup'),true);
- await page.screenshot({path:'/tmp/jeego-ui/service-picker-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/service-picker-desktop.png',fullPage:true});
  await page.setViewportSize({width:320,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'service picker fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/service-picker-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/service-picker-mobile.png',fullPage:true});
  await page.setViewportSize({width:1280,height:1050});
  await page.click('#service-close');
  assert.equal(await page.isVisible('#service-dialog'),false);
@@ -112,14 +112,14 @@ try{
  assert.match(await page.textContent('#logs-output'),/<script>test<\/script>/);
  assert.equal(await page.locator('#logs-output script').count(),0);
  await page.click('#tab-services');
- await page.screenshot({path:'/tmp/jeego-ui/services-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/services-desktop.png',fullPage:true});
  for(const width of [320,375,640]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'metrics fit width '+width);
  }
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'services and navigation fit mobile');
- await page.screenshot({path:'/tmp/jeego-ui/services-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/services-mobile.png',fullPage:true});
  await page.click('#mosquitto-stop');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Arrêté');
  assert.equal(await page.textContent('#mosquitto-cpu'),'—','stopped service hides old CPU');
  assert.equal(await page.textContent('#mosquitto-memory'),'—','stopped service hides old memory');
@@ -227,8 +227,8 @@ try{
   await page.setViewportSize({width,height:1050});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'external services fit '+width);
  }
- await page.screenshot({path:'/tmp/jeego-ui/docker-services-desktop.png',fullPage:true});
- await page.setViewportSize({width:375,height:950});await page.screenshot({path:'/tmp/jeego-ui/docker-services-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/docker-services-desktop.png',fullPage:true});
+ await page.setViewportSize({width:375,height:950});await page.screenshot({path:'/tmp/jeehost-ui/docker-services-mobile.png',fullPage:true});
  await solo.locator('[data-action="remove"]').click();
  await page.waitForFunction(()=>document.querySelectorAll('.external-container').length===3);
  // A source removed by another client remains selected and reports its absence.

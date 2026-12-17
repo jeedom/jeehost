@@ -17,7 +17,7 @@ Survolez une courbe ou appuyez dessus pour lire une valeur.
 Une coupure dans la courbe indique qu’une mesure est indisponible.
 
 Les mesures sont enregistrées toutes les cinq minutes et conservées après
-un redémarrage de Jeego.
+un redémarrage de Jeehost.
 
 Pour retrouver le résultat d’une action, ouvrez **Événements**.
 Pour examiner une erreur, consultez les [journaux](logs.md).

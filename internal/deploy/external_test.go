@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type externalEngine struct {
@@ -156,10 +156,10 @@ func TestDiscoverExternalContainersGroupsAndPrivateConfiguration(t *testing.T) {
 	}
 	db.Config.Labels[composeServiceLabel] = "db"
 	core := existingContainer("1", ContainerName)
-	broker := existingContainer("2", "jeego-service-broker")
-	broker.Config.Labels = map[string]string{"io.jeego.managed": "true"}
+	broker := existingContainer("2", "jeehost-service-broker")
+	broker.Config.Labels = map[string]string{"io.jeehost.managed": "true"}
 	managed := existingContainer("3", "managed-other")
-	managed.Config.Labels = map[string]string{"io.jeego.managed": "true"}
+	managed.Config.Labels = map[string]string{"io.jeehost.managed": "true"}
 	m, _ := externalManager(t, solo, one, web, db, core, broker, managed)
 	m.ComposeRun = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
 	report := m.ObserveExternal(context.Background())
@@ -293,7 +293,7 @@ func TestInterruptedStandaloneRecreationCanResumeWithoutLeakingSecrets(t *testin
 	}
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(spec, &fields)
-	fields["Labels"] = json.RawMessage(`{"io.jeego.replacement":"` + c.ID + `"}`)
+	fields["Labels"] = json.RawMessage(`{"io.jeehost.replacement":"` + c.ID + `"}`)
 	spec, _ = json.Marshal(fields)
 	plan := externalPlan{Original: s, Spec: spec}
 	if err = atomicfile.WriteJSON(m.externalPlanPath(), plan); err != nil {
@@ -304,7 +304,7 @@ func TestInterruptedStandaloneRecreationCanResumeWithoutLeakingSecrets(t *testin
 		t.Fatal(info.Mode())
 	}
 	_ = e.Stop(context.Background(), c.ID)
-	_ = e.Rename(context.Background(), c.ID, "jeego-recreate-"+c.ID[:12])
+	_ = e.Rename(context.Background(), c.ID, "jeehost-recreate-"+c.ID[:12])
 	report := m.ObserveExternal(context.Background())
 	if len(report.Containers) != 1 || report.Containers[0].Status != "interrupted" {
 		t.Fatal(report)
@@ -385,7 +385,7 @@ func TestExternalResumeWithoutOriginalKeepsReplacementAndUnblocks(t *testing.T) 
 			}
 			var fields map[string]json.RawMessage
 			_ = json.Unmarshal(spec, &fields)
-			fields["Labels"] = json.RawMessage(`{"io.jeego.replacement":"` + c.ID + `"}`)
+			fields["Labels"] = json.RawMessage(`{"io.jeehost.replacement":"` + c.ID + `"}`)
 			spec, _ = json.Marshal(fields)
 			plan := externalPlan{Original: s, Spec: spec}
 			if scenario != "no replacement" {
@@ -397,7 +397,7 @@ func TestExternalResumeWithoutOriginalKeepsReplacementAndUnblocks(t *testing.T) 
 			if err = atomicfile.WriteJSON(m.externalPlanPath(), plan); err != nil {
 				t.Fatal(err)
 			}
-			// L’ancien conteneur a disparu hors de Jeego.
+			// L’ancien conteneur a disparu hors de Jeehost.
 			delete(e.containers, c.ID)
 			if scenario == "both missing" {
 				delete(e.containers, e.newID)

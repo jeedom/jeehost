@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 type logEngine struct {
@@ -33,7 +33,7 @@ func TestLogSnapshotsValidateManagedContainersAndLock(t *testing.T) {
 				m = manager
 				run(t, m)
 				e = &logEngine{Engine: f}
-				corrupt = func() { f.container.Config.Labels["io.jeego.installation"] = "foreign"; f.container.ID = "foreign" }
+				corrupt = func() { f.container.Config.Labels["io.jeehost.installation"] = "foreign"; f.container.ID = "foreign" }
 				read = func() (logs.Snapshot, error) { return m.LogSnapshot(t.Context(), "jeedom") }
 			} else {
 				manager, f, d := catalogFixture(t)
@@ -43,9 +43,9 @@ func TestLogSnapshotsValidateManagedContainersAndLock(t *testing.T) {
 				}
 				e = &logEngine{Engine: f}
 				corrupt = func() {
-					c := f.members["jeego-stack-app"]
+					c := f.members["jeehost-stack-app"]
 					c.Config.Labels = nil
-					f.members["jeego-stack-app"] = c
+					f.members["jeehost-stack-app"] = c
 				}
 				read = func() (logs.Snapshot, error) { return m.ServiceLogSnapshot(t.Context(), d.ID, "app") }
 			}

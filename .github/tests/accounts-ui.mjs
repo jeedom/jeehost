@@ -24,7 +24,7 @@ const server=createServer(async(req,res)=>{
   json(failList?{error:'Core indisponible'}:{instance_id:instance,users:empty?[]:users},failList?409:200);return;
  }
  if(req.url==='/api/v1/jeedom/password'){
-  assert.equal(req.method,'POST');assert.equal(req.headers['x-jeego-csrf'],'test');
+  assert.equal(req.method,'POST');assert.equal(req.headers['x-jeehost-csrf'],'test');
   let raw='';for await(const chunk of req)raw+=chunk;
   assert.deepEqual(JSON.parse(raw),{instance_id:instance,login:users[1],confirm:true});resets++;
   await new Promise(r=>setTimeout(r,500));
@@ -37,7 +37,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await ({chromium,webkit}[browserName]).launch({headless:true,...(browserName==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{})});
 try{
- await mkdir('/tmp/jeego-ui',{recursive:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1050}});page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForFunction(()=>!document.getElementById('password-open').disabled);
@@ -64,10 +64,10 @@ try{
  assert.equal(await page.textContent('#password-login'),users[1]);
  await checkSecretCopy(page,'password-value','password-copy');
  assert.equal(await page.evaluate(s=>JSON.stringify(localStorage).includes(s)||JSON.stringify(sessionStorage).includes(s),secret),false);
- await page.screenshot({path:'/tmp/jeego-ui/accounts-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/accounts-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- await page.screenshot({path:'/tmp/jeego-ui/accounts-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/accounts-mobile.png',fullPage:true});
  await page.click('#password-close');await page.waitForFunction(()=>document.getElementById('password-value').value==='');
  assert.equal(await page.textContent('#password-login'),'');
  users=['new-admin',users[1]];await open();assert.equal(lists,2);

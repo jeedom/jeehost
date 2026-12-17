@@ -26,7 +26,7 @@ function applyPorts(id,ports={}) {
 }
 function install(id,parameters={},ports={}) {
  const d = catalog.find(item=>item.id===id).definition;
- states.set(id,{id,name:d.name,installed:true,config_ready:true,status:'running',parameters:Object.fromEntries((d.parameters||[]).filter(p=>p.type!=='secret').map(p=>[p.id,parameters[p.id]??p.default])),disk:{bytes:42*1024**2,sampled_at:new Date().toISOString()},containers:d.containers.map(c=>({id:c.id,name:'jeego-'+id+'-'+c.id,status:'running',image:c.image,pinned_image:c.image.split(':')[0]+'@sha256:'+'a'.repeat(64),resources:metrics,image_history:[{reference:c.image,pinned_image:'docker.io/library/redis@sha256:'+'b'.repeat(64)}]}))});
+ states.set(id,{id,name:d.name,installed:true,config_ready:true,status:'running',parameters:Object.fromEntries((d.parameters||[]).filter(p=>p.type!=='secret').map(p=>[p.id,parameters[p.id]??p.default])),disk:{bytes:42*1024**2,sampled_at:new Date().toISOString()},containers:d.containers.map(c=>({id:c.id,name:'jeehost-'+id+'-'+c.id,status:'running',image:c.image,pinned_image:c.image.split(':')[0]+'@sha256:'+'a'.repeat(64),resources:metrics,image_history:[{reference:c.image,pinned_image:'docker.io/library/redis@sha256:'+'b'.repeat(64)}]}))});
  applyPorts(id,ports);
 }
 const server = createServer(async(req,res)=>{
@@ -35,11 +35,11 @@ const server = createServer(async(req,res)=>{
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.15.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeego',docker:{state:'available'},distribution:'Debian 13',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:{containers:[],projects:[]},log_sources:[...states.values()].flatMap(state=>state.containers.map(c=>({id:"service:"+state.id+":"+c.id,label:state.name+" / "+c.id,group:"Services Jeego"}))),service_catalog:catalog,services:catalog.map(item=>observingBusy?{id:item.id,name:item.name,status:'busy',error:'Une opération est en cours'}:states.get(item.id)||{id:item.id,name:item.name,status:'not-installed',config_ready:true})});return;
+  json({version:'0.15.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeehost',docker:{state:'available'},distribution:'Debian 13',architecture:'arm64',checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true,instance_status:'stopped',container_status:'exited',state:{id:'a'.repeat(32),phase:'ready',mode:'manual',desired:'stopped',recovery:{},pinned_image:'ghcr.io/jeedom/core@sha256:'+'a'.repeat(64)}},self_update:{enabled:false},docker_services:{containers:[],projects:[]},log_sources:[...states.values()].flatMap(state=>state.containers.map(c=>({id:"service:"+state.id+":"+c.id,label:state.name+" / "+c.id,group:"Services Jeehost"}))),service_catalog:catalog,services:catalog.map(item=>observingBusy?{id:item.id,name:item.name,status:'busy',error:'Une opération est en cours'}:states.get(item.id)||{id:item.id,name:item.name,status:'not-installed',config_ready:true})});return;
  }
  if(req.url.includes('/logs?container=')){logCalls.push(req.url);json({logs:'Journal <script>unsafe</script>\n'});return;}
  if(req.method==='POST'&&req.url.startsWith('/api/v1/services/')){
-  assert.equal(req.headers['x-jeego-csrf'],'test');let text='';for await(const chunk of req)text+=chunk;const body=JSON.parse(text);const [, , , ,id,action]=req.url.split('/');calls.push({id,action,body});
+  assert.equal(req.headers['x-jeehost-csrf'],'test');let text='';for await(const chunk of req)text+=chunk;const body=JSON.parse(text);const [, , , ,id,action]=req.url.split('/');calls.push({id,action,body});
   if(['update','recreate','remove','configure','revert'].includes(action))assert.equal(body.confirm,true);
   if(action==='install')install(id,body.parameters,body.ports);
   if(action==='configure'){if(body.parameters){const d=catalog.find(c=>c.id===id).definition;Object.assign(states.get(id).parameters,Object.fromEntries(Object.entries(body.parameters).filter(([key])=>!d.parameters.find(p=>p.id===key&&p.type==='secret'))));}applyPorts(id,body.ports);}
@@ -103,7 +103,7 @@ try {
  for(const member of ['db','app'])assert.equal(await multi.locator('[data-member="'+member+'"] progress').first().evaluate(n=>n.value),6,'member CPU is not divided by its core count again');
  await multi.locator('[data-member="app"]').getByText('Lire les journaux',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#logs-source').value==='service:stack:app');await page.waitForTimeout(200);assert.match(logCalls.at(-1),/services\/stack\/logs\?container=app&paged=1$/);
  await page.click('#tab-services');await multi.locator(':scope > .service-bottom > .service-maintenance > summary').click();await portInput(multi,'app','host').fill('8091');await page.waitForTimeout(2200);assert.equal(await portInput(multi,'app','host').inputValue(),'8091');
- for(const width of [1280,375]){await page.setViewportSize({width,height:1000});await page.screenshot({path:'/tmp/jeego-ui/catalog-services-'+width+'.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'layout at '+width);}
+ for(const width of [1280,375]){await page.setViewportSize({width,height:1000});await page.screenshot({path:'/tmp/jeehost-ui/catalog-services-'+width+'.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'layout at '+width);}
  await multi.getByText('Retirer le service',{exact:true}).click();await page.waitForFunction(()=>!document.querySelector('[data-service="stack"]'));
  const broker=page.locator('#service-mosquitto');await broker.locator('summary').click();
  await portInput(broker,'broker','host').fill('1884');await broker.getByText('Appliquer la configuration',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#service-mosquitto .service-ports').textContent.includes('1884'));
@@ -118,7 +118,7 @@ try {
  assert.equal(await lnsToggle.textContent(),'Conteneurs (7)');assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false');
  assert.equal(await lnsCard.locator('.catalog-member').count(),7);assert.equal(await lnsCard.locator('.service-members').isVisible(),false);
  await page.setViewportSize({width:1280,height:1000});assert.ok((await lnsCard.boundingBox()).height<220,'a folded seven-container service remains compact');
- await lnsCard.screenshot({path:'/tmp/jeego-ui/lns-collapsed-desktop.png'});
+ await lnsCard.screenshot({path:'/tmp/jeehost-ui/lns-collapsed-desktop.png'});
  await lnsCard.locator(':scope > .service-bottom #lns-stop').click();await page.waitForFunction(()=>document.getElementById('lns-state').textContent==='Arrêté');
  assert.deepEqual(await lnsCard.locator(':scope > .service-bottom > .service-lifecycle > :visible').allTextContents(),['Démarrer','Conteneurs (7)'],'stopped groups keep lifecycle controls before disclosure');
  assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false','global controls work without expanding');
@@ -126,7 +126,7 @@ try {
  assert.equal(await lnsToggle.isEnabled(),true,'container disclosure remains available after a Docker action');
  await lnsToggle.click();await page.waitForTimeout(2200);assert.equal(await lnsToggle.getAttribute('aria-expanded'),'true');
  assert.equal(await lnsCard.locator('[data-member="chirpstack"] h3').getAttribute('title'),states.get('lns').containers.find(c=>c.id==='chirpstack').image+'\n'+states.get('lns').containers.find(c=>c.id==='chirpstack').pinned_image);
- for(const width of [1280,375,320]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'seven-container layout at '+width);if(width!==320)await lnsCard.screenshot({path:'/tmp/jeego-ui/lns-expanded-'+width+'.png'});}
+ for(const width of [1280,375,320]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'seven-container layout at '+width);if(width!==320)await lnsCard.screenshot({path:'/tmp/jeehost-ui/lns-expanded-'+width+'.png'});}
  await lnsToggle.press('Space');assert.equal(await lnsToggle.getAttribute('aria-expanded'),'false');
 
  // A web interface is directly accessible even while LNS members are folded.
@@ -220,7 +220,7 @@ try {
  await page.keyboard.press('Tab');await page.waitForTimeout(2200);
  for(const [id,expected] of expectedActions)assert.deepEqual(await page.locator('#service-'+id+' > .service-bottom > .service-lifecycle > :visible').allTextContents(),expected,'polling preserves '+id+' action order');
  await page.setViewportSize({width:320,height:1000});
- await page.locator('#service-vscode').screenshot({path:'/tmp/jeego-ui/vscode-mobile.png'});
- await page.setViewportSize({width:1280,height:1000});await page.locator('#service-cloudflared').screenshot({path:'/tmp/jeego-ui/cloudflared-desktop.png'});
+ await page.locator('#service-vscode').screenshot({path:'/tmp/jeehost-ui/vscode-mobile.png'});
+ await page.setViewportSize({width:1280,height:1000});await page.locator('#service-cloudflared').screenshot({path:'/tmp/jeehost-ui/cloudflared-desktop.png'});
  assert.equal(errors.length,0,errors.join('\n'));console.log('Service catalog UI: generated forms, ports, multi-container versions/logs, shared action order, keyboard, input preservation, confirmations and mobile passed.');
 } finally {await browser.close();server.close();}

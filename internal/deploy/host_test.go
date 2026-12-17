@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/provision"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/provision"
 )
 
 func TestHostMaintenancePreservesModesAndResumesAfterAPTFailure(t *testing.T) {

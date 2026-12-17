@@ -107,7 +107,7 @@ func TestHotspotRetainedHexWPA2KeyCannotSilentlyDowngradeWPA3(t *testing.T) {
 		}
 		return run(ctx, name, args...)
 	}
-	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Security: "sae"}
+	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Security: "sae"}
 	if _, _, err := m.prepare(context.Background(), r); err == nil {
 		t.Fatal("WPA3 accepted an incompatible retained WPA2 key")
 	}

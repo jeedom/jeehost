@@ -5,9 +5,9 @@ Il partage l’accès Internet disponible sur la machine, notamment Ethernet ou 
 
 Dans **Réseau → Hotspot Wi-Fi** :
 
-1. Vérifiez que Jeego indique une prise en charge du hotspot.
+1. Vérifiez que Jeehost indique une prise en charge du hotspot.
 2. Installez les éléments proposés si nécessaire.
-3. Désactivez la connexion Wi-Fi de la box si Jeego le demande.
+3. Désactivez la connexion Wi-Fi de la box si Jeehost le demande.
    Faites cette étape depuis Ethernet pour garder l’accès.
 4. Choisissez un nom de réseau, une sécurité et un mot de passe, puis activez le hotspot.
 

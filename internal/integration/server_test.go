@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 const testKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -123,7 +123,7 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 	options.Installation.HostMaintenance = provision.Maintainer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 		switch name {
 		case "apt-config":
-			policy, _ := os.ReadFile(filepath.Join(root, "etc/apt/apt.conf.d/99zz-jeego-security-upgrades"))
+			policy, _ := os.ReadFile(filepath.Join(root, "etc/apt/apt.conf.d/99zz-jeehost-security-upgrades"))
 			if strings.Contains(string(policy), `Unattended-Upgrade "1"`) {
 				return []byte("Upgrade='1'\nLists='1'\n"), nil
 			}
@@ -268,7 +268,7 @@ func TestHotspotReservationsMachineAPI(t *testing.T) {
 		})
 	}
 	body := func() string {
-		data, err := json.Marshal(network.Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Reservations: update})
+		data, err := json.Marshal(network.Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Reservations: update})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +353,7 @@ func TestAllMachineRoutesRequireBearerAuthentication(t *testing.T) {
 	h := New(o)
 	for _, path := range []string{"/health", "/info", "/services", "/services/catalog", "/services/mosquitto", "/services/mosquitto/logs", "/tasks", "/tasks/unknown", "/session", "/unknown"} {
 		for _, authorization := range []string{"", "Basic " + testKey, "Bearer wrong", "Bearer " + testKey + " ", "bearer " + testKey} {
-			w := request(h, "GET", "/api/v1"+path+"?api_key="+testKey, "", map[string]string{"Authorization": authorization, "X-Jeego-CSRF": testKey})
+			w := request(h, "GET", "/api/v1"+path+"?api_key="+testKey, "", map[string]string{"Authorization": authorization, "X-Jeehost-CSRF": testKey})
 			if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), "Bearer") || strings.Contains(w.Body.String(), testKey) {
 				t.Fatal(path, w.Code, w.Body)
 			}
@@ -542,7 +542,7 @@ func TestServiceStatusIgnoresTelemetryAfterCompletedOperations(t *testing.T) {
 	var installed, stopped atomic.Bool
 	o, manager := fixture(t, nil)
 	o.Snapshot = func() Snapshot {
-		// No browser is visiting Jeego: telemetry still says not installed.
+		// No browser is visiting Jeehost: telemetry still says not installed.
 		return Snapshot{Services: []deploy.ServiceStatus{{ID: "mosquitto", Status: "not-installed"}}}
 	}
 	o.Services = func() []deploy.ServiceDefinition {

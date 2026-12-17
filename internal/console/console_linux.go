@@ -15,7 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
-	"github.com/jeedom/jeego/internal/auth"
+	"github.com/jeedom/jeehost/internal/auth"
 )
 
 type ticket struct {
@@ -80,12 +80,12 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, session auth.Session
 	for i := range protocols {
 		protocols[i] = strings.TrimSpace(protocols[i])
 	}
-	if len(protocols) != 2 || protocols[0] != "jeego-console" || len(protocols[1]) != 64 || r.Header.Get("Origin") == "" || !h.reserve(session.ID, protocols[1]) {
+	if len(protocols) != 2 || protocols[0] != "jeehost-console" || len(protocols[1]) != 64 || r.Header.Get("Origin") == "" || !h.reserve(session.ID, protocols[1]) {
 		http.Error(w, "Console non autorisée ou déjà ouverte", http.StatusForbidden)
 		return
 	}
 	defer func() { h.mu.Lock(); delete(h.active, session.ID); h.mu.Unlock(); <-h.slots }()
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"jeego-console"}, CompressionMode: websocket.CompressionDisabled})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"jeehost-console"}, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
 	}

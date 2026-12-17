@@ -16,27 +16,27 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/buildinfo"
-	"github.com/jeedom/jeego/internal/cellular"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/eeprom"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/integration"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logaccess"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/luna"
-	"github.com/jeedom/jeego/internal/metrics"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/sshkeys"
-	"github.com/jeedom/jeego/internal/tasks"
-	"github.com/jeedom/jeego/internal/update"
-	"github.com/jeedom/jeego/internal/web"
-	"github.com/jeedom/jeego/internal/webtls"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/buildinfo"
+	"github.com/jeedom/jeehost/internal/cellular"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/eeprom"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/integration"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logaccess"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/luna"
+	"github.com/jeedom/jeehost/internal/metrics"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/service"
+	"github.com/jeedom/jeehost/internal/sshkeys"
+	"github.com/jeedom/jeehost/internal/tasks"
+	"github.com/jeedom/jeehost/internal/update"
+	"github.com/jeedom/jeehost/internal/web"
+	"github.com/jeedom/jeehost/internal/webtls"
 )
 
 type Paths struct {
@@ -59,7 +59,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	if paths == DefaultPaths() {
 		ring = luna.DetectRing()
 		defer ring.Close()
-		ring.Show(luna.JeegoStarting, logger)
+		ring.Show(luna.JeehostStarting, logger)
 	}
 	loaded := config.Load(paths.Config)
 	m := tasks.New(paths.StateDir, paths.RuntimeDir)
@@ -135,15 +135,15 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 		reason = "La mise à jour web nécessite l'installation standard du service."
 	} else if err := service.CheckInstall(); err != nil {
 		reason = err.Error()
-	} else if _, err := os.Stat("/etc/systemd/system/jeego.service"); err != nil {
-		reason = "Installez d'abord le service Jeego."
+	} else if _, err := os.Stat("/etc/systemd/system/jeehost.service"); err != nil {
+		reason = "Installez d'abord le service Jeehost."
 	} else if _, err := exec.LookPath("systemd-run"); err != nil {
 		reason = "systemd-run est nécessaire pour la mise à jour web."
 	}
 	updates := update.NewWebController(m, reason)
 	installationReason := reason
 	if loaded.Config.Web.Port == 80 {
-		installationReason = "Jeego utilise le port 80 réservé à Jeedom ; configurez un autre port pour Jeego."
+		installationReason = "Jeehost utilise le port 80 réservé à Jeedom ; configurez un autre port pour Jeehost."
 	}
 	installation := deploy.New(m, installationReason)
 	installation.Diagnostic = func(reason string) {
@@ -400,7 +400,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 		defer ticker.Stop()
 		ringTicks = ticker.C
 	}
-	baseRing := luna.JeegoStarting
+	baseRing := luna.JeehostStarting
 	offline := false
 	sampleLink := func() {
 		ctx, cancel := context.WithTimeout(serviceCtx, time.Second)
@@ -415,7 +415,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	var interrupted lunaDownloadWait
 	refreshRing := func() {
 		var install tasks.ImageInstallStatus
-		if baseRing == luna.JeegoStarting {
+		if baseRing == luna.JeehostStarting {
 			install = m.InstallImageStatus()
 		}
 		if state := interrupted.display(baseRing, offline, install); state != 0 {
@@ -505,7 +505,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 			logger.Error("Application des réglages des journaux système impossible", "error", err)
 		})
 	}
-	logger.Log(ctx, logs.LevelNotice, "Jeego démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
+	logger.Log(ctx, logs.LevelNotice, "Jeehost démarré", "version", buildinfo.Version, "listen", loaded.Config.HTTPSAddress(), "observation", loaded.Observation)
 	cellularDone = make(chan struct{})
 	go func() {
 		defer close(cellularDone)
@@ -514,7 +514,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 		cancel()
 		networkManager.RunMonitor(serviceCtx, cellularManager.Tick)
 	}()
-	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeego différée", "error", err) })
+	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeehost différée", "error", err) })
 	rebootScheduleDone := make(chan struct{})
 	go func() {
 		defer close(rebootScheduleDone)

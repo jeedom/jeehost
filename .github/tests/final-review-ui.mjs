@@ -16,7 +16,7 @@ const server=createServer(async(req,res)=>{
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.method==='POST'){
   let raw='';for await(const chunk of req)raw+=chunk;
-  assert.equal(req.headers['x-jeego-csrf'],'test');
+  assert.equal(req.headers['x-jeehost-csrf'],'test');
   if(req.url==='/api/v1/network/confirm'){
    if(failConfirm){json({error:'Confirmez depuis la nouvelle adresse.'},409);return;}
    pending=null;
@@ -33,7 +33,7 @@ const server=createServer(async(req,res)=>{
  }
  if(req.url==='/api/v1/cellular/status'){json(mobile);return;}
  if(req.url==='/api/v1/status'){
-  json({version:'0.25.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeego',docker:{state:'available'},architecture:'arm64',distribution:'Debian 11',checked_at:new Date().toISOString()},installation,network:network(false),cellular:mobile,tasks,self_update:{enabled:false}});return;
+  json({version:'0.25.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'Jeehost',docker:{state:'available'},architecture:'arm64',distribution:'Debian 11',checked_at:new Date().toISOString()},installation,network:network(false),cellular:mobile,tasks,self_update:{enabled:false}});return;
  }
  const name=req.url==='/'?'index.html':req.url.slice(1);
  if(!/^(index\.html|theme\.js|app\.js|auth\.js|access\.js|console\.js|style\.css|xterm(?:-fit)?\.js|xterm\.css|jeedom-(?:logo|symbol)\.png)$/.test(name)){res.writeHead(404);res.end();return;}
@@ -43,7 +43,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
- await mkdir('/tmp/jeego-ui',{recursive:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:1000}});
  page.on('pageerror',error=>errors.push(error.message));
  const wait=fn=>page.waitForFunction(fn,undefined,{timeout:15000});
@@ -100,14 +100,14 @@ try{
  for(const width of [1280,375]){
   await page.setViewportSize({width,height:1000});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'network layout fits viewport');
-  await page.screenshot({path:'/tmp/jeego-ui/final-review-'+width+'.png',fullPage:true});
+  await page.screenshot({path:'/tmp/jeehost-ui/final-review-'+width+'.png',fullPage:true});
  }
  // A late read must not restore a banner after the session was locked.
  holdRead=true;
  const pendingRead=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/v1/network/status');
  await page.click('#network-refresh');
  await pendingRead;
- await page.evaluate(()=>window.JeegoAuth.lock('Session expirée.'));
+ await page.evaluate(()=>window.JeehostAuth.lock('Session expirée.'));
  holdRead=false;releaseRead();
  assert.equal(await page.locator('#network-pending').evaluate(e=>e.hidden),true);
  assert.deepEqual(errors,[]);

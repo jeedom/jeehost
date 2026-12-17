@@ -16,7 +16,7 @@ const server=createServer(async(req,res)=>{
  if(req.url.startsWith('/api/v1/host/time')&&req.method==='GET'){json({current_time:now,timezone:'UTC',chrony_installed:false,needs_setup:true,other_services:[]});return;}
  if(req.url==='/api/v1/status'){json({version:'0.27.1',started_at:now,config:{web:{port:81}},host:{name:'raspberrypi',systemd:true,docker:{state:'available'},architecture:'arm64',checked_at:now},network:{interfaces:[]},tasks,installation:{enabled:true},self_update:{enabled:false},eeprom:firmware});return;}
  if(req.method==='POST'){
-  assert.equal(req.headers['x-jeego-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);requests.push([req.url,body]);
+  assert.equal(req.headers['x-jeehost-csrf'],'test');let data='';for await(const chunk of req)data+=chunk;const body=JSON.parse(data);requests.push([req.url,body]);
   if(req.url.endsWith('/eeprom/update')){assert.equal(body.confirm,true);firmware={...firmware,status:'reboot_required',reboot_required:true,plan:{target:1800000000}};}
   json({id:'eeprom-task'},202);return;
  }
@@ -44,7 +44,7 @@ try{
  firmware={...base,package:{error:'Dépôts inaccessibles'},stale:true};await reload();assert.equal(await page.isDisabled('#eeprom-update'),true);assert.match(await page.textContent('#eeprom-package'),/périmées/);
  firmware={...base};tasks=[{id:'running',kind:'eeprom-check',status:'running',started_at:now,step:'Vérification EEPROM',logs:[]}];await reload();assert.equal(await page.isDisabled('#eeprom-check'),true);assert.equal(await page.isDisabled('#eeprom-update'),true);
  tasks=[];await reload();await page.setViewportSize({width:375,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile width');
- await mkdir('/tmp/jeego-ui',{recursive:true});await page.screenshot({path:'/tmp/jeego-ui/eeprom-mobile.png',fullPage:true});
- await page.setViewportSize({width:1280,height:1000});await page.screenshot({path:'/tmp/jeego-ui/eeprom-desktop.png',fullPage:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});await page.screenshot({path:'/tmp/jeehost-ui/eeprom-mobile.png',fullPage:true});
+ await page.setViewportSize({width:1280,height:1000});await page.screenshot({path:'/tmp/jeehost-ui/eeprom-desktop.png',fullPage:true});
  assert.deepEqual(errors,[]);console.log('EEPROM UI desktop/mobile passed');
 }finally{await browser.close();server.close();}

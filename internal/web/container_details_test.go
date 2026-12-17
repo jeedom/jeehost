@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type containerDetailsEngine struct {
@@ -112,7 +112,7 @@ func TestEnvironmentRevealRequiresHumanSessionCSRFAndExactVariable(t *testing.T)
 		r := httptest.NewRequest(method, "https://localhost"+target, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer machine-key")
-		r.Header.Set("X-Jeego-CSRF", csrf)
+		r.Header.Set("X-Jeehost-CSRF", csrf)
 		if cookie {
 			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 		}

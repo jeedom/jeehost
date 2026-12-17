@@ -5,14 +5,14 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
 )
 
 var ErrContainerID = errors.New("identifiant Docker complet requis")
 
 // ContainerDetails reads the exact container clicked in the human interface,
-// including stopped/external containers and configurations changed outside Jeego.
+// including stopped/external containers and configurations changed outside Jeehost.
 // It never returns a cached report or follows a name to a replacement container.
 func (m *Manager) ContainerDetails(ctx context.Context, id string) (docker.ContainerDetails, error) {
 	if !containerIDPattern.MatchString(id) {

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
@@ -42,7 +42,7 @@ func TestNetworkHTTPGuardsConfirmationAndSecretBoundary(t *testing.T) {
 	call := func(path, body, token string, addr net.Addr) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		r.Header.Set("X-Forwarded-For", "192.168.1.20")
 		if addr != nil {
 			r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, addr))
@@ -120,13 +120,13 @@ func TestHotspotPasswordRequiresExplicitCSRFReadWithoutTaskOrCache(t *testing.T)
 	nm.Run = func(_ context.Context, _ string, args ...string) (string, error) {
 		line := strings.Join(args, " ")
 		if strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME") {
-			return profile + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeego-" + profile + ".nmconnection", nil
+			return profile + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeehost-" + profile + ".nmconnection", nil
 		}
 		if strings.Contains(line, "--show-secrets") {
 			reads++
 			return "saved-password", nil
 		}
-		values := map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + profile, "connection.interface-name": "wlan0", "802-11-wireless.ssid": "Jeego", "802-11-wireless-security.key-mgmt": "wpa-psk"}
+		values := map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeehost-" + profile, "connection.interface-name": "wlan0", "802-11-wireless.ssid": "Jeehost", "802-11-wireless-security.key-mgmt": "wpa-psk"}
 		var rows []string
 		for _, field := range strings.Split(args[8], ",") {
 			rows = append(rows, field+":"+values[field])
@@ -146,7 +146,7 @@ func TestHotspotPasswordRequiresExplicitCSRFReadWithoutTaskOrCache(t *testing.T)
 	for _, csrf := range []string{"", session.Token} {
 		r := httptest.NewRequest("POST", "https://localhost/api/v1/hotspot/password", strings.NewReader(`{"profile":"`+profile+`"}`))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", csrf)
+		r.Header.Set("X-Jeehost-CSRF", csrf)
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if csrf == "" {
@@ -187,7 +187,7 @@ func TestNetworkSetupHTTPGuardsAndPrivateState(t *testing.T) {
 	call := func(path, body, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

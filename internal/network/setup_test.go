@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/provision"
+	"github.com/jeedom/jeehost/internal/provision"
 )
 
 // Every command and interface address is injected: these tests cannot change

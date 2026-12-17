@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 func (m *Manager) fileImage(path string) (fileImage, error) {
@@ -43,7 +43,7 @@ func (m *Manager) writeImage(path string, image fileImage) error {
 		return err
 	}
 	if image.Kind == "link" {
-		f, err := os.CreateTemp(dir, ".jeego-link-*")
+		f, err := os.CreateTemp(dir, ".jeehost-link-*")
 		if err != nil {
 			return err
 		}

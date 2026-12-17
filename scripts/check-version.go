@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeehost/internal/update"
 )
 
 func main() {

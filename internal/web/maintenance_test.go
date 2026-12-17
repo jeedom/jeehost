@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.T) {
@@ -52,7 +52,7 @@ func TestMaintenanceRequiresConfirmationAndSurvivesBrowserDisconnect(t *testing.
 		cancel()
 		r := httptest.NewRequest(method, "http://localhost/api/v1/"+path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

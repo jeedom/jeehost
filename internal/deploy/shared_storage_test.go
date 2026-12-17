@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 func TestJeedomOperationsAllowSharedData(t *testing.T) {
@@ -107,7 +107,7 @@ func TestCatalogRecreationAllowsSharedData(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	e.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Type: "volume", Name: "jeego-stack-data", RW: true}}}}
+	e.others = []docker.Container{{ID: "other", Mounts: []docker.Mount{{Type: "volume", Name: "jeehost-stack-data", RW: true}}}}
 	if err := runCatalog(m, d, "recreate", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 type Report struct {

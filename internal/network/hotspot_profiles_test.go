@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 func TestHotspotReconcileSkipsInventoryWithoutWirelessInterface(t *testing.T) {
@@ -76,11 +76,11 @@ func TestWifiProfilesAcceptsOpenClientWithoutSecuritySetting(t *testing.T) {
 		line := strings.Join(a, " ")
 		if strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME") {
 			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/ouvert.nmconnection\n" +
-				apUUID + ":802-11-wireless:no:--:/etc/NetworkManager/system-connections/jeego-" + apUUID + ".nmconnection", nil
+				apUUID + ":802-11-wireless:no:--:/etc/NetworkManager/system-connections/jeehost-" + apUUID + ".nmconnection", nil
 		}
 		values := map[string]string{"802-11-wireless.mode": "infrastructure", "connection.id": "ouvert", "802-11-wireless.ssid": "Libre", "connection.interface-name": "", "ipv4.addresses": ""}
 		if a[len(a)-1] == apUUID {
-			values = map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + apUUID, "802-11-wireless.ssid": "Jeego", "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24"}
+			values = map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeehost-" + apUUID, "802-11-wireless.ssid": "Jeehost", "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24"}
 			if apSecurity != "" {
 				values["802-11-wireless-security.key-mgmt"] = apSecurity
 			}
@@ -100,7 +100,7 @@ func TestWifiProfilesAcceptsOpenClientWithoutSecuritySetting(t *testing.T) {
 	if profiles[0].Mode != "infrastructure" || profiles[0].Security != "" || profiles[0].Owned {
 		t.Fatal("open client misread", profiles[0])
 	}
-	if profiles[1].Mode != "ap" || !profiles[1].Owned || profiles[1].Security != "wpa-psk" || profiles[1].SSID != "Jeego" {
+	if profiles[1].Mode != "ap" || !profiles[1].Owned || profiles[1].Security != "wpa-psk" || profiles[1].SSID != "Jeehost" {
 		t.Fatal("hotspot misread", profiles[1])
 	}
 	// Un profil AP sans sécurité lisible reste refusé.

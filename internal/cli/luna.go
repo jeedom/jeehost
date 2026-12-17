@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/service"
 )
 
 // The manufacturer handler calls this helper. There is no public HTTP fallback:

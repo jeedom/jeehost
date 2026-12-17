@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestImageUpdateSettingsAndGlobalChecksRequireCSRFAndTaskLock(t *testing.T) {
@@ -33,7 +33,7 @@ func TestImageUpdateSettingsAndGlobalChecksRequireCSRFAndTaskLock(t *testing.T) 
 	call := func(path, body, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/images/"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

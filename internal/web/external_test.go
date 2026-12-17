@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestExternalRoutesRejectUnconfirmedOrArbitrarySpecifications(t *testing.T) {
@@ -40,7 +40,7 @@ func TestExternalRoutesRejectUnconfirmedOrArbitrarySpecifications(t *testing.T) 
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/docker-services/"+tc.action, strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
 		if tc.token {
-			r.Header.Set("X-Jeego-CSRF", session.Token)
+			r.Header.Set("X-Jeehost-CSRF", session.Token)
 		}
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/buildinfo"
-	"github.com/jeedom/jeego/internal/update"
+	"github.com/jeedom/jeehost/internal/buildinfo"
+	"github.com/jeedom/jeehost/internal/update"
 )
 
 func TestUpdateChannelIsSharedAndRemembered(t *testing.T) {
@@ -45,7 +45,7 @@ func TestCommandsAndUnimplementedActions(t *testing.T) {
 		}
 	}
 	var out, errout bytes.Buffer
-	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.HasPrefix(out.String(), "jeego "+buildinfo.Version+" (") {
+	if err := Run(context.Background(), []string{"--version"}, &out, &errout); err != nil || !strings.HasPrefix(out.String(), "jeehost "+buildinfo.Version+" (") {
 		t.Fatal(out.String(), err)
 	}
 }

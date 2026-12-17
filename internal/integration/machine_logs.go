@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logaccess"
-	"github.com/jeedom/jeego/internal/logs"
-	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logaccess"
+	"github.com/jeedom/jeehost/internal/logs"
+	"github.com/jeedom/jeehost/internal/service"
 )
 
 type journalPolicy interface {
@@ -215,6 +215,6 @@ func (a *API) logArchive(w http.ResponseWriter, r *http.Request) {
 	default:
 		defer f.Close()
 		w.Header().Set("Content-Type", "application/zip")
-		http.ServeContent(w, r, "jeego-logs.zip", time.Time{}, f)
+		http.ServeContent(w, r, "jeehost-logs.zip", time.Time{}, f)
 	}
 }

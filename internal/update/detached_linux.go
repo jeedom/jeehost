@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const WorkerUnit = "jeego-self-update.service"
+const WorkerUnit = "jeehost-self-update.service"
 
 type DetachedSystemd struct{}
 
@@ -22,7 +22,7 @@ func (DetachedSystemd) Launch(ctx context.Context, id, version string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := exec.CommandContext(ctx, "systemd-run", detachedArgs(id, version)...).Run(); err != nil {
-		return errors.New("impossible de lancer le processus de mise à jour ; consultez journalctl -u jeego-self-update.service")
+		return errors.New("impossible de lancer le processus de mise à jour ; consultez journalctl -u jeehost-self-update.service")
 	}
 	return nil
 }

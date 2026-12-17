@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type HotspotDevice struct {
@@ -131,7 +131,7 @@ func (m *Manager) wifiProfiles(ctx context.Context) ([]wifiProfile, error) {
 			if security["802-11-wireless.mode"] != "ap" {
 				return nil, errors.New("mode du profil Wi-Fi modifié pendant la lecture")
 			}
-			p.Owned = values["connection.id"] == "jeego-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeego-"+p.UUID+".nmconnection"
+			p.Owned = values["connection.id"] == "jeehost-"+p.UUID && p.File == "/etc/NetworkManager/system-connections/jeehost-"+p.UUID+".nmconnection"
 			p.SSID = values["802-11-wireless.ssid"]
 			p.Security = security["802-11-wireless-security.key-mgmt"]
 		}
@@ -185,7 +185,7 @@ func (m *Manager) HotspotStatus(ctx context.Context, interfaces []Interface) *Ho
 		}
 		if p.Mode == "ap" && (p.Auto || p.Device != "") {
 			if !p.Owned {
-				r.Reason = "Un point d’accès géré hors de Jeego est configuré."
+				r.Reason = "Un point d’accès géré hors de Jeehost est configuré."
 				continue
 			}
 			r.Enabled = true
@@ -267,7 +267,7 @@ func (m *Manager) prepareWifiMode(ctx context.Context, i Interface, r Request, p
 			}
 		}
 		var previous *wifiProfile
-		p.Candidate = "jeego-" + p.ID
+		p.Candidate = "jeehost-" + p.ID
 		if !m.hotspotSupported(ctx, r.Interface) {
 			return nil, nil, errors.New("le système ou son pilote Wi-Fi ne prend pas en charge un hotspot WPA2")
 		}
@@ -505,7 +505,7 @@ func (m *Manager) undoWifiProfiles(ctx context.Context, p *Pending) error {
 			want = "yes"
 		}
 		if current != "no" && current != want {
-			return errors.New("profil Wi-Fi modifié hors de Jeego ; restauration suspendue")
+			return errors.New("profil Wi-Fi modifié hors de Jeehost ; restauration suspendue")
 		}
 		if _, err := m.nm(ctx, "connection", "modify", "uuid", profile.UUID, "connection.autoconnect", want); err != nil {
 			return err

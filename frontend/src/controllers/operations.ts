@@ -66,14 +66,14 @@ let storageLoading = false;
 let storageLoaded = false;
 let storageTask = '';
 let storageStatus: API.WebStatus | null = null;
-function pendingUpdate() { try { const p = JSON.parse((sessionStorage.getItem('jeego-update'))!); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
-function rememberUpdate(id: string) { try { sessionStorage.setItem('jeego-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
-function forgetUpdate() { try { sessionStorage.removeItem('jeego-update'); } catch { /* Storage may be disabled. */ } }
+function pendingUpdate() { try { const p = JSON.parse((sessionStorage.getItem('jeehost-update'))!); return p && Date.now() - p.time < 10 * 60 * 1000 ? p : null; } catch { return null; } }
+function rememberUpdate(id: string) { try { sessionStorage.setItem('jeehost-update', JSON.stringify({id, time:Date.now()})); } catch { /* Progress also comes from the server. */ } }
+function forgetUpdate() { try { sessionStorage.removeItem('jeehost-update'); } catch { /* Storage may be disabled. */ } }
 function taskFailed(task: API.TasksTask | undefined): task is API.TasksTask {
   return task?.status === 'failed' || task?.status === 'interrupted';
 }
 const labels: Record<string, string> = { running: 'En cours', succeeded: 'Terminée', failed: 'Échec', interrupted: 'Interrompue' };
-const kinds: Record<string, string> = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation de Jeedom', 'docker-install':'Installation de Docker', 'self-update': 'Mise à jour de Jeego', 'self-update-check': 'Contrôle automatique de Jeego' };
+const kinds: Record<string, string> = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation de Jeedom', 'docker-install':'Installation de Docker', 'self-update': 'Mise à jour de Jeehost', 'self-update-check': 'Contrôle automatique de Jeehost' };
 kinds['api-boot-rotate']='Renouvellement de l’accès Jeedom';
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
@@ -126,18 +126,18 @@ function renderUpdate(s: API.WebStatus) {
   setText(el('update-check'), u.state === 'checking' ? 'Recherche…' : 'Rechercher');
   el('update-install').hidden = u.state !== 'available' && !updateBusy && !postingUpdate;
   el('update-install').disabled = !u.enabled || s.observation || busy || postingCheck || u.state !== 'available';
-  setText(el('update-install'), updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeego');
+  setText(el('update-install'), updateBusy || postingUpdate ? 'Mise à jour en cours…' : 'Mettre à jour Jeehost');
   el('update-install').dataset.version = u.result?.latest || '';
   el('update-install').dataset.channel = u.channel || 'stable';
   let text = '';
   if (!u.enabled) text = u.reason || '';
   else if (u.state === 'checking') text = 'Recherche de la dernière version publiée…';
-  else if (u.state === 'current') text = 'Jeego est à jour.';
+  else if (u.state === 'current') text = 'Jeehost est à jour.';
   else if (worker?.status === 'succeeded') text = 'Opération terminée.';
   if (u.enabled && u.state === 'available') {
     const link = document.createElement('a');
     link.textContent = u.result.latest;
-    link.href = 'https://github.com/jeedom/jeego/releases/tag/v' + encodeURIComponent(u.result.latest);
+    link.href = 'https://github.com/jeedom/jeehost/releases/tag/v' + encodeURIComponent(u.result.latest);
     link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.title = 'Voir le changelog de cette version (nouvel onglet)';
     setChildren(el('update-message'), [document.createTextNode('Version '), link, document.createTextNode(' disponible.')]);
@@ -220,7 +220,7 @@ function renderSupervision(s: API.WebStatus, i: API.DeployReport, busy: boolean)
   const engineUnavailable = i.container_status === 'unavailable';
   if (!postingAction) el('instance-mode').value = state?.mode || 'auto';
   el('instance-mode').disabled = disabled;
-  setText(el('mode-description'), ({auto:'Jeego relance Jeedom en cas de panne.',manual:'Vous démarrez et relancez Jeedom.',maintenance:'Les relances automatiques sont suspendues.'} as Record<string, string>)[state?.mode!] || ''); el('mode-description').hidden = !ready;
+  setText(el('mode-description'), ({auto:'Jeehost relance Jeedom en cas de panne.',manual:'Vous démarrez et relancez Jeedom.',maintenance:'Les relances automatiques sont suspendues.'} as Record<string, string>)[state?.mode!] || ''); el('mode-description').hidden = !ready;
   el('mode-resume').hidden = state?.mode !== 'maintenance' || !state?.previous_mode;
   el('mode-resume').disabled = disabled;
   for (const action of ['start','stop','restart','retry']) el<FormControl>('instance-'+action).disabled = disabled;
@@ -343,7 +343,7 @@ async function refresh() {
     passwordAvailable = false; passwordBlocked = true;
     el('password-open').disabled = true; passwordControls();
     clockSample = null; setText(el('host-clock'), 'Connexion interrompue');
-    if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
+    if (hostPowerPending) { setText(el('power-message'), hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte demandé. Rallumez la machine pour retrouver Jeehost.' : 'Redémarrage de l’hôte demandé. Reconnexion automatique…'); }
     if (networkPending) { for (const input of document.querySelectorAll<FormControl>('#network-form input, #network-form select, #network-form button, #wifi-panel input, #wifi-panel select, #wifi-panel button')) input.disabled = true; el('network-confirm').disabled = true; }
     el('update-check').disabled = true; el('update-channel').disabled = true; el('update-install').disabled = true; el('install-full').disabled = true;
     el('update-automatic').disabled = true;
@@ -352,8 +352,8 @@ async function refresh() {
       el('error').hidden = true; pill('manager-state', hostPowerPending === 'poweroff' ? 'Arrêt de l’hôte…' : 'Redémarrage de l’hôte…', 'warn');
     } else if (restarting) {
       el('error').hidden = true; pill('manager-state','Reconnexion…','warn');
-      el('update-progress').hidden = false; setText(el('update-step'), 'Jeego redémarre. Reconnexion automatique…');
-    } else { setText(el('error'), 'Connexion à Jeego impossible : ' + errorMessage(error)); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
+      el('update-progress').hidden = false; setText(el('update-step'), 'Jeehost redémarre. Reconnexion automatique…');
+    } else { setText(el('error'), 'Connexion à Jeehost impossible : ' + errorMessage(error)); el('error').hidden = false; pill('manager-state','Connexion perdue','bad'); }
   }
   finally { refreshing = false; }
 }
@@ -445,7 +445,7 @@ function openImageTransition(path: string, body: Partial<API.DeployImageTransiti
 el('image-transition-strategy').addEventListener('change', describeImageTransition);
 el('image-transition-cancel').addEventListener('click', () => el('image-transition-dialog').close());
 el('image-transition-dialog').addEventListener('close', () => { imageTransition = null; });
-window.addEventListener('jeego-auth', () => { el('image-transition-dialog').close(); imageTransition = null; });
+window.addEventListener('jeehost-auth', () => { el('image-transition-dialog').close(); imageTransition = null; });
 el('image-transition-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!imageTransition || actionPending()) return;
@@ -751,7 +751,7 @@ el('logs-download').addEventListener('click', async () => {
     if (controller.signal.aborted || !session.authenticated || generation !== session.generation) return;
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url;
-    link.download = /filename="(jeego-logs-[0-9-]+\.zip)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'jeego-logs.zip';
+    link.download = /filename="(jeehost-logs-[0-9-]+\.zip)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'jeehost-logs.zip';
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (error) {
@@ -799,7 +799,7 @@ function tabChanged(name: import('../composables/navigation').ViewName, previous
   if (activeTab === 'evenements') refreshHistory();
   logsTabChanged();
   metrics.update();
-  window.JeegoConsole?.activate(activeTab, previousTab !== activeTab);
+  window.JeehostConsole?.activate(activeTab, previousTab !== activeTab);
 }
 navigation.subscribe(tabChanged);
 el('history-refresh').addEventListener('click', () => refreshHistory());
@@ -988,7 +988,7 @@ function updatePolling() {
   }, 1000);
 }
 document.addEventListener('visibilitychange', updatePolling);
-window.addEventListener('jeego-auth', async event => {
+window.addEventListener('jeehost-auth', async event => {
  resetUnattended();
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
  else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordRequest.cancel();passwordAccounts=null; }
@@ -1066,7 +1066,7 @@ async function refreshNetworkReport(manual = false) {
   }
 }
 function cancelNetworkRead() {networkRead?.abort();networkRead=null;networkReadAt=0;}
-window.addEventListener('jeego-auth',event=>{if(!event.detail){cancelNetworkRead();networkReport=null;networkPending=null;networkPageStatus={};networkBusy=false;cellularBusy=false;networkActionError='';cellularActionError='';cellularReport=null;cellularPageStatus={};cellularInitialized=false;networkSelection='';networkTaskState='';networkPendingState='';el('network-pending').hidden=true;}});
+window.addEventListener('jeehost-auth',event=>{if(!event.detail){cancelNetworkRead();networkReport=null;networkPending=null;networkPageStatus={};networkBusy=false;cellularBusy=false;networkActionError='';cellularActionError='';cellularReport=null;cellularPageStatus={};cellularInitialized=false;networkSelection='';networkTaskState='';networkPendingState='';el('network-pending').hidden=true;}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelNetworkRead();});
 function networkURL(ip: string) { const url = new URL(window.location.href); url.hostname = ip; url.hash = 'reseau'; return url.href; }
 function selectedNetwork() { return networkReport?.interfaces?.find(i => i.name === el('network-interface').value); }
@@ -1175,7 +1175,7 @@ function renderNetworkPending() {
   setText(el('network-pending-title'), ({applying:'Connexion en cours',rollback:'Retour aux anciens réglages',confirmed:'Accès confirmé'} as Record<string, string>)[p.phase] || (!networkObservationReady() ? 'Actualisation de la connexion…' : 'Confirmez le nouvel accès'));
   const remaining = Math.max(0, Math.ceil((new Date(p.deadline).getTime() - Date.now()) / 1000));
   const countdown = p.phase === 'applying' ? 'Connexion sur ' + p.interface + '… Le délai commencera quand la connexion sera prête.' : p.phase === 'rollback' ? 'Rétablissement des anciens réglages…' : p.phase === 'confirmed' ? 'Accès confirmé. Enregistrement…' : 'Interface ' + p.interface + ' · retour automatique sans confirmation dans ' + remaining + ' s.';
-  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action || '') ? ' Confirmez depuis une connexion active ou la commande locale jeego network confirm.' : ''));
+  setText(el('network-countdown'), countdown + (['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action || '') ? ' Confirmez depuis une connexion active ou la commande locale jeehost network confirm.' : ''));
   const nic = networkReport?.interfaces?.find(i => i.name === p.interface);
   const ip = ['disconnect','wifi-disable','hotspot','hotspot-stop'].includes(p.action || '') ? null : p.expected_ip || (nic?.addresses || []).find(a => !a.includes(':'))?.split('/')[0];
   el('network-link').hidden = !ip || p.phase === 'applying';
@@ -1288,7 +1288,7 @@ function renderConnections(report: API.NetworkReport) {
   setChildren(list, cards);
 }
 
-Object.assign(kinds, {'api-enable':'Activation de l’API Jeego', 'api-rotate':'Rotation de la clé API Jeego', 'api-boot-rotate':'Renouvellement de la clé API au démarrage de la box'});
+Object.assign(kinds, {'api-enable':'Activation de l’API Jeehost', 'api-rotate':'Rotation de la clé API Jeehost', 'api-boot-rotate':'Renouvellement de la clé API au démarrage de la box'});
 
 function diskAvailable(disk: API.DeployDiskResources | null | undefined): disk is API.DeployDiskResources {
   return typeof disk?.bytes === 'number' && isFiniteNumber(disk.bytes) && disk.bytes >= 0;
@@ -1513,7 +1513,7 @@ unattendedToggle.addEventListener('change', async () => {
   const enabled = unattendedToggle.checked;
   unattendedToggle.checked = !enabled;
   if (!await confirmAction(enabled
-    ? 'Activer les correctifs de sécurité quotidiens de Debian ? Jeego installera unattended-upgrades et needrestart si nécessaire. Certains services pourront redémarrer.'
+    ? 'Activer les correctifs de sécurité quotidiens de Debian ? Jeehost installera unattended-upgrades et needrestart si nécessaire. Certains services pourront redémarrer.'
     : 'Désactiver les mises à jour automatiques de Debian ? Vous devrez installer les correctifs de sécurité manuellement.')) return;
   await runAction(unattendedPath, {enabled}, 'host-unattended-error');
 });
@@ -1581,7 +1581,7 @@ function renderHostControls(s: API.WebStatus) {
     if (failed) { setText(el('time-error'), task.error || 'Opération interrompue. Relancez la configuration de Chrony.'); el('time-error').hidden = false; }
   } else setText(el('time-message'), '');
   if (activeTab === 'hote' && !hostTimeLoading && performance.now() - hostTimeChecked > 5000) refreshHostTime();
-  if (s.power) setText(el('power-message'), s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeego.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…');
+  if (s.power) setText(el('power-message'), s.power.action === 'poweroff' ? 'Arrêt de l’hôte programmé. Rallumez ensuite la machine pour retrouver Jeehost.' : 'Redémarrage de l’hôte programmé. Reconnexion automatique…');
 }
 async function refreshHostTime() {
   hostTimeLoading = true; hostTimeChecked = performance.now();
@@ -1628,7 +1628,7 @@ el('time-form').addEventListener('submit', async event => {
 el('time-sync').addEventListener('click', async () => { hostTimeChecked = -Infinity; return runAction('/api/v1/host/time/sync', {}, 'time-error'); });
 el('time-setup').addEventListener('click', () => runAction('/api/v1/host/time/setup', {}, 'time-error'));
 for (const action of ['reboot','poweroff']) el('host-'+action).addEventListener('click', async () => {
-  const message = action === 'reboot' ? 'Redémarrer la machine et interrompre tous ses services ?' : 'Arrêter la machine et tous ses services ? Il faudra la rallumer pour retrouver Jeego.';
+  const message = action === 'reboot' ? 'Redémarrer la machine et interrompre tous ses services ?' : 'Arrêter la machine et tous ses services ? Il faudra la rallumer pour retrouver Jeehost.';
   if (!await confirmAction(message)) return;
   await runAction('/api/v1/host/power', {action,confirm:true}, 'power-error');
 });
@@ -2170,7 +2170,7 @@ containerInfoDialog.addEventListener('close',()=>{
   containerInfoRequest?.abort();containerInfoRequest = null;containerInfoID = '';
   el('container-info-content').replaceChildren();setText(el('container-info-message'),'');setText(el('container-info-error'),'');
 });
-window.addEventListener('jeego-auth',()=>{
+window.addEventListener('jeehost-auth',()=>{
   clearContainerEnvironment();
   containerInfoDialog.close();
   for (const button of document.querySelectorAll<FormControl>('button[data-container-info]')) {button.hidden = true;button.dataset.containerInfo = '';}
@@ -2348,7 +2348,7 @@ function renderHotspot(s: Partial<API.WebStatus>) {
   const wpa3Option=security.querySelector<HTMLElement>('option[value="sae"]');
   if(h.wpa3_available===true&&!wpa3Option) {const option=document.createElement('option');option.value='sae';option.textContent='WPA3 personnel (SAE)';security.append(option);}
   else if(h.wpa3_available!==true&&wpa3Option) wpa3Option.remove();
-  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeego';security.value=h.security || 'wpa-psk';hotspotInitialized=true;}
+  if (!hotspotInitialized) {el('hotspot-ssid').value=h.ssid || 'Jeehost';security.value=h.security || 'wpa-psk';hotspotInitialized=true;}
   if(!security.value) security.value='wpa-psk';
   hotspotSecurity();
   const applying=networkPending?.action==='hotspot'&&networkPending.phase==='applying';
@@ -2439,7 +2439,7 @@ el('hotspot-password-toggle').addEventListener('click',async()=>{
   setText(el('hotspot-password-toggle'),input.type==='text'?'Masquer':'Afficher');el('hotspot-password-toggle').setAttribute('aria-pressed',String(input.type==='text'));
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearHotspotPasswords(false);});
-window.addEventListener('jeego-auth',event=>{if(!event.detail)closeHotspotEditor();});
+window.addEventListener('jeehost-auth',event=>{if(!event.detail)closeHotspotEditor();});
 function hotspotClientCount(h: API.NetworkHotspotReport) {
   if (!h?.clients_known) return 'Clients indisponibles';
   const count=(h.clients || []).length;
@@ -2479,7 +2479,7 @@ function openHotspotEditor(client?: API.NetworkHotspotClient) {
     hotspotEditing = true;
     hotspotEditingProfile = hotspot.profile;
     clearHotspotPasswords();
-    el('hotspot-ssid').value = hotspot.ssid || 'Jeego';
+    el('hotspot-ssid').value = hotspot.ssid || 'Jeehost';
     el('hotspot-security').value = hotspot.security || 'wpa-psk';
     for (const entry of hotspot.reservations || []) addHotspotReservation(entry);
   }
@@ -2534,7 +2534,7 @@ function openHotspotClients() {
 el('connections-list').addEventListener('click',event=>{if((event.target as Element).closest<HTMLElement>('[data-hotspot-clients]'))openHotspotClients();});
 el('hotspot-clients-close').addEventListener('click',()=>el('hotspot-clients-dialog').close());
 el('hotspot-clients-dialog').addEventListener('close',()=>el('hotspot-clients-rows').replaceChildren());
-window.addEventListener('jeego-auth',event=>{if(!event.detail){el('hotspot-clients-dialog').close();el('hotspot-clients-rows').replaceChildren();}});
+window.addEventListener('jeehost-auth',event=>{if(!event.detail){el('hotspot-clients-dialog').close();el('hotspot-clients-rows').replaceChildren();}});
 el('hotspot-edit').addEventListener('click',()=>openHotspotEditor());
 el('hotspot-reservation-add').addEventListener('click',()=>{
   const row = addHotspotReservation({mac: '', ip: ''});
@@ -2678,7 +2678,7 @@ function renderContainerImageUpdates(s: API.WebStatus) {
   renderImagePolicyDialog(s,blocked);
 }
 el('images-check').addEventListener('click',()=>runAction('/api/v1/images/check',{},'images-check-error'));
-window.addEventListener('jeego-auth',()=>{
+window.addEventListener('jeehost-auth',()=>{
   el('image-policy-dialog').close();imagePolicyEditing = null;imagePolicyStatus = null;
   for (const button of document.querySelectorAll<FormControl>('.image-auto-summary button')) button.disabled = true;
   el('images-check').disabled = true;

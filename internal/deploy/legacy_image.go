@@ -5,10 +5,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
-// legacyPreloadedImage only decodes deployment states written by older Jeego.
+// legacyPreloadedImage only decodes deployment states written by older Jeehost.
 // No declaration file is read and new installations never populate this field.
 type legacyPreloadedImage struct {
 	SchemaVersion int             `json:"schema_version"`

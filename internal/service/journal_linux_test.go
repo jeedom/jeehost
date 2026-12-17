@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testing.T) {
@@ -21,7 +21,7 @@ func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testin
 	stateDir := filepath.Join(root, "state")
 	journalRetention := (JournalRetention{Hours: 168, MaxMiB: 128}).dropIn()
 	previous := strings.Replace(journalRetention, "Storage=persistent\n", "", 1)
-	for _, target := range []struct{ dir, name string }{{dir, "40-jeego-retention.conf"}, {stateDir, "journal-retention.applied"}} {
+	for _, target := range []struct{ dir, name string }{{dir, "40-jeehost-retention.conf"}, {stateDir, "journal-retention.applied"}} {
 		if err := os.MkdirAll(target.dir, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -32,7 +32,7 @@ func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testin
 	var calls []string
 	rotationErr := errors.New("rotation en échec")
 	run := func(_ context.Context, name string, args ...string) error {
-		for path, policy := range map[string]string{"40-jeego-retention.conf": journalRetention, "zz-jeego-syslog.conf": journalSyslog} {
+		for path, policy := range map[string]string{"40-jeehost-retention.conf": journalRetention, "zz-jeehost-syslog.conf": journalSyslog} {
 			contents, err := os.ReadFile(filepath.Join(dir, path))
 			if err != nil || string(contents) != policy {
 				t.Fatalf("%s must exist before running %s: %s (%v)", path, name, contents, err)
@@ -62,7 +62,7 @@ func TestJournalPolicyUpgradesPreviousPolicyAndRetriesInterruptedApply(t *testin
 
 func TestJournalPolicyRespectsLocalMask(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "40-jeego-retention.conf")
+	path := filepath.Join(root, "40-jeehost-retention.conf")
 	if err := os.Symlink("/dev/null", path); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestJournalPolicyRespectsLocalMask(t *testing.T) {
 	if target, err := os.Readlink(path); err != nil || target != "/dev/null" {
 		t.Fatalf("mask changed: %q, %v", target, err)
 	}
-	if contents, err := os.ReadFile(filepath.Join(root, "zz-jeego-syslog.conf")); err != nil || string(contents) != journalSyslog {
+	if contents, err := os.ReadFile(filepath.Join(root, "zz-jeehost-syslog.conf")); err != nil || string(contents) != journalSyslog {
 		t.Fatalf("syslog policy missing: %s, %v", contents, err)
 	}
 }
@@ -104,7 +104,7 @@ func TestCustomJournalRetentionPersistsAndCanRetry(t *testing.T) {
 	if status, err := p.Status(true); err != nil || status.Pending {
 		t.Fatal(status, err)
 	}
-	data, err := os.ReadFile(filepath.Join(p.dir, "40-jeego-retention.conf"))
+	data, err := os.ReadFile(filepath.Join(p.dir, "40-jeehost-retention.conf"))
 	if err != nil || !strings.Contains(string(data), "MaxRetentionSec=6h\nMaxFileSec=6h\nSystemMaxUse=137M\n") {
 		t.Fatal(string(data), err)
 	}
@@ -126,7 +126,7 @@ func TestCustomJournalRetentionPersistsAndCanRetry(t *testing.T) {
 
 func TestDaemonEmissionUsesConservationOnUpgradeAndRestart(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "log-levels.json"), []byte(`{"jeego":"error"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "log-levels.json"), []byte(`{"jeehost":"error"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	p, err := OpenJournalPolicy(root)
@@ -188,7 +188,7 @@ func TestJournalVerboseSurvivesRestartAndRestoresLatestLevel(t *testing.T) {
 	if status.Level != "warning" || status.VerboseUntil == nil || !status.VerboseUntil.Equal(*until) {
 		t.Fatal(status)
 	}
-	override := filepath.Join(p.runtimeDir, "41-jeego-verbose.conf")
+	override := filepath.Join(p.runtimeDir, "41-jeehost-verbose.conf")
 	if err := os.Remove(override); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestJournalVerboseSurvivesRestartAndRestoresLatestLevel(t *testing.T) {
 	if _, err := os.Stat(override); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(p.dir, "40-jeego-retention.conf")); !strings.Contains(string(data), "MaxLevelStore=warning\n") {
+	if data, _ := os.ReadFile(filepath.Join(p.dir, "40-jeehost-retention.conf")); !strings.Contains(string(data), "MaxLevelStore=warning\n") {
 		t.Fatal(string(data))
 	}
 }

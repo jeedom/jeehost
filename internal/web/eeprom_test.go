@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/eeprom"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/eeprom"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestEEPROMRoutesUseWebProtectionsAndCommonTaskLock(t *testing.T) {
@@ -44,7 +44,7 @@ func TestEEPROMRoutesUseWebProtectionsAndCommonTaskLock(t *testing.T) {
 	call := func(method, path, body, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

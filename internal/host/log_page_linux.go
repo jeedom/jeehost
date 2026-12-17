@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/logs"
+	"github.com/jeedom/jeehost/internal/logs"
 )
 
 // LogPage uses journald's entry cursor, including for simultaneous entries.

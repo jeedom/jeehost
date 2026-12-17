@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jeedom/jeego/internal/cli"
+	"github.com/jeedom/jeehost/internal/cli"
 )
 
 func main() {

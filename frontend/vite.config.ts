@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import type {ClientRequest, IncomingMessage} from 'node:http';
 import {iconStyles} from './icons.ts';
 
-const devTarget = new URL(process.env.JEEGO_DEV_URL || 'https://localhost:81');
+const devTarget = new URL(process.env.JEEHOST_DEV_URL || 'https://localhost:81');
 
 // Keep this a classic standalone script so preferences apply before CSS.
 const compileTheme = () => ts.transpileModule(readFileSync(new URL('./src/theme.ts', import.meta.url), 'utf8'), {
@@ -17,7 +17,7 @@ export default defineConfig(({command}) => ({
   plugins: [
     vue({template: {transformAssetUrls: {includeAbsolute: false}}}),
     {
-      name: 'jeego-mdi-icons',
+      name: 'jeehost-mdi-icons',
       resolveId(id) { if (id === 'virtual:mdi-icons.css') return '\0mdi-icons.css'; },
       load(id) {
         if (id !== '\0mdi-icons.css') return;
@@ -32,7 +32,7 @@ export default defineConfig(({command}) => ({
       }}
     },
     {
-      name: 'jeego-embedded-index',
+      name: 'jeehost-embedded-index',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
           if (req.url?.split('?')[0] !== '/theme.js') {next(); return;}
@@ -68,7 +68,7 @@ export default defineConfig(({command}) => ({
     lib: {
       entry: fileURLToPath(new URL('./src/main.ts', import.meta.url)),
       formats: ['iife'],
-      name: 'JeegoUI',
+      name: 'JeehostUI',
       fileName: () => 'app.js',
       cssFileName: 'style'
     }

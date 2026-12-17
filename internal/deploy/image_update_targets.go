@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 var externalName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,255}$`)
@@ -161,7 +161,7 @@ func (m *Manager) imageUpdateTargets(ctx context.Context) (map[string]imageUpdat
 				t.Error = "Recréation Docker en attente"
 			}
 			t.Running = t.Running && c.State.Running && !c.State.Restarting
-			reference := c.Config.Labels["io.jeego.image-reference"]
+			reference := c.Config.Labels["io.jeehost.image-reference"]
 			if reference == "" {
 				reference = c.Config.Image
 			}

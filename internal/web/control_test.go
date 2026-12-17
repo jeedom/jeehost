@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func TestInstanceActionsAreProtectedExclusiveAndDetachedFromBrowser(t *testing.T) {
@@ -33,7 +33,7 @@ func TestInstanceActionsAreProtectedExclusiveAndDetachedFromBrowser(t *testing.T
 		cancel()
 		r := httptest.NewRequest(method, "http://localhost/api/v1/instance/"+action, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", token)
+		r.Header.Set("X-Jeehost-CSRF", token)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w

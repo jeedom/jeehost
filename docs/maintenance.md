@@ -29,16 +29,16 @@ La réinitialisation supprime aussi les anciennes sauvegardes locales ; seule
 la sauvegarde créée pour ce changement est remise dans la nouvelle installation.
 Les dépendances des plugins peuvent nécessiter une réinstallation.
 
-Ces choix s’appliquent aussi au retour vers une image précédente. Jeego ne choisit
+Ces choix s’appliquent aussi au retour vers une image précédente. Jeehost ne choisit
 pas à votre place selon la version de Debian. Pour changer de version majeure
 de Debian ou de MariaDB, préférez la réinitialisation avec restauration.
 Si l’opération est interrompue, **Reprendre le remplacement** conserve le mode,
 l’image et la sauvegarde déjà enregistrés.
 
-## Jeego
+## Jeehost
 
-Dans **Hôte → Mise à jour de Jeego**, vérifiez puis installez la mise à jour proposée.
-La page se reconnecte après le redémarrage de Jeego.
+Dans **Hôte → Mise à jour de Jeehost**, vérifiez puis installez la mise à jour proposée.
+La page se reconnecte après le redémarrage de Jeehost.
 
 Gardez le canal **Stable** pour un usage habituel.
 Le canal **Bêta** permet d’essayer les préversions.
@@ -54,23 +54,23 @@ Vous pouvez ensuite régler les serveurs de temps et le fuseau horaire.
 L’opération peut interrompre Jeedom. Redémarrez ensuite la machine si cela est demandé.
 
 Dans cette même section, cochez ou décochez **Mises à jour automatiques**, puis confirmez.
-À l’activation, Jeego installe `unattended-upgrades` et `needrestart` si nécessaire et configure les
+À l’activation, Jeehost installe `unattended-upgrades` et `needrestart` si nécessaire et configure les
 correctifs de sécurité quotidiens de Debian. Certains services peuvent redémarrer.
 La box ne redémarre pas automatiquement. Sur Luna, Atlas et Smart, le noyau spécifique
 est exclu. La désactivation conserve le paquet et les autres tâches planifiées d’APT.
 
-Jeego indique séparément la dernière actualisation des dépôts et la dernière
+Jeehost indique séparément la dernière actualisation des dépôts et la dernière
 vérification automatique réussie. Quand les mises à jour sont activées, un
 avertissement apparaît dans tous les onglets si une des deux tâches n’a pas
 réussi depuis **7 jours**. Sans date enregistrée, le délai commence à la
-configuration d’APT. Jeego réévalue ces avertissements toutes les cinq minutes.
+configuration d’APT. Jeehost réévalue ces avertissements toutes les cinq minutes.
 
 Le nombre de paquets mis à jour concerne la dernière exécution réussie.
 Un zéro indique qu’aucun paquet n’était à mettre à jour. Si les journaux ne permettent
-pas de déterminer ce nombre, Jeego affiche **Indisponible**.
+pas de déterminer ce nombre, Jeehost affiche **Indisponible**.
 
 Quand Debian demande un redémarrage ou que le diagnostic horaire de
-`needrestart` détecte des mises à jour encore en attente d’application, Jeego
+`needrestart` détecte des mises à jour encore en attente d’application, Jeehost
 vous invite à **redémarrer la box complète**. Prévoyez une interruption de vos
 automatismes. Le contrôle ne redémarre ni service ni conteneur. L’avertissement
 disparaît une fois le problème résolu. Sur une installation déjà active sans
@@ -90,7 +90,7 @@ si `needrestart` est installé.
 Envoyez `{"enabled":true}` ou `{"enabled":false}` en `POST` sur le même chemin.
 Pour installer uniquement le diagnostic sur un hôte déjà activé, envoyez
 `{"install_diagnostic":true}` sans le champ `enabled`.
-La réponse HTTP 202 indique que Jeego a accepté la demande. Suivez la tâche
+La réponse HTTP 202 indique que Jeehost a accepté la demande. Suivez la tâche
 avec un `GET` sur l’URL fournie dans l’en-tête `Location`, puis relisez le réglage.
 
 Dans **Services**, analysez le stockage Docker avant de confirmer le nettoyage
@@ -102,11 +102,11 @@ Le suivi des interventions se trouve dans **Événements**.
 
 Dans **Hôte → Arrêt et redémarrage**, activez **Redémarrage planifié**.
 Choisissez une fréquence quotidienne, hebdomadaire ou mensuelle, puis
-enregistrez. Jeego affiche la prochaine échéance à l’heure de la box.
+enregistrez. Jeehost affiche la prochaine échéance à l’heure de la box.
 Si vous choisissez le 31, le redémarrage a lieu le dernier jour des mois
 plus courts.
 
-Jeedom est temporairement indisponible au redémarrage. Si Jeego est arrêté
+Jeedom est temporairement indisponible au redémarrage. Si Jeehost est arrêté
 ou qu’une opération bloque le redémarrage à l’heure prévue, il attend la
 prochaine échéance.
 
@@ -119,10 +119,10 @@ La carte est masquée sur les autres machines. Les Pi 4 B, Pi 400, Pi 5 et Pi
 et Compute Modules ne sont pas proposés pour cette préparation différée ; leur
 procédure matérielle doit être réalisée séparément.
 
-Jeego vérifie en arrière-plan au démarrage, puis au plus toutes les 24 heures.
+Jeehost vérifie en arrière-plan au démarrage, puis au plus toutes les 24 heures.
 **Rechercher** permet un contrôle manuel. L'affichage ne lance aucune commande
 EEPROM et une vérification ne prépare ni ne flashe le firmware. Les contrôles
-APT et EEPROM ne s'exécutent pas en parallèle avec les autres tâches Jeego.
+APT et EEPROM ne s'exécutent pas en parallèle avec les autres tâches Jeehost.
 
 Le paquet officiel `rpi-eeprom` fournit les outils de mise à jour et les firmwares
 locaux. Raspberry Pi OS doit aussi disposer de `binutils` (`strings`), des outils
@@ -136,7 +136,7 @@ locaux : un paquet plus récent dans les dépôts peut apporter un firmware enco
 absent du disque. Un contrôle des dépôts impossible ou ancien est affiché comme
 une information indisponible ou périmée, jamais comme une preuve d'absence de mise
 à jour. Les informations APT fraîches sont conservées lors d'un simple
-redémarrage du service Jeego ; le contrôle manuel peut les actualiser.
+redémarrage du service Jeehost ; le contrôle manuel peut les actualiser.
 
 Lorsqu'une mise à jour est disponible, **Mettre à jour l'EEPROM** actualise si
 nécessaire le paquet officiel et ses dépendances depuis les dépôts configurés,
@@ -146,20 +146,20 @@ mise à jour générale du système et ne demande pas l'arrêt de Jeedom.
 Le canal et la configuration du bootloader, notamment l'ordre de démarrage,
 sont conservés. Une version figée, un paquet retenu, un service EEPROM masqué,
 une configuration personnalisée impossible à garantir ou un flashage immédiat
-configuré sur l'hôte bloquent la préparation. Jeego ne contourne pas ces
+configuré sur l'hôte bloquent la préparation. Jeehost ne contourne pas ces
 protections et n'utilise jamais `rpi-update` ni un téléchargement de firmware
 sur GitHub. Pendant l'actualisation du paquet, son service automatique est
 protégé temporairement pour éviter qu'un script APT lance un flashage immédiat.
 
 Après préparation, la carte indique **Redémarrage requis**. Utiliser le bouton
-existant **Redémarrer la machine** : Jeego ne redémarre jamais automatiquement.
+existant **Redémarrer la machine** : Jeehost ne redémarre jamais automatiquement.
 Une préparation effectuée par les outils système est aussi reconnue et n'est
 pas écrasée. La mise à jour générale du système reste bloquée tant que cette
 préparation n'est pas réconciliée.
 
-Après le redémarrage Linux, Jeego relit la version réellement active et vérifie
+Après le redémarrage Linux, Jeehost relit la version réellement active et vérifie
 la cible enregistrée avant d'annoncer la réussite. Une cible inconnue ou un
-résultat différent reste signalé ; redémarrer seulement le service Jeego ne
+résultat différent reste signalé ; redémarrer seulement le service Jeehost ne
 valide rien. Une préparation interrompue sans fichier préparé peut être réessayée
 explicitement après vérification de l'erreur. Aucun flashage ni redémarrage réel
 n'est exécuté par les tests.

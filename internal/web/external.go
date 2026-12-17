@@ -3,7 +3,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeehost/internal/deploy"
 )
 
 func (a *API) externalAction(w http.ResponseWriter, r *http.Request) {

@@ -9,8 +9,8 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/service"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/service"
 )
 
 type Systemd struct{}
@@ -18,13 +18,13 @@ type Systemd struct{}
 func (Systemd) Active(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "jeego.service")
+	cmd := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "jeehost.service")
 	if err := cmd.Run(); err != nil {
 		var status *exec.ExitError
 		if errors.As(err, &status) && status.ExitCode() == 3 {
 			return false, nil
 		}
-		return false, errors.New("impossible de déterminer l'état du service Jeego")
+		return false, errors.New("impossible de déterminer l'état du service Jeehost")
 	}
 	return true, nil
 }
@@ -39,14 +39,14 @@ func (Systemd) Version(ctx context.Context) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/api/v1/status", nil)
 	r, err := client.Do(req)
 	if err != nil {
-		return "", errors.New("statut du service Jeego inaccessible")
+		return "", errors.New("statut du service Jeehost inaccessible")
 	}
 	defer r.Body.Close()
 	var s struct {
 		Version string `json:"version"`
 	}
 	if r.StatusCode != 200 || json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&s) != nil || s.Version == "" {
-		return "", errors.New("version du service Jeego illisible")
+		return "", errors.New("version du service Jeehost illisible")
 	}
 	return s.Version, nil
 }

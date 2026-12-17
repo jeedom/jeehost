@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/docker"
+	"github.com/jeedom/jeehost/internal/docker"
 )
 
 // Mutate every populated reference, including nested slices/maps/pointers. This

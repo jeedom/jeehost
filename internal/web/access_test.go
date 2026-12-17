@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/sshkeys"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/sshkeys"
 )
 
 type resetBackend struct{ passwordBackend }
@@ -31,7 +31,7 @@ func TestFactorySessionCannotReachConsoleDownloadsOrSSHKeys(t *testing.T) {
 				r := httptest.NewRequest(item.method, "https://127.0.0.1:81"+item.path, strings.NewReader("{}"))
 				r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 				r.Header.Set("Content-Type", "application/json")
-				r.Header.Set("X-Jeego-CSRF", s.CSRF)
+				r.Header.Set("X-Jeehost-CSRF", s.CSRF)
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, r)
 				if w.Code != 403 || !strings.Contains(w.Body.String(), "must_change_password") {
@@ -50,7 +50,7 @@ func TestRecoveryHTTPRequiresOwningBrowserAndRootOnlyButton(t *testing.T) {
 	call := func(path, body, csrf string, cookie *http.Cookie, local bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "https://127.0.0.1:81"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-Recovery", csrf)
+		r.Header.Set("X-Jeehost-Recovery", csrf)
 		if cookie != nil {
 			r.AddCookie(cookie)
 		}
@@ -110,7 +110,7 @@ func TestRecoveryHTTPRequiresOwningBrowserAndRootOnlyButton(t *testing.T) {
 	token, s, _ := sessions.Login(context.Background(), result.Password, "peer")
 	r := httptest.NewRequest("POST", "https://127.0.0.1:81/api/v1/auth/recovery/button", strings.NewReader(`{"action":"pressed","seen":0}`))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Jeego-CSRF", s.CSRF)
+	r.Header.Set("X-Jeehost-CSRF", s.CSRF)
 	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -132,7 +132,7 @@ func TestSSHKeysRequireSessionCSRFAndFreshPassword(t *testing.T) {
 		body, _ := json.Marshal(map[string]string{"current": tc.password, "name": "PC", "passphrase": ""})
 		r := httptest.NewRequest("POST", "https://127.0.0.1:81/api/v1/ssh/keys/generate", strings.NewReader(string(body)))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Jeego-CSRF", tc.csrf)
+		r.Header.Set("X-Jeehost-CSRF", tc.csrf)
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

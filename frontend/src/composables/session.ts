@@ -13,10 +13,10 @@ export const session = reactive({
   recoveryAvailable: false, sshKeysAvailable: false,
   lock, call, copySecret
 });
-window.JeegoAuth = session;
+window.JeehostAuth = session;
 export const passwordState = reactive({current: '', password: '', confirmation: '', error: '', busy: false});
 function dispatch() {
-  window.dispatchEvent(new CustomEvent('jeego-auth', {detail: session.authenticated}));
+  window.dispatchEvent(new CustomEvent('jeehost-auth', {detail: session.authenticated}));
 }
 export function lock(message = '') {
   clearTimeout(expiryTimer);
@@ -46,7 +46,7 @@ async function accept(data: SessionInfo) {
 export async function call<T = unknown>(path: string, body?: object, headers: Record<string, string> = {}): Promise<T> {
   return fetchJSON<T>(path, {
     method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(20000),
-    headers: {...(body === undefined ? {} : {'Content-Type': 'application/json', 'X-Jeego-CSRF': session.csrf}), ...headers},
+    headers: {...(body === undefined ? {} : {'Content-Type': 'application/json', 'X-Jeehost-CSRF': session.csrf}), ...headers},
     body: body === undefined ? undefined : JSON.stringify(body)
   });
 }
@@ -54,7 +54,7 @@ export async function initializeSession() {
   if (initialized) return;
   initialized = true;
   try { await accept(await call<SessionInfo>('/api/v1/session')); }
-  catch { lock(); session.error = 'Connexion à Jeego impossible. Réessayez.'; }
+  catch { lock(); session.error = 'Connexion à Jeehost impossible. Réessayez.'; }
   resolveReady(session.authenticated);
 }
 export async function login() {

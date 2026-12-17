@@ -16,23 +16,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/cellular"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/console"
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/eeprom"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logaccess"
-	"github.com/jeedom/jeego/internal/metrics"
-	"github.com/jeedom/jeego/internal/network"
-	"github.com/jeedom/jeego/internal/provision"
-	"github.com/jeedom/jeego/internal/service"
-	"github.com/jeedom/jeego/internal/sshkeys"
-	"github.com/jeedom/jeego/internal/tasks"
-	"github.com/jeedom/jeego/internal/update"
-	"github.com/jeedom/jeego/internal/webtls"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/cellular"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/console"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/eeprom"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logaccess"
+	"github.com/jeedom/jeehost/internal/metrics"
+	"github.com/jeedom/jeehost/internal/network"
+	"github.com/jeedom/jeehost/internal/provision"
+	"github.com/jeedom/jeehost/internal/service"
+	"github.com/jeedom/jeehost/internal/sshkeys"
+	"github.com/jeedom/jeehost/internal/tasks"
+	"github.com/jeedom/jeehost/internal/update"
+	"github.com/jeedom/jeehost/internal/webtls"
 )
 
 //go:embed static/*
@@ -231,7 +231,7 @@ func New(options Options) (http.Handler, error) {
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-			_, _ = io.WriteString(w, strings.ReplaceAll(string(page), "{{JEEGO_CSP_NONCE}}", nonce))
+			_, _ = io.WriteString(w, strings.ReplaceAll(string(page), "{{JEEHOST_CSP_NONCE}}", nonce))
 			return
 		}
 		files.ServeHTTP(w, r)
@@ -271,7 +271,7 @@ func AllowedHost(value, startupHostname, configuredHostname string) bool {
 	}
 	h = strings.ToLower(strings.Trim(h, "[]"))
 	// Accept the new hostname immediately, while keeping the startup name
-	// usable for an existing browser session until Jeego is restarted.
+	// usable for an existing browser session until Jeehost is restarted.
 	current, _ := os.Hostname()
 	match := func(name string) bool {
 		short, _, _ := strings.Cut(name, ".")

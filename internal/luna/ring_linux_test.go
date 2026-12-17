@@ -90,7 +90,7 @@ func testRing(t *testing.T) *Ring {
 func TestRingDisplaysSixInstallationStagesThenWaitsForHealth(t *testing.T) {
 	r := testRing(t)
 	r.Show(SolidGreen, slog.Default()) // A service restart can begin with all six LEDs lit.
-	r.Show(JeegoStarting, slog.Default())
+	r.Show(JeehostStarting, slog.Default())
 	for i := range segments {
 		dir := filepath.Join(r.dir, "luna:rgb:ring"+strconv.Itoa(i))
 		if i >= 3 {

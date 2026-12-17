@@ -24,7 +24,7 @@ const server=createServer(async(req,res)=>{
   json({images_bytes:cleaned?2**30:2*2**30,volumes_bytes:3*2**30,volumes_complete:true,reclaimable_bytes:cleaned||sharedOnly?0:2**30,revision:'c'.repeat(64),candidates:cleaned?[]:[{id:nextDigest,references:['ghcr.io/jeedom/core@'+nextDigest],size_bytes:2**30}]});return;
  }
  if(req.method==='POST'){
-  assert.equal(req.headers['x-jeego-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push([req.url,body]);
+  assert.equal(req.headers['x-jeehost-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push([req.url,body]);
   if(req.url==='/api/v1/image/update'){assert.equal(body.confirm,true);coreHistory=[{reference:core,pinned_image:corePinned}];core='ghcr.io/jeedom/core:'+body.version;corePinned='ghcr.io/jeedom/core@'+nextDigest;}
   else if(req.url==='/api/v1/services/mosquitto/install'){installed=true;broker='docker.io/library/eclipse-mosquitto:'+body.version;brokerPinned='docker.io/library/eclipse-mosquitto@'+digest;}
   else if(req.url==='/api/v1/services/mosquitto/update'){assert.equal(body.confirm,true);brokerHistory=[{reference:broker,pinned_image:brokerPinned}];broker='docker.io/library/eclipse-mosquitto@'+body.versions.broker;brokerPinned=broker;}
@@ -71,7 +71,7 @@ try{
  await page.waitForFunction(()=>document.getElementById('mosquitto-title').title.split('\n')[0].endsWith(':2.0.22'));
  assert.deepEqual(calls.at(-1),['/api/v1/services/mosquitto/revert',{container:'broker',image:'docker.io/library/eclipse-mosquitto@'+digest,confirm:true}]);
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'service history fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/image-history-service-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/image-history-service-mobile.png',fullPage:true});
  await page.click('#tab-accueil');
  pendingCore=true;await page.waitForFunction(()=>document.querySelector('#image-history button').disabled);
  pendingCore=false;await page.waitForFunction(()=>!document.querySelector('#image-history button').disabled);
@@ -79,24 +79,24 @@ try{
  await page.selectOption('#image-transition-strategy','restore');
  assert.match(await page.textContent('#image-transition-description'),/tous les fichiers Jeedom et la base de données sont effacés/);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'transition dialog fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/image-transition-restore-mobile.png'});
+ await page.screenshot({path:'/tmp/jeehost-ui/image-transition-restore-mobile.png'});
  await page.click('#image-transition-submit');
  await page.waitForFunction(()=>document.getElementById('image-reference').textContent.endsWith(':4.6.2'));
  assert.deepEqual(calls.at(-1),['/api/v1/image/revert',{image:'ghcr.io/jeedom/core@'+digest,instance_id:'a'.repeat(32),strategy:'restore',confirm:true}]);
  assert.match(await page.textContent('#image-history'),/4.6.3/,'image just left is available for another revert');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'core history fits mobile');
- await page.screenshot({path:'/tmp/jeego-ui/image-history-core-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/image-history-core-mobile.png',fullPage:true});
  await page.setViewportSize({width:1280,height:1000});
- await page.screenshot({path:'/tmp/jeego-ui/image-history-core-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/image-history-core-desktop.png',fullPage:true});
  await page.click('#tab-services');await page.waitForFunction(()=>!document.getElementById('storage-clean').disabled);
  assert.equal(await page.textContent('#storage-images'),'2 Gio');assert.equal(await page.textContent('#storage-volumes'),'3 Gio');
  assert.equal(await page.textContent('#storage-reclaimable'),'Au moins 1 Gio');
  sharedOnly=true;await page.click('#storage-refresh');await page.waitForFunction(()=>document.getElementById('storage-reclaimable').textContent==='À mesurer au nettoyage');
  await page.locator('#storage-candidates summary').click();
  const before=calls.length;confirmations.once(d=>d.dismiss());await page.click('#storage-clean');assert.equal(calls.length,before,'cancel does not clean images');
- await page.screenshot({path:'/tmp/jeego-ui/images-storage-desktop.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/images-storage-desktop.png',fullPage:true});
  await page.setViewportSize({width:375,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'long image digests fit mobile');
- await page.screenshot({path:'/tmp/jeego-ui/images-storage-mobile.png',fullPage:true});
+ await page.screenshot({path:'/tmp/jeehost-ui/images-storage-mobile.png',fullPage:true});
  confirmations.once(d=>{assert.match(d.message(),new RegExp(nextDigest));return d.accept();});await page.click('#storage-clean');
  await page.waitForFunction(()=>document.getElementById('storage-images').textContent==='1 Gio');
  assert.equal(await page.textContent('#storage-volumes'),'3 Gio');assert.equal(await page.isDisabled('#storage-clean'),true);

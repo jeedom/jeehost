@@ -13,11 +13,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
-const hookStart = "# BEGIN JEEGO PASSWORD RECOVERY\n"
-const hookEnd = "# END JEEGO PASSWORD RECOVERY\n"
+const hookStart = "# BEGIN JEEHOST PASSWORD RECOVERY\n"
+const hookEnd = "# END JEEHOST PASSWORD RECOVERY\n"
 
 // Manufacturer script from jeedom/plugin-luna at b0271051fe866fbb72a77b012cf9342e56292310.
 // The RK3328 Device Tree is generic; automatic identification also requires this
@@ -33,7 +33,7 @@ type Button struct {
 }
 
 func DefaultButton() *Button {
-	return &Button{HandlerPath: "/etc/rc.button/battery_power_switch", ProfilePath: "/etc/jeego/hardware", ModelPath: "/sys/firmware/devicetree/base/model", CompatiblePath: "/sys/firmware/devicetree/base/compatible", Executable: "/usr/local/bin/jeego"}
+	return &Button{HandlerPath: "/etc/rc.button/battery_power_switch", ProfilePath: "/etc/jeehost/hardware", ModelPath: "/sys/firmware/devicetree/base/model", CompatiblePath: "/sys/firmware/devicetree/base/compatible", Executable: "/usr/local/bin/jeehost"}
 }
 
 // Open without following symlinks and validate the opened descriptor, so the

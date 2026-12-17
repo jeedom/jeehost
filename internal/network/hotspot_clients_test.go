@@ -78,8 +78,8 @@ func TestHotspotDoesNotReadClientSignal(t *testing.T) {
 		return "", nil
 	}
 	zero := 0
-	i := m.linkMetrics(context.Background(), Interface{Name: "wlan0", Hotspot: true, Connected: true, Wireless: true, SSID: "Jeego", Signal: &zero, SignalDBM: &zero, SpeedMbps: 100})
-	if i.Signal != nil || i.SignalDBM != nil || i.SpeedMbps != 0 || i.SSID != "Jeego" {
+	i := m.linkMetrics(context.Background(), Interface{Name: "wlan0", Hotspot: true, Connected: true, Wireless: true, SSID: "Jeehost", Signal: &zero, SignalDBM: &zero, SpeedMbps: 100})
+	if i.Signal != nil || i.SignalDBM != nil || i.SpeedMbps != 0 || i.SSID != "Jeehost" {
 		t.Fatal(i)
 	}
 }

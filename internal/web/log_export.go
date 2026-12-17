@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/logaccess"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/logaccess"
 )
 
 func (a *API) downloadLogs(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,7 @@ func (a *API) downloadLogs(w http.ResponseWriter, r *http.Request) {
 	default:
 		defer f.Close()
 		w.Header().Set("Content-Type", "application/zip")
-		name := "jeego-logs-" + time.Now().UTC().Format("20060102-150405") + ".zip"
+		name := "jeehost-logs-" + time.Now().UTC().Format("20060102-150405") + ".zip"
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		http.ServeContent(w, r, name, time.Time{}, f)
 	}

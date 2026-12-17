@@ -8,16 +8,16 @@ const sources = await Promise.all(['http', 'api'].map(name => readFile(`frontend
 const source = sources.map(source => stripTypeScriptTypes(source)).join('\n');
 // Exercise the actual HTTP helpers without loading the page or a browser.
 const helpers = source.replace(/^import .*;\n/gm, '').replaceAll('export ', '');
-const busy = {status:409, body:{error:'une autre opération Jeego est déjà en cours', code:'operation_busy'}};
+const busy = {status:409, body:{error:'une autre opération Jeehost est déjà en cours', code:'operation_busy'}};
 const accepted = {status:202, body:{id:'task'}};
 
 function fixture(results) {
   const window = new EventTarget(), timers = new Map(), calls = [], delays = [];
   let timerID = 0, sessions = 0, locked = 0;
-  window.JeegoAuth = {authenticated:true, lock() {
+  window.JeehostAuth = {authenticated:true, lock() {
     locked++;
-    window.JeegoAuth.authenticated = false;
-    window.dispatchEvent(new Event('jeego-auth'));
+    window.JeehostAuth.authenticated = false;
+    window.dispatchEvent(new Event('jeehost-auth'));
   }};
   const context = vm.createContext({window, AbortSignal, AbortController, DOMException,
     setTimeout(fn, delay) { delays.push(delay); timers.set(++timerID, fn); return timerID; },
@@ -33,7 +33,7 @@ function fixture(results) {
       return {ok:next.status < 400, status:next.status, json:async () => next.body};
     }
   });
-  vm.runInContext('const session = window.JeegoAuth;\n' + helpers, context);
+  vm.runInContext('const session = window.JeehostAuth;\n' + helpers, context);
   return {window, calls, delays, timers,
     post:(body = {confirm:true}, options = {}) => context.post('/api/v1/action', body, options),
     get:() => context.request('/api/v1/status'),
@@ -61,7 +61,7 @@ for (const retries of [0, 1, 2]) {
   assert.deepEqual(f.delays, Array(retries).fill(3000));
   for (let i = 0; i < f.calls.length; i++) {
     assert.equal(f.calls[i].method, 'POST');
-    assert.equal(f.calls[i].headers['X-Jeego-CSRF'], 'csrf-' + (i + 1));
+    assert.equal(f.calls[i].headers['X-Jeehost-CSRF'], 'csrf-' + (i + 1));
     assert.deepEqual(JSON.parse(f.calls[i].body), {confirm:true, parameters:{relay:'relay.example'}}, 'keep confirmed input');
   }
   assert.equal(f.timers.size, 0);
@@ -101,8 +101,8 @@ for (const cancel of ['caller', 'logout', 'new session']) {
   assert.equal(f.timers.size, 1);
   if (cancel === 'caller') controller.abort();
   else {
-    f.window.JeegoAuth.authenticated = cancel === 'new session';
-    f.window.dispatchEvent(new Event('jeego-auth'));
+    f.window.JeehostAuth.authenticated = cancel === 'new session';
+    f.window.dispatchEvent(new Event('jeehost-auth'));
   }
   await rejected;
   assert.equal(f.timers.size, 0, 'cancellation clears the pending timer');

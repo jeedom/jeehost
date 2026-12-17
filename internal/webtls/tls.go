@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 type Info struct {
@@ -121,7 +121,7 @@ func (p *Provider) makeCA() error {
 	if err != nil {
 		return err
 	}
-	ca := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "Jeego local CA " + number.Text(16)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(10, 0, 0), IsCA: true, BasicConstraintsValid: true, MaxPathLen: 0, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+	ca := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "Jeehost local CA " + number.Text(16)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(10, 0, 0), IsCA: true, BasicConstraintsValid: true, MaxPathLen: 0, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
 	der, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	if err != nil {
 		return err
@@ -207,7 +207,7 @@ func (p *Provider) refresh(name string) error {
 	if err != nil {
 		return err
 	}
-	leaf := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "Jeego"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(90 * 24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leaf := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "Jeehost"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(90 * 24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	for _, name := range names {
 		if ip := net.ParseIP(name); ip != nil {
 			leaf.IPAddresses = append(leaf.IPAddresses, ip)
@@ -322,7 +322,7 @@ func (p *Provider) ProbeConfig() *tls.Config {
 			return err
 		}
 		if len(state.PeerCertificates) == 0 || !bytes.Equal(state.PeerCertificates[0].Raw, cert.Certificate[0]) {
-			return errors.New("certificat de contrôle Jeego différent")
+			return errors.New("certificat de contrôle Jeehost différent")
 		}
 		return nil
 	}}

@@ -9,19 +9,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
 // Loaded after 99zz-jeedom-security-upgrades on factory images. Leave the
 // image configuration and the timers shared with other APT jobs in place.
-const unattendedConfig = "etc/apt/apt.conf.d/99zz-jeego-security-upgrades"
-const unattendedOff = `// Jeego
+const unattendedConfig = "etc/apt/apt.conf.d/99zz-jeehost-security-upgrades"
+const unattendedOff = `// Jeehost
 APT::Periodic::Unattended-Upgrade "0";
 Unattended-Upgrade::InstallOnShutdown "false";
 `
 
 func unattendedPolicy(codename, machine string) string {
-	policy := fmt.Sprintf(`// Jeego
+	policy := fmt.Sprintf(`// Jeehost
 APT::Periodic::Enable "1";
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -123,7 +123,7 @@ func (m Maintainer) UnattendedHealth(ctx context.Context) (UnattendedStatus, err
 	status.LastUpdate = m.updateTime("var/lib/apt/periodic/update-stamp")
 	status.LastRun = m.updateTime("var/lib/apt/periodic/upgrade-stamp")
 	if status.Enabled && err == nil {
-		// Allow a first run on both Jeego-managed and factory images.
+		// Allow a first run on both Jeehost-managed and factory images.
 		var since *time.Time
 		for _, name := range []string{unattendedConfig, "etc/apt/apt.conf.d/99zz-jeedom-security-upgrades", "etc/apt/apt.conf.d/20auto-upgrades"} {
 			if since = m.updateTime(name); since != nil {

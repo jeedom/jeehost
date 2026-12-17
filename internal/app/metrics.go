@@ -3,11 +3,11 @@ package app
 import (
 	"time"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/metrics"
-	"github.com/jeedom/jeego/internal/network"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/metrics"
+	"github.com/jeedom/jeehost/internal/network"
 )
 
 func freshMetric(at, now time.Time) bool {

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/lock"
-	"github.com/jeedom/jeego/internal/tasks"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/lock"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 type backupEngine struct {
@@ -61,7 +61,7 @@ func TestBackupHTTPStreamingRangesFailuresAndDisconnect(t *testing.T) {
 	data := strings.Repeat("data", 1000)
 	path := filepath.Join(storage, "backup", name)
 	os.WriteFile(path, []byte(data), 0600)
-	e := &backupEngine{volume: docker.Volume{Name: deploy.HTMLVolume, Driver: "local", Mountpoint: storage, Labels: map[string]string{"io.jeego.managed": "true", "io.jeego.instance": s.ID, "io.jeego.role": "html"}}}
+	e := &backupEngine{volume: docker.Volume{Name: deploy.HTMLVolume, Driver: "local", Mountpoint: storage, Labels: map[string]string{"io.jeehost.managed": "true", "io.jeehost.instance": s.ID, "io.jeehost.role": "html"}}}
 	m.Engine = func() (deploy.Engine, error) { return e, nil }
 	h, err := newTestHandler(t, Options{Tasks: tm, Installation: m, Snapshot: func() Status { return Status{} }})
 	if err != nil {

@@ -138,7 +138,7 @@ func TestHTTPSUsesExistingWebPortAndValidatesCustomCertificate(t *testing.T) {
 			t.Fatal("invalid HTTPS config", tls)
 		}
 	}
-	c.TLS = TLS{Hostname: "jeego.example.com", Certificate: "/cert.pem", Key: "/key.pem"}
+	c.TLS = TLS{Hostname: "jeehost.example.com", Certificate: "/cert.pem", Key: "/key.pem"}
 	if c.Validate() != nil {
 		t.Fatal("custom certificate rejected")
 	}

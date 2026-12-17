@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/jeedom/jeego/internal/deploy"
+	"github.com/jeedom/jeehost/internal/deploy"
 )
 
 func (a *API) serviceCatalog(w http.ResponseWriter, r *http.Request) {

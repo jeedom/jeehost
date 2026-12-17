@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/jeedom/jeego/internal/deploy"
-	"github.com/jeedom/jeego/internal/docker"
-	"github.com/jeedom/jeego/internal/metrics"
+	"github.com/jeedom/jeehost/internal/deploy"
+	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/metrics"
 )
 
 func (a *API) managementRoutes(route func(string, map[string]http.HandlerFunc)) {
@@ -393,7 +393,7 @@ func (a *API) managementWritable(w http.ResponseWriter) bool {
 	}
 	report := a.options.Snapshot()
 	if report.Observation {
-		fail(w, 409, "observation_only", "Jeego est en observation seule")
+		fail(w, 409, "observation_only", "Jeehost est en observation seule")
 		return false
 	}
 	if !report.Jeedom.Enabled {

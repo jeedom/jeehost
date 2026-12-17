@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/apikey"
-	"github.com/jeedom/jeego/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/apikey"
+	"github.com/jeedom/jeehost/internal/atomicfile"
 )
 
-const SettingsPath = "/etc/jeego/jeedom.json"
-const RegistryAuthPath = "/etc/jeego/registry-auth.json"
-const ContainerName = "jeego-jeedom"
-const HTMLVolume = "jeego-jeedom-html"
-const SQLVolume = "jeego-jeedom-mysql"
+const SettingsPath = "/etc/jeehost/jeedom.json"
+const RegistryAuthPath = "/etc/jeehost/registry-auth.json"
+const ContainerName = "jeehost-jeedom"
+const HTMLVolume = "jeehost-jeedom-html"
+const SQLVolume = "jeehost-jeedom-mysql"
 const DefaultImage = "ghcr.io/jeedom/core:latest"
 
 var containerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -232,7 +232,7 @@ func newID() (string, error) {
 	return hex.EncodeToString(b), e
 }
 func labels(id, role string) map[string]string {
-	return map[string]string{"io.jeego.managed": "true", "io.jeego.instance": id, "io.jeego.role": role}
+	return map[string]string{"io.jeehost.managed": "true", "io.jeehost.instance": id, "io.jeehost.role": role}
 }
 func owned(actual map[string]string, id, role string) bool {
 	for k, v := range labels(id, role) {

@@ -1,5 +1,5 @@
 // Test-only loopback fixture: real HTTPS/session/PTY code, fake PAM credentials.
-// This executable is never included in the Jeego release archives.
+// This executable is never included in the Jeehost release archives.
 package main
 
 import (
@@ -17,14 +17,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jeedom/jeego/internal/auth"
-	"github.com/jeedom/jeego/internal/config"
-	"github.com/jeedom/jeego/internal/console"
-	"github.com/jeedom/jeego/internal/host"
-	"github.com/jeedom/jeego/internal/sshkeys"
-	"github.com/jeedom/jeego/internal/tasks"
-	"github.com/jeedom/jeego/internal/web"
-	"github.com/jeedom/jeego/internal/webtls"
+	"github.com/jeedom/jeehost/internal/auth"
+	"github.com/jeedom/jeehost/internal/config"
+	"github.com/jeedom/jeehost/internal/console"
+	"github.com/jeedom/jeehost/internal/host"
+	"github.com/jeedom/jeehost/internal/sshkeys"
+	"github.com/jeedom/jeehost/internal/tasks"
+	"github.com/jeedom/jeehost/internal/web"
+	"github.com/jeedom/jeehost/internal/webtls"
 )
 
 type backend struct {
@@ -56,7 +56,7 @@ func (b *backend) ResetPassword(_ context.Context, n string) error {
 	return nil
 }
 func main() {
-	dir, err := os.MkdirTemp("", "jeego-auth-ui-")
+	dir, err := os.MkdirTemp("", "jeehost-auth-ui-")
 	must(err)
 	defer os.RemoveAll(dir)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -85,7 +85,7 @@ func main() {
 	must(os.Mkdir(keysHome, 0700))
 	keys := &sshkeys.Manager{Home: keysHome, LockPath: filepath.Join(dir, "keys.lock")}
 	handler, err := web.New(web.Options{Auth: sessions, Recovery: recovery, SSHKeys: keys, Console: hub, TLS: provider, Context: ctx, Tasks: tasks.New(filepath.Join(dir, "state"), filepath.Join(dir, "run")), Snapshot: func() web.Status {
-		return web.Status{Config: config.Default(), Version: "test-auth", StartedAt: time.Now(), Host: host.Info{Name: "Jeego test", Distribution: "Debian 13", Architecture: "amd64"}}
+		return web.Status{Config: config.Default(), Version: "test-auth", StartedAt: time.Now(), Host: host.Info{Name: "Jeehost test", Distribution: "Debian 13", Architecture: "amd64"}}
 	}})
 	must(err)
 	if strings.Contains(mode, "--recovery") {

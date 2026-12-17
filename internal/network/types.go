@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeedom/jeego/internal/nmutil"
+	"github.com/jeedom/jeehost/internal/nmutil"
 )
 
 const (

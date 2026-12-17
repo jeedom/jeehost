@@ -6,7 +6,7 @@ import {navigation} from '../composables/navigation';
 
 export function mountConsole() {
 'use strict';
-window.JeegoConsole = (() => {
+window.JeehostConsole = (() => {
   let terminal: import('@xterm/xterm').Terminal | null = null;
   let fit: import('@xterm/addon-fit').FitAddon | null = null;
   let observer: ResizeObserver | null = null;
@@ -43,7 +43,7 @@ window.JeegoConsole = (() => {
       const ticket = await post<{ticket: string}>('/api/v1/console/ticket');
       if (current!==generation || !session.authenticated) return;
       const url=new URL('/api/v1/console/ws',location.href);url.protocol=location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const connection=new WebSocket(url,['jeego-console',ticket.ticket]);connection.binaryType='arraybuffer';socket=connection;
+      const connection=new WebSocket(url,['jeehost-console',ticket.ticket]);connection.binaryType='arraybuffer';socket=connection;
       connection.onopen=()=>{ if (current!==generation){connection.close();return;}opening=false;node('console-disconnect').disabled=false;status('Connectée · root');terminal!.reset();resize();if(focus)terminal!.focus(); };
       connection.onmessage=event=>{
         if (current!==generation || !terminal) return;
@@ -69,7 +69,7 @@ window.JeegoConsole = (() => {
   });
   window.addEventListener('resize',resize);document.addEventListener('fullscreenchange',resize);
   window.addEventListener('pagehide',()=>disconnect(true));
-  window.addEventListener('jeego-auth',event=>{if(!event.detail){disconnect(true);attempted=false;}else activate(navigation.active.value);});
+  window.addEventListener('jeehost-auth',event=>{if(!event.detail){disconnect(true);attempted=false;}else activate(navigation.active.value);});
   session.ready.then(()=>activate(navigation.active.value));
   return {activate};
 })();

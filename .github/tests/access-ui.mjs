@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {checkSecretCopy} from './clipboard-checks.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const browserName=process.env.BROWSER || 'chromium';
-const fixture=spawn(process.env.AUTH_FIXTURE || '/tmp/jeego-auth-fixture',['--factory','--recovery'],{stdio:['ignore','pipe','pipe']});
+const fixture=spawn(process.env.AUTH_FIXTURE || '/tmp/jeehost-auth-fixture',['--factory','--recovery'],{stdio:['ignore','pipe','pipe']});
 let startup='',stderr='';fixture.stderr.on('data',data=>stderr+=data);
 const configuration=await new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>reject(new Error('Fixture startup timed out: '+stderr)),15000);
@@ -15,9 +15,9 @@ const configuration=await new Promise((resolve,reject)=>{
  fixture.stdout.on('data',data=>{startup+=data;if(startup.includes('\n')){clearTimeout(timer);resolve(JSON.parse(startup.split('\n')[0]));}});
 });
 const browser=await ({chromium,webkit}[browserName]).launch({headless:true,...(browserName==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{})});
-const failures=[],downloadPath='/tmp/jeego-access-test-private-'+process.pid;
+const failures=[],downloadPath='/tmp/jeehost-access-test-private-'+process.pid;
 try {
- await mkdir('/tmp/jeego-ui',{recursive:true});
+ await mkdir('/tmp/jeehost-ui',{recursive:true});
  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:1000},acceptDownloads:true});
  const page=await context.newPage();const confirmations=await observeConfirmations(page);page.on('pageerror',e=>failures.push(e.message));
  // WebKit's screenshot automation injects styles rejected by the strict CSP.
@@ -32,7 +32,7 @@ try {
  assert.equal(await page.isVisible('#app-content'),false,'factory session opened the application');
  assert.equal((await context.request.get(configuration.url+'/api/v1/status')).status(),403);
  assert.equal((await context.request.get(configuration.url+'/api/v1/console/ws')).status(),403);
- await page.setViewportSize({width:375,height:850});await capture({path:'/tmp/jeego-ui/access-factory-mobile.png',fullPage:true});
+ await page.setViewportSize({width:375,height:850});await capture({path:'/tmp/jeehost-ui/access-factory-mobile.png',fullPage:true});
  await page.click('#root-password-cancel');await page.waitForSelector('#factory-panel:visible');
  assert.equal(await page.isVisible('#app-content'),false,'closing dialog bypassed mandatory change');
  await page.click('#factory-password-open');
@@ -50,14 +50,14 @@ try {
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Mon portable'));
  assert.equal(await page.inputValue('#ssh-key-current'),'');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'SSH dialog overflows mobile');
- await capture({path:'/tmp/jeego-ui/access-ssh-mobile.png',fullPage:true});
+ await capture({path:'/tmp/jeehost-ui/access-ssh-mobile.png',fullPage:true});
  await page.fill('#ssh-key-current','personal-fixture-password');confirmations.once(d=>d.accept());await page.click('.ssh-key-row button');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Aucune clé'));
  await page.selectOption('#ssh-key-mode','import');await page.fill('#ssh-key-name','Clé importée');await page.fill('#ssh-key-public',publicKey);await page.fill('#ssh-key-current','personal-fixture-password');await page.click('#ssh-key-submit');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Clé importée'));
  await page.click('#ssh-keys-close');await page.click('#logout');await page.waitForSelector('#login-panel:visible');
  await page.click('#login-forgot');await page.waitForSelector('#root-recovery-dialog[open]');
- await capture({path:'/tmp/jeego-ui/access-recovery-mobile.png',fullPage:true});
+ await capture({path:'/tmp/jeehost-ui/access-recovery-mobile.png',fullPage:true});
  const other=await browser.newContext({ignoreHTTPSErrors:true});
  assert.equal((await other.request.get(configuration.url+'/api/v1/auth/recovery/status')).status(),403);
  assert.equal((await context.request.post(configuration.url+'/api/v1/auth/recovery/button',{data:{action:'released',seen:0}})).status(),401);
@@ -66,13 +66,13 @@ try {
  const password=await page.inputValue('#root-recovery-password');assert.match(password,/^[a-zA-Z0-9]{5}-[a-zA-Z0-9]{5}-[a-zA-Z0-9]{5}$/);
  await checkSecretCopy(page,'root-recovery-password','root-recovery-copy');
  assert.equal((await context.request.get(configuration.url+'/api/v1/auth/recovery/status')).status(),403,'consumed recovery can be read again');
- await capture({path:'/tmp/jeego-ui/access-recovery-result-mobile.png',fullPage:true});
+ await capture({path:'/tmp/jeehost-ui/access-recovery-result-mobile.png',fullPage:true});
  await page.click('#root-recovery-close');assert.equal(await page.inputValue('#root-recovery-password'),'');
  await page.fill('#login-password',password);await page.click('#login-submit');await page.waitForSelector('#app-content:visible');
  assert.equal(await page.evaluate(secret=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret),password),false);
  await page.setViewportSize({width:1280,height:1000});await page.click('#ssh-keys-open');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Clé importée'));
- await capture({path:'/tmp/jeego-ui/access-ssh-desktop.png',fullPage:true});
+ await capture({path:'/tmp/jeehost-ui/access-ssh-desktop.png',fullPage:true});
  await other.close();await context.close();assert.deepEqual(failures,[]);
  console.log('Factory restriction, SSH import/generation/removal, physical recovery and clipboard/paste passed (desktop/mobile, '+browserName+').');
 } finally {

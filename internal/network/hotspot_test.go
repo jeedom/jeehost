@@ -54,7 +54,7 @@ func hotspotFixture(t *testing.T) (*Manager, *[]string, *bool, *bool) {
 			return "", nil
 		case strings.Contains(line, "--get-values NAME connection show"):
 			if candidate != "" {
-				return "jeego-" + candidate, nil
+				return "jeehost-" + candidate, nil
 			}
 			return "", nil
 		case strings.Contains(line, "--fields 802-11-wireless.mode,"):
@@ -114,7 +114,7 @@ func TestHotspotRejectsUnsupportedHardwareSavedClientAndMissingPackages(t *testi
 					return run(ctx, n, a...)
 				}
 			}
-			r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "secret-pass"}
+			r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Password: "secret-pass"}
 			if err := r.Validate(); err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +132,7 @@ func TestHotspotRejectsUnsupportedHardwareSavedClientAndMissingPackages(t *testi
 
 func TestHotspotProfileUsesSharedWPA2NonConflictingSubnetAndNoSecretArguments(t *testing.T) {
 	m, calls, _, _ := hotspotFixture(t)
-	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego : maison", Password: "private-secret"}
+	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost : maison", Password: "private-secret"}
 	if err := r.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -198,12 +198,12 @@ func TestDisableSavedWifiPreservesProfilesAndCanRollback(t *testing.T) {
 
 func TestHotspotRejectsOpenOrWeakKey(t *testing.T) {
 	for _, security := range []string{"open", "invalid"} {
-		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Security: security, Password: "safe-password"}
+		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Security: security, Password: "safe-password"}
 		if r.Validate() == nil {
 			t.Fatal("unsupported security allowed", security)
 		}
 	}
-	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "tiny"}
+	r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Password: "tiny"}
 	if r.Validate() == nil {
 		t.Fatal("weak key allowed")
 	}
@@ -265,7 +265,7 @@ func TestDockerHotspotRulesAreScopedIdempotentAndRemovable(t *testing.T) {
 		t.Fatal(rules, err)
 	}
 	for _, call := range calls {
-		if strings.Contains(call, " -P ") || strings.Contains(call, " -F ") || (!strings.Contains(call, "DOCKER-USER") && !strings.Contains(call, "JEEGO-HS-")) {
+		if strings.Contains(call, " -P ") || strings.Contains(call, " -F ") || (!strings.Contains(call, "DOCKER-USER") && !strings.Contains(call, "JEEHOST-HS-")) {
 			t.Fatal("global firewall mutation", call)
 		}
 	}
@@ -291,7 +291,7 @@ func TestHotspotUpdateConfirmsFromEthernetOrRollsBack(t *testing.T) {
 				}
 				return run(ctx, n, a...)
 			}
-			_, err := m.Tasks.Start(context.Background(), "network-change", m.Work(Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "keep-this-private"}))
+			_, err := m.Tasks.Start(context.Background(), "network-change", m.Work(Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Password: "keep-this-private"}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -302,7 +302,7 @@ func TestHotspotUpdateConfirmsFromEthernetOrRollsBack(t *testing.T) {
 				}
 			}
 			m.Tasks.Wait()
-			path := m.path("/etc/NetworkManager/system-connections/jeego-" + pending.ID + ".nmconnection")
+			path := m.path("/etc/NetworkManager/system-connections/jeehost-" + pending.ID + ".nmconnection")
 			_, err = os.Stat(path)
 			if confirm && err != nil || !confirm && !errors.Is(err, os.ErrNotExist) {
 				items, _ := m.Tasks.List()
@@ -333,9 +333,9 @@ func TestHotspotStopCanRestoreAndBlocksClientOnAnotherRadio(t *testing.T) {
 		line := strings.Join(a, " ")
 		switch {
 		case strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME"):
-			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeego-" + wifiUUID + ".nmconnection", nil
+			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeehost-" + wifiUUID + ".nmconnection", nil
 		case strings.Contains(line, "--fields 802-11-wireless.mode,"):
-			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24"}), nil
+			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeehost-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24"}), nil
 		}
 		return run(ctx, n, a...)
 	}
@@ -376,10 +376,10 @@ func existingHotspotFixture(t *testing.T) (*Manager, *[]string) {
 	m.Run = func(ctx context.Context, n string, a ...string) (string, error) {
 		line := strings.Join(a, " ")
 		if strings.Contains(line, "UUID,TYPE,AUTOCONNECT,DEVICE,FILENAME") {
-			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeego-" + wifiUUID + ".nmconnection", nil
+			return wifiUUID + ":802-11-wireless:yes:wlan0:/etc/NetworkManager/system-connections/jeehost-" + wifiUUID + ".nmconnection", nil
 		}
 		if strings.Contains(line, "--fields 802-11-wireless.mode,") {
-			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless.ssid": "Ancien hotspot"}), nil
+			return profileReply(a[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeehost-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless.ssid": "Ancien hotspot"}), nil
 		}
 		return run(ctx, n, a...)
 	}
@@ -408,7 +408,7 @@ func TestInitialHotspotCommitsWithoutConfirmationButRejectsFailedActivation(t *t
 				}
 				return out, err
 			}
-			task, err := m.Tasks.Run(context.Background(), "network-change", m.Work(Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "keep-this-private"}))
+			task, err := m.Tasks.Run(context.Background(), "network-change", m.Work(Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Password: "keep-this-private"}))
 			if (err == nil) != (scenario == "success") {
 				t.Fatal(task, err, *calls)
 			}
@@ -462,11 +462,11 @@ func TestHotspotStatusRequiresObservedActiveProfile(t *testing.T) {
 
 func TestHotspotWPA2AndWPA3HaveDistinctSecurityAndPMF(t *testing.T) {
 	for _, security := range []string{"wpa-psk", "sae"} {
-		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Password: "safe-password", Security: security}
+		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Password: "safe-password", Security: security}
 		if err := r.Validate(); err != nil {
 			t.Fatal(err)
 		}
-		b := hotspotKeyfile(r, &Pending{ID: wifiUUID, Candidate: "jeego-" + wifiUUID}, "10.42.0.1/24")
+		b := hotspotKeyfile(r, &Pending{ID: wifiUUID, Candidate: "jeehost-" + wifiUUID}, "10.42.0.1/24")
 		pmf := "1"
 		if security == "sae" {
 			pmf = "3"

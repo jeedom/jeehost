@@ -55,7 +55,7 @@ func TestHotspotRejectsBuggyOrUnknownSAEBeforeMutationOrSecretRead(t *testing.T)
 			}
 			return run(ctx, name, args...)
 		}
-		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeego", Security: "sae", Password: "private-password"}
+		r := Request{Interface: "wlan0", Action: "hotspot", SSID: "Jeehost", Security: "sae", Password: "private-password"}
 		if err := r.Validate(); err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func TestHotspotObservationReportsVersionRestrictionWithoutChangingExistingSAE(t
 			return version, nil
 		}
 		if strings.Contains(strings.Join(args, " "), "--fields 802-11-wireless.mode,") {
-			return profileReply(args[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeego-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless-security.key-mgmt": "sae"}), nil
+			return profileReply(args[8], map[string]string{"802-11-wireless.mode": "ap", "connection.id": "jeehost-" + wifiUUID, "connection.interface-name": "wlan0", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless-security.key-mgmt": "sae"}), nil
 		}
 		return run(ctx, name, args...)
 	}
