@@ -1,35 +1,31 @@
 /* 3. Modern layout and shared controls. Operation-specific layouts remain in
    components.css, without light/dark or per-service presentation branches. */
-body { font-family: var(--font); font-size: var(--font-size); }
 main { max-width: 1240px; padding: var(--space-6) var(--space-6) 40px; }
-header { padding: 4px 0 var(--space-6); }
-.brand-name { letter-spacing: -.03em; }
-.version { border-radius: 999px; }
-.header-meta { display: none; }
-.session-actions { flex-wrap: wrap; justify-content: flex-end; }
-.tabs { width: fit-content; max-width: 100%; margin: 0 auto; padding: 5px; border: 0; border-radius: 999px; box-shadow: var(--shadow-card); gap: 2px; }
-.tabs button { min-height: 44px; padding: 10px 16px; border-radius: 999px; font-family: var(--font); }
-.tabs button[aria-selected="true"] { background: var(--color-primary); color: var(--color-on-primary); box-shadow: none; }
-.intro { padding: 32px 0 24px; }
-h1 { font-size: var(--heading-size); font-weight: 700; letter-spacing: -.025em; }
-h2 { font-size: 1.1em; }
-.activity, article, .service-card { border: var(--border-card); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: var(--card-padding); }
-.install-panel { background: linear-gradient(155deg, color-mix(in srgb, var(--color-primary) var(--card-tint), var(--color-surface)), var(--color-surface) 60%); }
-.host-cards article { background: linear-gradient(155deg, color-mix(in srgb, rgb(var(--category-system)) var(--card-tint), var(--color-surface)), var(--color-surface) 60%); }
-.service-card { background: linear-gradient(155deg, color-mix(in srgb, rgb(var(--category-services)) var(--card-tint), var(--color-surface)), var(--color-surface) 60%); }
+.activity, article, .service-card {
+  background: var(--color-surface); border: var(--border-card); border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card); padding: var(--card-padding);
+}
+.login-panel { width: 100%; max-width: 400px; margin: var(--space-6) auto; }
+.login-panel h1 { font-size: 1.65em; }
+.login-panel .network-form label { font-size: .94em; }
+.login-panel .network-form input { font-size: 1em; }
+.login-panel input[readonly] { color: var(--color-text-muted); }
+.login-panel button { width: 100%; margin-top: var(--space-4); }
+.login-panel .hint { margin-top: var(--space-4); }
 .resource-card { border-radius: var(--radius-control); background: var(--color-surface-2); }
 .resource-value { font-size: var(--metric-size); font-weight: 700; letter-spacing: -.03em; }
 .big { font-size: var(--big-size); }
-.activity button, #docker-start, .session-actions button, .machine-cards button, dialog button, .button-link {
-  min-height: var(--control-height); border-radius: var(--radius-control); font: 600 13px/1.4 var(--font); padding: var(--control-padding);
+dialog button:not(.secondary, .danger) {
+  background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary);
 }
-.activity button:hover:not(:disabled), #docker-start:hover:not(:disabled), .machine-cards button:hover:not(:disabled), .button-link:hover {
+.activity button:where(:not(.container-info-button)):hover:not(:disabled), #docker-start:hover:not(:disabled), .machine-cards button:hover:not(:disabled),
+dialog button:not(.secondary, .danger):hover:not(:disabled), .button-link:hover {
   background: var(--color-primary-hover); border-color: var(--color-primary-hover);
 }
-.activity button.secondary, #docker-start.secondary, .session-actions button.secondary, .machine-cards button.secondary, dialog button.secondary, .button-link.secondary {
+.activity button.secondary, #docker-start.secondary, .machine-cards button.secondary, dialog button.secondary, .button-link.secondary {
   color: var(--color-text); background: var(--color-surface); border-color: var(--color-border);
 }
-.activity button.secondary:hover:not(:disabled), .session-actions button.secondary:hover:not(:disabled), .machine-cards button.secondary:hover:not(:disabled), dialog button.secondary:hover:not(:disabled), .button-link.secondary:hover {
+.activity button.secondary:hover:not(:disabled), #docker-start.secondary:hover:not(:disabled), .machine-cards button.secondary:hover:not(:disabled), dialog button.secondary:hover:not(:disabled), .button-link.secondary:hover {
   color: var(--color-text); background: var(--color-surface-2); border-color: var(--color-control-border);
 }
 .activity button.danger, .activity button[data-service-action="stop"], dialog button.danger, #instance-stop, #host-poweroff {
@@ -42,45 +38,53 @@ dialog button.danger, dialog button[type="submit"].danger {
   background: var(--color-danger); border-color: var(--color-danger); color: var(--color-on-danger);
 }
 dialog button.danger:hover:not(:disabled) { background: var(--color-danger-hover); border-color: var(--color-danger-hover); color: var(--color-on-danger); }
-input, select, textarea, .network-form input, .network-form select, .update-actions select, .instance-toolbar select, dialog input, dialog select {
-  border-radius: var(--radius-control); border-color: var(--color-control-border); background: var(--color-surface-2); color: var(--color-text); min-height: 40px;
+input, select, textarea, .network-form input, .network-form select, .update-actions select, .instance-toolbar select,
+.logs-toolbar select, .metrics-toolbar select, #network-interface, dialog input, dialog select {
+  border-radius: var(--radius-control); border-color: var(--color-control-border); background: var(--color-surface-2); color: var(--color-text); min-height: var(--control-height);
 }
-input[type="checkbox"], input[type="radio"] { min-height: 0; accent-color: var(--color-link); }
+input:is([type="checkbox"], [type="radio"]) { min-height: 0; accent-color: var(--color-link); }
 .appearance-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 dialog { border: 1px solid var(--color-border); border-radius: var(--radius-modal); box-shadow: var(--shadow-modal); padding: var(--space-6); }
 dialog::backdrop { background: var(--color-overlay); }
 dialog .update-actions { margin-top: var(--space-5); }
 #action-confirm-dialog { max-width: min(520px, calc(100vw - 32px)); }
 #action-confirm-message { white-space: pre-line; overflow-wrap: anywhere; color: var(--color-text-muted); }
-:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+:is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
+  outline: 0; border-color: var(--color-focus); box-shadow: inset 0 0 0 1px var(--color-focus);
+}
 .skip-link { position: fixed; top: 8px; left: 16px; z-index: 100; padding: 10px 16px; background: var(--color-surface); border-radius: var(--radius-control); color: var(--color-text); transform: translateY(-150%); }
 .skip-link:focus { transform: translateY(0); }
 .toasts { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 100; display: grid; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
 .toast { display: flex; gap: 16px; align-items: center; background: var(--color-toast); color: var(--color-on-toast); border-radius: var(--radius-control); padding: 10px 16px; box-shadow: var(--shadow-card); pointer-events: auto; }
 .toast button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 22px; cursor: pointer; padding: 0 4px; }
 @media (max-width: 860px) {
-  main { padding: 16px 16px 102px; }
-  header { flex-wrap: wrap; gap: 12px; padding-bottom: 18px; }
-  .session-actions { margin-left: auto; gap: 6px; }
-  .session-actions button { padding: 7px 10px; }
-  .tabs { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); top: auto; z-index: 20; margin: 0; width: auto; max-width: none; border-radius: 22px; padding: 6px; overflow-x: auto; justify-content: flex-start; }
-  .tabs button { flex: 1 0 64px; flex-direction: column; gap: 3px; font-size: 11px; padding: 7px 10px; min-height: 54px; border-radius: 16px; }
-  .tabs [data-icon]::before { display: block; }
-  .intro { padding: 12px 0 20px; }
-  .intro h1 { font-size: 1.75em; }
-  .activity, article, .service-card { padding: 20px; }
-  .toasts { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .with-nav + main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  main { padding: var(--space-4); }
+  .intro h1 { font-size: clamp(20px, 6vw, 24px); gap: var(--space-2); }
+  .activity, article, .service-card, dialog { padding: var(--space-4); }
+  .login-panel { margin-block: 0; }
+  .toasts { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 860px), (pointer: coarse) {
+  button.container-info-button, .service-web-link, .toast button, #host-battery, .button-link, button[data-icon] {
+    min-height: var(--touch-target); min-width: var(--touch-target);
+  }
+  button.container-info-button { flex-basis: var(--touch-target); }
+  .reboot-schedule-options span, .reboot-schedule-toggle, summary { min-height: var(--touch-target); }
+  .service-maintenance summary, .supervision-diagnostics summary, .image-maintenance summary { padding-block: var(--space-3); }
+  input:not([type="checkbox"], [type="radio"]), .login-panel .network-form input, .network-form select,
+  .instance-toolbar select, .update-actions select, .metrics-toolbar select, .logs-toolbar select, select, textarea { font-size: 16px; }
 }
 @media (max-width: 560px) {
   .appearance-fields { grid-template-columns: 1fr; }
-  .session-actions .pill { display: none; }
   .jeedom-head { flex-wrap: wrap; }
   .jeedom-head > .button-link { margin-left: 0; }
   .resource-value { font-size: 2em; }
   .instance-resources { grid-template-columns: 1fr; }
   .instance-resources .resource-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-  .instance-resources .resource-label { align-self: center; }
-  .instance-resources .resource-value { margin: 0; }
+  .instance-resources .resource-label { align-self: center; display: block; }
+  .instance-resources .resource-value { margin: 0; font-size: clamp(22px, 7vw, 30px); }
   .instance-resources .muted { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {

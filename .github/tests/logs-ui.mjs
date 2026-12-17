@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -10,6 +11,7 @@ let sequence=0,failure=false,delay=0,large=false,paged=false,exportFailure=false
 let retention={hours:168,max_mib:128,level:'notice',editable:true,pending:false};
 const exportZip=Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==','base64');
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const url=new URL(req.url,'http://localhost');
  const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(url.pathname==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}

@@ -58,8 +58,6 @@ export default defineConfig(({command}) => ({
       }
     }
   ],
-  // One local bundle keeps the Go asset allowlist narrow and works offline.
-  publicDir: false,
   build: {
     outDir: '../internal/web/static',
     emptyOutDir: false,

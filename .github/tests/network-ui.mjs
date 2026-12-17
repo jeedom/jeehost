@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {trafficRate} from '../../frontend/src/composables/format.ts';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ const interfaces=()=>[
 ];
 const network=()=>({interfaces:interfaces(),pending,scans:aps});
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(data,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(req.method==='POST'){
   assert.equal(req.headers['x-jeehost-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});

@@ -1,7 +1,7 @@
 import {
-  mdiAccountGroupOutline, mdiBatteryOutline, mdiChartLine, mdiCheck, mdiClose, mdiConsole,
+  mdiAccountGroupOutline, mdiAccountCircleOutline, mdiBatteryOutline, mdiChartLine, mdiCheck, mdiClose, mdiConsole,
   mdiCogOutline, mdiContentCopy, mdiCubeOutline, mdiDownload, mdiEthernet, mdiEyeOffOutline,
-  mdiEyeOutline, mdiFullscreen, mdiHistory, mdiHomeOutline, mdiInformationOutline,
+  mdiEyeOutline, mdiFullscreen, mdiHarddisk, mdiHistory, mdiHomeOutline, mdiInformationOutline,
   mdiKeyOutline, mdiLan, mdiLinkVariant, mdiLogin, mdiLogout, mdiMagnify,
   mdiOpenInNew, mdiPencilOutline, mdiPlay, mdiPlus, mdiPower, mdiRefresh,
   mdiRestart, mdiServer, mdiSignalCellular3, mdiStop, mdiTextBoxOutline,
@@ -11,9 +11,9 @@ import {
 
 // Build-time selection only. Keys are native MDI export names, without aliases.
 const icons = {
-  mdiAccountGroupOutline, mdiBatteryOutline, mdiChartLine, mdiCheck, mdiClose, mdiConsole,
+  mdiAccountGroupOutline, mdiAccountCircleOutline, mdiBatteryOutline, mdiChartLine, mdiCheck, mdiClose, mdiConsole,
   mdiCogOutline, mdiContentCopy, mdiCubeOutline, mdiDownload, mdiEthernet, mdiEyeOffOutline,
-  mdiEyeOutline, mdiFullscreen, mdiHistory, mdiHomeOutline, mdiInformationOutline,
+  mdiEyeOutline, mdiFullscreen, mdiHarddisk, mdiHistory, mdiHomeOutline, mdiInformationOutline,
   mdiKeyOutline, mdiLan, mdiLinkVariant, mdiLogin, mdiLogout, mdiMagnify,
   mdiOpenInNew, mdiPencilOutline, mdiPlay, mdiPlus, mdiPower, mdiRefresh,
   mdiRestart, mdiServer, mdiSignalCellular3, mdiStop, mdiTextBoxOutline,

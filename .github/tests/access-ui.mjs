@@ -40,7 +40,7 @@ try {
  await page.waitForSelector('#login-panel:visible');
  await page.fill('#login-password','personal-fixture-password');await page.click('#login-submit');await page.waitForSelector('#app-content:visible');
  assert.equal(keyReads,0,'SSH keys loaded during login');
- await page.click('#ssh-keys-open');await page.waitForSelector('#ssh-keys-dialog[open]');
+ await page.click('#account-toggle');await page.click('#ssh-keys-open');await page.waitForSelector('#ssh-keys-dialog[open]');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Aucune clé'));
  await page.selectOption('#ssh-key-mode','generate');await page.fill('#ssh-key-name','Mon portable');await page.fill('#ssh-key-current','personal-fixture-password');
  const downloadPromise=page.waitForEvent('download');await page.click('#ssh-key-submit');const download=await downloadPromise;
@@ -55,7 +55,7 @@ try {
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Aucune clé'));
  await page.selectOption('#ssh-key-mode','import');await page.fill('#ssh-key-name','Clé importée');await page.fill('#ssh-key-public',publicKey);await page.fill('#ssh-key-current','personal-fixture-password');await page.click('#ssh-key-submit');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Clé importée'));
- await page.click('#ssh-keys-close');await page.click('#logout');await page.waitForSelector('#login-panel:visible');
+ await page.click('#ssh-keys-close');await page.click('#account-toggle');await page.click('#logout');await page.waitForSelector('#login-panel:visible');
  await page.click('#login-forgot');await page.waitForSelector('#root-recovery-dialog[open]');
  await capture({path:'/tmp/jeehost-ui/access-recovery-mobile.png',fullPage:true});
  const other=await browser.newContext({ignoreHTTPSErrors:true});
@@ -70,7 +70,7 @@ try {
  await page.click('#root-recovery-close');assert.equal(await page.inputValue('#root-recovery-password'),'');
  await page.fill('#login-password',password);await page.click('#login-submit');await page.waitForSelector('#app-content:visible');
  assert.equal(await page.evaluate(secret=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret),password),false);
- await page.setViewportSize({width:1280,height:1000});await page.click('#ssh-keys-open');
+ await page.setViewportSize({width:1280,height:1000});await page.click('#account-toggle');await page.click('#ssh-keys-open');
  await page.waitForFunction(()=>document.querySelector('#ssh-keys-list').textContent.includes('Clé importée'));
  await capture({path:'/tmp/jeehost-ui/access-ssh-desktop.png',fullPage:true});
  await other.close();await context.close();assert.deepEqual(failures,[]);

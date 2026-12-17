@@ -144,10 +144,11 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `frontend/src/composables/http.ts` | Transport JSON et erreur HTTP typée communs à la session et aux opérations ; affichage partagé des erreurs sans conversion de type dans les contrôleurs. |
 | `frontend/src/controllers/metrics.ts` | Historique, requêtes annulables, cadence de lecture et graphiques uPlot ; le contrôleur principal pilote rafraîchissement, visibilité et fin de session. |
 | `frontend/src/controllers/content.ts`, `frontend/src/composables/format.ts` | Mises à jour natives qui préservent les sélections et formateurs partagés sans recréer les `Intl`. |
-| `frontend/src/styles/{tokens,components,modern,pro}.css` | Valeurs de base et rôles sémantiques des templates Moderne/Pro (clair/sombre), composants partagés, mises en page mobile et menu latéral Pro sur grand écran. |
+| `frontend/src/styles/{fonts,tokens,components,header,modern,pro}.css` | Valeurs de base et rôles sémantiques des templates Moderne/Pro (clair/sombre), composants partagés, mises en page mobile et menu latéral Pro sur grand écran. |
 | `frontend/index.html`, `frontend/vite.config.ts` | Entrée web et build IIFE/runtime-only : aucun CDN, `eval`, compilation de template à la volée ou assouplissement CSP. |
 | `internal/web/static/{index.html,app.js,style.css,theme.js}` | Sorties générées et suivies dans Git ; ne jamais les modifier directement. La CI les reconstruit et refuse un écart. |
 | `frontend/src/theme.ts` → `internal/web/static/theme.js` | Thème Clair/Sombre/Automatique dans Hôte → Apparence, préférence locale au navigateur, application avant CSS et suivi des changements système/onglets. |
+| `frontend/public/` | Symbole SVG de Market UI, polices locales Lato et Raleway et licences OFL. Vite les copie dans `internal/web/static/`. Garder les chemins explicites de `staticPath` et les ressources des tests navigateur dans `.github/tests/branding.mjs` à jour. |
 | `internal/web/static/jeedom-logo.png`, `internal/web/static/jeedom-symbol.png` | Ressources graphiques embarquées. |
 | `internal/integration/server.go` | API machine authentifiée Bearer : informations, catalogue, installation et actions de services, journaux et suivi des tâches. |
 | `internal/integration/metrics.go` | Lecture de l’historique des métriques pour Core UI depuis le stockage commun au web et à l’API machine. |

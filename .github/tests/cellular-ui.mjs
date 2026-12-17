@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {nextStatus} from './polling.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
@@ -13,6 +14,7 @@ let mobile={installed:false,available:true,luna_power:true,modems:[],phase:'unin
 let hotspot={devices:[{name:'wlan0',supported:false}],wpa3_available:true,installed:false,missing:['dnsmasq-base','nftables'],client_configured:false,enabled:false,active:false};
 const network={get pending(){return networkPendingChange;},get checked_at(){return new Date().toISOString();},get hotspot(){return hotspot;},get setup(){return setup;},get priority(){return {checks_disabled:!internetCheckEnabled,online:internetCheckEnabled,checked_at:new Date().toISOString()};},interfaces:[{name:'eth0',connected:true,up:true,manager:'NetworkManager',mode:'dhcp',addresses:['192.168.1.10/24'],dns:[],dns_configured:[]}]};
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.method==='POST'){
   assert.equal(req.headers['x-jeehost-csrf'],'test');let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);calls.push({path:req.url,body});

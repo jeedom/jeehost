@@ -179,7 +179,7 @@ export function mountMetrics() {
 
     const palette = getComputedStyle(document.documentElement);
     const color = (token: string) => palette.getPropertyValue(token).trim();
-    const axis = {font: '11px system-ui', stroke: color('--muted')};
+    const axis = {font: '11px ' + color('--font'), stroke: color('--muted')};
     const noMouseBinding = () => null;
 
     function mountPlot(host: HTMLElement, points: MetricPoint[], specs: MetricSeries[], unit: MetricUnit) {

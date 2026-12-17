@@ -1,47 +1,33 @@
-/* Pro: neutral surfaces, compact cards and a desktop sidebar. The same views,
-   forms and native integrations keep their DOM when a preference changes. */
-:root[data-template="pro"] .intro { padding: 18px 0; }
-:root[data-template="pro"] .resource-value { font-variant-numeric: tabular-nums; }
+/* Pro keeps the same controls and keyboard order in a compact sidebar. */
 :root[data-template="pro"] .pill { border-radius: var(--radius-control); }
-:root[data-template="pro"] .activity,
-:root[data-template="pro"] .service-card,
-:root[data-template="pro"] article { padding: var(--card-padding); }
-:root[data-template="pro"] .settings-stack { gap: 16px; }
-:root[data-template="pro"] .section-head h2,
+:root[data-template="pro"] .section-head h2 { font-size: 1.05em; }
 :root[data-template="pro"] .resource-label { font-size: .9em; }
-:root[data-template="pro"] .tabs { border: 1px solid var(--color-border); border-radius: var(--radius-control); }
-:root[data-template="pro"] .tabs button { border-radius: var(--radius-control); }
-:root[data-template="pro"] .tabs button[aria-selected="true"] { background: var(--color-success-soft); color: var(--color-link); box-shadow: inset 3px 0 0 var(--color-primary); }
 
 @media (min-width: 861px) {
-  :root[data-template="pro"] main:has(#app-content:not([hidden])) { max-width: none; margin: 0; padding: 20px 24px 40px 248px; }
-  :root[data-template="pro"] main:has(#app-content:not([hidden])) > header {
-    position: fixed; inset: 0 auto 0 0; z-index: 11; width: 224px; height: 100dvh;
-    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
-    gap: 20px; padding: 24px 12px 16px;
+  :root[data-template="pro"] .with-nav + main {
+    max-width: none; margin-left: var(--sidebar-width); padding: var(--space-5) var(--space-6) 40px;
+  }
+  :root[data-template="pro"] .with-nav {
+    position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); height: 100dvh;
+    flex-direction: column; align-items: stretch; justify-content: flex-start;
+    gap: var(--space-5); padding: var(--space-4) var(--space-3);
     background: var(--color-surface); border-right: 1px solid var(--color-border);
   }
-  :root[data-template="pro"] .brand { flex-wrap: wrap; gap: 8px; }
-  :root[data-template="pro"] .brand-name { font-size: 24px; }
-  :root[data-template="pro"] .brand-symbol { width: 32px; height: 32px; }
-  :root[data-template="pro"] .session-actions { margin-top: auto; flex-direction: column; align-items: stretch; gap: 8px; }
-  :root[data-template="pro"] .session-actions .pill { align-self: flex-start; }
-  :root[data-template="pro"] .tabs {
-    position: fixed; z-index: 12; top: 104px; bottom: auto; left: 8px; right: auto;
-    width: 208px; max-width: none; max-height: calc(100dvh - 314px); margin: 0; padding: 0;
-    display: flex; flex-direction: column; align-items: stretch; gap: 2px;
-    overflow-x: hidden; overflow-y: auto; border: 0; background: transparent;
+  :root[data-template="pro"] .with-nav .brand { justify-content: center; }
+  :root[data-template="pro"] .with-nav .brand-text { font-size: 20px; }
+  :root[data-template="pro"] .with-nav .brand-symbol { width: 32px; height: 32px; }
+  :root[data-template="pro"] .tabs { flex-direction: column; gap: 2px; overflow-x: hidden; overflow-y: auto; }
+  :root[data-template="pro"] .tabs button {
+    flex-direction: row; font-size: inherit; padding: var(--space-2) var(--space-3);
+    min-height: var(--nav-item-height); gap: var(--space-2);
   }
-  :root[data-template="pro"] .tabs button { flex-shrink: 0; justify-content: flex-start; min-height: 36px; padding: 8px 10px; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
-  :root[data-template="pro"] .intro { padding-top: 0; }
-}
-@media (max-width: 860px) {
-  :root[data-template="pro"] .tabs { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); }
-  :root[data-template="pro"] .tabs button { min-height: 50px; }
-  :root[data-template="pro"] .intro h1 { font-size: var(--heading-size); }
+  :root[data-template="pro"] .with-nav .session-actions { margin-top: auto; }
+  :root[data-template="pro"] .with-nav #account-toggle { width: 100%; }
+  :root[data-template="pro"] .with-nav #account-toggle::after { margin-left: auto; }
+  :root[data-template="pro"] .with-nav #account-panel { width: 100%; top: auto; bottom: calc(100% + var(--space-2)); }
 }
 @media (min-width: 861px) and (max-width: 1100px) {
   :root[data-template="pro"] .panel-grid { grid-template-columns: 1fr; }
-  :root[data-template="pro"] .instance-control-grid { grid-template-columns: 1fr; gap: 12px; }
+  :root[data-template="pro"] .instance-control-grid { grid-template-columns: 1fr; gap: var(--space-3); }
   :root[data-template="pro"] .instance-actions { justify-content: flex-start; }
 }

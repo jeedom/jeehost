@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {nextStatus} from './polling.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -13,6 +14,7 @@ const network=fresh=>({checked_at:fresh?new Date().toISOString():oldAt,interface
 const installation={enabled:true,instance_status:'stopped',container_status:'exited',settings:{image:'ghcr.io/jeedom/core:4.6.2'},state:{id:'a'.repeat(32),phase:'ready',mode:'auto',desired:'running',recovery:{reason:'Panne observée (1/3) : relance en préparation'}}};
 let mobile={checked_at:oldAt,installed:true,available:true,phase:'standby',settings:{enabled:true,apn:'test'},modems:[]};
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.method==='POST'){
   let raw='';for await(const chunk of req)raw+=chunk;

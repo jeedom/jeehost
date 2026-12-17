@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -7,6 +8,7 @@ const errors=[],calls=[];
 let batteryReads=0, machineType='Luna';
 let failed=false,empty=false,delayed=false,legacy=false,oneInterface=false,batteryAvailable=true;
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/status'){json({version:'0.19.1',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},host:{name:'jeedom-luna',machine_type:machineType,docker:{state:'available'},resources:batteryAvailable?{battery_percent:0}:{},checked_at:new Date().toISOString()},network:{interfaces:[]},tasks:[],installation:{enabled:true},self_update:{enabled:false}});return;}

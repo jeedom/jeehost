@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -14,6 +15,7 @@ let external={containers:[],projects:[]};
 const externalCalls=[],logReads=[];
 let logDelay=0;
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}
@@ -86,8 +88,9 @@ try{
  assert.match(await page.getAttribute('#mosquitto-title','title'),/docker.io\/library\/eclipse-mosquitto:2.0/);
  assert.equal(await page.locator('.service-reference').count(),0,'the image is only in the name tooltip');
  const withMetrics=await page.locator('.service-panel').boundingBox();
- const stopGeometry=await page.locator('#mosquitto-stop').evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};});
- for(const id of ['mosquitto-restart','mosquitto-logs-broker'])assert.deepEqual(await page.locator('#'+id).evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};}),stopGeometry,'service action sizes match');
+ const geometry=locator=>locator.evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};});
+ const stopGeometry=await geometry(page.locator('#mosquitto-stop'));
+ for(const id of ['mosquitto-restart','mosquitto-logs-broker'])assert.deepEqual(await geometry(page.locator('#'+id)),stopGeometry,'service action sizes match');
  const stopColor=await page.locator('#mosquitto-stop').evaluate(n=>getComputedStyle(n).borderTopColor.match(/\d+/g).map(Number));
  assert.ok(stopColor[0]>stopColor[1]*1.5 && stopColor[0]>stopColor[2]*1.5,'stop has the destructive action border');
  assert.equal(await page.isVisible('#service-dialog'),false,'successful installation closes the picker');
@@ -120,6 +123,8 @@ try{
  await page.setViewportSize({width:375,height:900});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'services and navigation fit mobile');
  await page.screenshot({path:'/tmp/jeehost-ui/services-mobile.png',fullPage:true});
+ const mobileStop=await geometry(page.locator('#mosquitto-stop'));
+ assert.ok(mobileStop.height>=44,'touch actions have a 44px target');
  await page.click('#mosquitto-stop');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Arrêté');
  assert.equal(await page.textContent('#mosquitto-cpu'),'—','stopped service hides old CPU');
  assert.equal(await page.textContent('#mosquitto-memory'),'—','stopped service hides old memory');
@@ -127,7 +132,7 @@ try{
  assert.equal(await page.isVisible('#mosquitto-memory-meter'),false);
  assert.equal(await page.textContent('#mosquitto-disk'),'3 Mio','stopped service keeps persistent disk');
 
- assert.deepEqual(await page.locator('#mosquitto-start').evaluate(n=>{const s=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:s.padding,font:s.font};}),stopGeometry,'green start uses the same dimensions');
+ assert.deepEqual(await geometry(page.locator('#mosquitto-start')),mobileStop,'green start uses the same dimensions');
  assert.deepEqual(await page.locator('#mosquitto-start').evaluate(n=>{const size=()=>{const r=n.getBoundingClientRect();return [r.width,r.height];};const primary=size();n.classList.add('secondary');const secondary=size();n.classList.remove('secondary');return [primary,secondary];}).then(([a,b])=>a.map((v,i)=>v-b[i])),[0,0],'color alone never changes button width or height');
  await page.click('#mosquitto-start');await page.waitForFunction(()=>document.getElementById('mosquitto-state')?.textContent==='Actif');
  metrics={cpu_percent:100,cpu_count:2,memory_bytes:0,memory_percent:0};

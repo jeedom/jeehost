@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -30,6 +31,7 @@ function install(id,parameters={},ports={}) {
  applyPorts(id,ports);
 }
 const server = createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json = (value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/backups'){json({backups:[]});return;}
@@ -108,7 +110,10 @@ try {
  const broker=page.locator('#service-mosquitto');await broker.locator('summary').click();
  await portInput(broker,'broker','host').fill('1884');await broker.getByText('Appliquer la configuration',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#service-mosquitto .service-ports').textContent.includes('1884'));
  assert.equal(calls.at(-1).body.ports.broker[0].host,'1884');assert.match(await broker.locator('.service-ports').textContent(),/127.0.0.1:1883/,'local MQTT2 access preserved');
- const redisCard=page.locator('#service-redis');await redisCard.locator('summary').click();for(let i=0;i<2;i++)await redisCard.locator('.service-port-remove').first().click();
+ const redisCard=page.locator('#service-redis');
+ // The previous edit may still be open when returning from Journaux.
+ if(!await redisCard.locator('.service-maintenance').evaluate(node=>node.open))await redisCard.locator('summary').click();
+ for(let i=0;i<2;i++)await redisCard.locator('.service-port-remove').first().click();
  await redisCard.getByText('Appliquer la configuration',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('#service-redis .service-ports').hidden);assert.deepEqual(calls.at(-1).body.ports,{redis:[]});
  // The real seven-container LNS manifest stays compact until explicitly expanded.
  const openMaintenance=page.locator('#catalog-services > .service-card > .service-bottom > .service-maintenance[open] > summary');

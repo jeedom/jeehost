@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -7,6 +8,7 @@ const errors=[];
 let core='4.6.3', empty=false, unavailable=false, lockFailures=1, backupReads=0, workerStatus=null, backupDelay=0;
 const name='backup-Jeedom-é-<test>-avec-un-nom-très-long-2026-10-22.tar.gz';
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}

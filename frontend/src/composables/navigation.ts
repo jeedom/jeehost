@@ -1,14 +1,22 @@
 import {computed, nextTick, ref} from 'vue';
 
 export const views = {
-  accueil: 'Vue d’ensemble', hote: 'Hôte', services: 'Services', reseau: 'Réseau',
-  logs: 'Journaux', console: 'Console', historique: 'Historique', evenements: 'Événements'
+  accueil: {label: 'Accueil', title: 'Vue d’ensemble', icon: 'mdiHomeOutline'},
+  hote: {label: 'Hôte', icon: 'mdiServer'},
+  services: {label: 'Services', icon: 'mdiViewGridPlusOutline'},
+  reseau: {label: 'Réseau', icon: 'mdiLan'},
+  logs: {label: 'Journaux', icon: 'mdiTextBoxOutline'},
+  console: {label: 'Console', icon: 'mdiConsole'},
+  historique: {label: 'Historique', icon: 'mdiChartLine'},
+  evenements: {label: 'Événements', icon: 'mdiHistory'}
 };
 export type ViewName = keyof typeof views;
 type Subscriber = (next: ViewName, previous: ViewName) => void;
 const resolve = (name: string): ViewName => Object.hasOwn(views, name) ? name as ViewName : 'accueil';
 const active = ref(resolve(location.hash.slice(1)));
 const vertical = ref(false);
+const current = computed(() => views[active.value]);
+const title = computed(() => 'title' in current.value ? current.value.title : current.value.label);
 const subscribers = new Set<Subscriber>();
 function reveal() {
   const tab = document.getElementById('tab-' + active.value);
@@ -29,7 +37,7 @@ async function select(name: string, focus = false) {
   const previous = active.value, next = resolve(name);
   active.value = next;
   if (location.hash !== '#' + next) location.hash = next;
-  document.title = 'Jeehost · ' + views[next];
+  document.title = 'Jeehost · ' + title.value;
   await nextTick();
   reveal();
   if (focus) document.getElementById('tab-' + next)?.focus();
@@ -50,9 +58,9 @@ window.addEventListener('hashchange', () => select(location.hash.slice(1)));
 window.addEventListener('resize', layoutChanged);
 window.addEventListener('jeehost-theme', layoutChanged);
 layoutChanged();
-document.title = 'Jeehost · ' + views[active.value];
+document.title = 'Jeehost · ' + title.value;
 
 export const navigation = {
-  active, vertical, title: computed(() => views[active.value]), select, keydown,
+  active, vertical, current, title, select, keydown, reveal,
   subscribe(callback: Subscriber) { subscribers.add(callback); return () => subscribers.delete(callback); }
 };

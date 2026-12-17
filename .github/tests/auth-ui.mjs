@@ -78,7 +78,7 @@ try{
  await page.screenshot({path:'/tmp/jeehost-ui/auth-console-mobile.png',fullPage:true});
  // A second independent login must also be revoked after password change.
  const other=await browser.newContext({ignoreHTTPSErrors:true});const second=await other.newPage();await second.goto(configuration.url);await login(second);
- await page.click('#root-password-open');await page.fill('#root-password-current','wrong');await page.fill('#root-password-new','changed-fixture-password');await page.fill('#root-password-confirm','changed-fixture-password');await page.click('#root-password-submit');await page.waitForSelector('#root-password-error:visible');
+ await page.click('#account-toggle');await page.click('#root-password-open');await page.fill('#root-password-current','wrong');await page.fill('#root-password-new','changed-fixture-password');await page.fill('#root-password-confirm','changed-fixture-password');await page.click('#root-password-submit');await page.waitForSelector('#root-password-error:visible');
  assert.equal(await page.inputValue('#root-password-current'),'');assert.equal(await page.inputValue('#root-password-new'),'');
  await page.fill('#root-password-current','fixture-root-password');await page.fill('#root-password-new','changed-fixture-password');await page.fill('#root-password-confirm','changed-fixture-password');
  await page.screenshot({path:'/tmp/jeehost-ui/auth-password-mobile.png',fullPage:true});
@@ -86,7 +86,7 @@ try{
  assert.equal(await page.isVisible('#app-content'),false);assert.equal(await page.locator('#terminal .xterm').count(),0,'terminal remained after password change');
  assert.equal((await other.request.get(configuration.url+'/api/v1/status')).status(),401);
  assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('fixture-password')||JSON.stringify(sessionStorage).includes('fixture-password')),false);
- await login(page,'changed-fixture-password');await page.click('#logout');await page.waitForSelector('#login-panel:visible');assert.equal((await context.request.get(configuration.url+'/api/v1/status')).status(),401);
+ await login(page,'changed-fixture-password');await page.click('#account-toggle');await page.click('#logout');await page.waitForSelector('#login-panel:visible');assert.equal((await context.request.get(configuration.url+'/api/v1/status')).status(),401);
  await other.close();await context.close();
  assert.deepEqual(failures,[]);
  console.log('Authentication, HTTPS, password revocation and interactive console passed (desktop/mobile).');

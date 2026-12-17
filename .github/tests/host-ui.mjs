@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -20,6 +21,7 @@ const rebootScheduleReport=settings=>({
 let chronyInstalled=false,timeEnabled=false,timeSynchronized=false,otherTimeServices=['systemd-timesyncd.service'],timeSetupCount=0;
 let now=Date.parse('2026-10-22T12:30:00Z');
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json(tasks);return;}

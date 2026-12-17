@@ -237,6 +237,8 @@ func TestExternalNavigationOnlyOpensPublicEntryPage(t *testing.T) {
 		name, method, target, site, mode, dest, user, origin string
 		status                                               int
 	}{
+		{"login logo", "GET", "https://127.0.0.1:81/jeedom-symbol.svg", "same-origin", "no-cors", "image", "", "", 200},
+		{"login font", "GET", "https://127.0.0.1:81/fonts/lato-400-latin.woff2", "same-origin", "cors", "font", "", "https://127.0.0.1:81", 200},
 		{"link", "GET", "https://127.0.0.1:81/", "cross-site", "navigate", "document", "?1", "", 200},
 		{"other port", "GET", "https://127.0.0.1:81/", "same-site", "navigate", "document", "?1", "", 200},
 		{"automatic navigation", "GET", "https://127.0.0.1:81/", "cross-site", "navigate", "document", "", "", 403},

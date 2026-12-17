@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 // Manual browser qualification; intentionally excluded from the short CI path.
 import assert from 'node:assert/strict';
@@ -9,6 +10,7 @@ const requests=[],errors=[];
 let firmware=null,tasks=[];
 const now=new Date().toISOString();
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json(tasks);return;}

@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -8,6 +9,7 @@ const redis=JSON.parse(await readFile('internal/deploy/services/redis.json','utf
 const calls=[],errors=[],policies={};let failed=false;
 const checks={jeedom:{status:'available',checked_at:new Date().toISOString()},'service:redis':{name:'Redis',status:'available',first_seen_at:'2026-10-25T12:00:00Z',checked_at:new Date().toISOString(),fingerprint:'candidate'}};
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(value,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session')return json({authenticated:true,csrf_token:'test'});
  if(req.url==='/api/v1/backups')return json({backups:[]});

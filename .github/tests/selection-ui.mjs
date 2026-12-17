@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -6,6 +7,7 @@ const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE)
 const errors = [];
 let reads = 0, logReads = 0, hostname = 'jeedom-luna', cpu = 12.5, signal = 50, observation = false, log = 'Diagnostic terminé';
 const server = createServer(async (req, res) => {
+  if (await serveBranding(req, res)) return;
   const json = value => { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(value)); };
   const task = {id:'diagnostic',kind:'diagnostic',status:'succeeded',started_at:'2026-10-23T08:00:00Z',step:log,logs:[log]};
   if (req.url === '/api/v1/session') { json({authenticated:true,csrf_token:'test'}); return; }

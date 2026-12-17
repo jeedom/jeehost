@@ -164,7 +164,9 @@ func (a *API) tlsCertificate(w http.ResponseWriter, r *http.Request) {
 // the authentication boundary. Adding a file must not accidentally expose APIs.
 func staticPath(path string) bool {
 	switch path {
-	case "/", "/app.js", "/style.css", "/theme.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png":
+	case "/", "/app.js", "/style.css", "/theme.js", "/xterm.js", "/xterm-fit.js", "/xterm.css", "/jeedom-logo.png", "/jeedom-symbol.png", "/jeedom-symbol.svg",
+		"/fonts/lato-400-latin.woff2", "/fonts/lato-700-latin.woff2", "/fonts/lato-900-latin.woff2", "/fonts/raleway-latin.woff2",
+		"/fonts/OFL-Lato.txt", "/fonts/OFL-Raleway.txt":
 		return true
 	}
 	return false

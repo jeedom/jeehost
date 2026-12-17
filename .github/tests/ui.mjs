@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import {observeConfirmations} from './confirmations.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -31,6 +32,7 @@ const historyRecords = [
 const liveTasks = () => [...(dockerTask ? [dockerTask] : []), ...(maintenanceTask ? [maintenanceTask] : instanceBusy ? [{id:'instance-task',kind:'jeedom-mode',status:'running',started_at:new Date().toISOString(),step:'Pilotage de Jeedom',logs:[]}] : installationRunning ? [{id:'install-task',kind:'install-full',status:'running',started_at:new Date().toISOString(),step:installationStep,logs:[installationStep]}] : worker?.status === 'running' ? [{id:'task',kind:'self-update',status:'running',started_at:worker.started_at,step:'Téléchargement et vérification',logs:[]}] : [])];
 
 const server = createServer(async (req, res) => {
+  if (await serveBranding(req, res)) return;
   if (offline) { req.socket.destroy(); return; }
   const json = (data, code = 200) => {res.writeHead(code, {'Content-Type':'application/json', 'Cache-Control':'no-store'}); res.end(JSON.stringify(data));};
   if (req.method === 'POST') {

@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
@@ -10,6 +11,7 @@ let lists=0, resets=0, statuses=0, failList=false, failReset=false, empty=false,
 let users=['admin','Loïc <admin>;$(test)'];
 const instance='a'.repeat(32), secret='aB3de-F6ghi-Jk7Lm';
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
  if(req.url==='/api/v1/session'){json({authenticated:true,csrf_token:'test'});return;}
  if(req.url==='/api/v1/tasks'){json([]);return;}

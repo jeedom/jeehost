@@ -7,7 +7,7 @@ defineProps({active: String});
 
     <section class="activity install-panel" aria-labelledby="install-title">
       <div class="jeedom-head">
-        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.png" width="46" height="46" alt=""><div><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span><button id="jeedom-info" data-icon="mdiInformationOutline" class="container-info-button" type="button" aria-label="Configuration du conteneur Jeedom" aria-haspopup="dialog"></button></div></div></div>
+        <div class="instance-heading"><img class="instance-mark" src="/jeedom-symbol.svg" width="46" height="46" alt=""><div><div class="instance-title"><h2 id="install-title">Jeedom</h2><span id="install-state" class="pill">…</span><button id="jeedom-info" data-icon="mdiInformationOutline" class="container-info-button" type="button" aria-label="Configuration du conteneur Jeedom" aria-haspopup="dialog"></button></div></div></div>
         <a id="jeedom-link" data-icon="mdiOpenInNew" class="button-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Ouvrir Jeedom</a>
       </div>
       <p id="core-version-row" class="core-version" hidden>Version <strong id="core-version">Indisponible</strong></p>

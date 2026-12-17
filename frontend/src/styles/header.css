@@ -1,0 +1,82 @@
+.app-header {
+  position: relative; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  max-width: 1440px; margin: auto; padding: var(--space-3) var(--space-6);
+}
+.app-header:not(.with-nav):has(#session-actions[hidden]) { justify-content: center; padding-top: var(--space-6); }
+.brand {
+  display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
+  min-height: var(--touch-target); text-decoration: none;
+}
+.brand-symbol { display: block; }
+.brand-text {
+  display: flex; align-items: baseline; gap: .28em; letter-spacing: -.03em;
+  font: 800 23px/1.2 var(--font-heading);
+}
+.brand-name { color: var(--color-brand-name); }
+.brand-product { color: var(--color-brand-product); }
+
+.tabs { display: flex; gap: var(--space-1); min-width: 0; overflow-x: auto; }
+.tabs button, .session-actions button {
+  display: inline-flex; align-items: center; flex: none; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); min-height: var(--touch-target);
+  font: inherit; white-space: nowrap; border: 0; border-radius: var(--radius-control);
+  background: transparent; color: var(--color-text); cursor: pointer;
+}
+.app-header [data-icon]::before { width: 18px; height: 18px; flex-basis: 18px; }
+.tabs button:focus-visible { outline-offset: -2px; }
+.tabs button:hover, .session-actions button:hover, #account-toggle[aria-expanded="true"] { background: var(--color-surface-2); }
+.tabs button[aria-selected="true"] { font-weight: 700; background: var(--nav-active-bg); }
+.tabs button[aria-selected="true"]::before { background: var(--color-link); }
+
+.session-actions { position: relative; flex: none; }
+#account-toggle::before { width: 22px; height: 22px; flex-basis: 22px; }
+#account-toggle::after {
+  content: ""; width: 6px; height: 6px; margin: 0 2px 3px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+#account-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-block: 3px 0; }
+#account-panel {
+  display: grid; position: absolute; right: 0; top: calc(100% + var(--space-2));
+  width: min(224px, calc(100vw - 32px)); max-height: calc(100dvh - 92px); overflow: auto;
+  padding: var(--space-2); background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+}
+.version {
+  margin-top: var(--space-1); padding: var(--space-3) var(--space-3) var(--space-1);
+  border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: .85em;
+}
+
+/* Keep all eight destinations visible on narrower desktops. */
+@media (min-width: 861px) and (max-width: 1330px) {
+  .app-header { gap: var(--space-2); padding-inline: var(--space-3); }
+  .tabs button { padding: var(--space-2); gap: var(--space-1); font-size: 14px; }
+}
+@media (min-width: 861px) and (max-width: 1160px) {
+  .tabs { gap: 2px; }
+  .tabs button { flex-direction: column; font-size: 13px; min-width: var(--touch-target); padding: var(--space-2) var(--space-1); }
+  .brand-text { font-size: 20px; }
+}
+@media (max-width: 860px) {
+  html { scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .app-header { padding: var(--space-2) var(--space-4); }
+  .tabs {
+    --visible-tabs: 8; gap: 0; scroll-snap-type: x mandatory;
+    position: fixed; inset: auto 0 0; padding: var(--space-1) 0 calc(var(--space-1) + env(safe-area-inset-bottom));
+    background: var(--color-surface); border-top: 1px solid var(--color-border); overscroll-behavior-x: contain;
+  }
+  .tabs button {
+    flex: 0 0 calc(100% / var(--visible-tabs)); justify-content: center; flex-direction: column;
+    scroll-snap-align: start; gap: 3px; padding: 6px 0; font-size: 12px;
+  }
+  .tabs [data-icon]::before { width: 22px; height: 22px; flex-basis: 22px; }
+  .tabs button[aria-selected="true"] { color: var(--color-link); background: var(--color-success-soft); }
+}
+@media (max-width: 640px) {
+  .brand-symbol { width: 32px; height: 32px; }
+  .brand-text { font-size: 21px; }
+  .brand-name { display: none; }
+}
+@media (max-width: 620px) { .tabs { --visible-tabs: 6; } }
+@media (max-width: 480px) { .tabs { --visible-tabs: 5; } }
+@media (max-width: 389px) { .tabs { --visible-tabs: 4; } }

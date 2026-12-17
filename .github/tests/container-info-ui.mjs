@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -12,6 +13,7 @@ const environmentValues=['/usr/local/bin:/usr/bin','first=secret\nsecond-line','
 const details=id=>({Id:id,Name:'/container-'+id[0],Image:'sha256:'+id,Created:'2026-10-31T10:00:00Z',RestartCount:2,Config:{Image:'example/service:latest',User:'1000:1000',WorkingDir:'/app',ExposedPorts:{'8080/tcp':{}},Tty:false,Env:environmentNames.map((name,index)=>({name,index,empty:environmentValues[index]===''}))},HostConfig:{NetworkMode:'bridge',Privileged:true,ReadonlyRootfs:false,CapAdd:['NET_ADMIN'],CapDrop:['ALL'],Devices:[{PathOnHost:'/dev/net/tun',PathInContainer:'/dev/net/tun',CgroupPermissions:'rwm'}],RestartPolicy:{Name:'unless-stopped'},Memory:536870912,NanoCpus:1500000000,PortBindings:{'8080/tcp':[{HostIp:'127.0.0.1',HostPort:'8081'}]},SecurityOpt:['no-new-privileges:true'],Tmpfs:{'/tmp':'rw,noexec,size=64m'}},Mounts:[{Type:'bind',Source:'/etc/example/configuration-with-a-very-long-filename.conf',Destination:'/app/service.conf',RW:false,Mode:'ro'},{Type:'volume',Name:'example-data',Source:'/var/lib/docker/volumes/example-data/_data',Destination:'/data',RW:true}],State:{Status:id===redisID?'exited':'running',StartedAt:'2026-10-31T10:01:00Z',Health:{Status:'healthy'},ExitCode:0,OOMKilled:false},NetworkSettings:{Networks:{private:{IPAddress:'172.20.0.2',Gateway:'172.20.0.1',Aliases:['service']}}}});
 const external={containers:[{id:ids[9],name:'external',status:'exited',actions:[],revision:ids[9]},{id:ids[10],name:'compose-web',project:'stack',project_id:'project-'+ids[11],status:'running',actions:[],revision:ids[10]},{id:ids[11],name:'compose-db',project:'stack',project_id:'project-'+ids[11],status:'running',actions:[],revision:ids[11]}],projects:[{id:'project-'+ids[11],name:'stack',revision:ids[11],actions:[]}]};
 const server=createServer(async(req,res)=>{
+  if (await serveBranding(req, res)) return;
  const json=(v,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
  if(req.method==='POST'&&req.url.endsWith('/environment/reveal')){
   let body='';for await(const part of req)body+=part;

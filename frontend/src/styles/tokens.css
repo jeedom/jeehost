@@ -1,15 +1,18 @@
 /* 1. Common values. 2. Semantic roles for each template. Components
    consume these roles; light/dark never requires a component variant. */
 :root {
-  --green-jeedom: #94ca02;
+  --green-jeedom: #94ca02; --grey-jeedom: #454449;
+  --color-brand-name: var(--grey-jeedom); --color-brand-product: var(--green-jeedom);
+  --nav-active-bg: var(--color-surface);
+  --touch-target: 44px; --section-gap: var(--space-5);
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-size: 15px;
+  --font: Lato, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-heading: Raleway, var(--font); --font-size: 15px;
   --radius-control: 12px; --radius-card: 18px; --radius-modal: 22px;
   --density: 1.1;
   --border-card: 1px solid transparent; --card-padding: var(--space-6);
-  --control-height: 40px; --control-padding: 8px 16px;
-  --heading-size: 2em; --metric-size: 2.6em; --big-size: 2em; --card-tint: 10%;
+  --control-height: 40px; --control-padding: calc(var(--space-2) * var(--density)) calc(var(--space-4) * var(--density));
+  --heading-size: 2em; --metric-size: 2.6em; --big-size: 2em;
   --color-primary: var(--green-jeedom); --color-on-primary: #1c2400;
   --color-primary-hover: #84b500;
   --color-bg: #eef1ec; --color-surface: #fff; --color-surface-2: #f4f6f2;
@@ -24,7 +27,6 @@
   --color-overlay: rgb(8 10 14 / 50%);
   --color-toast: #1b1f17; --color-on-toast: #fff;
   --chart-blue: #3979ae; --chart-purple: #8861ae; --chart-green: #65892b; --chart-orange: #b85e2d;
-  --category-system: 60, 115, 165; --category-services: 58, 120, 85; --category-security: 175, 60, 60;
   color-scheme: light;
   /* Shared role aliases used by charts and operation presenters. */
   --bg: var(--color-bg); --paper: var(--color-surface); --surface: var(--color-surface-2);
@@ -42,10 +44,10 @@
   --danger-hover-line: var(--color-danger); --reset-line: var(--color-danger-border); --chart-cursor: var(--color-text-muted);
 }
 :root[data-theme="dark"] {
-  --color-primary: #a3d916; --color-primary-hover: #b6eb29;
+  --color-brand-name: #bdbcbe; --color-primary: #a5e202; --color-primary-hover: #b9ef26;
   --color-bg: #0f120d; --color-surface: #1a1e17; --color-surface-2: #21261d;
   --color-text: #eceff0; --color-text-muted: #a5ae9f; --color-border: #343d2e;
-  --color-control-border: #79866e; --color-link: #b1db50; --color-focus: #a3d916;
+  --color-control-border: #79866e; --color-link: #b1db50; --color-focus: #c4ea72;
   --color-danger: #ff9da3; --color-on-danger: #251113; --color-danger-hover: #ffb9be;
   --color-danger-soft: #3e2326; --color-danger-border: #89565c;
   --color-warning: #f0c37f; --color-warning-soft: #362c1e; --color-warning-border: #785e35;
@@ -56,19 +58,24 @@
   color-scheme: dark;
 }
 :root[data-template="pro"] {
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sidebar-width: 244px; --nav-item-height: 36px; --section-gap: var(--space-4);
+  --nav-active-bg: color-mix(in srgb, var(--color-primary) 18%, transparent);
   --font-size: 14px;
   --radius-control: 6px; --radius-card: 8px; --radius-modal: 10px; --density: .85;
   --color-bg: #f3f4f6; --color-surface: #fff; --color-surface-2: #f7f8fa;
   --color-text: #161b26; --color-text-muted: #5c6577; --color-border: #dde1e8;
   --color-control-border: #7c8594;
   --border-card: 1px solid var(--color-border); --card-padding: var(--space-4);
-  --shadow-card: none; --card-tint: 0%;
-  --control-height: 34px; --control-padding: 6px 12px;
+  --shadow-card: none;
+  --control-height: 34px;
   --heading-size: 1.6em; --metric-size: 1.9em; --big-size: 1.6em;
 }
 :root[data-template="pro"][data-theme="dark"] {
   --color-bg: #0f1218; --color-surface: #171b23; --color-surface-2: #1e232d;
   --color-text: #e6e9ef; --color-text-muted: #98a1b3; --color-border: #2b313d;
   --color-control-border: #7c8594;
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  :root, :root[data-template="pro"] { --control-height: var(--touch-target); --nav-item-height: var(--touch-target); }
 }

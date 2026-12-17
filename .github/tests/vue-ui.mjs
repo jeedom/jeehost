@@ -1,3 +1,4 @@
+import {serveBranding} from './branding.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -7,6 +8,7 @@ const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE)
 const errors = [], mutations = [];
 let operationRunning = false;
 const server = createServer(async (req, res) => {
+  if (await serveBranding(req, res)) return;
   const json = (value, code = 200) => {res.writeHead(code, {'Content-Type': 'application/json'}); res.end(JSON.stringify(value));};
   if (req.method === 'POST') {
     let raw = ''; for await (const part of req) raw += part;
@@ -50,6 +52,20 @@ try {
   assert.equal(await page.locator('#time-setup').textContent(), 'Installer Chrony', 'dynamic labels remain plain text');
   assert.match(await page.locator('#time-setup').evaluate(node => getComputedStyle(node, '::before').maskImage), /data:image\/svg\+xml/, 'text updates preserve the icon');
 
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator('.brand-symbol').evaluate(node => node.naturalWidth > 0), true);
+  assert.equal(await page.evaluate(() => document.fonts.check('800 23px Raleway') && document.fonts.check('15px Lato')), true);
+  await page.click('#account-toggle');
+  assert.equal(await page.isVisible('#ssh-keys-open'), false, 'SSH management unavailable');
+  assert.equal(await page.isVisible('#logout'), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#account-panel'), false);
+  await page.click('#account-toggle');
+  await page.click('#root-password-open');
+  await page.waitForSelector('#root-password-dialog[open]');
+  assert.equal(await page.isVisible('#account-panel'), false);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#account-toggle').evaluate(node => node === document.activeElement), true);
   await page.click('#host-reboot');
   await page.waitForSelector('#action-confirm-dialog[open]');
   assert.match(await page.textContent('#action-confirm-message'), /Redémarrer/);
@@ -104,6 +120,8 @@ try {
     }
     for (const width of [320, 375, 820, 861, 1024, 1280]) {
       await page.setViewportSize({width, height: 1000});
+      assert.equal(await page.isVisible('.brand-name'), width > 640);
+      assert.equal(await page.isVisible('.brand-product'), true);
       await page.locator('#tab-accueil').focus();
       await page.keyboard.press('End');
       await page.waitForFunction(() => !document.getElementById('panel-evenements').hidden);
