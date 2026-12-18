@@ -69,7 +69,7 @@ func (m *Manager) observe(ctx context.Context, details bool) (r Report) {
 	}
 	r.State = &state
 	if details {
-		r.Disk = m.volumeResources(state.ID, map[string]string{HTMLVolume: "html", SQLVolume: "mysql"})
+		r.Disk = m.volumeResources(state.ID, map[string]string{state.Resources.HTML: "html", state.Resources.SQL: "mysql"})
 	}
 	coreContext := ctx
 	// La lecture de version réutilise le client négocié et le conteneur déjà
@@ -101,7 +101,7 @@ func (m *Manager) observe(ctx context.Context, details bool) (r Report) {
 		return r
 	}
 	core.engine = engine
-	container, e := engine.Container(ctx, ContainerName)
+	container, e := state.container(ctx, engine)
 	if errors.Is(e, docker.ErrNotFound) {
 		r.ContainerStatus = "missing"
 		return r

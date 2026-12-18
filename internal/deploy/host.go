@@ -125,7 +125,7 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 				return err
 			}
 			defer e.Close()
-			c, err := e.Container(ctx, ContainerName)
+			c, err := s.container(ctx, e)
 			if err != nil {
 				return err
 			}
@@ -155,7 +155,7 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 				return err
 			}
 			defer e.Close()
-			c, err := e.Container(ctx, ContainerName)
+			c, err := s.container(ctx, e)
 			if err != nil {
 				return err
 			}

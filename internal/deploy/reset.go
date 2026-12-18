@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jeedom/jeehost/internal/docker"
@@ -56,22 +57,22 @@ func resetState(s State) State {
 	return s
 }
 
-func validateResetVolume(v docker.Volume, id, name string) error {
-	if v.Name != name || !owned(v.Labels, id, volumeRole(name)) || v.Driver != "local" || len(v.Options) != 0 {
+func (s State) validateVolume(v docker.Volume, name string) error {
+	if v.Name != name || !owned(v.Labels, s.ID, s.Resources.volumeRole(name)) || v.Driver != "local" || len(v.Options) != 0 {
 		return conflict("volume", name)
 	}
 	return nil
 }
 
 // Missing volumes are accepted only for a recorded deletion/recreation phase.
-func (m *Manager) resetStorage(ctx context.Context, e Engine, id string, allowMissing bool) error {
-	for _, name := range []string{HTMLVolume, SQLVolume} {
+func (m *Manager) resetStorage(ctx context.Context, e Engine, s State, allowMissing bool) error {
+	for _, name := range []string{s.Resources.HTML, s.Resources.SQL} {
 		v, err := e.Volume(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) && allowMissing {
 			continue
 		} else if err != nil {
 			return err
-		} else if err = validateResetVolume(v, id, name); err != nil {
+		} else if err = s.validateVolume(v, name); err != nil {
 			return err
 		}
 	}
@@ -144,7 +145,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			return errors.New("image active locale incompatible ou modifiée ; reset refusé")
 		}
 		if s.Reset == nil {
-			c, err := e.Container(ctx, ContainerName)
+			c, err := s.container(ctx, e)
 			if err != nil {
 				return err
 			}
@@ -154,13 +155,14 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			if c.State.Paused || c.State.Restarting {
 				return errors.New("conteneur en pause ou en relance ; reset refusé")
 			}
-			if err = m.resetStorage(ctx, e, s.ID, false); err != nil {
+			if err = m.resetStorage(ctx, e, s, false); err != nil {
 				return err
 			}
 			id, err := newID()
 			if err != nil {
 				return err
 			}
+			s.Resources.Container = strings.TrimPrefix(c.Name, "/")
 			s.Reset = &ResetPlan{Confirmed: true, Phase: "prepared", InstanceID: id, Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: c.State.Running || (s.Mode == "auto" && s.Desired == "running")}
 			s.Mode = "maintenance"
 			if err = SaveState(m.StatePath, s); err != nil {
@@ -178,7 +180,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 		if r.Phase == "prepared" || r.Phase == "removing-container" {
 			err = m.stopAndRemoveJeedom(ctx, e, s, jeedomRemoval{
 				resumed:    r.Phase == "removing-container",
-				storage:    func() error { return m.resetStorage(ctx, e, s.ID, false) },
+				storage:    func() error { return m.resetStorage(ctx, e, s, false) },
 				step:       "Arrêt propre de Jeedom et MariaDB avant effacement",
 				notStopped: "arrêt non confirmé ; aucune suppression",
 				removing:   func() error { return advance("removing-container") },
@@ -191,24 +193,24 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			}
 		}
 		err = m.removeJeedomVolumes(ctx, e, jeedomVolumesRemoval{
-			instanceID: s.ID,
-			phase:      &r.Phase,
-			save:       func() error { return SaveState(m.StatePath, s) },
-			step:       "Effacement du volume reconnu : ",
-			refused:    "conteneur présent ou contrôle impossible ; effacement des volumes refusé",
+			state:   s,
+			phase:   &r.Phase,
+			save:    func() error { return SaveState(m.StatePath, s) },
+			step:    "Effacement du volume reconnu : ",
+			refused: "conteneur présent ou contrôle impossible ; effacement des volumes refusé",
 		}, p)
 		if err != nil {
 			return err
 		}
 		candidate := resetState(s)
 		if r.Phase == "creating" {
-			if err = m.resetStorage(ctx, e, candidate.ID, true); err != nil {
+			if err = m.resetStorage(ctx, e, candidate, true); err != nil {
 				return err
 			}
-			if err = ensureJeedomVolumes(ctx, e, candidate.ID, true); err != nil {
+			if err = ensureJeedomVolumes(ctx, e, candidate, true); err != nil {
 				return err
 			}
-			c, err := e.Container(ctx, ContainerName)
+			c, err := candidate.container(ctx, e)
 			if errors.Is(err, docker.ErrNotFound) {
 				if err = p.Step("Création d'un Jeedom vierge avec la même image locale"); err != nil {
 					return err
@@ -218,7 +220,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 					return err
 				}
 				r.ContainerID = id
-				c, err = e.Container(ctx, ContainerName)
+				c, err = candidate.container(ctx, e)
 			}
 			if err != nil {
 				return err
@@ -233,10 +235,10 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			}
 			candidate = resetState(s)
 		}
-		if err = m.resetStorage(ctx, e, candidate.ID, false); err != nil {
+		if err = m.resetStorage(ctx, e, candidate, false); err != nil {
 			return err
 		}
-		c, err := e.Container(ctx, ContainerName)
+		c, err := candidate.container(ctx, e)
 		if err != nil {
 			return err
 		}
@@ -277,7 +279,7 @@ func (m *Manager) ResetWork(request ResetRequest) tasks.Work {
 			if err = e.Stop(ctx, c.ID); err != nil {
 				return err
 			}
-			c, err = e.Container(ctx, ContainerName)
+			c, err = candidate.container(ctx, e)
 			if err != nil {
 				return err
 			}

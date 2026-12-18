@@ -187,3 +187,15 @@ func TestConditionalBindRequiresItsSourceOnlyWhenEnabled(t *testing.T) {
 		t.Fatal("enabled Bluetooth must require its D-Bus mount")
 	}
 }
+
+func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, root string, values map[string]string) docker.Create {
+	var r ServiceResources
+	d.Containers = []ServiceContainer{c}
+	r.extend(d, defaultServicePrefix)
+	return r.spec(d, c, id, pinned, root, values)
+}
+
+func serviceName(d ServiceManifest, c ServiceContainer) string {
+	return "jeehost-" + d.ID + "-" + c.ID
+}
+func serviceVolume(d ServiceManifest, key string) string { return "jeehost-" + d.ID + "-" + key }

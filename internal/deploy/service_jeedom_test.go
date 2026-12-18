@@ -30,7 +30,7 @@ func TestRadioServicesUseJeedomStorage(t *testing.T) {
 				t.Fatal(err)
 			}
 			root := t.TempDir()
-			e.volumes[HTMLVolume] = docker.Volume{Name: HTMLVolume, Driver: "local", Labels: labels(state.ID, volumeRole(HTMLVolume)), Mountpoint: root}
+			e.volumes[HTMLVolume] = docker.Volume{Name: HTMLVolume, Driver: "local", Labels: labels(state.ID, "html"), Mountpoint: root}
 
 			var d ServiceManifest
 			for _, service := range m.Services() {
@@ -76,6 +76,10 @@ func TestRadioServicesUseJeedomStorage(t *testing.T) {
 			s, err := m.loadServiceState(d.ID)
 			if err != nil {
 				t.Fatal(err)
+			}
+			status := m.ServiceStatus(context.Background(), d)
+			if len(status.JeedomPaths) == 0 || len(status.Volumes) > 0 || !strings.HasPrefix(status.JeedomPaths[0], "plugins/"+tc.plugin+"/") {
+				t.Fatal(status)
 			}
 			spec := serviceMemberSpec(s, s.Current, 0)
 			if s.Current.Members[0].Reference != tc.image ||

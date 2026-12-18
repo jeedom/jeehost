@@ -128,11 +128,11 @@ func coreMaintenance(ctx context.Context, e Engine, id, operation, extra string)
 }
 
 func imageVolumeRoot(ctx context.Context, e Engine, s State) (*os.Root, error) {
-	v, err := e.Volume(ctx, HTMLVolume)
+	v, err := e.Volume(ctx, s.Resources.HTML)
 	if err != nil {
 		return nil, err
 	}
-	if err = validateResetVolume(v, s.ID, HTMLVolume); err != nil {
+	if err = s.validateVolume(v, s.Resources.HTML); err != nil {
 		return nil, err
 	}
 	if !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) == "/" {
@@ -238,7 +238,7 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 		}
 		return err
 	}
-	container, err := e.Container(ctx, ContainerName)
+	container, err := s.container(ctx, e)
 	if err != nil {
 		return err
 	}
@@ -321,9 +321,9 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 func (m *Manager) resetImageVolumes(ctx context.Context, e Engine, s *State, p *tasks.Progress) error {
 	c := s.ImageChange
 	err := m.removeJeedomVolumes(ctx, e, jeedomVolumesRemoval{
-		instanceID: s.ID,
-		phase:      &c.Phase,
-		save:       func() error { return SaveState(m.StatePath, *s) },
+		state: *s,
+		phase: &c.Phase,
+		save:  func() error { return SaveState(m.StatePath, *s) },
 		// La sauvegarde protégée doit rester intacte avant chaque effacement.
 		guard: func() error {
 			backup, err := m.openImageBackup(ctx, c)
@@ -341,10 +341,10 @@ func (m *Manager) resetImageVolumes(ctx context.Context, e Engine, s *State, p *
 	}
 	if c.Phase == "creating" {
 		candidate := replacementState(*s)
-		if err := m.resetStorage(ctx, e, candidate.ID, true); err != nil {
+		if err := m.resetStorage(ctx, e, candidate, true); err != nil {
 			return err
 		}
-		return ensureJeedomVolumes(ctx, e, candidate.ID, true)
+		return ensureJeedomVolumes(ctx, e, candidate, true)
 	}
 	return nil
 }

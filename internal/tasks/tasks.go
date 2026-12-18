@@ -50,6 +50,10 @@ type Progress struct {
 	onEvent   func(Event)
 	transient bool
 }
+
+// ID identifies the task executing this work, including nested service actions.
+func (p *Progress) ID() string { return p.task.ID }
+
 type Work func(context.Context, *Progress) error
 
 // Event contains only the public task identity and message, never input or state.

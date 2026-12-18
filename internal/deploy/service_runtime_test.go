@@ -553,7 +553,7 @@ func TestServiceExampleManifestIsValid(t *testing.T) {
 	}
 }
 
-func TestServiceLockContentionIsNotAServiceError(t *testing.T) {
+func TestUnrelatedOperationDoesNotBlockServiceObservation(t *testing.T) {
 	m, _, d := catalogFixture(t)
 	held, err := lock.Acquire(m.Tasks.LockPath)
 	if err != nil {
@@ -561,7 +561,7 @@ func TestServiceLockContentionIsNotAServiceError(t *testing.T) {
 	}
 	defer held.Close()
 	status := m.ServiceStatus(context.Background(), d)
-	if status.Status != "busy" || !status.ObservationBusy || status.Error != "" {
+	if status.Status != "not-installed" || status.ObservationBusy || !status.MutationBusy || status.Operation != nil || status.Error != "" {
 		t.Fatal(status)
 	}
 

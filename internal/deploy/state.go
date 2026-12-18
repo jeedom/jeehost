@@ -87,6 +87,7 @@ func Repository(ref string) string {
 }
 
 type State struct {
+	Resources        JeedomResources       `json:"resources"`
 	LegacyPreloaded  *legacyPreloadedImage `json:"preloaded,omitempty"`
 	APIKeyGeneration string                `json:"api_key_generation,omitempty"`
 	SchemaVersion    int                   `json:"schema_version"`
@@ -148,6 +149,13 @@ type Recovery struct {
 }
 
 func (s State) Validate() error {
+	return s.migrateAndValidate()
+}
+
+func (s *State) migrateAndValidate() error {
+	if err := s.migrate(); err != nil {
+		return err
+	}
 	if s.LegacyPreloaded != nil {
 		if err := s.LegacyPreloaded.validate(); err != nil {
 			return err
@@ -190,7 +198,7 @@ func (s State) Validate() error {
 		}
 	}
 	id, e := hex.DecodeString(s.ID)
-	if e != nil || len(id) != 16 || s.SchemaVersion != 1 || s.Settings.Validate() != nil {
+	if e != nil || len(id) != 16 || s.Settings.Validate() != nil {
 		return errors.New("état d'installation invalide ; fichier conservé")
 	}
 	validPhase := s.Phase == "planned" || s.Phase == "volumes-ready" || s.Phase == "created" || s.Phase == "ready"
@@ -218,10 +226,11 @@ func LoadState(path string) (State, error) {
 	if e != nil {
 		return s, e
 	}
-	return s, s.Validate()
+	e = s.migrateAndValidate()
+	return s, e
 }
 func SaveState(path string, s State) error {
-	if e := s.Validate(); e != nil {
+	if e := s.migrateAndValidate(); e != nil {
 		return e
 	}
 	return atomicfile.WriteJSON(path, s)

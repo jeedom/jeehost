@@ -15,7 +15,7 @@ func TestLNSStackLifecycleAndIndependentPorts(t *testing.T) {
 	if err := runCatalog(m, d, "install", ServiceRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if report := m.ServiceStatus(context.Background(), d); report.Status != "running" || len(report.Containers) != 7 {
+	if report := m.ServiceStatus(context.Background(), d); report.Status != "running" || len(report.Containers) != 7 || len(report.Volumes) != 5 || report.Volumes["postgres-data"] != "jeehost-lns-postgres-data" {
 		t.Fatal(report)
 	}
 	for _, key := range []string{"postgres", "redis"} {

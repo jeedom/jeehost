@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,6 +45,7 @@ type Engine interface {
 	Close()
 }
 type Manager struct {
+	observations                          *sync.Map
 	Tasks                                 *tasks.Manager
 	SettingsPath, StatePath, Reason, Arch string
 	Engine                                func() (Engine, error)
@@ -76,7 +78,7 @@ func New(m *tasks.Manager, reason string) *Manager {
 	if _, e := os.Stat("/run/udev"); e == nil {
 		binds = append(binds, "/run/udev:/run/udev:ro")
 	}
-	manager := &Manager{ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
+	manager := &Manager{observations: &sync.Map{}, ServiceCatalogPath: ServiceCatalogDir, supervision: &supervisionStatus{}, disk: &diskSampler{}, Tasks: m, SettingsPath: SettingsPath, StatePath: filepath.Join(filepath.Dir(m.Dir), "deployment.json"), Reason: reason, Arch: runtime.GOARCH,
 		Engine: func() (Engine, error) {
 			auth, e := RegistryAuth(RegistryAuthPath)
 			if e != nil {
@@ -174,6 +176,9 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		}
 		state, e := LoadState(m.StatePath)
 		fresh := errors.Is(e, os.ErrNotExist)
+		if fresh {
+			state.Resources = defaultResources()
+		}
 		if e != nil && !fresh {
 			return e
 		}
@@ -213,19 +218,19 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			}
 		}
 		// A foreign resource with the reserved name blocks even the first pull.
-		container, containerErr := engine.Container(ctx, ContainerName)
+		container, containerErr := state.container(ctx, engine)
 		if containerErr != nil && !errors.Is(containerErr, docker.ErrNotFound) {
 			return containerErr
 		}
 		if containerErr == nil && (fresh || !owned(container.Config.Labels, state.ID, "jeedom")) {
-			return conflict("conteneur", ContainerName)
+			return conflict("conteneur", state.Resources.Container)
 		}
-		for _, name := range []string{HTMLVolume, SQLVolume} {
+		for _, name := range []string{state.Resources.HTML, state.Resources.SQL} {
 			v, e := engine.Volume(ctx, name)
 			if e != nil && !errors.Is(e, docker.ErrNotFound) {
 				return e
 			}
-			if e == nil && (fresh || !owned(v.Labels, state.ID, volumeRole(name))) {
+			if e == nil && (fresh || !owned(v.Labels, state.ID, state.Resources.volumeRole(name))) {
 				return conflict("volume", name)
 			}
 		}
@@ -260,7 +265,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if e != nil {
 				return e
 			}
-			state = State{SchemaVersion: 1, ID: id, Settings: settings, Phase: "planned", PinnedImage: pinned, Mode: "auto", Desired: "running"}
+			state = State{SchemaVersion: 2, Resources: state.Resources, ID: id, Settings: settings, Phase: "planned", PinnedImage: pinned, Mode: "auto", Desired: "running"}
 			if e = atomicfile.WriteJSON(m.SettingsPath, settings); e != nil {
 				return e
 			}
@@ -303,7 +308,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 		if e = p.Step("Vérification des deux volumes persistants et de leur propriétaire"); e != nil {
 			return e
 		}
-		if e = ensureJeedomVolumes(ctx, engine, state.ID, state.Phase == "planned"); e != nil {
+		if e = ensureJeedomVolumes(ctx, engine, state, state.Phase == "planned"); e != nil {
 			return e
 		}
 		if e = m.checkStorage(ctx, engine, state); e != nil {
@@ -329,7 +334,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			if id == "" {
 				return errors.New("identifiant du conteneur créé absent")
 			}
-			container, e = engine.Container(ctx, ContainerName)
+			container, e = state.container(ctx, engine)
 			if e != nil {
 				return e
 			}
@@ -344,6 +349,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			return e
 		}
 		state.ContainerID = container.ID
+		state.Resources.Container = strings.TrimPrefix(container.Name, "/")
 		if state.Phase != "ready" {
 			state.Phase = "created"
 		}
@@ -374,7 +380,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 			return e
 		}
 		for {
-			current, e := engine.Container(healthCtx, ContainerName)
+			current, e := state.container(healthCtx, engine)
 			if e != nil {
 				return e
 			}
@@ -382,7 +388,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				return e
 			}
 			if !current.State.Running {
-				return errors.New("Jeedom s'est arrêté pendant l'initialisation ; données conservées, consultez docker logs " + ContainerName)
+				return errors.New("Jeedom s'est arrêté pendant l'initialisation ; données conservées, consultez docker logs " + state.Resources.Container)
 			}
 			switch current.State.Health.Status {
 			case "healthy":
@@ -399,7 +405,7 @@ func (m *Manager) Work(requested *Settings) tasks.Work {
 				}
 				return p.Step("Jeedom sain ; installation terminée, données et digest enregistrés")
 			case "unhealthy":
-				return errors.New("contrôle de santé Jeedom en échec ; données conservées, consultez docker logs " + ContainerName)
+				return errors.New("contrôle de santé Jeedom en échec ; données conservées, consultez docker logs " + state.Resources.Container)
 			case "starting":
 			default:
 				return errors.New("état de santé Jeedom absent ou inconnu")
@@ -422,14 +428,14 @@ func hasHealthcheck(image docker.Image) bool {
 // ensureJeedomVolumes crée uniquement les volumes absents, avec les labels de
 // l'instance, puis revalide chaque volume (créé ou existant). Un volume absent
 // hors d'une phase de création autorisée exige une intervention explicite.
-func ensureJeedomVolumes(ctx context.Context, e Engine, id string, create bool) error {
-	for _, name := range []string{HTMLVolume, SQLVolume} {
+func ensureJeedomVolumes(ctx context.Context, e Engine, s State, create bool) error {
+	for _, name := range []string{s.Resources.HTML, s.Resources.SQL} {
 		v, err := e.Volume(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) {
 			if !create {
 				return fmt.Errorf("volume %s manquant après préparation ; restaurez les données avant de continuer", name)
 			}
-			if err = e.CreateVolume(ctx, name, labels(id, volumeRole(name))); err != nil {
+			if err = e.CreateVolume(ctx, name, labels(s.ID, s.Resources.volumeRole(name))); err != nil {
 				return err
 			}
 			v, err = e.Volume(ctx, name)
@@ -437,7 +443,7 @@ func ensureJeedomVolumes(ctx context.Context, e Engine, id string, create bool) 
 		if err != nil {
 			return err
 		}
-		if err = validateResetVolume(v, id, name); err != nil {
+		if err = s.validateVolume(v, name); err != nil {
 			return err
 		}
 	}
@@ -457,7 +463,7 @@ type jeedomRemoval struct {
 // reconnu. La phase de suppression est persistée par removing avant le DELETE ;
 // resumed accepte un conteneur déjà absent lorsque cette phase était enregistrée.
 func (m *Manager) stopAndRemoveJeedom(ctx context.Context, e Engine, s State, r jeedomRemoval, p *tasks.Progress) error {
-	c, err := e.Container(ctx, ContainerName)
+	c, err := s.container(ctx, e)
 	if errors.Is(err, docker.ErrNotFound) && r.resumed {
 		// Le DELETE précédent a pu réussir avant l'enregistrement de son résultat.
 		return nil
@@ -485,7 +491,7 @@ func (m *Manager) stopAndRemoveJeedom(ctx context.Context, e Engine, s State, r 
 			return err
 		}
 	}
-	c, err = e.Container(ctx, ContainerName)
+	c, err = s.container(ctx, e)
 	if err != nil {
 		return err
 	}
@@ -504,7 +510,7 @@ func (m *Manager) stopAndRemoveJeedom(ctx context.Context, e Engine, s State, r 
 // removeJeedomVolumes efface HTML puis SQL, une phase persistée par volume.
 // Chaque volume est revalidé avec l'identité de l'instance avant suppression.
 type jeedomVolumesRemoval struct {
-	instanceID    string
+	state         State
 	phase         *string
 	save          func() error
 	guard         func() error
@@ -512,7 +518,7 @@ type jeedomVolumesRemoval struct {
 }
 
 func (m *Manager) removeJeedomVolumes(ctx context.Context, e Engine, r jeedomVolumesRemoval, p *tasks.Progress) error {
-	for _, step := range []struct{ phase, volume, next string }{{"removing-html", HTMLVolume, "removing-sql"}, {"removing-sql", SQLVolume, "creating"}} {
+	for _, step := range []struct{ phase, volume, next string }{{"removing-html", r.state.Resources.HTML, "removing-sql"}, {"removing-sql", r.state.Resources.SQL, "creating"}} {
 		if *r.phase != step.phase {
 			continue
 		}
@@ -521,17 +527,17 @@ func (m *Manager) removeJeedomVolumes(ctx context.Context, e Engine, r jeedomVol
 				return err
 			}
 		}
-		if _, err := e.Container(ctx, ContainerName); !errors.Is(err, docker.ErrNotFound) {
+		if _, err := r.state.container(ctx, e); !errors.Is(err, docker.ErrNotFound) {
 			return errors.New(r.refused)
 		}
-		if err := m.resetStorage(ctx, e, r.instanceID, true); err != nil {
+		if err := m.resetStorage(ctx, e, r.state, true); err != nil {
 			return err
 		}
 		if err := p.Step(r.step + step.volume); err != nil {
 			return err
 		}
 		if v, err := e.Volume(ctx, step.volume); err == nil {
-			if err = validateResetVolume(v, r.instanceID, step.volume); err != nil {
+			if err = r.state.validateVolume(v, step.volume); err != nil {
 				return err
 			}
 			if err = e.RemoveVolume(ctx, step.volume); err != nil {
@@ -548,8 +554,8 @@ func (m *Manager) removeJeedomVolumes(ctx context.Context, e Engine, r jeedomVol
 	return nil
 }
 
-func volumeRole(name string) string {
-	if name == HTMLVolume {
+func (r JeedomResources) volumeRole(name string) string {
+	if name == r.HTML {
 		return "html"
 	}
 	return "mysql"
@@ -565,7 +571,7 @@ func (m *Manager) spec(s State) docker.Create {
 	c.HostConfig.Binds = m.ExtraBinds
 	c.HostConfig.RestartPolicy = restartPolicy(s)
 	c.HostConfig.LogConfig = docker.DefaultLogConfig()
-	for _, v := range []struct{ name, target string }{{HTMLVolume, "/var/www/html"}, {SQLVolume, "/var/lib/mysql"}} {
+	for _, v := range []struct{ name, target string }{{s.Resources.HTML, "/var/www/html"}, {s.Resources.SQL, "/var/lib/mysql"}} {
 		mount := docker.VolumeMount{Type: "volume", Source: v.name, Target: v.target}
 		mount.VolumeOptions = &docker.VolumeOptions{NoCopy: true}
 		c.HostConfig.Mounts = append(c.HostConfig.Mounts, mount)
@@ -573,15 +579,15 @@ func (m *Manager) spec(s State) docker.Create {
 	return c
 }
 func (m *Manager) validateContainer(c docker.Container, s State) error {
-	if !owned(c.Config.Labels, s.ID, "jeedom") || c.Name != "/"+ContainerName || c.Image != s.ImageID || c.Config.Image != s.localImageReference() || (s.ContainerID != "" && c.ID != s.ContainerID) {
-		return conflict("conteneur", ContainerName)
+	if !owned(c.Config.Labels, s.ID, "jeedom") || !matchesContainer(c, s.Resources.Container, s.ContainerID) || c.Image != s.ImageID || c.Config.Image != s.localImageReference() {
+		return conflict("conteneur", s.Resources.Container)
 	}
 	h := c.HostConfig
 	// Recognize the 0.2 policy during migration and interrupted mode changes.
 	policy := h.RestartPolicy
 	validPolicy := (policy.Name == "unless-stopped" && policy.MaximumRetryCount == 0) || (policy.Name == "no" && policy.MaximumRetryCount == 0) || (policy.Name == "on-failure" && policy.MaximumRetryCount == DockerRetries)
 	if h.NetworkMode != "host" || !h.Privileged || !validPolicy || h.LogConfig.Type != "json-file" || h.LogConfig.Config["max-size"] != "10m" || h.LogConfig.Config["max-file"] != "3" || c.Config.StopTimeout != 90 {
-		return conflict("configuration du conteneur", ContainerName)
+		return conflict("configuration du conteneur", s.Resources.Container)
 	}
 	tz := false
 	for _, env := range c.Config.Env {
@@ -590,32 +596,32 @@ func (m *Manager) validateContainer(c docker.Container, s State) error {
 		}
 	}
 	if !tz {
-		return conflict("fuseau du conteneur", ContainerName)
+		return conflict("fuseau du conteneur", s.Resources.Container)
 	}
 	found := map[string]bool{}
 	for _, mount := range c.Mounts {
 		if mount.Type == "volume" {
-			if !mount.RW || (mount.Name != HTMLVolume && mount.Name != SQLVolume) {
-				return conflict("stockage du conteneur", ContainerName)
+			if !mount.RW || (mount.Name != s.Resources.HTML && mount.Name != s.Resources.SQL) {
+				return conflict("stockage du conteneur", s.Resources.Container)
 			}
 			target := "/var/lib/mysql"
-			if mount.Name == HTMLVolume {
+			if mount.Name == s.Resources.HTML {
 				target = "/var/www/html"
 			}
 			if mount.Destination != target {
-				return conflict("stockage du conteneur", ContainerName)
+				return conflict("stockage du conteneur", s.Resources.Container)
 			}
 			found[mount.Name] = true
 		}
 	}
-	if !found[HTMLVolume] || !found[SQLVolume] {
-		return conflict("stockage du conteneur", ContainerName)
+	if !found[s.Resources.HTML] || !found[s.Resources.SQL] {
+		return conflict("stockage du conteneur", s.Resources.Container)
 	}
 	actual, expected := slices.Clone(h.Binds), slices.Clone(m.ExtraBinds)
 	slices.Sort(actual)
 	slices.Sort(expected)
 	if !slices.Equal(actual, expected) {
-		return conflict("accès aux périphériques du conteneur", ContainerName)
+		return conflict("accès aux périphériques du conteneur", s.Resources.Container)
 	}
 	return nil
 }

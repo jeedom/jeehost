@@ -28,11 +28,11 @@ func (m *Manager) LogSnapshot(ctx context.Context, source string, before ...stri
 		return logs.Snapshot{}, err
 	}
 	defer e.Close()
-	c, err := e.Container(ctx, ContainerName)
+	s, err := LoadState(m.StatePath)
 	if err != nil {
 		return logs.Snapshot{}, err
 	}
-	s, err := LoadState(m.StatePath)
+	c, err := s.container(ctx, e)
 	if err != nil {
 		return logs.Snapshot{}, err
 	}

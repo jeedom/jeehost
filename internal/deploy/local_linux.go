@@ -100,17 +100,17 @@ func (m *Manager) localDataWith(ctx context.Context, observed *observedJeedom) (
 		}
 		defer e.Close()
 	}
-	v, err := e.Volume(ctx, HTMLVolume)
+	v, err := e.Volume(ctx, s.Resources.HTML)
 	if err != nil {
 		return nil, errors.New("volume des fichiers Jeedom inaccessible")
 	}
-	if err = validateResetVolume(v, s.ID, HTMLVolume); err != nil {
+	if err = s.validateVolume(v, s.Resources.HTML); err != nil {
 		return nil, err
 	}
 	var c *docker.Container
 	if observed != nil {
 		c = observed.container
-	} else if current, err := e.Container(ctx, ContainerName); err == nil {
+	} else if current, err := s.container(ctx, e); err == nil {
 		c = &current
 	} else if !errors.Is(err, docker.ErrNotFound) {
 		return nil, err
@@ -120,8 +120,8 @@ func (m *Manager) localDataWith(ctx context.Context, observed *observedJeedom) (
 			return nil, err
 		}
 		for _, mount := range c.Mounts {
-			if mount.Name == HTMLVolume && mount.Source != "" && filepath.Clean(mount.Source) != filepath.Clean(v.Mountpoint) {
-				return nil, conflict("emplacement du volume", HTMLVolume)
+			if mount.Name == s.Resources.HTML && mount.Source != "" && filepath.Clean(mount.Source) != filepath.Clean(v.Mountpoint) {
+				return nil, conflict("emplacement du volume", s.Resources.HTML)
 			}
 		}
 	}

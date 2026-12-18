@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jeedom/jeehost/internal/atomicfile"
@@ -67,7 +68,7 @@ func (m *Manager) ImageCheckWork() tasks.Work {
 			return err
 		}
 		defer e.Close()
-		c, err := e.Container(ctx, ContainerName)
+		c, err := s.container(ctx, e)
 		if err != nil {
 			return err
 		}
@@ -181,7 +182,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			return errors.New("architecture Docker différente de Jeehost")
 		}
 		if s.ImageChange == nil {
-			c, err := e.Container(ctx, ContainerName)
+			c, err := s.container(ctx, e)
 			if err != nil {
 				return err
 			}
@@ -263,7 +264,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				imageID = image.ID
 			}
 			// Revalidate after a potentially long pull, before any interruption.
-			c, err = e.Container(ctx, ContainerName)
+			c, err = s.container(ctx, e)
 			if err != nil {
 				return err
 			}
@@ -284,6 +285,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if options.boot {
 				wasRunning = c.State.Running || bootEligible(s)
 			}
+			s.Resources.Container = strings.TrimPrefix(c.Name, "/")
 			s.ImageChange = &ImageChange{Reference: reference, Target: target, ImageID: imageID, Phase: "prepared", Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: wasRunning, APIKeyGeneration: generation, APIBootRotation: options.boot}
 			s.ImageChange.Strategy = options.strategy
 			if options.strategy == ImageBackup || options.strategy == ImageRestore {
@@ -354,7 +356,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		candidate := replacementState(s)
 		if change.Phase == "creating" {
-			c, err := e.Container(ctx, ContainerName)
+			c, err := candidate.container(ctx, e)
 			if errors.Is(err, docker.ErrNotFound) {
 				candidate.ContainerID = ""
 				if err = m.checkStorage(ctx, e, candidate); err != nil {
@@ -372,7 +374,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 					return err
 				}
 				change.ContainerID = id
-				c, err = e.Container(ctx, ContainerName)
+				c, err = candidate.container(ctx, e)
 				if err != nil {
 					return err
 				}
@@ -393,7 +395,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		if err = m.checkStorage(ctx, e, candidate); err != nil {
 			return err
 		}
-		c, err := e.Container(ctx, ContainerName)
+		c, err := candidate.container(ctx, e)
 		if err != nil {
 			return err
 		}
@@ -456,7 +458,7 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 				if err = e.Stop(ctx, c.ID); err != nil {
 					return err
 				}
-				c, err = e.Container(ctx, ContainerName)
+				c, err = candidate.container(ctx, e)
 				if err != nil {
 					return err
 				}

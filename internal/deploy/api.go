@@ -64,5 +64,5 @@ func (m *Manager) createJeedom(ctx context.Context, engine Engine, s State) (str
 	}
 	spec := m.spec(s)
 	spec.Env = append(spec.Env, "JEEHOST_API_URL="+url, "JEEHOST_API_KEY="+c.Key)
-	return engine.CreateContainer(ctx, ContainerName, spec)
+	return engine.CreateContainer(ctx, s.Resources.Container, spec)
 }

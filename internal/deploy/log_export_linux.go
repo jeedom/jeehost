@@ -55,7 +55,7 @@ func (m *Manager) ExportLogs(ctx context.Context, archive *logs.Archive) error {
 	}
 	// A familiar name alone is never proof of ownership.
 	if s, loadErr := LoadState(m.StatePath); loadErr == nil {
-		c, err := e.Container(ctx, ContainerName)
+		c, err := s.container(ctx, e)
 		if err != nil || m.validateContainer(c, s) != nil {
 			archive.Missing("jeedom/conteneur.log")
 		} else if err = add("jeedom/conteneur.log", c); err != nil {

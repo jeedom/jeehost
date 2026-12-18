@@ -44,12 +44,12 @@ func (m *Manager) syncPolicy(ctx context.Context, engine Engine, c docker.Contai
 // Check volume identity before every start/restart, including explicit actions.
 // Other containers may share these volumes or expose them through host binds.
 func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) error {
-	for _, name := range []string{HTMLVolume, SQLVolume} {
+	for _, name := range []string{s.Resources.HTML, s.Resources.SQL} {
 		v, err := engine.Volume(ctx, name)
 		if err != nil {
 			return fmt.Errorf("stockage %s inaccessible ; démarrage refusé : %w", name, err)
 		}
-		if !owned(v.Labels, s.ID, volumeRole(name)) || v.Name != name || v.Driver != "local" || len(v.Options) != 0 {
+		if !owned(v.Labels, s.ID, s.Resources.volumeRole(name)) || v.Name != name || v.Driver != "local" || len(v.Options) != 0 {
 			return conflict("volume", name)
 		}
 	}
@@ -114,7 +114,7 @@ func (m *Manager) ActionWork(action, mode string) tasks.Work {
 			return err
 		}
 		defer engine.Close()
-		c, err := engine.Container(ctx, ContainerName)
+		c, err := s.container(ctx, engine)
 		if err != nil {
 			return err
 		}
@@ -221,7 +221,7 @@ func (m *Manager) waitHealthy(ctx context.Context, engine Engine, s State) error
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.Settings.HealthTimeout)*time.Second)
 	defer cancel()
 	for {
-		c, err := engine.Container(ctx, ContainerName)
+		c, err := s.container(ctx, engine)
 		if err != nil {
 			return err
 		}

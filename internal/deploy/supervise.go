@@ -96,7 +96,7 @@ func (m *Manager) recoveryDue(ctx context.Context) (bool, error) {
 	if _, err = engine.Negotiate(ctx); err != nil {
 		return blocked("Docker inaccessible ; aucune réparation automatique du moteur")
 	}
-	c, err := engine.Container(ctx, ContainerName)
+	c, err := s.container(ctx, engine)
 	if errors.Is(err, docker.ErrNotFound) {
 		return blocked("Conteneur absent ; restauration explicite nécessaire, données conservées")
 	}
@@ -199,7 +199,7 @@ func (m *Manager) recoverWork() tasks.Work {
 			return err
 		}
 		defer engine.Close()
-		c, err := engine.Container(ctx, ContainerName)
+		c, err := s.container(ctx, engine)
 		if err != nil {
 			return err
 		}

@@ -2,7 +2,7 @@ package app
 
 import "github.com/jeedom/jeehost/internal/deploy"
 
-// The operation lock prevents observation, not execution of existing containers.
+// Only a mutation of this service prevents a live observation.
 // Keep the last successful snapshot across HTTP clients and page reloads. Genuine
 // Docker errors still replace the cached state as soon as observation can run.
 func retainServiceObservations(previous, current []deploy.ServiceStatus) []deploy.ServiceStatus {
@@ -19,6 +19,9 @@ func retainServiceObservations(previous, current []deploy.ServiceStatus) []deplo
 				continue
 			}
 			result[i] = last
+			result[i].Operation = next.Operation
+			result[i].MutationBusy = next.MutationBusy
+			result[i].LastStatus = next.LastStatus
 			result[i].ObservationBusy = true
 			break
 		}
