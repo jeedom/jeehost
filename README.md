@@ -1,26 +1,43 @@
 # Jeehost
 
 Jeehost permet d’installer Jeedom et de gérer votre box depuis un navigateur.
+Vous pouvez surveiller Jeedom, récupérer vos sauvegardes, configurer le réseau,
+ajouter des services et gérer les mises à jour.
 
-Vous pouvez :
+## Installer Jeehost
 
-- démarrer, arrêter et surveiller Jeedom ;
-- télécharger vos sauvegardes Jeedom ;
-- configurer Ethernet, le Wi-Fi, un secours 4G ou un hotspot ;
-- ajouter et gérer des services complémentaires ;
-- mettre à jour Jeehost et le système ;
-- consulter les consommations et les journaux en cas de problème.
+**Avant de réinstaller une machine**, copiez vos sauvegardes Jeedom sur un autre appareil.
+Le flash efface les données locales.
 
-## Commencer
+Sur **Luna**, utilisez le [flasheur Luna avec Jeehost](https://jeedom.github.io/luna/flash/?variant=jeehost).
+Avec une [image système Jeedom intégrant Jeehost](https://github.com/jeedom/jeehost/blob/main/docs/installation.md#images-jeedom),
+Jeedom s’installe automatiquement au premier démarrage. Aucune commande à lancer.
 
-Suivez le [guide d’installation](https://github.com/jeedom/jeehost/blob/main/docs/installation.md), puis ouvrez
-`https://IP-DE-LA-MACHINE:81`.
+### Debian vierge
 
-Connectez-vous avec **root** et son mot de passe, distinct de celui de votre utilisateur habituel.
-Les identifiants Jeedom servent à accéder à Jeedom.
+Utilisez Debian 13 de préférence, en **amd64** ou **arm64**, avec systemd et Internet.
+Dans un terminal Bash ouvert en **root** (`sudo -i` si nécessaire), collez le bloc entier.
+Il installe les prérequis manquants (`curl` et certificats HTTPS), puis la dernière version stable de Jeehost.
 
-Installez d’abord Docker dans **Services** s’il est absent.
-Depuis **Accueil**, installez ensuite Jeedom ou ouvrez son interface.
+```bash
+(
+  set -e
+  if ! command -v curl >/dev/null || [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+    apt-get update
+    apt-get -o DPkg::Lock::Timeout=60 install -y --no-remove --no-upgrade \
+      --no-install-recommends curl ca-certificates
+  fi
+  script=$(curl -qfsSL --proto '=https' --max-time 60 \
+    https://raw.githubusercontent.com/jeedom/jeehost/main/install.sh)
+  bash -s <<< "${script:?Téléchargement vide}"
+)
+```
+
+Ouvrez `https://IP-DE-LA-MACHINE:81` et connectez-vous avec le compte **root** de Debian.
+Dans **Services**, installez Docker s’il est absent. Dans **Accueil**, installez Jeedom.
+
+Consultez le [guide d’installation](https://github.com/jeedom/jeehost/blob/main/docs/installation.md)
+pour la première connexion et la restauration d’une sauvegarde.
 
 ## Aide
 

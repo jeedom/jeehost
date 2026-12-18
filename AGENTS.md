@@ -694,11 +694,9 @@ mode de livraison demandés par l’utilisateur.
 
 | Chemin | Rôle |
 | --- | --- |
-| `install.sh` | Installateur Bash/curl des releases publiques, sans Python, jq ni token : résolution du tag stable, téléchargements bornés du même tag, SHA-256, extraction du seul binaire régulier et contrôle ELF amd64/arm64 avant installation du service. |
-| `luna-fix-docker.sh` | Préparation/correction des dépôts, du réseau réservé à NetworkManager et du stockage Docker d’une Luna. `--network-only` désactive/masque la même liste de concurrents que Jeehost et leurs instances ; vérifie NM actif/propriétaire, préserve son supplicant global/résolveur et n’arrête pas les gestionnaires réseau à chaud. Nettoyage wmsgd différé s’il est actif. |
-| `clean-old-install.sh` | Nettoyage explicite d’une ancienne installation native Jeedom et de ses paquets. |
-| `README.md` | Présentation, capacités et premiers accès. |
-| `docs/installation.md`, `docs/scripts-installation.md` | Installation et usage des scripts. |
+| `install.sh` | Installateur Debian du service Jeehost seul. Vérifier les prérequis, conserver les téléchargements bornés du même tag public, le SHA-256 et le contrôle ELF amd64/arm64. Docker et Jeedom restent à la demande sur Debian vierge. |
+| `README.md` | Commande Bash pour Debian vierge. Télécharger entièrement le script avant exécution. La commande et le script sont testés dans `.github/tests/test_operational_scripts.py`. |
+| `docs/installation.md` | Images Jeedom, installation Debian et première connexion. Orienter les utilisateurs de Luna vers le flasheur avec la variante Jeehost. |
 | `docs/services.md`, `docs/lns.md` | Utilisation des services et premiers accès à ChirpStack. |
 | `docs/network.md`, `docs/cellular.md`, `docs/hotspot.md` | Configuration réseau, secours 4G et partage Wi-Fi. |
 | `docs/maintenance.md`, `docs/automatic-updates.md` | Entretien et mises à jour de Jeehost. |

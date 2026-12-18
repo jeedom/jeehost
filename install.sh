@@ -6,13 +6,14 @@ export LC_ALL=C
 umask 077
 
 RELEASES=https://github.com/jeedom/jeehost/releases
+CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 VERSION_PATTERN='^v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$'
 MAX_BINARY_SIZE=$((64 * 1024 * 1024))
 
 die() { echo "ERREUR : $*" >&2; exit 1; }
 usage() {
     echo 'Usage : sudo bash install.sh [--version VERSION] [--address IP] [--port PORT]'
-    echo 'Installe la dernière stable publique, ou la version demandée (exemple : --version 0.3.2).'
+    echo 'Installe la dernière version stable publique ou la version demandée.'
 }
 
 check_host() {
@@ -24,18 +25,26 @@ check_host() {
 }
 
 ensure_tools() {
-    if ! command -v curl >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
-        apt-get -o DPkg::Lock::Timeout=60 -o APT::Update::Error-Mode=any update
-        DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --no-install-recommends install curl ca-certificates
-    fi
     local tool
-    for tool in curl dpkg tar gzip sha256sum mktemp head stat od chmod rm timeout; do
+    for tool in tar gzip sha256sum mktemp head stat od chmod rm timeout; do
         command -v "$tool" >/dev/null || die "Commande requise absente : $tool"
     done
+    # Le script peut aussi avoir été copié sur la machine sans curl.
+    local -a missing=()
+    command -v curl >/dev/null || missing+=(curl)
+    [[ -s $CA_BUNDLE ]] || missing+=(ca-certificates)
+    if (( ${#missing[@]} )); then
+        apt-get -o DPkg::Lock::Timeout=60 -o APT::Update::Error-Mode=any update
+        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 -y \
+            --no-remove --no-upgrade --no-install-recommends install "${missing[@]}"
+        command -v curl >/dev/null || die 'curl est indisponible après installation.'
+        [[ -s $CA_BUNDLE ]] || die 'Certificats HTTPS indisponibles après installation.'
+    fi
 }
 
 platform_architecture() {
     local arch
+    command -v dpkg >/dev/null || die 'Commande requise absente : dpkg'
     arch=$(dpkg --print-architecture)
     [[ $arch == amd64 || $arch == arm64 ]] || die "Architecture non prise en charge : $arch ; amd64/arm64 requis."
     echo "$arch"
@@ -70,32 +79,11 @@ installed_version() {
     fi
 }
 
-# Comparaison SemVer : une stable suit ses préversions ; les métadonnées sont ignorées.
-version_newer() {
-    local left=${1#v} right=${2#v} left_core right_core i a b
-    local -a left_ids right_ids
-    left=${left%%+*}; right=${right%%+*}
-    left_core=${left%%-*}; right_core=${right%%-*}
-    dpkg --compare-versions "$left_core" gt "$right_core" && return 0
-    dpkg --compare-versions "$left_core" eq "$right_core" || return 1
-    [[ $left == "$right" ]] && return 1
-    [[ $left != *-* ]] && return 0
-    [[ $right != *-* ]] && return 1
-    IFS=. read -r -a left_ids <<< "${left#*-}"
-    IFS=. read -r -a right_ids <<< "${right#*-}"
-    for ((i = 0; i < ${#left_ids[@]}; i++)); do
-        (( i < ${#right_ids[@]} )) || return 0
-        a=${left_ids[i]}; b=${right_ids[i]}
-        [[ $a == "$b" ]] && continue
-        if [[ $a =~ ^[0-9]+$ && $b =~ ^[0-9]+$ ]]; then
-            dpkg --compare-versions "$a" eq "$b" && continue
-            dpkg --compare-versions "$a" gt "$b"; return
-        fi
-        [[ $a =~ ^[0-9]+$ ]] && return 1
-        [[ $b =~ ^[0-9]+$ ]] && return 0
-        [[ $a > $b ]]; return
-    done
-    return 1
+# latest_tag ne renvoie qu’une stable. À numéro égal, aucune préversion
+# installée n’est plus récente et les métadonnées de build ne comptent pas.
+newer_than_stable() {
+    local current=${1#v} stable=${2#v}
+    dpkg --compare-versions "${current%%[-+]*}" gt "${stable%%+*}"
 }
 
 download() {
@@ -182,7 +170,7 @@ main() {
             *) die "Option inconnue : $1." ;;
         esac
     done
-    [[ -z $version || $version =~ $VERSION_PATTERN ]] || die 'Version invalide ; exemple : 0.3.2 ou v0.3.2.'
+    [[ -z $version || $version =~ $VERSION_PATTERN ]] || die 'Version invalide, indiquez un numéro de version avec ou sans le préfixe v.'
     check_host
     arch=$(platform_architecture)
     ensure_tools
@@ -191,13 +179,14 @@ main() {
     else
         tag=$(latest_tag)
         current=$(installed_version)
-        if [[ -n $current ]] && version_newer "$current" "$tag"; then
+        if [[ -n $current ]] && newer_than_stable "$current" "$tag"; then
             die "Jeehost $current est plus récent que la dernière stable ; utiliser jeehost update ou demander une --version explicite."
         fi
     fi
     install_release "$tag" "$arch" "${arguments[@]}"
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+# Bash ne renseigne pas BASH_SOURCE quand il lit le script sur l'entrée standard.
+if [[ ${BASH_SOURCE[0]:-$0} == "$0" ]]; then
     main "$@"
 fi
