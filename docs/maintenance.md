@@ -74,8 +74,9 @@ Quand Debian demande un redémarrage ou que le diagnostic horaire de
 vous invite à **redémarrer la box complète**. Prévoyez une interruption de vos
 automatismes. Le contrôle ne redémarre ni service ni conteneur. L’avertissement
 disparaît une fois le problème résolu. Sur une installation déjà active sans
-`needrestart`, cliquez sur **Installer le diagnostic** pour compléter le contrôle
-sans modifier la configuration APT. Jusque-là, seule la demande de Debian est prise en compte.
+`needrestart`, cliquez sur **Activer les alertes** dans **Redémarrage après mise à jour**,
+puis confirmez l’installation. Cette action ne modifie pas la configuration APT.
+Jusque-là, seule la demande de Debian est prise en compte.
 
 Depuis le Core, `GET /api/v1/host/unattended-upgrades` sur l’API machine indique
 si le réglage est activé (`enabled`), si la planification est opérationnelle

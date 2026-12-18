@@ -1504,7 +1504,7 @@ async function readUnattended() {
 }
 
 el('host-restart-install').addEventListener('click', async () => {
-  if (await confirmAction('Installer needrestart pour détecter les mises à jour qui nécessitent un redémarrage de la box ? Aucun redémarrage automatique.')) {
+  if (await confirmAction('Installer needrestart pour vérifier les services chaque heure ? Jeehost vous préviendra si un redémarrage de la box est recommandé. La vérification ne redémarre ni les services ni la box.')) {
     await runAction(unattendedPath, {install_diagnostic:true}, 'host-unattended-error');
   }
 });

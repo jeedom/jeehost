@@ -56,6 +56,15 @@ button:disabled { opacity: .5; cursor: default; }
 .automatic-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .automatic-toggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
 .automatic-update p { margin: 4px 0; overflow-wrap: anywhere; }
+.restart-check {
+  container-type: inline-size;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line);
+}
+.restart-check h3 { margin: 0 0 var(--space-1); font-size: 1em; }
+@container (max-width: 27rem) {
+  .restart-check > * { grid-column: 1 / -1; }
+}
 .reboot-schedule { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .reboot-schedule-head { flex-wrap: wrap; gap: 4px 12px; }
 .reboot-schedule-head h3 { margin: 0; font-size: 15px; }

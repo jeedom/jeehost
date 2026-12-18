@@ -52,9 +52,12 @@ defineProps({active: String});
         <div><dt>Dernière exécution réussie</dt><dd id="host-unattended-last">—</dd></div>
         <div><dt>Paquets mis à jour</dt><dd id="host-unattended-count">—</dd></div>
       </dl>
-      <div id="host-restart-check" hidden>
-        <p class="hint">Debian peut demander un redémarrage. Pour détecter aussi les bibliothèques obsolètes encore utilisées, installez le diagnostic.</p>
-        <button id="host-restart-install" type="button" class="secondary" disabled>Installer le diagnostic</button>
+      <div id="host-restart-check" class="restart-check" hidden>
+        <div>
+          <h3>Redémarrage après mise à jour</h3>
+          <p id="host-restart-hint" class="hint">Jeehost peut vous prévenir si des services doivent redémarrer, même quand Debian ne le signale pas.</p>
+        </div>
+        <button id="host-restart-install" type="button" class="secondary" data-icon="mdiBellOutline" aria-describedby="host-restart-hint" aria-haspopup="dialog" disabled>Activer les alertes</button>
       </div>
       <p id="host-unattended-error" class="notice error" role="alert" hidden></p>
     </section>
