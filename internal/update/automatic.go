@@ -18,6 +18,7 @@ import (
 const automaticInterval = 7 * 24 * time.Hour
 const automaticGrace = 5 * time.Minute
 const automaticReleaseAge = 48 * time.Hour
+const upToDateMessage = "Jeehost est à jour."
 
 type automaticState struct {
 	SchemaVersion   int        `json:"schema_version"`
@@ -78,6 +79,10 @@ func readAutomatic(stateDir string) (automaticState, error) {
 			return s, errors.New("version bloquée invalide ; fichier conservé")
 		}
 	}
+	// Older versions saved the success message even when the lookup failed.
+	if s.Error != "" && s.Message == upToDateMessage {
+		s.Message = ""
+	}
 	return s, nil
 }
 
@@ -102,11 +107,30 @@ func (a *Automatic) paths() (string, string) {
 	return filepath.Dir(a.Controller.Tasks.Dir), filepath.Dir(a.Controller.Tasks.LockPath)
 }
 
+// A successful stable lookup resolves a previous check error, not a launch
+// failure (which has an installation message). Keep the automatic schedule.
+func (a *Automatic) clearCheckError() error {
+	stateDir, runtimeDir := a.paths()
+	s, err := readAutomatic(stateDir)
+	if err != nil || s.Error == "" || s.Message != "" {
+		return err
+	}
+	return editAutomatic(stateDir, runtimeDir, func(s *automaticState) error {
+		if s.Message == "" {
+			s.Error = ""
+		}
+		return nil
+	})
+}
+
 func (a *Automatic) Status() AutomaticStatus {
 	stateDir, _ := a.paths()
 	s, err := readAutomatic(stateDir)
 	status := AutomaticStatus{Enabled: s.Enabled, NextCheckAt: s.NextCheckAt, LastCheckAt: s.LastCheckAt,
-		Message: s.Message, Error: s.Error, BlockedVersions: s.BlockedVersions}
+		Message: s.Message, Error: storedUpdateError(s.Error), BlockedVersions: s.BlockedVersions}
+	if status.Error != "" {
+		status.Message = ""
+	}
 	channel, channelErr := ReadChannel(stateDir)
 	switch {
 	case err != nil:
@@ -276,7 +300,8 @@ func (a *Automatic) Tick(ctx context.Context) error {
 				return lock.ErrBusy
 			}
 			next := now.Add(automaticInterval)
-			s.LastCheckAt, s.NextCheckAt, s.Error = &now, &next, ""
+			s.LastCheckAt, s.NextCheckAt = &now, &next
+			s.Message, s.Error = "", ""
 			return nil
 		}); err != nil {
 			return err
@@ -285,24 +310,23 @@ func (a *Automatic) Tick(ctx context.Context) error {
 			return err
 		}
 		result, err = c.CheckVersion(ctx, Stable)
-		message := "Jeehost est à jour."
-		if err == nil && result.Available {
-			s, err = readAutomatic(stateDir)
-			if err == nil {
-				policy := automaticEligible(s, result, now)
-				install = policy == nil
-				message = "Installation automatique de Jeehost " + result.Latest + " prévue."
-				if policy != nil {
-					message = policy.Error()
-				}
-			}
-		}
+		var message string
 		persistErr := editAutomatic(stateDir, runtimeDir, func(s *automaticState) error {
-			s.Message = message
 			if err != nil {
 				next := now.Add(time.Hour)
-				s.NextCheckAt, s.Error = &next, err.Error()
+				s.NextCheckAt, s.Error, s.Message = &next, err.Error(), ""
+				return nil
 			}
+			message = upToDateMessage
+			if result.Available {
+				if policy := automaticEligible(*s, result, now); policy != nil {
+					message = policy.Error()
+				} else {
+					install = true
+					message = "Installation automatique de Jeehost " + result.Latest + " prévue."
+				}
+			}
+			s.Message = message
 			return nil
 		})
 		if err != nil || persistErr != nil {

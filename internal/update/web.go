@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -120,6 +121,7 @@ func (c *WebController) Status() WebStatus {
 			r.Error = "Le processus de mise à jour a été interrompu ; consultez l'historique avant de réessayer."
 		}
 	}
+	r.Error = storedUpdateError(r.Error)
 	s.Worker = &r
 	return s
 }
@@ -154,6 +156,11 @@ func (c *WebController) Check(ctx context.Context, channel Channel) error {
 		checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		result, err := c.CheckVersion(checkCtx, channel)
+		if err == nil && channel == Stable && c.Automatic != nil {
+			if clearErr := c.Automatic.clearCheckError(); clearErr != nil {
+				slog.Warn("Impossible d’effacer l’erreur du contrôle automatique de Jeehost", "error", clearErr)
+			}
+		}
 		now := time.Now().UTC()
 		c.mu.Lock()
 		defer c.mu.Unlock()

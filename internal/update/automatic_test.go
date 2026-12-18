@@ -144,8 +144,10 @@ func TestAutomaticPolicyAndNetworkBackoff(t *testing.T) {
 				t.Fatal("unsafe automatic installation", mode)
 			}
 			if mode == "network" {
-				if err == nil || !c.Automatic.Status().NextCheckAt.Equal(now.Add(time.Hour)) || !strings.Contains(c.Automatic.Status().Error, "réseau") {
-					t.Fatal("network failure not persisted", err)
+				s, readErr := readAutomatic(stateDir)
+				if err == nil || readErr != nil || s.Message != "" || !strings.Contains(s.Error, "réseau") ||
+					s.NextCheckAt == nil || !s.NextCheckAt.Equal(now.Add(time.Hour)) {
+					t.Fatal("wrong persisted check failure", s, err, readErr)
 				}
 			} else if mode != "power" && mode != "network-pending" && err != nil {
 				t.Fatal(err)
@@ -154,6 +156,64 @@ func TestAutomaticPolicyAndNetworkBackoff(t *testing.T) {
 				t.Fatal("unexpected GitHub lookup", mode)
 			}
 		})
+	}
+}
+
+func TestManualStableCheckClearsPreviousLookupError(t *testing.T) {
+	c, _, now, _ := automaticFixture(t)
+	stateDir, _ := c.Automatic.paths()
+	next := now.Add(time.Hour)
+	// Reproduce the contradictory state written before 2026.12.14.
+	old := automaticState{
+		SchemaVersion:   1,
+		Enabled:         true,
+		BootID:          autoTestBoot,
+		LastCheckAt:     now,
+		NextCheckAt:     &next,
+		Message:         "Jeehost est à jour.",
+		Error:           "release introuvable : aucune version publiée, ou dépôt privé inaccessible",
+		BlockedVersions: []string{"0.1.0"},
+	}
+	if err := atomicfile.WriteJSON(filepath.Join(stateDir, "automatic-update.json"), old); err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Automatic.Status(); s.Message != "" || s.Error != releaseNotFound {
+		t.Fatal("stale success or private repository instructions", s)
+	}
+	success := c.CheckVersion
+	c.CheckVersion = func(context.Context, Channel) (Result, error) {
+		return Result{}, errors.New("réseau indisponible")
+	}
+	checked(t, c)
+	if c.Status().State != "error" || c.Automatic.Status().Error == "" {
+		t.Fatal("failed manual check cleared the automatic error")
+	}
+	c.CheckVersion = success
+	checked(t, c)
+	if c.Status().State != "available" {
+		t.Fatal(c.Status())
+	}
+	s := NewWebController(c.Tasks, "").Automatic.Status()
+	if s.Error != "" || s.Message != "" || !s.Enabled || !slices.Equal(s.BlockedVersions, old.BlockedVersions) ||
+		s.LastCheckAt == nil || !s.LastCheckAt.Equal(*now) || s.NextCheckAt == nil || !s.NextCheckAt.Equal(next) {
+		t.Fatal("manual recovery changed automatic settings or did not persist", s)
+	}
+}
+
+func TestManualCheckPreservesAutomaticLaunchFailure(t *testing.T) {
+	c, l, now, _ := automaticFixture(t)
+	ctx := context.Background()
+	if err := c.Automatic.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(automaticGrace)
+	l.err = errors.New("launch failed")
+	if err := c.Automatic.Tick(ctx); !errors.Is(err, l.err) {
+		t.Fatal("expected launch failure", err)
+	}
+	checked(t, c)
+	if s := c.Automatic.Status(); s.Error != l.err.Error() || s.Message != "" {
+		t.Fatal("lookup masked the installation failure", s)
 	}
 }
 

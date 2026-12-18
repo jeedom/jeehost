@@ -103,7 +103,7 @@ func TestPrivateAPIAndAssetRedirectNeverLeaksToken(t *testing.T) {
 	}
 }
 
-func TestGitHubErrorsHideSecretsAndExplainPrivateAccess(t *testing.T) {
+func TestGitHubErrorsHideSecretsAndDoNotRequestCredentials(t *testing.T) {
 	g := NewGitHub("secret-token")
 	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("https://signed.example/?secret=secret-token")
@@ -111,11 +111,14 @@ func TestGitHubErrorsHideSecretsAndExplainPrivateAccess(t *testing.T) {
 	if _, err := g.Latest(context.Background()); err == nil || strings.Contains(err.Error(), "secret-token") {
 		t.Fatal("secret exposed", err)
 	}
-	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("secret-token")), Request: r}, nil
-	})
-	if _, err := g.Latest(context.Background()); err == nil || !strings.Contains(err.Error(), "privé") || strings.Contains(err.Error(), "secret-token") {
-		t.Fatal(err)
+	for _, status := range []int{401, 403, 404, 429} {
+		g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("secret-token")), Request: r}, nil
+		})
+		_, err := g.Latest(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "HTTP") || strings.Contains(strings.ToLower(err.Error()), "token") || strings.Contains(err.Error(), "privé") {
+			t.Fatal(status, err)
+		}
 	}
 }
 

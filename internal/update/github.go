@@ -19,6 +19,19 @@ import (
 const Repository = "jeedom/jeehost"
 const TokenPath = "/etc/jeehost/github-token"
 const maxArchive = 64 << 20
+const releaseNotFound = "Version de Jeehost introuvable sur GitHub (HTTP 404)."
+
+// Old automatic checks and worker receipts can outlive a service upgrade.
+func storedUpdateError(message string) string {
+	switch {
+	case strings.HasPrefix(message, "release introuvable :"):
+		return releaseNotFound
+	case strings.HasPrefix(message, "accès GitHub refusé :"):
+		return "GitHub a refusé la demande de mise à jour."
+	default:
+		return message
+	}
+}
 
 type Asset struct {
 	ID    int64  `json:"id"`
@@ -58,7 +71,7 @@ func NewGitHub(token string) *GitHub {
 func ReadToken(path string) (string, error) {
 	if value := strings.TrimSpace(os.Getenv("JEEHOST_GITHUB_TOKEN")); value != "" {
 		if strings.ContainsAny(value, "\r\n") || len(value) > 4096 {
-			return "", errors.New("JEEHOST_GITHUB_TOKEN invalide")
+			return "", errors.New("configuration d’accès à GitHub invalide dans l’environnement")
 		}
 		return value, nil
 	}
@@ -73,21 +86,21 @@ func ReadTokenFile(path string) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", errors.New("fichier de token inaccessible (fichier régulier privé requis)")
+		return "", errors.New("fichier de configuration d’accès à GitHub inaccessible")
 	}
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
-		return "", errors.New("le fichier de token doit être régulier, de taille bornée et protégé en 0600")
+		return "", errors.New("le fichier d’accès à GitHub doit être régulier, limité à 4 Kio et protégé en 0600")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 4097))
 	if err != nil {
-		return "", errors.New("lecture du token impossible")
+		return "", errors.New("lecture de la configuration d’accès à GitHub impossible")
 	}
 	token := strings.TrimSpace(string(b))
 	if token == "" || strings.ContainsAny(token, "\r\n") {
-		return "", errors.New("fichier de token vide ou invalide")
+		return "", errors.New("configuration d’accès à GitHub vide ou invalide")
 	}
 	return token, nil
 }
@@ -111,10 +124,15 @@ func (g *GitHub) get(ctx context.Context, path, accept string) (*http.Response, 
 	if r.StatusCode != http.StatusOK {
 		r.Body.Close()
 		switch r.StatusCode {
-		case 404:
-			return nil, errors.New("release introuvable : aucune version publiée, ou dépôt privé inaccessible ; fournissez un token GitHub Contents en lecture via /etc/jeehost/github-token ou JEEHOST_GITHUB_TOKEN")
-		case 401, 403:
-			return nil, errors.New("accès GitHub refusé : vérifiez le token, ses droits Contents en lecture, son autorisation pour l'organisation et la limite de requêtes")
+		case http.StatusNotFound:
+			if strings.HasPrefix(path, "/releases/assets/") {
+				return nil, errors.New("fichier de mise à jour introuvable sur GitHub (HTTP 404)")
+			}
+			return nil, errors.New(releaseNotFound)
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, fmt.Errorf("GitHub a refusé la demande de mise à jour (HTTP %d)", r.StatusCode)
+		case http.StatusTooManyRequests:
+			return nil, errors.New("limite de requêtes GitHub atteinte (HTTP 429), réessayez plus tard")
 		default:
 			return nil, fmt.Errorf("GitHub a renvoyé HTTP %d", r.StatusCode)
 		}
