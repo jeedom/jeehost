@@ -58,7 +58,7 @@ func (m *Manager) accountContainer(ctx context.Context, instanceID string) (Engi
 	if err != nil {
 		return nil, c, s, err
 	}
-	c, err = e.Container(ctx, ContainerName)
+	c, err = s.container(ctx, e)
 	if err == nil {
 		err = m.validateContainer(c, s)
 	}

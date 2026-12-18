@@ -57,7 +57,7 @@ func TestResetOfflineKeepsDigestConfigurationAndModes(t *testing.T) {
 						t.Fatal("reset did not use only the local image or restore running state", f)
 					}
 					for name, volume := range f.volumes {
-						if validateResetVolume(volume, after.ID, name) != nil {
+						if after.validateVolume(volume, name) != nil {
 							t.Fatal("new volumes not recognized")
 						}
 					}

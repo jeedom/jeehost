@@ -33,7 +33,7 @@ dépôts. Les Dockerfile de `.github/tests/` sont des fixtures de tests.
 | `internal/cli/network.go` | Commandes IP et Wi-Fi, confirmation ou annulation d’un changement réseau. |
 | `internal/cli/reset.go` | Réinitialisation de Jeedom et reprise d’un reset. |
 | `internal/cli/api.go` | Activation de l’API dans une installation existante et rotation manuelle de clé. |
-| `internal/app/services.go` | Conservation du dernier relevé des services pendant le verrou global ; les erreurs Docker réelles remplacent normalement le cache. |
+| `internal/app/services.go` | Conservation du dernier relevé pendant une opération sur le service concerné ; les erreurs Docker réelles remplacent normalement le cache. |
 | `internal/app/observation.go` | Activité web partagée et cadence de collecte : cinq minutes au repos, cadence normale avec un navigateur ; supervision et retour réseau indépendants. |
 | `internal/app/network_logs.go` | Journalisation structurée des tâches réseau/4G et Jeedom, sans leurs entrées privées ; les jalons et résultats sont persistés avant notification. |
 | `internal/app/app.go` | Assemblage des contrôleurs, serveurs HTTP et socket locale ; observation périodique, reprises au démarrage et arrêt du service. |
@@ -449,9 +449,21 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeehost/host-reboot-schedule.json` | Fréquence, réglages et dernière date de tentative du redémarrage planifié ; `internal/host/reboot_schedule.go`. |
 | `/var/run/docker.sock` | API du moteur local ; `internal/docker`. |
 
-Les noms des conteneurs et volumes gérés sont définis dans
-`internal/deploy/state.go` et `internal/deploy/service_runtime.go`, pas dans les routes
-ou le frontend.
+Le schéma 2 enregistre les noms physiques des conteneurs, volumes et réseaux
+dans `resources`. Les fichiers `internal/deploy/resources.go` et
+`internal/deploy/service_resources.go` convertissent la v1 en mémoire. Seule
+une écriture normale sous verrou enregistre cette conversion. Avant de revenir
+à un binaire v1, restaurer un état v1 cohérent avec les ressources Docker.
+Conserver les conventions historiques lors des futures migrations. Chercher
+par ID et vérifier labels, image et montages avant toute opération. Le nom
+sert à la création et à la reprise si Docker a perdu la réponse de création.
+
+`internal/deploy/service_observation.go` sépare les lectures par service.
+`mutation_busy` indique une écriture en cours sur l’hôte. Seul le service
+concerné renvoie `observation_busy`, avec `operation` et, si disponibles,
+`last_status` et `observed_at`. Toutes les écritures restent sérialisées.
+Les champs `volumes` et `jeedom_paths` de l’état du service recensent les volumes
+préparés et les chemins relatifs dans le stockage Jeedom.
 
 ## Repères pour modifier une fonctionnalité
 

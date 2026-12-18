@@ -80,7 +80,7 @@ func (m *Manager) imageUpdateTargets(ctx context.Context) (map[string]imageUpdat
 	state, stateErr := LoadState(m.StatePath)
 	if stateErr == nil && state.Phase == "ready" {
 		t := imageUpdateTarget{Name: "Jeedom", Identity: state.ID + ":" + state.ContainerID, Running: state.Desired == "running" && state.Mode != "maintenance" && !state.PendingStop}
-		c, err := e.Container(ctx, ContainerName)
+		c, err := state.container(ctx, e)
 		if err == nil {
 			err = m.validateContainer(c, state)
 		}
@@ -115,7 +115,7 @@ func (m *Manager) imageUpdateTargets(ctx context.Context) (map[string]imageUpdat
 		for i, member := range s.Current.Members {
 			t.Identity += ":" + member.ContainerID
 			t.Members = append(t.Members, imageUpdateMember{member.Reference, member.PinnedImage, member.ImageID})
-			c, err := e.Container(ctx, serviceName(s.Current.Definition, s.Current.Definition.Containers[i]))
+			c, err := s.container(ctx, e, member.Key)
 			if err == nil {
 				err = validateServiceContainer(c, s, s.Current, i)
 			}

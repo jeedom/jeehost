@@ -234,7 +234,7 @@ func TestObserveReadsCoreWithObservedContainer(t *testing.T) {
 		t.Fatal("core version reopened Docker", e.negotiations, e.containers, e.closes)
 	}
 	v := f.volumes[HTMLVolume]
-	v.Labels = labels("foreign", volumeRole(HTMLVolume))
+	v.Labels = labels("foreign", "html")
 	f.volumes[HTMLVolume] = v
 	if r = m.Observe(context.Background()); r.CoreVersion != "" || r.CoreVersionError == "" {
 		t.Fatal("foreign volume accepted", r)

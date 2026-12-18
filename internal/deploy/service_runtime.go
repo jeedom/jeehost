@@ -23,6 +23,12 @@ import (
 )
 
 type ServiceStatus struct {
+	MutationBusy    bool                     `json:"mutation_busy,omitempty"`
+	Operation       *ServiceOperation        `json:"operation,omitempty"`
+	LastStatus      string                   `json:"last_status,omitempty"`
+	ObservedAt      *time.Time               `json:"observed_at,omitempty"`
+	Volumes         map[string]string        `json:"volumes,omitempty"`
+	JeedomPaths     []string                 `json:"jeedom_paths,omitempty"`
 	Ports           map[string][]ServicePort `json:"ports,omitempty"`
 	ObservationBusy bool                     `json:"observation_busy,omitempty"`
 	Parameters      map[string]string        `json:"parameters,omitempty"`
@@ -72,12 +78,13 @@ type ServicePlan struct {
 	PreviousIDs map[string]string        `json:"previous_ids,omitempty"`
 }
 type ServiceState struct {
-	SchemaVersion   int             `json:"schema_version"`
-	ID              string          `json:"id"`
-	Current         ServicePlan     `json:"current"`
-	Pending         *ServicePlan    `json:"pending,omitempty"`
-	PreparedVolumes map[string]bool `json:"prepared_volumes,omitempty"`
-	Removed         bool            `json:"removed,omitempty"`
+	Resources       ServiceResources `json:"resources"`
+	SchemaVersion   int              `json:"schema_version"`
+	ID              string           `json:"id"`
+	Current         ServicePlan      `json:"current"`
+	Pending         *ServicePlan     `json:"pending,omitempty"`
+	PreparedVolumes map[string]bool  `json:"prepared_volumes,omitempty"`
+	Removed         bool             `json:"removed,omitempty"`
 }
 type ServiceContainerStatus struct {
 	ContainerID  string            `json:"container_id,omitempty"`
@@ -156,7 +163,7 @@ func (m *Manager) loadServiceState(id string) (ServiceState, error) {
 		return s, err
 	}
 	raw, err := hex.DecodeString(s.ID)
-	if err != nil || len(raw) != 16 || s.SchemaVersion != 1 {
+	if err != nil || len(raw) != 16 {
 		return s, errors.New("état de service invalide")
 	}
 	if err = s.Current.validate(id); err != nil {
@@ -175,11 +182,12 @@ func (m *Manager) loadServiceState(id string) (ServiceState, error) {
 			return s, errors.New("état du stockage de service invalide")
 		}
 	}
-	return s, nil
+	err = s.migrate()
+	return s, err
 }
 func serviceMemberSpec(s ServiceState, plan ServicePlan, i int) docker.Create {
 	d := plan.portDefinition()
-	spec := serviceSpec(d, d.Containers[i], s.ID, plan.Members[i].PinnedImage, plan.JeedomRoot, plan.Parameters)
+	spec := s.Resources.spec(d, d.Containers[i], s.ID, plan.Members[i].PinnedImage, plan.JeedomRoot, plan.Parameters)
 	if plan.DeviceGroup != "" {
 		spec.HostConfig.GroupAdd = []string{plan.DeviceGroup}
 	}
@@ -187,7 +195,7 @@ func serviceMemberSpec(s ServiceState, plan ServicePlan, i int) docker.Create {
 }
 func validateServiceContainer(actual docker.Container, s ServiceState, plan ServicePlan, i int) error {
 	c, member := plan.Definition.Containers[i], plan.Members[i]
-	name := serviceName(plan.Definition, c)
+	name := s.Resources.Containers[c.ID]
 	if !containerIDPattern.MatchString(actual.ID) {
 		return conflict("conteneur de service", name)
 	}
@@ -195,13 +203,13 @@ func validateServiceContainer(actual docker.Container, s ServiceState, plan Serv
 }
 
 // validateOwnedContainer limite la reconnaissance d’un conteneur géré à ce
-// qui prouve sa propriété : nom, labels Jeehost, ID enregistré, image épinglée
+// qui prouve sa propriété : ID enregistré (nom pendant la création), labels, image épinglée
 // et volumes de données nommés à leur emplacement. Les autres réglages
 // (utilisateur, commande, réseau, ports, redémarrage, journaux, permissions,
 // environnement, montages hôte ou tmpfs) peuvent avoir été modifiés hors
 // Jeehost sans bloquer les actions : une recréation les rétablit.
 func validateOwnedContainer(actual docker.Container, kind, name, id, role, pinned, imageID, containerID string, mounts []docker.VolumeMount) error {
-	if actual.Name != "/"+name || !owned(actual.Config.Labels, id, role) || actual.Config.Image != pinned || actual.Image != imageID || (containerID != "" && actual.ID != containerID) {
+	if !matchesContainer(actual, name, containerID) || !owned(actual.Config.Labels, id, role) || actual.Config.Image != pinned || actual.Image != imageID {
 		return conflict(kind, name)
 	}
 	for _, expected := range mounts {
@@ -276,7 +284,7 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 		}
 	}
 	for key := range volumes {
-		name := serviceVolume(d, key)
+		name := s.Resources.Volumes[key]
 		v, err := e.Volume(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) && create && !s.PreparedVolumes[key] {
 			if err = e.CreateVolume(ctx, name, labels(s.ID, serviceVolumeRole(d, key))); err != nil {
@@ -300,7 +308,7 @@ func (m *Manager) validateServiceResources(ctx context.Context, e Engine, s *Ser
 		if !ok {
 			return errors.New("gestion des réseaux Docker indisponible")
 		}
-		name := serviceNetwork(d)
+		name := s.Resources.Network
 		network, err := n.Network(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) && create {
 			if err = n.CreateNetwork(ctx, name, labels(s.ID, "service-"+d.ID+"-network")); err != nil {
@@ -323,14 +331,14 @@ func serviceContainers(ctx context.Context, e Engine, s ServiceState) (map[strin
 	if s.Pending != nil {
 		plans = append(plans, *s.Pending)
 	}
-	names := map[string]bool{}
+	names := map[string]string{}
 	for _, plan := range plans {
 		for _, c := range plan.Definition.Containers {
-			names[serviceName(plan.Definition, c)] = true
+			names[s.Resources.Containers[c.ID]] = c.ID
 		}
 	}
-	for name := range names {
-		c, err := e.Container(ctx, name)
+	for name, key := range names {
+		c, err := s.container(ctx, e, key)
 		if errors.Is(err, docker.ErrNotFound) {
 			continue
 		}
@@ -340,7 +348,7 @@ func serviceContainers(ctx context.Context, e Engine, s ServiceState) (map[strin
 		recognized := false
 		for _, plan := range plans {
 			for i := range plan.Members {
-				if validateServiceContainer(c, s, plan, i) == nil {
+				if plan.Members[i].Key == key && validateServiceContainer(c, s, plan, i) == nil {
 					recognized = true
 				}
 			}
@@ -363,6 +371,11 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 		if m.Reason != "" {
 			return errors.New(m.Reason)
 		}
+		slot := m.observation(definition.ID)
+		slot.mu.Lock()
+		defer slot.mu.Unlock()
+		slot.operation.Store(&ServiceOperation{Action: action, TaskID: p.ID()})
+		defer slot.operation.Store(nil)
 		ctx, cancel := context.WithTimeout(ctx, 35*time.Minute)
 		defer cancel()
 		e, err := m.serviceEngine(ctx)
@@ -392,22 +405,23 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			if err != nil {
 				return err
 			}
-			s = ServiceState{SchemaVersion: 1, ID: id}
+			s = ServiceState{SchemaVersion: 2, ID: id}
+			s.Resources.extend(definition, defaultServicePrefix)
 			// Reject a foreign container/volume/network before downloading anything.
 			for _, c := range definition.Containers {
-				if _, err := e.Container(ctx, serviceName(definition, c)); !errors.Is(err, docker.ErrNotFound) {
+				if _, err := e.Container(ctx, s.Resources.Containers[c.ID]); !errors.Is(err, docker.ErrNotFound) {
 					if err != nil {
 						return err
 					}
-					return conflict("conteneur", serviceName(definition, c))
+					return conflict("conteneur", s.Resources.Containers[c.ID])
 				}
 				for _, v := range c.Mounts {
 					if v.Type == "volume" {
-						if _, err := e.Volume(ctx, serviceVolume(definition, v.Source)); !errors.Is(err, docker.ErrNotFound) {
+						if _, err := e.Volume(ctx, s.Resources.Volumes[v.Source]); !errors.Is(err, docker.ErrNotFound) {
 							if err != nil {
 								return err
 							}
-							return conflict("volume", serviceVolume(definition, v.Source))
+							return conflict("volume", s.Resources.Volumes[v.Source])
 						}
 					}
 				}
@@ -418,11 +432,11 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 					if !ok {
 						return errors.New("gestion des réseaux Docker indisponible")
 					}
-					if _, err := n.Network(ctx, serviceNetwork(definition)); !errors.Is(err, docker.ErrNotFound) {
+					if _, err := n.Network(ctx, s.Resources.Network); !errors.Is(err, docker.ErrNotFound) {
 						if err != nil {
 							return err
 						}
-						return conflict("réseau", serviceNetwork(definition))
+						return conflict("réseau", s.Resources.Network)
 					}
 					break
 				}
@@ -461,7 +475,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 				stopping = s.Pending.Definition
 			}
 			for i := len(stopping.Containers) - 1; i >= 0; i-- {
-				c, ok := existing[serviceName(stopping, stopping.Containers[i])]
+				c, ok := existing[s.Resources.Containers[stopping.Containers[i].ID]]
 				if !ok {
 					continue
 				}
@@ -498,13 +512,13 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			// Restart as a group to respect dependency order.
 			if action == "restart" {
 				for i := len(definition.Containers) - 1; i >= 0; i-- {
-					if err = e.Stop(ctx, existing[serviceName(definition, definition.Containers[i])].ID); err != nil {
+					if err = e.Stop(ctx, existing[s.Resources.Containers[definition.Containers[i].ID]].ID); err != nil {
 						return err
 					}
 				}
 			}
 			for i, c := range definition.Containers {
-				if err = e.Start(ctx, existing[serviceName(definition, c)].ID); err != nil {
+				if err = e.Start(ctx, existing[s.Resources.Containers[c.ID]].ID); err != nil {
 					return err
 				}
 				if err = m.waitServiceContainer(ctx, e, s, s.Current, i); err != nil {
@@ -554,8 +568,13 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			if _, err := serviceWithPorts(definition, values, target.Ports); err != nil {
 				return err
 			}
-			for name, c := range existing {
-				target.PreviousIDs[name] = c.ID
+			// Carry a validated Docker rename into the next creation plan.
+			for key, name := range s.Resources.Containers {
+				if c, ok := existing[name]; ok {
+					actual := strings.TrimPrefix(c.Name, "/")
+					s.Resources.Containers[key] = actual
+					target.PreviousIDs[actual] = c.ID
+				}
 			}
 			for i, c := range definition.Containers {
 				member := ServiceMember{Key: c.ID, Reference: c.Image}
@@ -615,6 +634,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 				}
 				target.Members = append(target.Members, member)
 			}
+			s.Resources.extend(target.Definition, defaultServicePrefix)
 			if err := target.validate(definition.ID); err != nil {
 				return err
 			}
@@ -626,6 +646,9 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			}
 			s.Removed = false
 			s.Pending = &target
+			if err := s.migrate(); err != nil {
+				return err
+			}
 			// All platform images and the complete target are durable before stopping.
 			if err = atomicfile.WriteJSON(m.serviceStatePath(definition.ID), s); err != nil {
 				return err
@@ -644,7 +667,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			return err
 		}
 		for i := len(target.Definition.Containers) - 1; i >= 0; i-- {
-			name := serviceName(target.Definition, target.Definition.Containers[i])
+			name := s.Resources.Containers[target.Definition.Containers[i].ID]
 			c, ok := existing[name]
 			if !ok {
 				continue
@@ -665,7 +688,7 @@ func (m *Manager) ServiceWork(definition ServiceManifest, action string, request
 			delete(existing, name)
 		}
 		for i, c := range target.Definition.Containers {
-			name := serviceName(target.Definition, c)
+			name := s.Resources.Containers[c.ID]
 			actual, ok := existing[name]
 			if !ok {
 				if err = p.Step("Création : " + definition.Name + " / " + c.ID); err != nil {
@@ -716,7 +739,7 @@ func (m *Manager) waitServiceContainer(ctx context.Context, e Engine, s ServiceS
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	for {
-		actual, err := e.Container(ctx, serviceName(plan.Definition, plan.Definition.Containers[i]))
+		actual, err := s.container(ctx, e, plan.Members[i].Key)
 		if err != nil {
 			return err
 		}
@@ -759,18 +782,8 @@ func (m *Manager) ServiceStatus(ctx context.Context, d ServiceManifest) ServiceS
 }
 
 // serviceStatus utilise le moteur partagé s’il est fourni, sans le fermer.
-func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceManifest) ServiceStatus {
+func (m *Manager) readServiceStatus(ctx context.Context, shared Engine, d ServiceManifest) ServiceStatus {
 	r := ServiceStatus{ID: d.ID, Name: d.Name, Status: "not-installed", Image: d.Containers[0].Image, ConfigReady: d.JeedomConfig == ""}
-	l, err := lock.AcquireRead(m.Tasks.LockPath)
-	if err != nil {
-		if errors.Is(err, lock.ErrBusy) {
-			r.Status, r.ObservationBusy = "busy", true
-		} else {
-			r.Status, r.Error = "unavailable", err.Error()
-		}
-		return r
-	}
-	defer l.Close()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	s, err := m.loadServiceState(d.ID)
@@ -804,6 +817,7 @@ func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceMan
 		}
 	}
 	r.Ports = editableServicePorts(s.Current.Definition, s.Current.Parameters, s.Current.Ports)
+	r.Volumes, r.JeedomPaths = s.storage()
 	r.Installed = !s.Removed
 	r.Pending = s.Pending != nil
 	r.Removed = s.Removed
@@ -832,12 +846,8 @@ func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceMan
 	// avoir changé entre-temps et ne doit jamais servir d’index.
 	installed := s.Current.Definition
 	volumes := map[string]string{}
-	for _, c := range installed.Containers {
-		for _, v := range c.Mounts {
-			if v.Type == "volume" {
-				volumes[serviceVolume(installed, v.Source)] = serviceVolumeRole(installed, v.Source)
-			}
-		}
+	for key, name := range r.Volumes {
+		volumes[name] = serviceVolumeRole(installed, key)
 	}
 	if len(volumes) > 0 {
 		r.Disk = m.volumeResources(s.ID, volumes)
@@ -845,13 +855,14 @@ func (m *Manager) serviceStatus(ctx context.Context, shared Engine, d ServiceMan
 	for i, c := range installed.Containers {
 		member := s.Current.Members[i]
 		spec := serviceMemberSpec(s, s.Current, i)
-		cs := ServiceContainerStatus{ID: c.ID, Name: serviceName(installed, c), Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory, Network: spec.HostConfig.NetworkMode, Ports: resolvedServicePorts(s.Current.portDefinition().Containers[i], s.Current.Parameters)}
+		cs := ServiceContainerStatus{ID: c.ID, Name: s.Resources.Containers[c.ID], Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory, Network: spec.HostConfig.NetworkMode, Ports: resolvedServicePorts(s.Current.portDefinition().Containers[i], s.Current.Parameters)}
 		if actual, ok := all[cs.Name]; ok {
 			cs.ContainerID = actual.ID
+			cs.Name = strings.TrimPrefix(actual.Name, "/")
 			cs.Status = containerStatus(actual)
 			if s.Pending != nil {
 				for j, target := range s.Pending.Definition.Containers {
-					if target.ID == c.ID && s.Pending.PreviousIDs[cs.Name] != actual.ID && validateServiceContainer(actual, s, *s.Pending, j) == nil {
+					if target.ID == c.ID && s.Pending.PreviousIDs[s.Resources.Containers[c.ID]] != actual.ID && validateServiceContainer(actual, s, *s.Pending, j) == nil {
 						cs.Image = s.Pending.Members[j].Reference
 						cs.PinnedImage = s.Pending.Members[j].PinnedImage
 						cs.Ports = resolvedServicePorts(s.Pending.portDefinition().Containers[j], s.Pending.Parameters)
@@ -906,7 +917,7 @@ func (m *Manager) ServiceLogSnapshot(ctx context.Context, id, member string, bef
 	}
 	for _, c := range s.Current.Definition.Containers {
 		if member == "" || member == c.ID {
-			actual, ok := all[serviceName(s.Current.Definition, c)]
+			actual, ok := all[s.Resources.Containers[c.ID]]
 			if !ok {
 				return logs.Snapshot{}, docker.ErrNotFound
 			}

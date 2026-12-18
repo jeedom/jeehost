@@ -132,7 +132,7 @@ func (m *Manager) bootDue(ctx context.Context) (due, pending bool, result error)
 		return false, true, nil
 	}
 	defer e.Close()
-	c, err := e.Container(ctx, ContainerName)
+	c, err := s.container(ctx, e)
 	if err != nil {
 		return false, true, err
 	}
@@ -188,7 +188,7 @@ func (m *Manager) bootWork() tasks.Work {
 			return err
 		}
 		defer e.Close()
-		c, err := e.Container(ctx, ContainerName)
+		c, err := s.container(ctx, e)
 		if err != nil {
 			return err
 		}

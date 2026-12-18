@@ -88,7 +88,7 @@ func (m *Manager) rotateAPIOnBoot(ctx context.Context) (pending bool, result err
 			return false, nil
 		}
 		defer engine.Close()
-		if container, err := engine.Container(probe, ContainerName); err == nil && (container.State.Paused || container.State.Restarting) {
+		if container, err := s.container(probe, engine); err == nil && (container.State.Paused || container.State.Restarting) {
 			return false, nil
 		}
 		attempt.Attempts++

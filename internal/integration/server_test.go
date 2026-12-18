@@ -298,7 +298,8 @@ func TestHotspotReservationsMachineAPI(t *testing.T) {
 
 func TestPluginServiceRegistrationRequiresMachineWriteAccess(t *testing.T) {
 	o, tasks := fixture(t, nil)
-	m := &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json"), Tasks: tasks}
+	m := deploy.New(tasks, "")
+	m.StatePath = filepath.Join(t.TempDir(), "jeedom.json")
 	o.Installation, o.Services = m, m.Services
 	path := "/api/v1/services/third-party/definition"
 	data := `{"plugin":"other_plugin","definition":{"schema_version":1,"id":"third-party","name":"Third party","containers":[{"id":"app","image":"docker.io/library/redis:7"}]}}`
@@ -323,7 +324,8 @@ func TestPluginServiceRegistrationRequiresMachineWriteAccess(t *testing.T) {
 
 func TestDeclaredCoreServiceRetainsOwnership(t *testing.T) {
 	o, tasks := fixture(t, nil)
-	m := &deploy.Manager{StatePath: filepath.Join(t.TempDir(), "jeedom.json"), Tasks: tasks}
+	m := deploy.New(tasks, "")
+	m.StatePath = filepath.Join(t.TempDir(), "jeedom.json")
 	o.Installation, o.Services = m, m.Services
 	h := New(o)
 	path := "/api/v1/services/frp-client"

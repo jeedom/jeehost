@@ -31,6 +31,7 @@ func TestServiceValidationChecksOwnershipOnly(t *testing.T) {
 	}
 	// Réglages rétablis par une recréation : acceptés.
 	drift := clone()
+	drift.Name = "/renamed"
 	drift.Config.User, drift.Config.Cmd = "0:0", []string{"sh"}
 	drift.Config.Env = append(drift.Config.Env, "EXTRA=1")
 	drift.Config.StopTimeout = 5
@@ -44,7 +45,6 @@ func TestServiceValidationChecksOwnershipOnly(t *testing.T) {
 	// Identité et données : toujours refusées.
 	for name, mutate := range map[string]func(*docker.Container){
 		"label":  func(c *docker.Container) { c.Config.Labels["io.jeehost.instance"] = "foreign" },
-		"name":   func(c *docker.Container) { c.Name = "/other" },
 		"id":     func(c *docker.Container) { c.ID = strings.Repeat("9", 64) },
 		"image":  func(c *docker.Container) { c.Image = "sha256:" + strings.Repeat("0", 64) },
 		"volume": func(c *docker.Container) { c.Mounts[0].Name = "foreign-data" },

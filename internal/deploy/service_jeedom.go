@@ -112,11 +112,11 @@ func jeedomHTMLRoot(ctx context.Context, e Engine, s State) (string, error) {
 	if s.Phase != "ready" || s.Reset != nil || s.ImageChange != nil || s.HostChange != nil {
 		return "", errors.New("terminez d’abord l’installation ou la maintenance Jeedom")
 	}
-	v, err := e.Volume(ctx, HTMLVolume)
+	v, err := e.Volume(ctx, s.Resources.HTML)
 	if err != nil {
 		return "", err
 	}
-	if err = validateResetVolume(v, s.ID, HTMLVolume); err != nil {
+	if err = s.validateVolume(v, s.Resources.HTML); err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(v.Mountpoint) || filepath.Clean(v.Mountpoint) == "/" {

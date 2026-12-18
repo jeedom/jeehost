@@ -445,16 +445,11 @@ func expandService(value string, values map[string]string) string {
 	}
 	return serviceVariable.ReplaceAllStringFunc(value, func(match string) string { return values[match[2:len(match)-2]] })
 }
-func serviceName(d ServiceManifest, c ServiceContainer) string {
-	return "jeehost-" + d.ID + "-" + c.ID
-}
-func serviceVolume(d ServiceManifest, key string) string { return "jeehost-" + d.ID + "-" + key }
-func serviceNetwork(d ServiceManifest) string            { return "jeehost-" + d.ID }
 func serviceRole(d ServiceManifest, c ServiceContainer) string {
 	return "service-" + d.ID + "-" + c.ID
 }
 func serviceVolumeRole(d ServiceManifest, key string) string { return d.ID + "-" + key }
-func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot string, values map[string]string) docker.Create {
+func (r ServiceResources) spec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot string, values map[string]string) docker.Create {
 	var spec docker.Create
 	spec.Image = pinned
 	spec.User = expandService(c.User, values)
@@ -489,8 +484,8 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 	}
 	spec.HostConfig.NetworkMode = c.Network
 	if c.Network == "" || c.Network == "bridge" {
-		spec.HostConfig.NetworkMode = serviceNetwork(d)
-		spec.NetworkingConfig = &docker.NetworkingConfig{EndpointsConfig: map[string]docker.EndpointSettings{serviceNetwork(d): {Aliases: []string{c.ID}}}}
+		spec.HostConfig.NetworkMode = r.Network
+		spec.NetworkingConfig = &docker.NetworkingConfig{EndpointsConfig: map[string]docker.EndpointSettings{r.Network: {Aliases: []string{c.ID}}}}
 	}
 	spec.HostConfig.RestartPolicy = docker.RestartPolicy{Name: "unless-stopped"}
 	if c.RestartPolicy != "" {
@@ -520,7 +515,7 @@ func serviceSpec(d ServiceManifest, c ServiceContainer, id, pinned, configRoot s
 		}
 		source := mount.Source
 		if mount.Type == "volume" {
-			source = serviceVolume(d, source)
+			source = r.Volumes[source]
 		} else if strings.HasPrefix(source, "jeedom:") {
 			source = filepath.Join(configRoot, strings.TrimPrefix(source, "jeedom:"))
 		}
