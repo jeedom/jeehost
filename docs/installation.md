@@ -1,44 +1,31 @@
 # Installer Jeehost
 
-Si vous remplacez une installation Jeedom, téléchargez d’abord une sauvegarde
-et conservez-la sur un autre appareil. Le flash et la réinstallation de Debian
-peuvent effacer les données locales. Jeehost ne convertit pas une installation
-native de Jeedom.
-
 ## Images Jeedom
 
-Sur **Luna**, utilisez le [flasheur Luna avec Jeehost](https://jeedom.github.io/luna/flash/?variant=jeehost)
-avec un câble USB qui permet le transfert de données.
+Les images Jeedom avec Jeehost pour **Luna, Atlas, Smart, Raspberry Pi et x64**
+incluent déjà Docker. **Le flash efface les données locales.**
 
-Avec une image Jeedom intégrant Jeehost pour **Luna, Atlas, Smart, Raspberry Pi ou x64**,
-branchez la machine à Internet et démarrez-la. Jeehost et Docker sont déjà présents.
-Jeedom se télécharge et démarre automatiquement. Selon le débit de votre connexion,
-cela peut prendre plusieurs dizaines de minutes. En cas d’interruption,
-l’installation reprend automatiquement.
+Sur **Luna**, utilisez le [flasheur Luna avec Jeehost](https://jeedom.github.io/luna/flash/?variant=jeehost)
+et un câble USB permettant le transfert de données.
+
+Connectez la machine à Internet et démarrez-la. Jeedom s’installe automatiquement.
+En cas d’interruption, l’installation reprend au prochain démarrage.
 
 ## Debian vierge
 
-Privilégiez **Debian 13** avec systemd et un accès Internet. L’installateur accepte
-Debian 11, 12 et 13 sur les architectures **amd64** et **arm64**.
+Partez d’une **installation vierge de Debian** en **amd64**
+ou **arm64**, avec systemd et un accès Internet. Privilégiez **Debian 13**.
+Debian 11 et 12 sont également compatibles.
 
-Exécutez la [commande d’installation pour Debian](https://github.com/jeedom/jeehost#debian-vierge)
-en tant que **root**. Elle installe uniquement le service Jeehost et active son
-démarrage automatique. Si vous avez déjà décompressé l’[archive officielle](https://github.com/jeedom/jeehost/releases/latest),
-vous pouvez directement lancer `./jeehost install service` en root depuis son dossier.
+En **root**, exécutez la [commande d’installation pour Debian](https://github.com/jeedom/jeehost#debian-vierge).
+Jeehost démarre automatiquement.
 
 ## Première connexion
 
-1. Dans votre navigateur, ouvrez `https://IP-DE-LA-MACHINE:81` en remplaçant
-   `IP-DE-LA-MACHINE` par l’adresse IP locale de la machine.
-2. Connectez-vous avec **root** et le mot de passe de la machine. Si vous utilisez
-   seulement `sudo` sur Debian et que root est verrouillé, définissez son mot de passe
-   avec `sudo passwd root`. Sur Luna, utilisez **Mot de passe oublié** et suivez
-   les instructions du [guide de connexion](https://github.com/jeedom/jeehost/blob/main/docs/authentication.md).
-3. Sur Debian vierge, installez Docker dans **Services** s’il est absent,
-   puis lancez l’installation de Jeedom depuis **Accueil**.
-4. Quand Jeedom est prêt, ouvrez-le depuis **Accueil**. Jeedom utilise ses propres
-   identifiants. Pour reprendre votre installation, restaurez votre sauvegarde
-   dans **Réglages → Système → Sauvegardes** de Jeedom.
+1. Ouvrez `https://IP-DE-LA-MACHINE:81` en remplaçant `IP-DE-LA-MACHINE` par l’adresse IP locale de la machine.
+2. Connectez-vous avec le compte **root** de la machine. Sur Luna, utilisez **Mot de passe oublié** pour définir votre mot de passe.
+3. **Sur Debian vierge uniquement**, installez Docker dans **Services**, puis Jeedom dans **Accueil**.
+4. Quand Jeedom est prêt, ouvrez-le depuis **Accueil**. Jeedom utilise ses propres identifiants.
 
-Si le navigateur affiche une alerte de certificat, vérifiez l’adresse de la machine
-et consultez le [guide de connexion](https://github.com/jeedom/jeehost/blob/main/docs/authentication.md).
+Si le compte root est verrouillé ou si le navigateur affiche une alerte de certificat,
+consultez le [guide de connexion](https://github.com/jeedom/jeehost/blob/main/docs/authentication.md).
