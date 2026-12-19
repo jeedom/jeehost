@@ -63,7 +63,12 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	}
 	loaded := config.Load(paths.Config)
 	m := tasks.New(paths.StateDir, paths.RuntimeDir)
-	m.OnEvent = networkTaskEvents(logger)
+	feed := integration.NewSyncStore()
+	logTask := networkTaskEvents(logger)
+	m.OnEvent = func(event tasks.Event) {
+		logTask(event)
+		feed.Task(event)
+	}
 	if err := os.MkdirAll(paths.StateDir, 0700); err != nil {
 		loaded.Observation = true
 		loaded.Warnings = append(loaded.Warnings, "État persistant inaccessible : "+err.Error())
@@ -154,7 +159,8 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	installation.DiskSamplingInterval = viewers.diskInterval
 	installation.DiskSamplingWake = viewers.wakeDisk
 	go installation.RunDiskSampling(serviceCtx)
-	go monitorUpdates(serviceCtx, installation.HostMaintainer(), func(alerts []string, restart bool) {
+	go monitorUpdates(serviceCtx, installation.HostMaintainer(), func(alerts []string, restart bool, health provision.UnattendedStatus) {
+		feed.Updates(health, restart)
 		mu.Lock()
 		status.Warnings = append(append([]string(nil), loaded.Warnings...), alerts...)
 		restartPending = restart
@@ -288,6 +294,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 		return nil
 	}
 	apiOptions := integration.Options{
+		Sync:    feed,
 		Context: serviceCtx, Authenticate: installation.AuthenticateAPI, Tasks: m, Services: installation.Services, Updates: updates,
 		Installation: installation, Logs: logAccess, Metrics: metricStore, ManagementActivity: viewers.visit, ManagementWebPort: loaded.Config.Web.Port,
 		Settings: integration.SettingsOptions{
@@ -488,6 +495,7 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 		status.Host = h
 		status.Network = networkReport
 		mu.Unlock()
+		feed.Observe(h, deployment, services, external)
 		return ctx.Err()
 	}
 	observeCycle := func(ctx context.Context) error { return observe(ctx, true) }
@@ -512,7 +520,10 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 		initial, cancel := context.WithTimeout(serviceCtx, 6*time.Second)
 		cellularManager.Refresh(initial)
 		cancel()
-		networkManager.RunMonitor(serviceCtx, cellularManager.Tick)
+		networkManager.RunMonitor(serviceCtx, func(ctx context.Context) {
+			cellularManager.Tick(ctx)
+			feed.Network(networkManager.PriorityStatus(), cellularManager.Status().Phase)
+		})
 	}()
 	go updates.Automatic.Run(serviceCtx, func(err error) { logger.Warn("Mise à jour automatique de Jeehost différée", "error", err) })
 	rebootScheduleDone := make(chan struct{})

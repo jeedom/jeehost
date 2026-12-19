@@ -32,6 +32,7 @@ var projectNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)
 var externalActions = []string{"start", "stop", "restart", "remove", "recreate", "update"}
 
 type ExternalContainer struct {
+	StartedAt time.Time         `json:"-"`
 	ID        string            `json:"id"`
 	Name      string            `json:"name"`
 	Image     string            `json:"image"`
@@ -223,7 +224,7 @@ func (m *Manager) ObserveExternal(ctx context.Context) ExternalReport {
 		if planErr == nil && (c.ID == plan.Original.ID || c.ID == plan.NewID || c.Config.Labels["io.jeehost.replacement"] == plan.Original.ID) {
 			continue
 		}
-		entry := ExternalContainer{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Image: c.Config.Image, Status: c.State.Status, Project: c.Config.Labels[composeProjectLabel], Service: c.Config.Labels[composeServiceLabel], Revision: externalRevision([]docker.Container{c}), Actions: []string{"start", "stop", "restart", "remove", "recreate", "update"}}
+		entry := ExternalContainer{StartedAt: c.State.StartedAt, ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Image: c.Config.Image, Status: c.State.Status, Project: c.Config.Labels[composeProjectLabel], Service: c.Config.Labels[composeServiceLabel], Revision: externalRevision([]docker.Container{c}), Actions: []string{"start", "stop", "restart", "remove", "recreate", "update"}}
 		entry.Disk = m.externalVolumeResources(c.Mounts)
 		if reference := c.Config.Labels["io.jeehost.image-reference"]; reference != "" {
 			entry.Image = reference

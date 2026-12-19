@@ -202,7 +202,7 @@ func TestMonitorUpdates(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		var warned bool
-		monitorUpdates(ctx, m, func(alerts []string, restart bool) {
+		monitorUpdates(ctx, m, func(alerts []string, restart bool, _ provision.UnattendedStatus) {
 			if restart {
 				warned = len(alerts) == 2 && strings.HasSuffix(alerts[0], "3 jours.") && strings.HasSuffix(alerts[1], delay+".")
 				cancel()

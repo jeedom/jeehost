@@ -36,6 +36,7 @@ type Snapshot struct {
 }
 
 type Options struct {
+	Sync               *SyncStore
 	Settings           SettingsOptions
 	Installation       *deploy.Manager
 	Logs               *logaccess.Access
@@ -83,6 +84,7 @@ func New(options Options) http.Handler {
 			fail(w, 405, "method_not_allowed", "Méthode non prise en charge")
 		})
 	}
+	route("/sync", map[string]http.HandlerFunc{"GET": a.syncState})
 	route("/health", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]string{"status": "ok", "api_version": "1"})
 	}})

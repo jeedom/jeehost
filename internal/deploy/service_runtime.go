@@ -87,6 +87,7 @@ type ServiceState struct {
 	Removed         bool             `json:"removed,omitempty"`
 }
 type ServiceContainerStatus struct {
+	StartedAt    time.Time         `json:"-"`
 	ContainerID  string            `json:"container_id,omitempty"`
 	Network      string            `json:"network,omitempty"`
 	Ports        []ServicePort     `json:"ports,omitempty"`
@@ -857,6 +858,7 @@ func (m *Manager) readServiceStatus(ctx context.Context, shared Engine, d Servic
 		spec := serviceMemberSpec(s, s.Current, i)
 		cs := ServiceContainerStatus{ID: c.ID, Name: s.Resources.Containers[c.ID], Status: "missing", Image: member.Reference, PinnedImage: member.PinnedImage, ImageHistory: member.ImageHistory, Network: spec.HostConfig.NetworkMode, Ports: resolvedServicePorts(s.Current.portDefinition().Containers[i], s.Current.Parameters)}
 		if actual, ok := all[cs.Name]; ok {
+			cs.StartedAt = actual.State.StartedAt
 			cs.ContainerID = actual.ID
 			cs.Name = strings.TrimPrefix(actual.Name, "/")
 			cs.Status = containerStatus(actual)

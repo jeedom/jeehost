@@ -11,6 +11,8 @@ import (
 
 // Host CPU is normalized to 0..100% for the whole machine, like container CPU.
 type Resources struct {
+	Power            string    `json:"-"`
+	Temperature      *int      `json:"-"`
 	CPUPercent       *float64  `json:"cpu_percent"`
 	CPUCount         int       `json:"cpu_count"`
 	MemoryBytes      *uint64   `json:"memory_bytes"`
@@ -136,4 +138,29 @@ func parseMemory(content string) (uint64, uint64, bool) {
 	total := values["MemTotal:"]
 	available, ok := values["MemAvailable:"]
 	return total, available, ok && total > 0 && available <= total
+}
+
+// Do not infer a power failure from a missing or ambiguous sysfs reading.
+func (i *Inspector) sampleSensors(root string, r *Resources) {
+	if i.machineType == "Luna" {
+		switch supplyReadings(root, "bq25890-charger-*", "online")["online"] {
+		case "0":
+			r.Power = "battery"
+		case "1":
+			r.Power = "mains"
+		}
+	}
+	zones, _ := filepath.Glob(filepath.Join(root, "sys/class/thermal/thermal_zone*"))
+	for _, zone := range zones {
+		switch hardwareText(filepath.Join(zone, "type")) {
+		case "cpu-thermal", "cpu_thermal", "soc-thermal", "soc_thermal", "x86_pkg_temp":
+			milli, err := strconv.Atoi(hardwareText(filepath.Join(zone, "temp")))
+			if err == nil && milli >= -40000 && milli <= 150000 {
+				degrees := milli / 1000
+				if r.Temperature == nil || degrees > *r.Temperature {
+					r.Temperature = &degrees
+				}
+			}
+		}
+	}
 }

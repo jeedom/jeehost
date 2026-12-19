@@ -369,7 +369,7 @@ func TestDeclaredCoreServiceRetainsOwnership(t *testing.T) {
 func TestAllMachineRoutesRequireBearerAuthentication(t *testing.T) {
 	o, m := fixture(t, func(context.Context, *tasks.Progress) error { t.Fatal("unauthorized work launched"); return nil })
 	h := New(o)
-	for _, path := range []string{"/health", "/info", "/services", "/services/catalog", "/services/mosquitto", "/services/mosquitto/logs", "/tasks", "/tasks/unknown", "/session", "/unknown"} {
+	for _, path := range []string{"/health", "/sync", "/info", "/services", "/services/catalog", "/services/mosquitto", "/services/mosquitto/logs", "/tasks", "/tasks/unknown", "/session", "/unknown"} {
 		for _, authorization := range []string{"", "Basic " + testKey, "Bearer wrong", "Bearer " + testKey + " ", "bearer " + testKey} {
 			w := request(h, "GET", "/api/v1"+path+"?api_key="+testKey, "", map[string]string{"Authorization": authorization, "X-Jeehost-CSRF": testKey})
 			if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), "Bearer") || strings.Contains(w.Body.String(), testKey) {

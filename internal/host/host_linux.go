@@ -103,6 +103,7 @@ func (i *Inspector) Inspect(ctx context.Context, stateDir string) Info {
 	}
 	resources := i.sample("/proc")
 	resources.BatteryPercent = i.batteryPercent("/")
+	i.sampleSensors("/", &resources)
 	return Info{Name: name, Distribution: v["PRETTY_NAME"], Release: v["VERSION_ID"], Architecture: runtime.GOARCH,
 		MachineType: i.machineType, Model: i.machineModel,
 		Supported: Supported(v["ID"], v["VERSION_ID"], runtime.GOARCH), Systemd: systemdErr == nil, FreeBytes: stat.Bavail * uint64(stat.Bsize),

@@ -148,15 +148,15 @@ func (s *observationSchedule) next(now time.Time, active, safetyCycle bool) obse
 }
 
 // Keep potentially slow checks outside the service watchdog and HTTP handlers.
-func monitorUpdates(ctx context.Context, m provision.Maintainer, publish func([]string, bool)) {
+func monitorUpdates(ctx context.Context, m provision.Maintainer, publish func([]string, bool, provision.UnattendedStatus)) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	var alerts []string
 	var nextCheck time.Time
 	var restart bool
 	for {
-		health, err := m.UnattendedHealth(ctx)
-		if err == nil {
+		health, errHealth := m.UnattendedHealth(ctx)
+		if errHealth == nil {
 			alerts = nil
 			if health.ListsOverdue {
 				alerts = append(alerts, "Aucune actualisation réussie des dépôts Debian depuis au moins 3 jours.")
@@ -165,13 +165,15 @@ func monitorUpdates(ctx context.Context, m provision.Maintainer, publish func([]
 				delay := map[string]string{"daily": "3 jours", "weekly": "3 semaines", "monthly": "3 mois"}[health.Frequency]
 				alerts = append(alerts, "Aucune vérification automatique réussie des mises à jour de sécurité depuis au moins "+delay+".")
 			}
-			publish(alerts, restart)
+			publish(alerts, restart, health)
 		}
 		if health.RestartCheckAvailable && time.Now().After(nextCheck) {
 			nextCheck = time.Now().Add(time.Hour)
 			if pending, err := m.PendingRestart(ctx); err == nil {
 				restart = pending
-				publish(alerts, restart)
+				if errHealth == nil {
+					publish(alerts, restart, health)
+				}
 			}
 		}
 		select {
