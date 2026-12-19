@@ -159,10 +159,11 @@ func monitorUpdates(ctx context.Context, m provision.Maintainer, publish func([]
 		if err == nil {
 			alerts = nil
 			if health.ListsOverdue {
-				alerts = append(alerts, "Aucune actualisation réussie des dépôts Debian depuis au moins 7 jours.")
+				alerts = append(alerts, "Aucune actualisation réussie des dépôts Debian depuis au moins 3 jours.")
 			}
 			if health.RunOverdue {
-				alerts = append(alerts, "Aucune vérification automatique réussie des mises à jour de sécurité depuis au moins 7 jours.")
+				delay := map[string]string{"daily": "3 jours", "weekly": "3 semaines", "monthly": "3 mois"}[health.Frequency]
+				alerts = append(alerts, "Aucune vérification automatique réussie des mises à jour de sécurité depuis au moins "+delay+".")
 			}
 			publish(alerts, restart)
 		}

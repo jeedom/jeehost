@@ -54,6 +54,7 @@ Unattended-Upgrade::Remove-Unused-Dependencies "false";
 }
 
 type UnattendedStatus struct {
+	Frequency             string     `json:"frequency"`
 	Enabled               bool       `json:"enabled"`
 	Active                bool       `json:"active"`
 	LastUpdate            *time.Time `json:"last_update,omitempty"`
@@ -115,9 +116,38 @@ func (m Maintainer) updateTime(path string) *time.Time {
 	return &stamp
 }
 
+// The image generator schedules apt-daily-upgrade.timer from this same field.
+// Older images and standalone Debian installations use the daily timer.
+func (m Maintainer) unattendedFrequency() string {
+	var image map[string]any
+	if atomicfile.ReadJSON(filepath.Join(m.Root, "usr/share/jeehost-image/image.json"), &image) == nil {
+		if frequency, _ := image["unattended_frequency"].(string); frequency == "weekly" || frequency == "monthly" {
+			return frequency
+		}
+	}
+	return "daily"
+}
+
+func unattendedDeadline(last time.Time, frequency string) time.Time {
+	switch frequency {
+	case "weekly":
+		return last.AddDate(0, 0, 3*7)
+	case "monthly":
+		limit := last.AddDate(0, 3, 0)
+		// AddDate rolls e.g. November 30 into March. Stop at the end of February.
+		if limit.Day() < last.Day() {
+			return limit.AddDate(0, 0, -limit.Day())
+		}
+		return limit
+	default:
+		return last.AddDate(0, 0, 3)
+	}
+}
+
 // UnattendedHealth omits APT history, which is only needed on the details page.
 func (m Maintainer) UnattendedHealth(ctx context.Context) (UnattendedStatus, error) {
 	status, err := m.unattendedState(ctx)
+	status.Frequency = m.unattendedFrequency()
 	status.RebootRequired = m.RebootRequired()
 	status.RestartCheckAvailable = m.updateTime("usr/sbin/needrestart") != nil
 	status.LastUpdate = m.updateTime("var/lib/apt/periodic/update-stamp")
@@ -130,14 +160,19 @@ func (m Maintainer) UnattendedHealth(ctx context.Context) (UnattendedStatus, err
 				break
 			}
 		}
-		limit := time.Now().Add(-7 * 24 * time.Hour)
-		overdue := func(last *time.Time) bool {
+		// Factory APT files can predate the first boot by several months.
+		if prepared := m.updateTime("var/lib/jeehost-image/prepared"); prepared != nil && (since == nil || prepared.After(*since)) {
+			since = prepared
+		}
+		now := time.Now()
+		overdue := func(last *time.Time, frequency string) bool {
 			if last == nil {
 				last = since
 			}
-			return last != nil && !last.After(limit)
+			return last != nil && !now.Before(unattendedDeadline(*last, frequency))
 		}
-		status.ListsOverdue, status.RunOverdue = overdue(status.LastUpdate), overdue(status.LastRun)
+		status.ListsOverdue = overdue(status.LastUpdate, "daily")
+		status.RunOverdue = overdue(status.LastRun, status.Frequency)
 	}
 	return status, err
 }

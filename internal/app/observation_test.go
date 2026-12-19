@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -174,10 +175,8 @@ func TestLunaCableAndRegistryDuringInstall(t *testing.T) {
 }
 
 func TestMonitorUpdates(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	root := t.TempDir()
-	old := time.Now().Add(-8 * 24 * time.Hour)
+	old := time.Now().AddDate(0, -4, 0)
 	for _, name := range []string{"usr/sbin/needrestart", "var/lib/apt/periodic/update-stamp", "var/lib/apt/periodic/upgrade-stamp"} {
 		path := filepath.Join(root, name)
 		if err := atomicfile.Write(path, nil, 0755); err != nil {
@@ -197,14 +196,21 @@ func TestMonitorUpdates(t *testing.T) {
 		t.Fatal(name, args)
 		return nil, nil
 	}}
-	var warned bool
-	monitorUpdates(ctx, m, func(alerts []string, restart bool) {
-		if restart {
-			warned = len(alerts) == 2
-			cancel()
+	for frequency, delay := range map[string]string{"daily": "3 jours", "weekly": "3 semaines", "monthly": "3 mois"} {
+		if err := atomicfile.WriteJSON(filepath.Join(root, "usr/share/jeehost-image/image.json"), map[string]string{"unattended_frequency": frequency}); err != nil {
+			t.Fatal(err)
 		}
-	})
-	if !warned {
-		t.Fatal("expected independent repository, upgrade and restart warnings")
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		var warned bool
+		monitorUpdates(ctx, m, func(alerts []string, restart bool) {
+			if restart {
+				warned = len(alerts) == 2 && strings.HasSuffix(alerts[0], "3 jours.") && strings.HasSuffix(alerts[1], delay+".")
+				cancel()
+			}
+		})
+		cancel()
+		if !warned {
+			t.Fatal(frequency, "expected independent repository, upgrade and restart warnings")
+		}
 	}
 }

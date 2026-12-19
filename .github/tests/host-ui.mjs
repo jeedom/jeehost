@@ -9,7 +9,7 @@ const actions=[],errors=[];
 let tasks=[],power=null,observation=false,timeError='',zone='Europe/Paris',servers=['0.fr.pool.ntp.org'],hostname='jeedom-luna';
 let hardwareReads=0,hardwareError=false,usbConnected=true;
 const unattendedPath='/api/v1/host/unattended-upgrades';
-let unattended={enabled:true,active:true,restart_check_available:false,lists_overdue:true,last_update:'2026-10-12T06:25:00Z',last_run:'2026-10-22T06:25:00Z',updated:0};
+let unattended={frequency:'monthly',enabled:true,active:true,restart_check_available:false,lists_overdue:true,last_update:'2026-10-12T06:25:00Z',last_run:'2026-10-22T06:25:00Z',updated:0};
 let unattendedReads=0;
 let rebootSchedule={enabled:false,frequency:'daily',day:0,time:'03:00'};
 let separateScheduleReads=0;
@@ -83,6 +83,7 @@ try{
  assert.equal(await page.isHidden('#time-form'),true,'NTP fields wait for Chrony setup');
  assert.equal(actions.length,0,'reading the time never installs or disables a daemon');
  await page.waitForFunction(()=>document.getElementById('host-unattended').checked);
+ assert.equal(await page.textContent('#host-unattended-frequency'),'Une fois par mois');
  assert.equal(await page.textContent('#host-unattended-count'),'0');
  assert.match(await page.textContent('#host-unattended-lists'),/11\/10\/2026.*23:25/);
  assert.equal(await page.textContent('#host-unattended-state'),'En retard');

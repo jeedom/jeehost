@@ -1424,6 +1424,7 @@ el('docker-services').addEventListener('click',async event => {
 Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-setup':'Activation de Chrony','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
 kinds['host-reboot-scheduled'] = 'Redémarrage planifié de l’hôte';
 kinds['host-reboot-schedule-configure'] = 'Configuration du redémarrage planifié';
+const unattendedFrequencies = {daily:'Une fois par jour', weekly:'Une fois par semaine', monthly:'Une fois par mois'};
 const unattendedPath = '/api/v1/host/unattended-upgrades';
 const unattendedKind = 'host-unattended-upgrades';
 kinds[unattendedKind] = 'Configuration des mises à jour automatiques de Debian';
@@ -1443,6 +1444,7 @@ function resetUnattended() {
   el('host-restart-check').hidden = true;
   el('host-restart-install').disabled = true;
   pill('host-unattended-state', 'Lecture…');
+  setText(el('host-unattended-frequency'), '—');
   setText(el('host-unattended-lists'), '—');
   setText(el('host-unattended-last'), '—');
   setText(el('host-unattended-count'), '—');
@@ -1484,6 +1486,7 @@ async function readUnattended() {
     const overdue = data.lists_overdue || data.run_overdue;
     const label = !data.enabled ? 'Désactivées' : !data.active ? 'Planification inactive' : overdue ? 'En retard' : 'Actives';
     pill('host-unattended-state', label, data.enabled && (!data.active || overdue) ? 'warn' : '');
+    setText(el('host-unattended-frequency'), unattendedFrequencies[data.frequency] ?? '—');
     setText(el('host-unattended-lists'), data.last_update ? date(data.last_update) : 'Aucune trace');
     setText(el('host-unattended-last'), data.last_run ? date(data.last_run) : 'Aucune trace');
     setText(el('host-unattended-count'), data.updated ?? (data.last_run ? 'Indisponible' : '—'));
@@ -1494,6 +1497,7 @@ async function readUnattended() {
     unattendedToggle.disabled = true;
     el('host-restart-check').hidden = true;
     el('host-restart-install').disabled = true;
+    setText(el('host-unattended-frequency'), '—');
     setText(el('host-unattended-lists'), '—');
     setText(el('host-unattended-last'), '—');
     setText(el('host-unattended-count'), '—');
@@ -1513,7 +1517,7 @@ unattendedToggle.addEventListener('change', async () => {
   const enabled = unattendedToggle.checked;
   unattendedToggle.checked = !enabled;
   if (!await confirmAction(enabled
-    ? 'Activer les correctifs de sécurité quotidiens de Debian ? Jeehost installera unattended-upgrades et needrestart si nécessaire. Certains services pourront redémarrer.'
+    ? 'Activer l’installation automatique des correctifs de sécurité de Debian ? Jeehost installera unattended-upgrades et needrestart si nécessaire. Certains services pourront redémarrer.'
     : 'Désactiver les mises à jour automatiques de Debian ? Vous devrez installer les correctifs de sécurité manuellement.')) return;
   await runAction(unattendedPath, {enabled}, 'host-unattended-error');
 });

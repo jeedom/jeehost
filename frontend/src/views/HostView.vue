@@ -46,8 +46,9 @@ defineProps({active: String});
         <label class="automatic-toggle"><input id="host-unattended" type="checkbox" role="switch" aria-describedby="host-unattended-hint" disabled><span>Mises à jour automatiques</span></label>
         <span id="host-unattended-state" class="pill" role="status">Lecture…</span>
       </div>
-      <p id="host-unattended-hint" class="hint">Jeehost active uniquement les correctifs de sécurité quotidiens de Debian, sans redémarrage automatique.</p>
+      <p id="host-unattended-hint" class="hint">Seuls les correctifs de sécurité de Debian sont installés, sans redémarrage automatique de la box.</p>
       <dl>
+        <div><dt>Fréquence des mises à jour</dt><dd id="host-unattended-frequency">—</dd></div>
         <div><dt>Actualisation des dépôts</dt><dd id="host-unattended-lists">—</dd></div>
         <div><dt>Dernière exécution réussie</dt><dd id="host-unattended-last">—</dd></div>
         <div><dt>Paquets mis à jour</dt><dd id="host-unattended-count">—</dd></div>

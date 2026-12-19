@@ -29,6 +29,7 @@ export interface WebStatus {
 }
 
 export interface UnattendedStatus {
+  frequency: 'daily' | 'weekly' | 'monthly';
   enabled: boolean;
   active: boolean;
   last_update?: string;

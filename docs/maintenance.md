@@ -55,15 +55,25 @@ L’opération peut interrompre Jeedom. Redémarrez ensuite la machine si cela e
 
 Dans cette même section, cochez ou décochez **Mises à jour automatiques**, puis confirmez.
 À l’activation, Jeehost installe `unattended-upgrades` et `needrestart` si nécessaire et configure les
-correctifs de sécurité quotidiens de Debian. Certains services peuvent redémarrer.
+correctifs de sécurité de Debian selon la fréquence indiquée. Certains services peuvent redémarrer.
 La box ne redémarre pas automatiquement. Sur Luna, Atlas et Smart, le noyau spécifique
 est exclu. La désactivation conserve le paquet et les autres tâches planifiées d’APT.
 
-Jeehost indique séparément la dernière actualisation des dépôts et la dernière
-vérification automatique réussie. Quand les mises à jour sont activées, un
-avertissement apparaît dans tous les onglets si une des deux tâches n’a pas
-réussi depuis **7 jours**. Sans date enregistrée, le délai commence à la
-configuration d’APT. Jeehost réévalue ces avertissements toutes les cinq minutes.
+Quand les mises à jour automatiques sont activées, Jeehost vérifie toutes les
+cinq minutes la date du dernier passage réussi. L’alerte apparaît dans tous les
+onglets après trois périodes sans succès.
+
+| Fréquence des mises à jour | Délai avant alerte |
+| --- | --- |
+| Une fois par jour | 3 jours |
+| Une fois par semaine | 3 semaines |
+| Une fois par mois | 3 mois calendaires |
+
+Les dépôts APT restent actualisés chaque jour. Une alerte distincte signale
+donc un retard de **3 jours** pour les dépôts, quelle que soit la fréquence
+des correctifs. En l’absence de premier succès, le délai court à partir de la
+configuration d’APT ou du premier démarrage de l’image, si celui-ci est plus récent.
+Les installations sans fréquence renseignée conservent le rythme quotidien de Debian.
 
 Le nombre de paquets mis à jour concerne la dernière exécution réussie.
 Un zéro indique qu’aucun paquet n’était à mettre à jour. Si les journaux ne permettent
@@ -80,7 +90,8 @@ Jusque-là, seule la demande de Debian est prise en compte.
 
 Depuis le Core, `GET /api/v1/host/unattended-upgrades` sur l’API machine indique
 si le réglage est activé (`enabled`), si la planification est opérationnelle
-(`active`) et si le Core peut modifier le réglage (`editable`). Les champs
+(`active`) et si le Core peut modifier le réglage (`editable`). Le champ
+`frequency` indique la fréquence de l’image (`daily`, `weekly` ou `monthly`). Les champs
 `last_update` et `last_run` donnent les dates d’actualisation des dépôts et du
 dernier passage réussi au format RFC 3339. Le champ `updated` donne le nombre
 de paquets mis à jour. Ces trois champs sont omis si l’information manque.

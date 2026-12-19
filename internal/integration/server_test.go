@@ -107,6 +107,7 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 	for file, data := range map[string]string{
 		"etc/os-release":                     "ID=debian\nVERSION_ID=13\n",
 		"usr/bin/unattended-upgrade":         "",
+		"usr/share/jeehost-image/image.json": `{"unattended_frequency":"weekly"}`,
 		"var/lib/apt/periodic/upgrade-stamp": "",
 		"var/lib/apt/periodic/update-stamp":  "",
 	} {
@@ -160,7 +161,7 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			Editable bool `json:"editable"`
 		}
 		if err := json.Unmarshal(got.Body.Bytes(), &report); err != nil || got.Code != 200 || report.Editable != editable ||
-			report.Enabled != enabled || report.Active != enabled || report.LastUpdate == nil ||
+			report.Enabled != enabled || report.Active != enabled || report.Frequency != "weekly" || report.LastUpdate == nil ||
 			report.RebootRequired != snapshot.Host.RebootRequired || report.LastRun == nil || !report.LastRun.Equal(last) ||
 			(report.Updated != nil) != history || history && *report.Updated != 0 {
 			t.Fatal(got.Code, got.Body, err)

@@ -162,13 +162,13 @@ func TestUnattendedAlerts(t *testing.T) {
 		return []byte("Upgrade='0'"), nil
 	}}
 	now := time.Now()
-	stamp := func(file string, age time.Duration) {
+	stamp := func(file string, when time.Time) {
 		t.Helper()
 		path := filepath.Join(m.Root, file)
 		if err := atomicfile.Write(path, nil, 0644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+		if err := os.Chtimes(path, when, when); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -180,30 +180,80 @@ func TestUnattendedAlerts(t *testing.T) {
 		}
 		return s
 	}
-	const week = 7 * 24 * time.Hour
 	const factory = "etc/apt/apt.conf.d/99zz-jeedom-security-upgrades"
 	const lists = "var/lib/apt/periodic/update-stamp"
 	const run = "var/lib/apt/periodic/upgrade-stamp"
-	stamp(factory, week-time.Minute)
+	daily := now.AddDate(0, 0, -3)
+	stamp(factory, daily.Add(time.Minute))
 	check(false, false, false)
-	stamp(factory, week)
-	check(true, true, false)
-	stamp(unattendedConfig, 0)
+	stamp(factory, daily)
+	if s := check(true, true, false); s.Frequency != "daily" {
+		t.Fatal("legacy image", s)
+	}
+	stamp("var/lib/jeehost-image/prepared", now)
 	check(false, false, false)
-	stamp(lists, week)
-	stamp(run, 0)
-	if s := check(true, false, false); s.LastUpdate == nil || !s.LastUpdate.Equal(now.Add(-week)) {
+	stamp(unattendedConfig, now)
+	stamp(lists, daily)
+	stamp(run, now)
+	if s := check(true, false, false); s.LastUpdate == nil || !s.LastUpdate.Equal(daily) {
 		t.Fatal(s)
 	}
-	stamp(lists, 0)
-	stamp(run, week)
-	stamp("var/run/reboot-required", 0)
+	stamp(lists, now)
+	stamp(run, daily)
+	stamp("var/run/reboot-required", now)
 	check(false, true, true)
 	enabled = false
 	check(false, false, true)
 	enabled = true
-	stamp(run, 0)
+	stamp(run, now)
 	check(false, false, true)
+
+	image := filepath.Join(m.Root, "usr/share/jeehost-image/image.json")
+	for _, tc := range []struct {
+		frequency string
+		ageDays   int
+		overdue   bool
+	}{
+		{"daily", 2, false}, {"daily", 3, true},
+		{"weekly", 20, false}, {"weekly", 21, true},
+		{"monthly", 88, false}, {"monthly", 93, true},
+	} {
+		if err := atomicfile.WriteJSON(image, map[string]string{"platform": "linux/arm64", "unattended_frequency": tc.frequency}); err != nil {
+			t.Fatal(err)
+		}
+		stamp(lists, daily)
+		stamp(run, now.AddDate(0, 0, -tc.ageDays))
+		if s := check(true, tc.overdue, true); s.Frequency != tc.frequency {
+			t.Fatal(tc, s)
+		}
+	}
+	for _, data := range []string{`{}`, `{"unattended_frequency":"other"}`, `{"unattended_frequency":"monthly"`} {
+		if err := atomicfile.Write(image, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+		stamp(run, daily)
+		if s := check(true, true, true); s.Frequency != "daily" {
+			t.Fatal(data, s)
+		}
+	}
+}
+
+func TestUnattendedMonthlyDeadline(t *testing.T) {
+	for _, tc := range []struct{ last, want string }{
+		{"2026-02-28", "2026-05-28"},
+		{"2026-07-01", "2026-10-01"},
+		{"2026-11-30", "2027-02-28"},
+		{"2027-11-30", "2028-02-29"},
+	} {
+		last, err := time.Parse(time.DateOnly, tc.last)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := unattendedDeadline(last.Add(8*time.Hour), "monthly")
+		if got.Format(time.DateOnly) != tc.want || got.Hour() != 8 {
+			t.Fatal(tc, got)
+		}
+	}
 }
 
 func TestPendingRestartBatchOnly(t *testing.T) {
