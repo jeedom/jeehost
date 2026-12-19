@@ -47,8 +47,19 @@ defineProps({active: String});
         <span id="host-unattended-state" class="pill" role="status">Lecture…</span>
       </div>
       <p id="host-unattended-hint" class="hint">Seuls les correctifs de sécurité de Debian sont installés, sans redémarrage automatique de la box.</p>
+      <div class="network-form">
+        <div>
+          <label for="host-unattended-frequency">Fréquence des mises à jour</label>
+          <select id="host-unattended-frequency" aria-describedby="host-frequency-hint" disabled>
+            <option value="" disabled>—</option>
+            <option value="monthly">Tous les mois</option>
+            <option value="weekly">Toutes les semaines</option>
+            <option value="daily">Tous les jours</option>
+          </select>
+          <p id="host-frequency-hint" class="hint">Jeehost attribue un créneau aléatoire propre à cette box.</p>
+        </div>
+      </div>
       <dl>
-        <div><dt>Fréquence des mises à jour</dt><dd id="host-unattended-frequency">—</dd></div>
         <div><dt>Actualisation des dépôts</dt><dd id="host-unattended-lists">—</dd></div>
         <div><dt>Dernière exécution réussie</dt><dd id="host-unattended-last">—</dd></div>
         <div><dt>Paquets mis à jour</dt><dd id="host-unattended-count">—</dd></div>

@@ -53,8 +53,12 @@ func TestUnattendedOptInAndDisable(t *testing.T) {
 				installed = true
 				write("usr/bin/unattended-upgrade", "", 0755)
 			}
+		case "systemd-id128":
+			return []byte("00000001000000020000000000000000"), nil
 		case "systemctl":
 			switch strings.Join(args, " ") {
+			case "daemon-reload", "try-restart apt-daily-upgrade.timer":
+				return nil, nil
 			case "enable --now apt-daily.timer apt-daily-upgrade.timer":
 				timers = true
 			case "show --property=ActiveState,UnitFileState apt-daily.timer apt-daily-upgrade.timer":
@@ -72,7 +76,7 @@ func TestUnattendedOptInAndDisable(t *testing.T) {
 	step := func(string) error { return nil }
 	ctx := context.Background()
 	status, err := m.UnattendedStatus(ctx)
-	if err != nil || status.Enabled || status.LastRun != nil || installed || timers {
+	if err != nil || status.Frequency != "monthly" || status.Enabled || status.LastRun != nil || installed || timers {
 		t.Fatal(status, err)
 	}
 	if err = m.SetUnattended(ctx, true, "Luna", step); err == nil || timers {
@@ -88,7 +92,7 @@ func TestUnattendedOptInAndDisable(t *testing.T) {
 	}
 	timers = false
 	status, err = m.UnattendedStatus(ctx)
-	if err != nil || !status.Enabled || status.Active {
+	if err != nil || !status.Enabled || status.Active || status.Frequency != "monthly" {
 		t.Fatal("inactive timers", status, err)
 	}
 	timers = true

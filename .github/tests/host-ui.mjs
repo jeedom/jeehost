@@ -48,6 +48,9 @@ const server=createServer(async(req,res)=>{
    if(body.install_diagnostic){
     assert.deepEqual(body,{install_diagnostic:true});
     unattended.restart_check_available=true;
+   }else if(body.frequency){
+    assert.deepEqual(Object.keys(body),['frequency']);
+    unattended.frequency=body.frequency;
    }else{
     assert.deepEqual(body,{enabled:!unattended.enabled});
     unattended={...unattended,enabled:body.enabled,active:body.enabled,lists_overdue:false};
@@ -83,7 +86,7 @@ try{
  assert.equal(await page.isHidden('#time-form'),true,'NTP fields wait for Chrony setup');
  assert.equal(actions.length,0,'reading the time never installs or disables a daemon');
  await page.waitForFunction(()=>document.getElementById('host-unattended').checked);
- assert.equal(await page.textContent('#host-unattended-frequency'),'Une fois par mois');
+ assert.equal(await page.inputValue('#host-unattended-frequency'),'monthly');
  assert.equal(await page.textContent('#host-unattended-count'),'0');
  assert.match(await page.textContent('#host-unattended-lists'),/11\/10\/2026.*23:25/);
  assert.equal(await page.textContent('#host-unattended-state'),'En retard');
@@ -95,6 +98,18 @@ try{
  assert.equal(actions.length,0);
  assert.equal(await page.isChecked('#host-unattended'),true);
  assert.equal(unattendedReads,1);
+ confirmations.once(d=>d.dismiss());
+ await page.selectOption('#host-unattended-frequency','daily');
+ await page.waitForSelector('#action-confirm-dialog',{state:'hidden'});
+ assert.equal(actions.length,0);
+ assert.equal(await page.inputValue('#host-unattended-frequency'),'monthly');
+ for(const frequency of ['weekly','daily','monthly']){
+  confirmations.once(d=>d.accept());
+  await page.selectOption('#host-unattended-frequency',frequency);
+  await page.waitForFunction(value=>document.getElementById('host-unattended-frequency').value===value,frequency);
+  assert.deepEqual(actions.at(-1),[unattendedPath,{frequency}]);
+  assert.equal(await page.isChecked('#host-unattended'),true);
+ }
  confirmations.once(d=>d.accept());
  await page.click('#host-restart-install');
  await page.waitForFunction(()=>document.getElementById('host-restart-check').hidden && !document.getElementById('host-unattended').disabled);
@@ -241,6 +256,7 @@ try{
  assert.equal(await page.isVisible('#hostname-error'),false,'retry clears hostname failure');
  tasks=[{id:'busy',kind:'host-check',status:'running',step:'Vérification des paquets hôte',logs:[],started_at:new Date().toISOString()}];
  await page.waitForFunction(()=>document.getElementById('hostname-input').disabled);
+ assert.equal(await page.isDisabled('#host-unattended-frequency'),true);
  assert.equal(await page.isDisabled('#host-unattended'),true,'a running task blocks automatic update settings');
  assert.equal(await page.isEnabled('#theme-preference'),true,'appearance stays available during server operations');
  tasks=[];await page.waitForFunction(()=>!document.getElementById('hostname-input').disabled);

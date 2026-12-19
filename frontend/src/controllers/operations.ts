@@ -84,7 +84,7 @@ function operationBusy(s: Partial<API.WebStatus>) { return !!s.power || actionPe
 // au gestionnaire est perdue ; chaque rendu réussi recalcule leur état.
 // 'password-open', 'install-full' et les contrôles de mise à jour sont gérés à
 // part : leur réactivation dépend de leur propre état (mot de passe, reprise).
-const MUTATION_CONTROLS = ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','host-unattended','host-restart-install','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry'] as const;
+const MUTATION_CONTROLS = ['services-add-open','service-type','service-version','service-install','storage-refresh','storage-clean','image-version','image-select','hostname-input','hostname-save','host-reboot','host-poweroff','time-save','time-sync','time-setup','reset-open','images-check','image-check','image-update','image-force','host-check','host-update','host-unattended','host-unattended-frequency','host-restart-install','eeprom-check','eeprom-update','docker-install','docker-start','instance-mode','mode-resume','instance-start','instance-stop','instance-restart','instance-retry'] as const;
 // Toutes les cartes de services (catalogue et conteneurs externes
 // et membres Compose) ; le dépliage des conteneurs reste une action locale.
 const MUTATION_SELECTOR = '.service-actions button:not(.service-members-toggle), #docker-services button:not(.service-members-toggle), .image-history button, .image-auto-summary button, #image-policy-form input, #image-policy-save';
@@ -1424,7 +1424,7 @@ el('docker-services').addEventListener('click',async event => {
 Object.assign(kinds, {'host-hostname-configure':'Configuration du nom d’hôte','host-reboot':'Redémarrage de l’hôte','host-poweroff':'Arrêt de l’hôte','host-time-setup':'Activation de Chrony','host-time-configure':'Configuration de l’heure','host-time-sync':'Synchronisation NTP'});
 kinds['host-reboot-scheduled'] = 'Redémarrage planifié de l’hôte';
 kinds['host-reboot-schedule-configure'] = 'Configuration du redémarrage planifié';
-const unattendedFrequencies = {daily:'Une fois par jour', weekly:'Une fois par semaine', monthly:'Une fois par mois'};
+const unattendedFrequency = el('host-unattended-frequency');
 const unattendedPath = '/api/v1/host/unattended-upgrades';
 const unattendedKind = 'host-unattended-upgrades';
 kinds[unattendedKind] = 'Configuration des mises à jour automatiques de Debian';
@@ -1439,12 +1439,12 @@ function resetUnattended() {
   unattended = undefined;
   unattendedChecked = -Infinity;
   unattendedTask = '';
-  unattendedToggle.disabled = true;
+  unattendedFrequency.disabled = unattendedToggle.disabled = true;
   unattendedToggle.checked = false;
   el('host-restart-check').hidden = true;
   el('host-restart-install').disabled = true;
   pill('host-unattended-state', 'Lecture…');
-  setText(el('host-unattended-frequency'), '—');
+  unattendedFrequency.value = '';
   setText(el('host-unattended-lists'), '—');
   setText(el('host-unattended-last'), '—');
   setText(el('host-unattended-count'), '—');
@@ -1462,6 +1462,7 @@ function renderUnattended(s: API.WebStatus) {
     el('host-unattended-error').hidden = true;
   }
   unattendedToggle.disabled = !unattended || !csrf || !networkOnline || s.observation || !s.installation?.enabled || !s.host.systemd || operationBusy(s);
+  unattendedFrequency.disabled = unattendedToggle.disabled;
   el('host-restart-check').hidden = !unattended?.enabled || unattended.restart_check_available !== false;
   el('host-restart-install').disabled = unattendedToggle.disabled;
   if (running) {
@@ -1486,7 +1487,7 @@ async function readUnattended() {
     const overdue = data.lists_overdue || data.run_overdue;
     const label = !data.enabled ? 'Désactivées' : !data.active ? 'Planification inactive' : overdue ? 'En retard' : 'Actives';
     pill('host-unattended-state', label, data.enabled && (!data.active || overdue) ? 'warn' : '');
-    setText(el('host-unattended-frequency'), unattendedFrequencies[data.frequency] ?? '—');
+    unattendedFrequency.value = data.frequency;
     setText(el('host-unattended-lists'), data.last_update ? date(data.last_update) : 'Aucune trace');
     setText(el('host-unattended-last'), data.last_run ? date(data.last_run) : 'Aucune trace');
     setText(el('host-unattended-count'), data.updated ?? (data.last_run ? 'Indisponible' : '—'));
@@ -1494,10 +1495,10 @@ async function readUnattended() {
   } catch (error) {
     if (!ticket.current()) return;
     unattended = undefined;
-    unattendedToggle.disabled = true;
+    unattendedFrequency.disabled = unattendedToggle.disabled = true;
     el('host-restart-check').hidden = true;
     el('host-restart-install').disabled = true;
-    setText(el('host-unattended-frequency'), '—');
+    unattendedFrequency.value = '';
     setText(el('host-unattended-lists'), '—');
     setText(el('host-unattended-last'), '—');
     setText(el('host-unattended-count'), '—');
@@ -1510,6 +1511,16 @@ async function readUnattended() {
 el('host-restart-install').addEventListener('click', async () => {
   if (await confirmAction('Installer needrestart pour vérifier les services chaque heure ? Jeehost vous préviendra si un redémarrage de la box est recommandé. La vérification ne redémarre ni les services ni la box.')) {
     await runAction(unattendedPath, {install_diagnostic:true}, 'host-unattended-error');
+  }
+});
+
+unattendedFrequency.addEventListener('change', async () => {
+  const frequency = unattendedFrequency.value;
+  const label = unattendedFrequency.selectedOptions[0]?.textContent;
+  unattendedFrequency.value = unattended?.frequency ?? '';
+  if (!unattended || !frequency || frequency === unattended.frequency || unattendedFrequency.disabled) return;
+  if (await confirmAction('Appliquer la fréquence « ' + label + ' » aux correctifs de sécurité de Debian ? Le réglage d’activation reste inchangé.')) {
+    await runAction(unattendedPath, {frequency}, 'host-unattended-error');
   }
 });
 

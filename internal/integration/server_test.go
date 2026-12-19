@@ -131,6 +131,8 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			return []byte("Upgrade='0'\n"), nil
 		case "dpkg-query":
 			return []byte("unattended-upgrades\tinstalled\nneedrestart\tinstalled\n"), nil
+		case "systemd-id128":
+			return []byte("00000001000000020000000000000000"), nil
 		case "systemctl":
 			if args[0] == "enable" {
 				return nil, nil
@@ -148,20 +150,22 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 			t.Fatal(got.Code, got.Body)
 		}
 	}
-	for _, input := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"machine":"DIY"}`, `{"enabled":true,"install_diagnostic":true}`, `{"install_diagnostic":false}`} {
+	for _, input := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"machine":"DIY"}`, `{"enabled":true,"install_diagnostic":true}`, `{"install_diagnostic":false}`, `{"frequency":"yearly"}`, `{"frequency":""}`, `{"frequency":"daily","enabled":true}`, `{"frequency":"monthly","install_diagnostic":true}`} {
 		if got := request(handler, "POST", path, input, headers); got.Code != 400 {
 			t.Fatal(input, got.Code, got.Body)
 		}
 	}
+	frequency := "weekly"
 	check := func(enabled, editable, history bool) {
 		t.Helper()
 		got := request(handler, "GET", path, "", headers)
 		var report struct {
 			provision.UnattendedStatus
-			Editable bool `json:"editable"`
+			Editable          bool `json:"editable"`
+			FrequencyEditable bool `json:"frequency_editable"`
 		}
 		if err := json.Unmarshal(got.Body.Bytes(), &report); err != nil || got.Code != 200 || report.Editable != editable ||
-			report.Enabled != enabled || report.Active != enabled || report.Frequency != "weekly" || report.LastUpdate == nil ||
+			report.Enabled != enabled || report.Active != enabled || report.Frequency != frequency || report.FrequencyEditable != editable || report.LastUpdate == nil ||
 			report.RebootRequired != snapshot.Host.RebootRequired || report.LastRun == nil || !report.LastRun.Equal(last) ||
 			(report.Updated != nil) != history || history && *report.Updated != 0 {
 			t.Fatal(got.Code, got.Body, err)
@@ -191,6 +195,17 @@ func TestHostUnattendedMachineAPI(t *testing.T) {
 		done := request(handler, "GET", location, "", headers)
 		if done.Code != 200 || !strings.Contains(done.Body.String(), `"status":"succeeded"`) {
 			t.Fatal(done.Code, done.Body)
+		}
+		check(enabled, true, true)
+		frequency = "monthly"
+		if !enabled {
+			frequency = "daily"
+		}
+		got = request(handler, "POST", path, fmt.Sprintf(`{"frequency":%q}`, frequency), headers)
+		manager.Wait()
+		done = request(handler, "GET", got.Header().Get("Location"), "", headers)
+		if got.Code != 202 || done.Code != 200 || !strings.Contains(done.Body.String(), `"status":"succeeded"`) {
+			t.Fatal(got.Code, done.Body)
 		}
 		check(enabled, true, true)
 		if enabled {

@@ -226,8 +226,9 @@ func (a *API) hostUnattended(w http.ResponseWriter, r *http.Request) {
 		status.RebootRequired = status.RebootRequired || snapshot.Host.RebootRequired
 		reply(w, 200, struct {
 			provision.UnattendedStatus
-			Editable bool `json:"editable"`
-		}{status, code == ""})
+			Editable          bool `json:"editable"`
+			FrequencyEditable bool `json:"frequency_editable"`
+		}{status, code == "", code == ""})
 		return
 	}
 	if code != "" {

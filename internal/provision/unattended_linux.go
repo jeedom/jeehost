@@ -116,18 +116,6 @@ func (m Maintainer) updateTime(path string) *time.Time {
 	return &stamp
 }
 
-// The image generator schedules apt-daily-upgrade.timer from this same field.
-// Older images and standalone Debian installations use the daily timer.
-func (m Maintainer) unattendedFrequency() string {
-	var image map[string]any
-	if atomicfile.ReadJSON(filepath.Join(m.Root, "usr/share/jeehost-image/image.json"), &image) == nil {
-		if frequency, _ := image["unattended_frequency"].(string); frequency == "weekly" || frequency == "monthly" {
-			return frequency
-		}
-	}
-	return "daily"
-}
-
 func unattendedDeadline(last time.Time, frequency string) time.Time {
 	switch frequency {
 	case "weekly":
@@ -147,7 +135,7 @@ func unattendedDeadline(last time.Time, frequency string) time.Time {
 // UnattendedHealth omits APT history, which is only needed on the details page.
 func (m Maintainer) UnattendedHealth(ctx context.Context) (UnattendedStatus, error) {
 	status, err := m.unattendedState(ctx)
-	status.Frequency = m.unattendedFrequency()
+	status.Frequency = m.unattendedFrequency(status.Enabled)
 	status.RebootRequired = m.RebootRequired()
 	status.RestartCheckAvailable = m.updateTime("usr/sbin/needrestart") != nil
 	status.LastUpdate = m.updateTime("var/lib/apt/periodic/update-stamp")
@@ -172,7 +160,16 @@ func (m Maintainer) UnattendedHealth(ctx context.Context) (UnattendedStatus, err
 			return last != nil && !now.Before(unattendedDeadline(*last, frequency))
 		}
 		status.ListsOverdue = overdue(status.LastUpdate, "daily")
-		status.RunOverdue = overdue(status.LastRun, status.Frequency)
+		last := status.LastRun
+		// A shorter schedule starts its own grace period. A change to the
+		// upgrade timer never resets the independent daily index check.
+		if changed := m.updateTime(unattendedTimer); changed != nil && (last == nil || changed.After(*last)) {
+			last = changed
+			if since != nil && since.After(*last) {
+				last = since
+			}
+		}
+		status.RunOverdue = overdue(last, status.Frequency)
 	}
 	return status, err
 }
@@ -222,6 +219,18 @@ func (m Maintainer) SetUnattended(ctx context.Context, enabled bool, machine str
 		return err
 	}
 	path := filepath.Join(m.Root, unattendedConfig)
+	// Pick the initial schedule before package setup changes the APT state.
+	if enabled && m.firstUnattendedSetup() {
+		state, err := m.unattendedState(ctx)
+		if err != nil {
+			return err
+		}
+		if !state.Enabled {
+			if err := m.SetUnattendedFrequency(ctx, "monthly"); err != nil {
+				return err
+			}
+		}
+	}
 	// Package setup may create 20auto-upgrades. Remain disabled until both
 	// setup and timer activation have succeeded, even on a partial installation.
 	if err = step("Préparation du réglage des mises à jour automatiques APT"); err != nil {

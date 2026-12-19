@@ -44,18 +44,29 @@ func (m *Manager) HostMaintainer() provision.Maintainer {
 const HostUnattendedTask = "host-unattended-upgrades"
 
 type HostUnattendedRequest struct {
-	Enabled           *bool `json:"enabled"`
-	InstallDiagnostic bool  `json:"install_diagnostic"`
+	Frequency         *string `json:"frequency"`
+	Enabled           *bool   `json:"enabled"`
+	InstallDiagnostic bool    `json:"install_diagnostic"`
 }
 
 func (m *Manager) HostUnattendedWork(request HostUnattendedRequest, machine string, net *network.Manager) (tasks.Work, error) {
-	if request.InstallDiagnostic == (request.Enabled != nil) {
+	if request.Frequency != nil {
+		if request.Enabled != nil || request.InstallDiagnostic || !provision.ValidUnattendedFrequency(*request.Frequency) {
+			return nil, errors.New("indiquez uniquement une fréquence valide pour les mises à jour automatiques")
+		}
+	} else if request.InstallDiagnostic == (request.Enabled != nil) {
 		return nil, errors.New("choisissez une seule action pour les mises à jour automatiques")
 	}
 	enabled := request.Enabled != nil && *request.Enabled
 	return func(ctx context.Context, p *tasks.Progress) error {
-		if (enabled || request.InstallDiagnostic) && net != nil && net.SetupPending() {
+		if (enabled || request.InstallDiagnostic || request.Frequency != nil) && net != nil && net.SetupPending() {
 			return errors.New("terminez la migration réseau avant d’activer les mises à jour automatiques")
+		}
+		if request.Frequency != nil {
+			if err := p.Step("Configuration de la fréquence des mises à jour automatiques"); err != nil {
+				return err
+			}
+			return m.HostMaintainer().SetUnattendedFrequency(ctx, *request.Frequency)
 		}
 		if request.InstallDiagnostic {
 			return m.HostMaintainer().InstallRestartCheck(ctx, p.Step)

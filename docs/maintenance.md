@@ -59,6 +59,13 @@ correctifs de sécurité de Debian selon la fréquence indiquée. Certains servi
 La box ne redémarre pas automatiquement. Sur Luna, Atlas et Smart, le noyau spécifique
 est exclu. La désactivation conserve le paquet et les autres tâches planifiées d’APT.
 
+Choisissez **Tous les mois**, **Toutes les semaines** ou **Tous les jours**,
+puis confirmez. Ce réglage est commun à Jeehost et à **Configuration → Machine**
+dans Jeedom. Il reste enregistré quand les mises à jour sont désactivées.
+Les nouvelles images et la première activation sur Debian utilisent le rythme
+mensuel. Chaque box conserve son propre créneau après redémarrage. Le jour
+mensuel est compris entre le 1er et le 28.
+
 Quand les mises à jour automatiques sont activées, Jeehost vérifie toutes les
 cinq minutes la date du dernier passage réussi. L’alerte apparaît dans tous les
 onglets après trois périodes sans succès.
@@ -73,7 +80,9 @@ Les dépôts APT restent actualisés chaque jour. Une alerte distincte signale
 donc un retard de **3 jours** pour les dépôts, quelle que soit la fréquence
 des correctifs. En l’absence de premier succès, le délai court à partir de la
 configuration d’APT ou du premier démarrage de l’image, si celui-ci est plus récent.
-Les installations sans fréquence renseignée conservent le rythme quotidien de Debian.
+Les installations déjà actives sans fréquence renseignée conservent le rythme
+quotidien de Debian. Un changement de fréquence laisse trois nouvelles périodes
+pour la prochaine vérification sans modifier les dates du dernier succès.
 
 Le nombre de paquets mis à jour concerne la dernière exécution réussie.
 Un zéro indique qu’aucun paquet n’était à mettre à jour. Si les journaux ne permettent
@@ -91,7 +100,8 @@ Jusque-là, seule la demande de Debian est prise en compte.
 Depuis le Core, `GET /api/v1/host/unattended-upgrades` sur l’API machine indique
 si le réglage est activé (`enabled`), si la planification est opérationnelle
 (`active`) et si le Core peut modifier le réglage (`editable`). Le champ
-`frequency` indique la fréquence de l’image (`daily`, `weekly` ou `monthly`). Les champs
+`frequency` indique la fréquence effective (`daily`, `weekly` ou `monthly`).
+Le champ `frequency_editable` indique si le changement est disponible. Les champs
 `last_update` et `last_run` donnent les dates d’actualisation des dépôts et du
 dernier passage réussi au format RFC 3339. Le champ `updated` donne le nombre
 de paquets mis à jour. Ces trois champs sont omis si l’information manque.
@@ -100,6 +110,7 @@ Les indicateurs `lists_overdue` et `run_overdue` signalent les retards respectif
 si `needrestart` est installé.
 
 Envoyez `{"enabled":true}` ou `{"enabled":false}` en `POST` sur le même chemin.
+Pour changer uniquement la fréquence, envoyez par exemple `{"frequency":"weekly"}`.
 Pour installer uniquement le diagnostic sur un hôte déjà activé, envoyez
 `{"install_diagnostic":true}` sans le champ `enabled`.
 La réponse HTTP 202 indique que Jeehost a accepté la demande. Suivez la tâche

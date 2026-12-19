@@ -123,7 +123,7 @@ interface Elements {
   'host-restart-check': HTMLElementTagNameMap['div'];
   'host-restart-install': HTMLElementTagNameMap['button'];
   'host-unattended-error': HTMLElementTagNameMap['p'];
-  'host-unattended-frequency': HTMLElementTagNameMap['dd'];
+  'host-unattended-frequency': HTMLElementTagNameMap['select'];
   'host-unattended-hint': HTMLElementTagNameMap['p'];
   'host-unattended-last': HTMLElementTagNameMap['dd'];
   'host-unattended-lists': HTMLElementTagNameMap['dd'];
