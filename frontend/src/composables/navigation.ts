@@ -5,6 +5,7 @@ export const views = {
   hote: {label: 'Hôte', icon: 'mdiServer'},
   services: {label: 'Services', icon: 'mdiViewGridPlusOutline'},
   reseau: {label: 'Réseau', icon: 'mdiLan'},
+  depannage: {label: 'Dépannage', icon: 'mdiWrenchOutline'},
   logs: {label: 'Journaux', icon: 'mdiTextBoxOutline'},
   console: {label: 'Console', icon: 'mdiConsole'},
   historique: {label: 'Historique', icon: 'mdiChartLine'},

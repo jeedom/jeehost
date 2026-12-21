@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -153,9 +154,29 @@ func (r contextReader) Read(b []byte) (int, error) {
 	return r.r.Read(b)
 }
 
+func localArchiveEntry(h *tar.Header) bool {
+	if !filepath.IsLocal(h.Name) || slices.Contains(strings.Split(h.Name, "/"), "..") {
+		return false
+	}
+	switch h.Typeflag {
+	case tar.TypeDir, tar.TypeReg:
+		return true
+	case tar.TypeLink:
+		return filepath.IsLocal(h.Linkname)
+	case tar.TypeSymlink:
+		return !filepath.IsAbs(h.Linkname) && filepath.IsLocal(filepath.Join(filepath.Dir(h.Name), h.Linkname))
+	default:
+		return false
+	}
+}
+
 // Read the whole gzip stream (including its CRC) without loading it into RAM.
 // A successful PHP exit alone does not prove that tar produced a usable backup.
 func checkImageBackup(ctx context.Context, f *os.File) (string, error) {
+	return checkArchive(ctx, f, false)
+}
+
+func checkArchive(ctx context.Context, f *os.File, selected bool) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
@@ -176,6 +197,9 @@ func checkImageBackup(ctx context.Context, f *os.File) (string, error) {
 			return "", err
 		}
 		name := strings.TrimPrefix(header.Name, "./")
+		if selected && !localArchiveEntry(header) {
+			return "", errors.New("chemin hors de l’archive Jeedom")
+		}
 		if header.Typeflag == tar.TypeReg && header.Size > 0 {
 			database = database || name == "DB_backup.sql"
 			core = core || name == "core/config/version"
@@ -275,11 +299,58 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 	if err != nil {
 		return fmt.Errorf("sauvegarde non valide ; aucun effacement : %w", err)
 	}
-	if err = f.Sync(); err != nil {
+	if err = m.protectBackup(ctx, s, f, info, sum); err != nil {
+		return err
+	}
+	return SaveState(m.StatePath, *s)
+}
+
+func (m *Manager) prepareLocalRestore(ctx context.Context, e Engine, s *State, r RescueRequest, p *tasks.Progress) error {
+	if r.Validate() != nil || r.Action != "restore" || s.ID != r.InstanceID || s.ContainerID != r.ContainerID || s.ImageChange.Strategy != ImageRestore {
+		return ErrBackupChanged
+	}
+	if err := p.Step("Validation de l’archive locale et copie protégée hors des volumes"); err != nil {
+		return err
+	}
+	root, err := imageVolumeRoot(ctx, e, *s)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir, err := root.Lstat("backup")
+	if err != nil || !dir.IsDir() {
+		return ErrBackupChanged
+	}
+	f, info, err := openRegular(root, "backup/"+r.Backup)
+	if err != nil {
+		return ErrBackupChanged
+	}
+	defer f.Close()
+	if backupInfo(r.Backup, info).Revision != r.Revision {
+		return ErrBackupChanged
+	}
+	sum, err := checkArchive(ctx, f, true)
+	if err != nil {
+		return errors.New("archive locale non valide, aucun effacement")
+	}
+	if err = m.protectBackup(ctx, s, f, info, sum); err != nil {
+		return err
+	}
+	latest, err := root.Lstat("backup/" + r.Backup)
+	if err != nil || backupInfo(r.Backup, latest).Revision != r.Revision {
+		os.Remove(m.imageBackupPath(s.ImageChange))
+		return ErrBackupChanged
+	}
+	return nil
+}
+
+func (m *Manager) protectBackup(ctx context.Context, s *State, f *os.File, info os.FileInfo, sum string) error {
+	c := s.ImageChange
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	path := m.imageBackupPath(c)
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".backup-*")
@@ -315,7 +386,7 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 		return err
 	}
 	c.BackupSHA256 = sum
-	return SaveState(m.StatePath, *s)
+	return nil
 }
 
 func (m *Manager) resetImageVolumes(ctx context.Context, e Engine, s *State, p *tasks.Progress) error {

@@ -24,6 +24,7 @@ defineProps({active: String});
           <div class="mode-control"><div class="instance-toolbar"><label for="instance-mode">Relance automatique</label><select id="instance-mode" disabled><option value="auto">Automatique</option><option value="manual">Manuel</option><option value="maintenance">Maintenance</option></select><button id="mode-resume" data-icon="mdiPlay" class="secondary" hidden disabled>Quitter la maintenance</button></div><p id="mode-description" class="muted"></p></div>
           <div class="lifecycle-control"><div class="instance-actions"><button id="instance-start" disabled data-icon="mdiPlay">Démarrer</button><button id="instance-stop" class="secondary" disabled data-icon="mdiStop">Arrêter</button><button id="instance-restart" class="secondary" disabled data-icon="mdiRestart">Redémarrer</button><button id="instance-retry" data-icon="mdiRefresh" class="secondary" hidden disabled>Réessayer</button></div></div>
         </div>
+        <a class="button-link secondary" data-icon="mdiWrenchOutline" href="#depannage" id="rescue-shortcut" hidden>Dépanner Jeedom</a>
         <p id="recovery-message" class="muted" aria-live="polite" hidden></p>
       </div>
       <div id="instance-error" class="notice error" role="alert" hidden></div>

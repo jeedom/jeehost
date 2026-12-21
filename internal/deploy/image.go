@@ -126,6 +126,7 @@ func (m *Manager) RecreateAPIWork(rotate bool) tasks.Work {
 }
 
 type replacementOptions struct {
+	archive                    *RescueRequest
 	force, local, rotate, boot bool
 	version                    string
 	revert                     string
@@ -297,6 +298,15 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if options.strategy == ImageRestore {
 				s.ImageChange.ResetInstanceID, err = newID()
 				if err != nil {
+					return err
+				}
+			}
+			if options.archive != nil {
+				if err = m.prepareLocalRestore(ctx, e, &s, *options.archive, p); err != nil {
+					return err
+				}
+				if err = requireIdle(ctx, e, c); err != nil {
+					os.Remove(m.imageBackupPath(s.ImageChange))
 					return err
 				}
 			}

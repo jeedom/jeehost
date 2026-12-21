@@ -107,6 +107,9 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 		if err != nil && installed {
 			return err
 		}
+		if installed && s.HostChange != nil && s.HostChange.Repair != nil {
+			return errors.New("terminez le dépannage avant la maintenance hôte")
+		}
 		if installed && (s.Phase != "ready" || s.ImageChange != nil || s.Reset != nil || s.PendingStop) {
 			return errors.New("terminez l'installation, l'arrêt ou le remplacement d'image avant la maintenance hôte")
 		}

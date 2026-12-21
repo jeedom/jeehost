@@ -44,6 +44,7 @@ Installez Docker dans **Services**, puis Jeedom dans **Accueil**.
 | Se connecter ou changer un mot de passe | [Accès à Jeehost](https://github.com/jeedom/jeehost/blob/main/docs/authentication.md) |
 | Comprendre les modes de Jeedom | [Pilotage de Jeedom](https://github.com/jeedom/jeehost/blob/main/docs/supervision.md) |
 | Télécharger les sauvegardes de la box | [Sauvegardes](https://github.com/jeedom/jeehost/blob/main/docs/backups.md) |
+| Diagnostiquer ou réparer Jeedom quand son interface ne répond plus | [Dépannage](https://github.com/jeedom/jeehost/blob/main/docs/troubleshooting.md) |
 | Repartir avec un Jeedom vide | [Réinitialisation](https://github.com/jeedom/jeehost/blob/main/docs/reset.md) |
 | Configurer Internet | [Réseau](https://github.com/jeedom/jeehost/blob/main/docs/network.md), [4G](https://github.com/jeedom/jeehost/blob/main/docs/cellular.md), [hotspot](https://github.com/jeedom/jeehost/blob/main/docs/hotspot.md) |
 | Ajouter un service | [Services](https://github.com/jeedom/jeehost/blob/main/docs/services.md) |

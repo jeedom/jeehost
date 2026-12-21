@@ -110,9 +110,10 @@ type State struct {
 }
 
 type HostChange struct {
-	Mode         string `json:"mode"`
-	PreviousMode string `json:"previous_mode,omitempty"`
-	WasRunning   bool   `json:"was_running"`
+	Repair       *RepairPlan `json:"repair,omitempty"`
+	Mode         string      `json:"mode"`
+	PreviousMode string      `json:"previous_mode,omitempty"`
+	WasRunning   bool        `json:"was_running"`
 }
 
 // Kept with the old deployment until the replacement has passed its health check.
@@ -179,6 +180,9 @@ func (s *State) migrateAndValidate() error {
 		}
 	}
 	if h := s.HostChange; h != nil {
+		if h.Repair != nil && (!h.Repair.valid() || s.PendingStop || s.Reset != nil) {
+			return errors.New("plan de dépannage invalide")
+		}
 		if s.ImageChange != nil || s.Mode != "maintenance" || s.Phase != "ready" || (h.Mode != "auto" && h.Mode != "manual" && h.Mode != "maintenance") || (h.PreviousMode != "" && h.PreviousMode != "auto" && h.PreviousMode != "manual") {
 			return errors.New("plan de maintenance hôte invalide")
 		}

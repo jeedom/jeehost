@@ -129,6 +129,7 @@ jobs:
           node .github/tests/network-ui.mjs
           node .github/tests/final-review-ui.mjs
           node .github/tests/backups-ui.mjs
+          node .github/tests/rescue-ui.mjs
           node .github/tests/accounts-ui.mjs
           node .github/tests/selection-ui.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
