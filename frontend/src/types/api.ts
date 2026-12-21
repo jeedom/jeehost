@@ -802,11 +802,14 @@ export interface DeployImageChange {
 }
 
 export interface Diagnosis {
+  core_version?: string;
+  image_core_version?: string;
+  core_issue?: 'version'|'config'|'composer';
   task: string;
   instance_id: string;
   container_id: string;
   checked_at: string;
-  checks: Record<string, 'ok'|'error'|'different'|'unknown'|'safe'|'stopped'>;
+  checks: Record<string, 'ok'|'error'|'different'|'version'|'composer'|'unknown'|'safe'|'stopped'>;
   free_mib: number;
 }
 

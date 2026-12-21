@@ -7,16 +7,23 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors=[], actions=[];
 const state={id:'a'.repeat(32),container_id:'b'.repeat(64),phase:'ready',mode:'auto',desired:'running',recovery:{suspended:true}};
 const backup={name:'backup-<test>.tar.gz',size:2048,modified_at:new Date().toISOString(),revision:'c'.repeat(64)};
-let task,report,stopped=false,archiveAvailable=true;
+let task,report,stopped=false,archiveAvailable=true,checked=false;
 const healthy={container:'ok',disk:'ok',cron:'ok',image:'ok',core:'ok',vendor:'ok',permissions:'ok',http:'ok',database:'ok',tables:'ok',plugins:'ok'};
-report={task:'0',instance_id:state.id,container_id:state.container_id,checked_at:new Date().toISOString(),free_mib:24040,checks:{...healthy,image:'different'}};
+report={task:'0',instance_id:state.id,container_id:state.container_id,checked_at:new Date().toISOString(),free_mib:24040,core_version:'4.6.2',image_core_version:'4.6.1',checks:{...healthy,image:'version'}};
 const server=createServer(async(req,res)=>{
   if (await serveBranding(req,res)) return;
   const json=value=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
   if(req.url==='/api/v1/session') return json({authenticated:true,csrf_token:'token'});
   if(req.url==='/api/v1/tasks') return json(task?[task]:[]);
   if(req.url==='/api/v1/backups') return json({backups:archiveAvailable?[backup]:[]});
-  if(req.url==='/api/v1/status') return json({version:'1.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},
+  if(req.url==='/api/v1/image/check'){
+    assert.equal(req.method,'POST');
+    assert.equal(req.headers['x-jeehost-csrf'],'token');
+    checked=true;
+    task={kind:'image-check',id:'check',status:'succeeded',step:'Vérification terminée',started_at:new Date().toISOString(),logs:[]};
+    return json({...task,status:'running'});
+  }
+  if(req.url==='/api/v1/status') return json({image_update:checked?{status:'current'}:null,version:'1.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},
     host:{docker:{state:'available'},distribution:'Debian 13',architecture:'arm64',checked_at:new Date().toISOString()},
     network:{interfaces:[]},tasks:task?[task]:[],installation:{enabled:true,core_version:'4.6.2',instance_status:'unhealthy',
     container_status:stopped?'exited':'running',state},self_update:{enabled:false}});
@@ -46,12 +53,39 @@ try {
   await page.addInitScript(()=>{localStorage.setItem('jeehost-template','pro'); localStorage.setItem('jeehost-theme','dark');});
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.click('#rescue-shortcut');
-  await page.locator('.rescue-row.different').waitFor();
+  await page.locator('.rescue-row.image-version').waitFor();
+  assert.equal(await page.textContent('.rescue-meter'),'11/11');
+  assert.match(await page.textContent('.rescue-summary'),/Aucune intervention nécessaire/);
+  assert.match(await page.textContent('.rescue-meta'),/4.6.2.*4.6.1/);
+  assert(await page.isEnabled('#rescue-core'));
+  await page.click('#rescue-core');
+  assert.match(await page.textContent('#action-confirm-message'),/4.6.2.*GitHub/);
+  await page.click('#action-confirm-cancel');
+  assert.equal(actions.length,0);
+  await page.click('#rescue-image-check');
+  await page.locator('.rescue-image').getByText('Image à jour').waitFor();
+  assert(checked);
+  report.checks.image='composer';
+  report.image_core_version='4.6.2';
+  await page.reload();
+  await page.locator('.rescue-row.composer').waitFor();
+  assert.match(await page.textContent('.rescue-summary'),/Aucune réparation nécessaire/);
   assert.equal(await page.textContent('.rescue-meter'),'10/11');
   assert.equal(await page.locator('.rescue-row.ok:visible').count(),10);
-  assert(await page.isDisabled('#rescue-core'));
-  assert.match(await page.textContent('#rescue-help-core'),/image locale/);
+  assert(await page.isEnabled('#rescue-core'));
+  assert.match(await page.textContent('#rescue-help-core'),/Télécharge le Core 4.6.2/);
   assert.equal(await page.locator('.rescue-action.suggested').count(),0);
+  report.checks.core='error';
+  report.core_issue='composer';
+  report.checks.image='different';
+  await page.reload();
+  await page.locator('.suggested #rescue-core').waitFor();
+  assert(await page.isDisabled('#rescue-vendor'));
+  report.core_issue='version';
+  delete report.core_version;
+  await page.reload();
+  await page.locator('#rescue-core:disabled').waitFor();
+  assert.match(await page.textContent('#rescue-help-core'),/illisible/);
   await page.click('#rescue-diagnose');
   await page.locator('.rescue-action.suggested #rescue-vendor').waitFor();
   assert.equal(await page.locator('#panel-depannage .successful').count(),0);

@@ -22,13 +22,39 @@ if ($action === 'idle') {
 if ($action === 'files') {
     $source = '/usr/src/jeedom/';
     $checks = ['core'=>'ok', 'image'=>'ok'];
-    foreach (['core/config/version','composer.json','composer.lock'] as $name) {
-        if (!is_file($name) || !is_readable($name) || !is_file($source.$name)
-            || hash_file('sha256',$name) !== hash_file('sha256',$source.$name)) $checks['image']='different';
+    $version = static function ($path) {
+        if (!is_file($path) || !is_readable($path)) return '';
+        return trim((string)file_get_contents($path, false, null, 0, 129));
+    };
+    $installed = $version('core/config/version');
+    $checks['image_core_version'] = $version($source.'core/config/version');
+    if ($installed === '' || $checks['image_core_version'] === '') {
+        $checks['image'] = 'different';
+    } elseif ($installed !== $checks['image_core_version']) {
+        $checks['image'] = 'version';
     }
-    foreach (['index.php','core/config/version','core/config/common.config.php','core/php/core.inc.php','core/php/jeeCron.php','core/class/jeedom.class.php','install/update.php'] as $name) {
+    foreach (['composer.json','composer.lock'] as $name) {
+        if (!is_file($name) || !is_readable($name) || !filesize($name)) {
+            $checks['core']='error';
+            $checks['core_issue']='composer';
+            $checks['image']='different';
+        } elseif ($checks['image']==='ok' && (!is_file($source.$name)
+            || hash_file('sha256',$name) !== hash_file('sha256',$source.$name))) {
+            $checks['image']='composer';
+        }
+    }
+    foreach (['index.php','core/php/core.inc.php','core/php/jeeCron.php','core/class/jeedom.class.php','install/update.php'] as $name) {
         if (!is_file($name) || !is_readable($name) || !filesize($name)
-            || ($name!=='core/config/common.config.php' && $checks['image']==='ok' && hash_file('sha256',$name)!==hash_file('sha256',$source.$name))) $checks['core']='error';
+            || ($checks['image']==='ok' && is_file($source.$name) && hash_file('sha256',$name)!==hash_file('sha256',$source.$name))) $checks['core']='error';
+    }
+    $config = 'core/config/common.config.php';
+    if (!is_file($config) || !is_readable($config) || !filesize($config)) {
+        $checks['core']='error';
+        $checks['core_issue']='config';
+    }
+    if ($installed==='') {
+        $checks['core']='error';
+        $checks['core_issue']='version';
     }
     exec('php -r \'if (is_object(require "vendor/autoload.php")) echo "OK";\' 2>/dev/null', $output, $status);
     $checks['vendor'] = $status===0 && $output===['OK'] ? 'ok' : 'error';

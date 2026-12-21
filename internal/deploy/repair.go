@@ -19,11 +19,12 @@ import (
 type RepairPlan struct {
 	// Only the first installation of staged files needs the input revisions.
 	// An interrupted operation always resumes by undoing it.
-	inputs      map[string]string
-	ID          string              `json:"id"`
-	Action      string              `json:"action"`
-	Files       map[string]bool     `json:"files,omitempty"` // true when the original existed
-	Permissions map[string]fileMode `json:"permissions,omitempty"`
+	expectedVersion string
+	inputs          map[string]string
+	ID              string              `json:"id"`
+	Action          string              `json:"action"`
+	Files           map[string]bool     `json:"files,omitempty"` // true when the original existed
+	Permissions     map[string]fileMode `json:"permissions,omitempty"`
 }
 
 type fileMode struct {
@@ -33,9 +34,13 @@ type fileMode struct {
 }
 
 const configFile = "core/config/common.config.php"
+const versionFile = "core/config/version"
 
-var coreParts = []string{"core", "desktop", "mobile", "3rdparty", "install", "index.php", "vendor"}
+var errNeedCore = errors.New("image locale incompatible")
+var coreParts = []string{"core", "desktop", "mobile", "3rdparty", "install", "index.php", "vendor", "composer.json", "composer.lock"}
 var permissionPaths = []string{".", "log", "backup", "plugins", "data", "core/config", configFile}
+
+func composerFile(name string) bool { return name == "composer.json" || name == "composer.lock" }
 
 func (r RepairPlan) valid() bool {
 	if !validTransitionID(r.ID) {
@@ -61,7 +66,7 @@ func (r RepairPlan) valid() bool {
 
 func (r RepairPlan) dir() string { return ".jeehost-repair-" + r.ID }
 
-func (r *RepairPlan) prepare(ctx context.Context, e Engine, s State, root *os.Root, stateDir string) error {
+func (r *RepairPlan) prepare(ctx context.Context, e Engine, s State, root *os.Root, stateDir string, p *tasks.Progress) error {
 	dir := r.dir()
 	if err := root.Mkdir(dir+"/old", 0700); err != nil {
 		return err
@@ -80,7 +85,7 @@ func (r *RepairPlan) prepare(ctx context.Context, e Engine, s State, root *os.Ro
 		r.Files = map[string]bool{"cache.tar.gz": true}
 		return nil
 	}
-	if err := r.stage(ctx, e, s, root, stateDir); err != nil {
+	if err := r.stage(ctx, e, s, root, stateDir, p); err != nil {
 		return err
 	}
 	names := []string{"vendor"}
@@ -93,7 +98,8 @@ func (r *RepairPlan) prepare(ctx context.Context, e Engine, s State, root *os.Ro
 		if errors.Is(err, os.ErrNotExist) && name != "core" && name != "vendor" && name != "index.php" {
 			continue
 		}
-		if err != nil || (name == "index.php" && !staged.Mode().IsRegular()) || (name != "index.php" && !staged.IsDir()) {
+		regular := name == "index.php" || composerFile(name)
+		if err != nil || (regular && !staged.Mode().IsRegular()) || (!regular && !staged.IsDir()) {
 			return errors.New("copie de secours incomplète")
 		}
 		info, err := root.Lstat(name)
@@ -111,6 +117,9 @@ func (r *RepairPlan) prepare(ctx context.Context, e Engine, s State, root *os.Ro
 func (r RepairPlan) checkInputs(root *os.Root) error {
 	for name, revision := range r.inputs {
 		info, err := root.Lstat(name)
+		if revision == "" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil || fileRevision(info) != revision {
 			return errors.New("configuration ou dépendances modifiées pendant la préparation")
 		}
@@ -118,43 +127,90 @@ func (r RepairPlan) checkInputs(root *os.Root) error {
 	return nil
 }
 
-func (r *RepairPlan) stage(ctx context.Context, e Engine, s State, root *os.Root, stateDir string) error {
+func (r *RepairPlan) stage(ctx context.Context, e Engine, s State, root *os.Root, stateDir string, p *tasks.Progress) error {
 	dir := r.dir()
 	// A Core update or a credential change during staging invalidates the copy.
 	files := []string{"composer.json", "composer.lock"}
 	if r.Action == "core" {
-		files = append(files, configFile, "core/config/version")
+		files = append(files, configFile, versionFile)
 	}
 	r.inputs = map[string]string{}
 	for _, name := range files {
 		f, info, err := openRegular(root, name)
+		if r.Action == "core" && composerFile(name) && errors.Is(err, os.ErrNotExist) {
+			r.inputs[name] = ""
+			continue
+		}
 		if err != nil {
 			return errors.New("fichier absent ou invalide avant préparation : " + name)
 		}
 		f.Close()
 		r.inputs[name] = fileRevision(info)
 	}
-	// Never bind a path under the application-writable volume to Docker.
-	// Only expose an empty, private staging area.
-	stage, err := os.MkdirTemp(stateDir, ".rescue-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
-	if err := os.Chown(stage, 33, 33); err != nil {
-		return err
-	}
-	err = rescueHelper(ctx, e, s, stage, r.Action == "vendor", func(id string) error {
-		out, err := maintenanceCommand(ctx, e, id, "600s", "bash", "-c", rescueStage, "jeehost", r.Action)
-		if err != nil || string(out) != "READY" {
-			return errors.New("préparation impossible, vérifiez la version du Core, composer.lock, l’espace libre et l’accès aux dépôts")
+	var version string
+	if r.Action == "core" {
+		var err error
+		version, err = readCoreVersion(root)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
+		if r.expectedVersion != "" && version != r.expectedVersion {
+			return errors.New("version du Core modifiée, relancez l’analyse avant de confirmer")
+		}
+	}
+	// Only private directories outside the application volume are bound.
+	tmp, err := os.MkdirTemp(stateDir, ".rescue-")
 	if err != nil {
 		return err
 	}
-	if err := r.checkInputs(root); err != nil {
+	defer os.RemoveAll(tmp)
+	stage := filepath.Join(tmp, "new")
+	if err = os.Mkdir(stage, 0700); err != nil {
+		return err
+	}
+	if err = os.Chown(stage, 33, 33); err != nil {
+		return err
+	}
+	prepare := func(source string) error {
+		return rescueHelper(ctx, e, s, stage, source, r.Action == "vendor" || source != "", func(id string) error {
+			origin := "image"
+			if source != "" {
+				origin = "archive"
+			}
+			out, err := maintenanceCommand(ctx, e, id, "600s", "bash", "-c", rescueStage, "jeehost", r.Action, origin)
+			if err == nil && string(out) == "DOWNLOAD" && r.Action == "core" && source == "" {
+				return errNeedCore
+			}
+			if err != nil || string(out) != "READY" {
+				return errors.New("préparation impossible, vérifiez la configuration, les dépendances PHP, l’espace libre et l’accès aux dépôts")
+			}
+			return nil
+		})
+	}
+	err = prepare("")
+	if err == errNeedCore {
+		if err = r.checkInputs(root); err != nil {
+			return err
+		}
+		if err = p.Step("Téléchargement et vérification du Core Jeedom " + version); err != nil {
+			return err
+		}
+		source := filepath.Join(tmp, "source")
+		if err = os.Mkdir(source, 0700); err != nil {
+			return err
+		}
+		if err = downloadCore(ctx, nil, version, source); err != nil {
+			return err
+		}
+		if err = p.Step("Préparation du Core " + version + " et installation des dépendances de l’archive"); err != nil {
+			return err
+		}
+		err = prepare(source)
+	}
+	if err != nil {
+		return err
+	}
+	if err = r.checkInputs(root); err != nil {
 		return err
 	}
 	dest, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
@@ -309,7 +365,8 @@ func (r RepairPlan) apply(root *os.Root, undo bool) error {
 	return nil
 }
 
-func (m *Manager) repair(ctx context.Context, e Engine, s State, c docker.Container, root *os.Root, p *tasks.Progress, action string) error {
+func (m *Manager) repair(ctx context.Context, e Engine, s State, c docker.Container, root *os.Root, p *tasks.Progress, request RescueRequest) error {
+	action := request.Action
 	if action == "safe" || action == "normal" {
 		if !c.State.Running || s.Desired != "running" {
 			return errors.New("démarrez le conteneur pour accéder à MariaDB")
@@ -334,11 +391,11 @@ func (m *Manager) repair(ctx context.Context, e Engine, s State, c docker.Contai
 	if err := p.Step("Préparation de la réparation " + action + " et du retour arrière"); err != nil {
 		return err
 	}
-	plan := &RepairPlan{ID: p.ID(), Action: action}
+	plan := &RepairPlan{ID: p.ID(), Action: action, expectedVersion: request.CoreVersion}
 	if err := root.Mkdir(plan.dir(), 0700); err != nil {
 		return err
 	}
-	if err := plan.prepare(ctx, e, s, root, filepath.Dir(m.StatePath)); err != nil {
+	if err := plan.prepare(ctx, e, s, root, filepath.Dir(m.StatePath), p); err != nil {
 		root.RemoveAll(plan.dir())
 		return err
 	}

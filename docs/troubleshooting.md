@@ -16,6 +16,18 @@ mode des plugins. **Non testé** indique que la sonde n’a pas pu conclure.
 **Télécharger le rapport** exporte les résultats, la date, les versions et
 l’espace disponible. Le rapport exclut journaux, identifiants et mots de passe.
 
+## Comprendre les deux versions du Core
+
+**Core installé** désigne la version utilisée par Jeedom. **Core de l’image**
+indique celle fournie avec le conteneur Docker. Après une mise à jour de Jeedom,
+ces versions peuvent différer. Si les autres contrôles sont verts, aucune
+réparation n’est nécessaire. **Vérifier les mises à jour de l’image** consulte
+les versions disponibles sans rien installer.
+
+Une mise à jour peut aussi modifier les fichiers Composer qui décrivent les
+dépendances PHP. Si le contrôle des dépendances réussit, cet écart seul ne
+justifie pas de réinstaller Jeedom.
+
 ## Choisir une réparation
 
 Téléchargez les [sauvegardes à conserver](backups.md) avant d’intervenir.
@@ -26,10 +38,18 @@ dans **Événements**, puis relancez l’analyse.
 | Symptôme | Action |
 | --- | --- |
 | PHP signale un fichier absent dans `vendor` | **Dépendances PHP → Réparer**. Jeehost prépare un nouveau dossier et teste son chargement. Il utilise la copie de l’image si les fichiers Composer correspondent. Sinon, il faut Internet et un fichier `composer.lock` valide. |
-| Un fichier essentiel est absent ou endommagé | **Core Jeedom → Réinstaller**. L’image locale doit contenir la même version et les mêmes fichiers Composer. Les fichiers distribués sont remplacés, y compris les modifications faites directement dans ces fichiers. La configuration de connexion, les plugins et les données sont conservés. |
+| Un fichier essentiel du Core ou un fichier Composer est absent ou endommagé | **Core Jeedom → Réinstaller** remet en place les fichiers de la version installée et ses dépendances. Les modifications apportées aux fichiers distribués sont écrasées. La configuration de connexion, les plugins et les données sont conservés. |
 | Un répertoire principal ou le fichier de connexion est inaccessible | **Droits d’accès → Corriger**. Seuls les chemins principaux existants sont concernés. |
 | Le problème revient au chargement du cache | **Cache local → Vider**. Jeehost écarte le cache local sauvegardé. Les valeurs temporaires sont perdues. |
 | Vous soupçonnez un plugin | **Démarrage sans plugins → Activer**. Jeehost mémorise les plugins actifs, les désactive puis redémarre Jeedom. Utilisez **Retour au mode normal → Réactiver** pour les réactiver. Ces actions nécessitent un conteneur en marche et MariaDB disponible. |
+
+Pour réinstaller le Core, Jeehost utilise en priorité la copie de l’image
+locale. Si la version ou les fichiers Composer diffèrent, il télécharge la
+version exacte depuis le dépôt officiel Jeedom sur GitHub, vérifie l’archive
+et prépare ses dépendances. Cette opération nécessite alors Internet.
+Si la version est introuvable ou si la préparation échoue, Jeehost s’arrête
+avant d’interrompre Jeedom ou de remplacer ses fichiers. Téléchargez le rapport
+et contactez le support si la version installée est illisible ou indisponible.
 
 Les réparations du Core et de ses dépendances nécessitent de l’espace libre
 et un même système de fichiers pour les données de Jeehost et le volume HTML.

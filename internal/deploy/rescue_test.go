@@ -265,11 +265,11 @@ func TestRescueFileSwitchAndRepeatedRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	plan := RepairPlan{Action: "core", ID: strings.Repeat("a", 32), Files: map[string]bool{"vendor": true, "core": true, "index.php": false}}
+	plan := RepairPlan{Action: "core", ID: strings.Repeat("a", 32), Files: map[string]bool{"vendor": true, "core": true, "index.php": false, "composer.json": true, "composer.lock": false}}
 	if err := root.MkdirAll(plan.dir()+"/old", 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"vendor/autoload.php", "core/php/core.inc.php"} {
+	for _, file := range []string{"vendor/autoload.php", "core/php/core.inc.php", "composer.json"} {
 		for _, prefix := range []string{"", plan.dir() + "/new/"} {
 			if err := root.MkdirAll(prefix+filepath.Dir(file), 0700); err != nil {
 				t.Fatal(err)
@@ -279,9 +279,13 @@ func TestRescueFileSwitchAndRepeatedRollback(t *testing.T) {
 		putLocal(t, dir, plan.dir()+"/new/"+file, "replacement")
 	}
 	putLocal(t, dir, plan.dir()+"/new/index.php", "new file")
+	putLocal(t, dir, plan.dir()+"/new/composer.lock", "new lock")
+	if !plan.valid() {
+		t.Fatal("invalid core plan")
+	}
 	check := func(want string) {
 		t.Helper()
-		for _, file := range []string{"vendor/autoload.php", "core/php/core.inc.php"} {
+		for _, file := range []string{"vendor/autoload.php", "core/php/core.inc.php", "composer.json"} {
 			b, err := root.ReadFile(file)
 			if err != nil || string(b) != want {
 				t.Fatal(file, err, string(b))
@@ -297,6 +301,9 @@ func TestRescueFileSwitchAndRepeatedRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("previous")
+		if _, err := root.Stat("composer.lock"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("added lock retained", err)
+		}
 		if _, err := root.Stat("index.php"); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("unexpected file", err)
 		}

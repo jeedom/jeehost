@@ -66,7 +66,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/image_updates.go`, `image_update_targets.go` | Contrôle global périodique des images, politiques par service/Jeedom, ancienneté observée des manifestes de plateforme, planification locale et sélection exacte des digests automatiques. |
 | `internal/deploy/image_transition.go` | Trois modes de changement d’image, sauvegarde/restauration PHP, copie privée temporaire hors volumes, validation gzip/tar et phases de réinitialisation liées au plan image. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
-| `internal/deploy/rescue.go`, `repair.go`, `rescue/`, `internal/web/rescue.go` | Diagnostic Jeedom, actions de secours et retour arrière. Conserver les sondes PHP hors du démarrage du Core, les actions prédéfinies et le rapport sans sortie brute. |
+| `internal/deploy/rescue.go`, `repair.go`, `rescue_archive.go`, `rescue/`, `internal/web/rescue.go` | Diagnostic Jeedom, actions de secours et retour arrière. Conserver les sondes PHP hors du démarrage du Core, les actions prédéfinies et le rapport sans sortie brute. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation de l’identité des volumes, étapes persistées et reprise, sans contrôle des autres consommateurs. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
@@ -877,6 +877,10 @@ après rechargement du navigateur.
   passent par le verrou des tâches. Une réparation de fichiers interrompue garde
   son plan dans `host_change.repair`. Seul le retour arrière peut le lever.
   La restauration locale reprend le plan de remplacement d’image existant.
+  Pour réinstaller le Core, lire sa version dans le volume. La version envoyée par le client sert uniquement à détecter une confirmation périmée.
+  Si l’image ne correspond pas, vérifier la même version dans l’archive
+  officielle avant l’arrêt. Monter la source en lecture seule et inclure
+  les deux fichiers Composer dans le retour arrière avec `vendor`.
 - Accueil contient Jeedom, ses images et données ; Services contient Docker et
   son stockage ; Hôte contient le système, ses réglages et les mises à jour de
   Jeehost. `#historique` affiche les métriques ; `#evenements` garde

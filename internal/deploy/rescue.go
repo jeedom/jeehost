@@ -19,6 +19,7 @@ import (
 // Only allow-listed probes and outcomes cross the web/task boundary. Never
 // forward PHP diagnostics, archive paths or Docker command output to the UI.
 type RescueRequest struct {
+	CoreVersion string `json:"core_version,omitempty"`
 	Action      string `json:"action"`
 	InstanceID  string `json:"instance_id"`
 	ContainerID string `json:"container_id"`
@@ -30,6 +31,9 @@ type RescueRequest struct {
 func (r RescueRequest) Validate() error {
 	if !validTransitionID(r.InstanceID) || !containerIDPattern.MatchString(r.ContainerID) {
 		return errors.New("installation et conteneur affichés requis")
+	}
+	if r.CoreVersion != "" && (r.Action != "core" || len(r.CoreVersion) > 128 || !coreVersionPattern.MatchString(r.CoreVersion)) {
+		return errors.New("version de réinstallation invalide")
 	}
 	if r.Action == "restore" {
 		if r.Confirm != "RESTAURER" || !validBackupName(r.Backup) || !digestPattern.MatchString("sha256:"+r.Revision) {
@@ -54,12 +58,15 @@ func (r RescueRequest) Validate() error {
 }
 
 type Diagnosis struct {
-	Task        string            `json:"task"`
-	InstanceID  string            `json:"instance_id"`
-	ContainerID string            `json:"container_id"`
-	CheckedAt   time.Time         `json:"checked_at"`
-	Checks      map[string]string `json:"checks"`
-	FreeMiB     uint64            `json:"free_mib"`
+	CoreVersion      string            `json:"core_version,omitempty"`
+	ImageCoreVersion string            `json:"image_core_version,omitempty"`
+	CoreIssue        string            `json:"core_issue,omitempty"`
+	Task             string            `json:"task"`
+	InstanceID       string            `json:"instance_id"`
+	ContainerID      string            `json:"container_id"`
+	CheckedAt        time.Time         `json:"checked_at"`
+	Checks           map[string]string `json:"checks"`
+	FreeMiB          uint64            `json:"free_mib"`
 }
 
 func (m *Manager) diagnosisPath() string {
@@ -87,7 +94,7 @@ func rescuePHP(ctx context.Context, e Engine, id, operation string) ([]byte, err
 // The normal entrypoint can fail before Supervisor starts. A short-lived
 // helper uses the exact local image, no database, devices, host network or
 // privileges. The only writable mount is a newly created staging directory.
-func rescueHelper(ctx context.Context, e Engine, s State, stage string, online bool, run func(string) error) (result error) {
+func rescueHelper(ctx context.Context, e Engine, s State, stage, source string, online bool, run func(string) error) (result error) {
 	token, err := newID()
 	if err != nil {
 		return err
@@ -109,6 +116,9 @@ func rescueHelper(ctx context.Context, e Engine, s State, stage string, online b
 	spec.HostConfig.Mounts = []docker.VolumeMount{{Type: "volume", Source: s.Resources.HTML, Target: "/var/www/html", ReadOnly: true, VolumeOptions: &docker.VolumeOptions{NoCopy: true}}}
 	if stage != "" {
 		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, docker.VolumeMount{Type: "bind", Source: stage, Target: "/repair"})
+	}
+	if source != "" {
+		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, docker.VolumeMount{Type: "bind", Source: source, Target: "/jeehost-core", ReadOnly: true})
 	}
 	id, err := e.CreateContainer(ctx, "jeehost-rescue-"+token, spec)
 	if err != nil || !containerIDPattern.MatchString(id) {
@@ -168,18 +178,36 @@ func (m *Manager) diagnose(ctx context.Context, e Engine, s State, c docker.Cont
 		if err != nil || json.Unmarshal(out, &checks) != nil {
 			return errors.New("sonde indisponible")
 		}
+		if scope == "files" {
+			if v := checks["image_core_version"]; len(v) <= 128 && coreVersionPattern.MatchString(v) {
+				d.ImageCoreVersion = v
+			}
+			switch checks["core_issue"] {
+			case "composer", "config", "version":
+				d.CoreIssue = checks["core_issue"]
+			}
+		}
 		for _, key := range keys {
 			switch checks[key] {
+			case "version", "composer":
+				if key == "image" && d.ImageCoreVersion != "" {
+					d.Checks[key] = checks[key]
+				}
 			case "ok", "error", "safe", "different":
 				d.Checks[key] = checks[key]
 			}
 		}
 		return nil
 	}
-	if err := rescueHelper(ctx, e, s, "", false, func(id string) error { return read(id, "files", "core", "vendor", "image") }); err != nil {
+	if err := rescueHelper(ctx, e, s, "", "", false, func(id string) error { return read(id, "files", "core", "vendor", "image") }); err != nil {
 		if err = p.Step("Contrôle hors ligne incomplet, vérifiez l’image locale et Docker"); err != nil {
 			return err
 		}
+	}
+	d.CoreVersion, _ = readCoreVersion(root)
+	if d.CoreVersion == "" {
+		d.CoreIssue = "version"
+		d.Checks["core"] = "error"
 	}
 	if c.State.Running && !c.State.Restarting && !c.State.Paused {
 		if err := p.Step("Test HTTP local, cron et contrôle rapide des tables MariaDB"); err != nil {
@@ -243,7 +271,7 @@ func (m *Manager) RescueWork(r RescueRequest) tasks.Work {
 		if r.Action == "diagnose" {
 			return m.diagnose(ctx, e, s, c, root, p)
 		}
-		return m.repair(ctx, e, s, c, root, p, r.Action)
+		return m.repair(ctx, e, s, c, root, p, r)
 	}
 }
 

@@ -167,7 +167,11 @@ func (m *Manager) installedCore(ctx context.Context, observed *observedJeedom) (
 	}
 	defer l.Close()
 	defer root.Close()
-	f, info, err := openRegular(root, "core/config/version")
+	return readCoreVersion(root)
+}
+
+func readCoreVersion(root *os.Root) (string, error) {
+	f, info, err := openRegular(root, versionFile)
 	if err != nil {
 		return "", errors.New("fichier de version du Core inaccessible")
 	}
