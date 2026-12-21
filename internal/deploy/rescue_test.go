@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jeedom/jeehost/internal/docker"
+	"github.com/jeedom/jeehost/internal/tasks"
 )
 
 func rescueInput(s State, action string) RescueRequest {
@@ -336,5 +337,80 @@ func TestLocalArchivePaths(t *testing.T) {
 	}
 	if !localArchiveEntry(&tar.Header{Name: "./plugins/example/bin/tool", Typeflag: tar.TypeSymlink, Linkname: "../tool"}) {
 		t.Fatal("local link rejected")
+	}
+}
+
+func TestRescueCacheWrittenDuringShutdown(t *testing.T) {
+	m, f, path := rescueFixture(t)
+	f.stopAfter = func() { putLocal(t, path, "cache.tar.gz", "saved on shutdown") }
+	if err := tryRescue(m, rescueInput(stateOf(t, m), "cache")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "cache.tar.gz")); !errors.Is(err, os.ErrNotExist) || !f.container.State.Running || f.stops != 1 {
+		t.Fatal("cache retained after restart", err)
+	}
+}
+
+func TestRescueConfigChangedDuringShutdown(t *testing.T) {
+	m, f, path := rescueFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	putLocal(t, path, configFile, "original credentials")
+	info, err := root.Lstat(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &RepairPlan{ID: strings.Repeat("b", 32), Action: "core", Files: map[string]bool{"core": true}, inputs: map[string]string{configFile: fileRevision(info)}}
+	for _, dir := range []string{"new/core/config", "old"} {
+		if err := root.MkdirAll(r.dir()+"/"+dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	putLocal(t, path, r.dir()+"/new/"+configFile, "original credentials")
+	s := stateOf(t, m)
+	s.HostChange = &HostChange{Repair: r, Mode: s.Mode, WasRunning: true}
+	s.Mode = "maintenance"
+	if err := SaveState(m.StatePath, s); err != nil {
+		t.Fatal(err)
+	}
+	f.stopAfter = func() { putLocal(t, path, configFile, "new credentials at shutdown") }
+	_, err = m.Tasks.Run(context.Background(), "jeedom-rescue-core", func(ctx context.Context, p *tasks.Progress) error {
+		return m.finishRepair(ctx, f, s, root, p, false)
+	})
+	if err == nil || !strings.Contains(err.Error(), "modifiées") {
+		t.Fatal("stale copy accepted", err)
+	}
+	if err = tryRescue(m, rescueInput(s, "rollback")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := root.ReadFile(configFile)
+	if err != nil || string(b) != "new credentials at shutdown" || !f.container.State.Running {
+		t.Fatal("new configuration lost", err)
+	}
+}
+
+func TestRescuePreservesPrivatePermissions(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		before, after os.FileMode
+	}{
+		{"backup", 0700, 0700}, {"log", 0750, 0750}, {configFile, 0600, 0600}, {configFile, 0777, 0640},
+	} {
+		m := fileMode{Mode: test.before}.repaired(test.name)
+		if m.UID != 33 || m.GID != 33 || m.Mode != test.after || m.repaired(test.name) != m {
+			t.Fatal(test, m)
+		}
+	}
+}
+
+func TestRescueRefusesRestartDuringPreparation(t *testing.T) {
+	m, f, _ := rescueFixture(t)
+	started := *f.container
+	f.container.State.StartedAt = m.Now()
+	if err := m.checkRescueTarget(context.Background(), f, stateOf(t, m), started); err == nil || f.stops != 0 {
+		t.Fatal("restart ignored", err)
 	}
 }

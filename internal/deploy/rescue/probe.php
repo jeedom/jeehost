@@ -21,19 +21,14 @@ if ($action === 'idle') {
 }
 if ($action === 'files') {
     $source = '/usr/src/jeedom/';
-    $checks = ['core'=>'ok', 'permissions'=>'ok', 'image'=>'ok'];
+    $checks = ['core'=>'ok', 'image'=>'ok'];
     foreach (['core/config/version','composer.json','composer.lock'] as $name) {
         if (!is_file($name) || !is_readable($name) || !is_file($source.$name)
             || hash_file('sha256',$name) !== hash_file('sha256',$source.$name)) $checks['image']='different';
     }
-    foreach (['index.php','core/config/version','core/php/core.inc.php','core/php/jeeCron.php','core/class/jeedom.class.php','install/update.php'] as $name) {
+    foreach (['index.php','core/config/version','core/config/common.config.php','core/php/core.inc.php','core/php/jeeCron.php','core/class/jeedom.class.php','install/update.php'] as $name) {
         if (!is_file($name) || !is_readable($name) || !filesize($name)
-            || ($checks['image']==='ok' && hash_file('sha256',$name)!==hash_file('sha256',$source.$name))) $checks['core']='error';
-    }
-    foreach (['.','data','log','plugins','backup','core/config','core/config/common.config.php'] as $name) {
-        if (!file_exists($name) && in_array($name,['backup','plugins'])) continue;
-        if (is_link($name) || !is_readable($name) || fileowner($name)!==posix_geteuid()
-            || (is_dir($name) && (fileperms($name)&0700)!==0700)) $checks['permissions']='error';
+            || ($name!=='core/config/common.config.php' && $checks['image']==='ok' && hash_file('sha256',$name)!==hash_file('sha256',$source.$name))) $checks['core']='error';
     }
     exec('php -r \'if (is_object(require "vendor/autoload.php")) echo "OK";\' 2>/dev/null', $output, $status);
     $checks['vendor'] = $status===0 && $output===['OK'] ? 'ok' : 'error';

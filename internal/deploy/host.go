@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeedom/jeehost/internal/atomicfile"
+	"github.com/jeedom/jeehost/internal/docker"
 	"github.com/jeedom/jeehost/internal/eeprom"
 	"github.com/jeedom/jeehost/internal/network"
 	"github.com/jeedom/jeehost/internal/provision"
@@ -139,14 +140,8 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 				return err
 			}
 			defer e.Close()
-			c, err := s.container(ctx, e)
+			c, err := m.checkedJeedom(ctx, e, s)
 			if err != nil {
-				return err
-			}
-			if err = m.validateContainer(c, s); err != nil {
-				return err
-			}
-			if err = m.checkStorage(ctx, e, s); err != nil {
 				return err
 			}
 			s.HostChange = &HostChange{Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: c.State.Running || (s.Mode == "auto" && s.Desired == "running")}
@@ -169,32 +164,12 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 				return err
 			}
 			defer e.Close()
-			c, err := s.container(ctx, e)
+			c, err := m.checkedJeedom(ctx, e, s)
 			if err != nil {
 				return err
 			}
-			if err = m.validateContainer(c, s); err != nil {
+			if err = m.restoreJeedomRuntime(ctx, e, c, s, true); err != nil {
 				return err
-			}
-			if err = m.checkStorage(ctx, e, s); err != nil {
-				return err
-			}
-			if s.HostChange.WasRunning {
-				if !c.State.Running {
-					if err = m.CheckPort(); err != nil {
-						return err
-					}
-					if err = e.Start(ctx, c.ID); err != nil {
-						return err
-					}
-				}
-				if err = m.waitHealthy(ctx, e, s); err != nil {
-					return err
-				}
-			} else if c.State.Running {
-				if err = e.Stop(ctx, c.ID); err != nil {
-					return err
-				}
 			}
 			s.Mode, s.PreviousMode = s.HostChange.Mode, s.HostChange.PreviousMode
 			s.HostChange = nil
@@ -209,4 +184,27 @@ func (m *Manager) HostWork(apply bool) tasks.Work {
 		r.Packages = []provision.PackageUpdate{}
 		return p.Step("Maintenance hôte terminée ; aucun redémarrage automatique de la machine. Les paquets retenus par APT restent inchangés.")
 	}
+}
+
+// Restore the previous running state after host maintenance or a file repair.
+// Rollback must also work if the original instance was already unhealthy.
+func (m *Manager) restoreJeedomRuntime(ctx context.Context, e Engine, c docker.Container, s State, verify bool) error {
+	if !s.HostChange.WasRunning {
+		if c.State.Running {
+			return e.Stop(ctx, c.ID)
+		}
+		return nil
+	}
+	if !c.State.Running {
+		if err := m.CheckPort(); err != nil {
+			return err
+		}
+		if err := e.Start(ctx, c.ID); err != nil {
+			return err
+		}
+	}
+	if verify {
+		return m.waitHealthy(ctx, e, s)
+	}
+	return nil
 }

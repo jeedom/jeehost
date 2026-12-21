@@ -49,11 +49,23 @@ func (m *Manager) checkStorage(ctx context.Context, engine Engine, s State) erro
 		if err != nil {
 			return fmt.Errorf("stockage %s inaccessible ; démarrage refusé : %w", name, err)
 		}
-		if !owned(v.Labels, s.ID, s.Resources.volumeRole(name)) || v.Name != name || v.Driver != "local" || len(v.Options) != 0 {
-			return conflict("volume", name)
+		if err := s.validateVolume(v, name); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// Only use a container after checking both its deployment and its named volumes.
+func (m *Manager) checkedJeedom(ctx context.Context, e Engine, s State) (docker.Container, error) {
+	c, err := s.container(ctx, e)
+	if err == nil {
+		err = m.validateContainer(c, s)
+	}
+	if err == nil {
+		err = m.checkStorage(ctx, e, s)
+	}
+	return c, err
 }
 
 func (m *Manager) Action(ctx context.Context, action, mode string) (tasks.Task, error) {

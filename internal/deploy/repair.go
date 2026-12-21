@@ -17,6 +17,9 @@ import (
 // HostChange already fences supervision, reboot, reset and image replacement.
 // Keep the rollback journal there until the original mode has been restored.
 type RepairPlan struct {
+	// Only the first installation of staged files needs the input revisions.
+	// An interrupted operation always resumes by undoing it.
+	inputs      map[string]string
 	ID          string              `json:"id"`
 	Action      string              `json:"action"`
 	Files       map[string]bool     `json:"files,omitempty"` // true when the original existed
@@ -29,8 +32,10 @@ type fileMode struct {
 	Mode os.FileMode `json:"mode"`
 }
 
+const configFile = "core/config/common.config.php"
+
 var coreParts = []string{"core", "desktop", "mobile", "3rdparty", "install", "index.php", "vendor"}
-var permissionPaths = []string{".", "log", "backup", "plugins", "data", "core/config", "core/config/common.config.php"}
+var permissionPaths = []string{".", "log", "backup", "plugins", "data", "core/config", configFile}
 
 func (r RepairPlan) valid() bool {
 	if !validTransitionID(r.ID) {
@@ -65,107 +70,152 @@ func (r *RepairPlan) prepare(ctx context.Context, e Engine, s State, root *os.Ro
 		return err
 	}
 	if r.Action == "permissions" {
-		r.Permissions = map[string]fileMode{}
-		for _, name := range permissionPaths {
-			f, err := permissionTarget(root, name)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			info, err := f.Stat()
-			f.Close()
-			if err != nil {
-				return err
-			}
-			st := info.Sys().(*syscall.Stat_t)
-			r.Permissions[name] = fileMode{st.Uid, st.Gid, info.Mode().Perm()}
-		}
+		var err error
+		r.Permissions, err = readPermissions(root)
+		return err
+	}
+	if r.Action == "cache" {
+		// Jeedom may write the archive as part of shutdown. Decide whether
+		// there is a file to move only once the container has stopped.
+		r.Files = map[string]bool{"cache.tar.gz": true}
 		return nil
 	}
-	names := []string{"cache.tar.gz"}
-	if r.Action != "cache" {
-		names = []string{"vendor"}
-		if r.Action == "core" {
-			names = coreParts
-		}
-		// A Core update or a credential change during staging invalidates the copy.
-		files := []string{"composer.json", "composer.lock"}
-		if r.Action == "core" {
-			files = append(files, "core/config/common.config.php", "core/config/version")
-		}
-		revisions := map[string]string{}
-		for _, name := range files {
-			f, info, err := openRegular(root, name)
-			if err != nil {
-				return errors.New("fichier absent ou invalide avant préparation : " + name)
-			}
-			f.Close()
-			revisions[name] = backupInfo(name, info).Revision
-		}
-		// Never bind a path under the application-writable volume to Docker.
-		// Only expose an empty, private staging area.
-		stage, err := os.MkdirTemp(stateDir, ".rescue-")
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(stage)
-		if err := os.Chown(stage, 33, 33); err != nil {
-			return err
-		}
-		err = rescueHelper(ctx, e, s, stage, r.Action == "vendor", func(id string) error {
-			out, err := rescueExec(ctx, e, id, "bash", "-c", rescueStage, "jeehost", r.Action)
-			if err != nil || string(out) != "READY" {
-				return errors.New("préparation impossible, vérifiez la version du Core, composer.lock, l’espace libre et l’accès aux dépôts")
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		for name, revision := range revisions {
-			info, err := root.Lstat(name)
-			if err != nil || backupInfo(name, info).Revision != revision {
-				return errors.New("configuration ou dépendances modifiées pendant la préparation")
-			}
-		}
-		dest, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
-		if err != nil {
-			return err
-		}
-		defer dest.Close()
-		if err := unix.Renameat(unix.AT_FDCWD, stage, int(dest.Fd()), "new"); err != nil {
-			return errors.New("transfert impossible, vérifiez que Jeehost et le volume Jeedom sont sur le même système de fichiers")
-		}
+	if err := r.stage(ctx, e, s, root, stateDir); err != nil {
+		return err
+	}
+	names := []string{"vendor"}
+	if r.Action == "core" {
+		names = coreParts
 	}
 	r.Files = map[string]bool{}
 	for _, name := range names {
-		if r.Action != "cache" {
-			info, err := root.Lstat(dir + "/new/" + name)
-			if errors.Is(err, os.ErrNotExist) && name != "core" && name != "vendor" && name != "index.php" {
-				continue
-			}
-			if err != nil || (name == "index.php" && !info.Mode().IsRegular()) || (name != "index.php" && !info.IsDir()) {
-				return errors.New("copie de secours incomplète")
-			}
+		staged, err := root.Lstat(dir + "/new/" + name)
+		if errors.Is(err, os.ErrNotExist) && name != "core" && name != "vendor" && name != "index.php" {
+			continue
+		}
+		if err != nil || (name == "index.php" && !staged.Mode().IsRegular()) || (name != "index.php" && !staged.IsDir()) {
+			return errors.New("copie de secours incomplète")
 		}
 		info, err := root.Lstat(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("lien symbolique inattendu, intervention refusée")
+		if err == nil && (info.IsDir() != staged.IsDir() || (!info.IsDir() && !info.Mode().IsRegular())) {
+			return errors.New("type de fichier inattendu, intervention refusée")
 		}
-		if err == nil || r.Action != "cache" {
-			r.Files[name] = err == nil
+		r.Files[name] = err == nil
+	}
+	return nil
+}
+
+func (r RepairPlan) checkInputs(root *os.Root) error {
+	for name, revision := range r.inputs {
+		info, err := root.Lstat(name)
+		if err != nil || fileRevision(info) != revision {
+			return errors.New("configuration ou dépendances modifiées pendant la préparation")
 		}
 	}
 	return nil
 }
 
+func (r *RepairPlan) stage(ctx context.Context, e Engine, s State, root *os.Root, stateDir string) error {
+	dir := r.dir()
+	// A Core update or a credential change during staging invalidates the copy.
+	files := []string{"composer.json", "composer.lock"}
+	if r.Action == "core" {
+		files = append(files, configFile, "core/config/version")
+	}
+	r.inputs = map[string]string{}
+	for _, name := range files {
+		f, info, err := openRegular(root, name)
+		if err != nil {
+			return errors.New("fichier absent ou invalide avant préparation : " + name)
+		}
+		f.Close()
+		r.inputs[name] = fileRevision(info)
+	}
+	// Never bind a path under the application-writable volume to Docker.
+	// Only expose an empty, private staging area.
+	stage, err := os.MkdirTemp(stateDir, ".rescue-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := os.Chown(stage, 33, 33); err != nil {
+		return err
+	}
+	err = rescueHelper(ctx, e, s, stage, r.Action == "vendor", func(id string) error {
+		out, err := maintenanceCommand(ctx, e, id, "600s", "bash", "-c", rescueStage, "jeehost", r.Action)
+		if err != nil || string(out) != "READY" {
+			return errors.New("préparation impossible, vérifiez la version du Core, composer.lock, l’espace libre et l’accès aux dépôts")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := r.checkInputs(root); err != nil {
+		return err
+	}
+	dest, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	defer dest.Close()
+	if err := unix.Renameat(unix.AT_FDCWD, stage, int(dest.Fd()), "new"); err != nil {
+		return errors.New("transfert impossible, vérifiez que Jeehost et le volume Jeedom sont sur le même système de fichiers")
+	}
+	return nil
+}
+
+// Inspect the same paths used by repair, even if PHP cannot run.
+func readPermissions(root *os.Root) (map[string]fileMode, error) {
+	modes := map[string]fileMode{}
+	for _, name := range permissionPaths {
+		f, err := permissionTarget(root, name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		info, err := f.Stat()
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		st := info.Sys().(*syscall.Stat_t)
+		modes[name] = fileMode{st.Uid, st.Gid, info.Mode().Perm()}
+	}
+	return modes, nil
+}
+
+func (mode fileMode) repaired(name string) fileMode {
+	// Restore owner access without making private backups or credentials public.
+	mode.UID, mode.GID = 33, 33
+	if name == configFile {
+		mode.Mode = 0600 | (mode.Mode & 0040)
+	} else {
+		mode.Mode = 0700 | (mode.Mode & 0055)
+	}
+	return mode
+}
+
+func permissionsOK(root *os.Root) bool {
+	modes, err := readPermissions(root)
+	if err != nil {
+		return false
+	}
+	for name, mode := range modes {
+		if mode != mode.repaired(name) {
+			return false
+		}
+	}
+	return true
+}
+
 func permissionTarget(root *os.Root, name string) (*os.File, error) {
-	if name == "core/config/common.config.php" {
+	if name == configFile {
 		f, _, err := openRegular(root, name)
 		return f, err
 	}
@@ -182,10 +232,7 @@ func (r RepairPlan) apply(root *os.Root, undo bool) error {
 			return err
 		}
 		if !undo {
-			mode = fileMode{33, 33, 0755}
-			if name == "core/config/common.config.php" {
-				mode.Mode = 0640
-			}
+			mode = mode.repaired(name)
 		}
 		err = f.Chown(int(mode.UID), int(mode.GID))
 		if err == nil {
@@ -224,6 +271,16 @@ func (r RepairPlan) apply(root *os.Root, undo bool) error {
 				}
 			}
 			continue
+		}
+		if r.Action == "cache" {
+			f, _, err := openRegular(root, name)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			f.Close()
 		}
 		if exists {
 			if err := root.Rename(name, old); err != nil {
@@ -285,23 +342,16 @@ func (m *Manager) repair(ctx context.Context, e Engine, s State, c docker.Contai
 		root.RemoveAll(plan.dir())
 		return err
 	}
-	// Preparation can take minutes. Recheck ownership, intent and Core activity
-	// before crossing the first disruptive boundary.
-	latest, err := s.container(ctx, e)
-	if err != nil || m.validateContainer(latest, s) != nil || m.checkStorage(ctx, e, s) != nil || latest.State.Running != c.State.Running || latest.State.Paused || latest.State.Restarting {
-		root.RemoveAll(plan.dir())
-		return errors.New("installation modifiée pendant la préparation")
-	}
-	if err := requireIdle(ctx, e, latest); err != nil {
+	if err := m.checkRescueTarget(ctx, e, s, c); err != nil {
 		root.RemoveAll(plan.dir())
 		return err
 	}
 	s.HostChange = &HostChange{Mode: s.Mode, PreviousMode: s.PreviousMode, WasRunning: c.State.Running, Repair: plan}
 	s.Mode = "maintenance"
-	if err = SaveState(m.StatePath, s); err != nil {
+	if err := SaveState(m.StatePath, s); err != nil {
 		return err
 	}
-	if err = m.finishRepair(ctx, e, s, root, p, false); err != nil {
+	if err := m.finishRepair(ctx, e, s, root, p, false); err != nil {
 		rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
 		defer cancel()
 		current, loadErr := LoadState(m.StatePath)
@@ -324,8 +374,8 @@ func (m *Manager) finishRepair(ctx context.Context, e Engine, s State, root *os.
 	} else if err := p.Step("Suspension des relances et arrêt propre de Jeedom"); err != nil {
 		return err
 	}
-	c, err := s.container(ctx, e)
-	if err != nil || m.validateContainer(c, s) != nil || m.checkStorage(ctx, e, s) != nil || c.State.Paused || c.State.Restarting {
+	c, err := m.checkedJeedom(ctx, e, s)
+	if err != nil || c.State.Paused || c.State.Restarting {
 		return errors.New("identité ou état du conteneur incertain")
 	}
 	if err = m.syncPolicy(ctx, e, c, s); err != nil {
@@ -336,28 +386,25 @@ func (m *Manager) finishRepair(ctx context.Context, e Engine, s State, root *os.
 			return err
 		}
 	}
-	c, err = s.container(ctx, e)
-	if err != nil || m.validateContainer(c, s) != nil || c.State.Running || c.State.Restarting {
+	c, err = m.checkedJeedom(ctx, e, s)
+	if err != nil || c.State.Running || c.State.Restarting {
 		return errors.New("arrêt non confirmé")
+	}
+	if !undo {
+		if err = r.checkInputs(root); err != nil {
+			return err
+		}
 	}
 	if err = r.apply(root, undo); err != nil {
 		return errors.New("remplacement des fichiers ou des droits impossible")
 	}
-	if h.WasRunning {
-		if err = m.CheckPort(); err != nil {
+	if h.WasRunning && !undo {
+		if err = p.Step("Redémarrage et vérification de la santé de Jeedom"); err != nil {
 			return err
 		}
-		if err = e.Start(ctx, c.ID); err != nil {
-			return err
-		}
-		if !undo {
-			if err = p.Step("Vérification de la santé de Jeedom"); err != nil {
-				return err
-			}
-			if err = m.waitHealthy(ctx, e, s); err != nil {
-				return err
-			}
-		}
+	}
+	if err = m.restoreJeedomRuntime(ctx, e, c, s, !undo); err != nil {
+		return err
 	}
 	s.Mode, s.PreviousMode, s.HostChange = h.Mode, h.PreviousMode, nil
 	if !undo && h.WasRunning {

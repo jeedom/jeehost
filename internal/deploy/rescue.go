@@ -80,21 +80,8 @@ var rescueProbe string
 //go:embed rescue/stage.sh
 var rescueStage string
 
-func rescueExec(ctx context.Context, e Engine, id string, argv ...string) ([]byte, error) {
-	x, ok := e.(maintenanceExecutor)
-	if !ok {
-		return nil, errors.New("exécution de dépannage indisponible")
-	}
-	args := []string{"flock", "--nonblock", "/tmp/jeehost-image-maintenance.lock", "timeout", "--signal=TERM", "--kill-after=5s", "600s"}
-	out, err := x.ExecMaintenance(ctx, id, append(args, argv...))
-	if err != nil {
-		return nil, errors.New("échec de la commande de dépannage dans le conteneur")
-	}
-	return out, nil
-}
-
 func rescuePHP(ctx context.Context, e Engine, id, operation string) ([]byte, error) {
-	return rescueExec(ctx, e, id, "php", "-d", "display_errors=0", "-r", strings.TrimPrefix(rescueProbe, "<?php"), "--", operation)
+	return maintenanceCommand(ctx, e, id, "600s", "php", "-d", "display_errors=0", "-r", strings.TrimPrefix(rescueProbe, "<?php"), "--", operation)
 }
 
 // The normal entrypoint can fail before Supervisor starts. A short-lived
@@ -160,9 +147,13 @@ func (m *Manager) diagnose(ctx context.Context, e Engine, s State, c docker.Cont
 	if syscall.Statfs(root.Name(), &fs) == nil && fs.Blocks > 0 {
 		d.FreeMiB = fs.Bavail * uint64(fs.Bsize) >> 20
 		d.Checks["disk"] = "ok"
-		if fs.Bavail <= fs.Blocks/10 || (fs.Files > 0 && fs.Ffree == 0) {
+		if m.CheckSpace(root.Name()) != nil || fs.Bavail <= fs.Blocks/10 || (fs.Files > 0 && fs.Ffree == 0) {
 			d.Checks["disk"] = "error"
 		}
+	}
+	d.Checks["permissions"] = "ok"
+	if !permissionsOK(root) {
+		d.Checks["permissions"] = "error"
 	}
 	d.Checks["container"] = "stopped"
 	if c.State.Running {
@@ -185,7 +176,7 @@ func (m *Manager) diagnose(ctx context.Context, e Engine, s State, c docker.Cont
 		}
 		return nil
 	}
-	if err := rescueHelper(ctx, e, s, "", false, func(id string) error { return read(id, "files", "core", "vendor", "permissions", "image") }); err != nil {
+	if err := rescueHelper(ctx, e, s, "", false, func(id string) error { return read(id, "files", "core", "vendor", "image") }); err != nil {
 		if err = p.Step("Contrôle hors ligne incomplet, vérifiez l’image locale et Docker"); err != nil {
 			return err
 		}
@@ -226,14 +217,8 @@ func (m *Manager) RescueWork(r RescueRequest) tasks.Work {
 			return err
 		}
 		defer e.Close()
-		c, err := s.container(ctx, e)
+		c, err := m.checkedJeedom(ctx, e, s)
 		if err != nil {
-			return err
-		}
-		if err = m.validateContainer(c, s); err != nil {
-			return err
-		}
-		if err = m.checkStorage(ctx, e, s); err != nil {
 			return err
 		}
 		if r.Action != "diagnose" {
@@ -270,4 +255,14 @@ func requireIdle(ctx context.Context, e Engine, c docker.Container) error {
 		}
 	}
 	return nil
+}
+
+// Staging and backup verification can take minutes. Recheck the target before
+// interrupting Jeedom and refuse a restart or maintenance begun in the meantime.
+func (m *Manager) checkRescueTarget(ctx context.Context, e Engine, s State, initial docker.Container) error {
+	c, err := m.checkedJeedom(ctx, e, s)
+	if err != nil || c.State.Running != initial.State.Running || !c.State.StartedAt.Equal(initial.State.StartedAt) || c.State.Paused || c.State.Restarting {
+		return errors.New("installation modifiée pendant la préparation")
+	}
+	return requireIdle(ctx, e, c)
 }

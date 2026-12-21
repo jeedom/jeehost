@@ -5,6 +5,7 @@ import {post, request} from '../composables/api';
 import {confirmAction} from '../composables/feedback';
 import {date, memorySize} from '../composables/format';
 import {errorMessage} from '../composables/http';
+import {LatestRequest} from '../composables/latest';
 import {session} from '../composables/session';
 import type {Backups, Diagnosis, TasksTask} from '../types/api';
 
@@ -23,8 +24,9 @@ const eligible = computed(() => session.authenticated && instance.value?.enabled
 const active = computed(() => props.active==='depannage' && eligible.value);
 const latest = computed(() => status.value?.tasks?.find(t => t.kind.startsWith('jeedom-rescue-')));
 const task = computed(() => submitted.value || latest.value);
-const busy = computed(() => sending.value || !!submitted.value || !!status.value?.power ||
-  status.value?.tasks?.some(t => t.status==='running'));
+const taskBusy = computed(() => !!submitted.value || !!status.value?.power ||
+  !!status.value?.tasks?.some(t => t.status==='running'));
+const busy = computed(() => sending.value || taskBusy.value);
 const archive = computed(() => backups.value.find(b => b.revision===selected.value));
 const names: Record<string,string> = {
   container:'Conteneur Jeedom', disk:'Espace disque et inodes', image:'Correspondance avec l’image',
@@ -72,22 +74,27 @@ watch([()=>session.generation,()=>state.value?.id,()=>state.value?.container_id]
 });
 watch(selected,()=>{typed.value='';});
 const refresh = ref(0);
-watch([active,()=>state.value?.id,()=>state.value?.container_id,()=>latest.value?.id,()=>latest.value?.status,refresh],async (_,__,onCleanup)=>{
-  if (!active.value || pending.value || latest.value?.status==='running') return;
-  const abort = new AbortController();
-  onCleanup(()=>abort.abort());
-  const options={signal:AbortSignal.any([abort.signal,AbortSignal.timeout(8000)])};
+const details = new LatestRequest();
+watch([active,taskBusy,()=>state.value?.id,()=>state.value?.container_id,()=>latest.value?.id,()=>latest.value?.status,refresh],async (_,__,onCleanup)=>{
+  if (!active.value || pending.value || taskBusy.value) return;
+  const ticket=details.begin(8000);
+  onCleanup(()=>details.cancel());
+  const options={signal:ticket.signal};
   try {
     error.value='';
     const d=await request<Diagnosis|null>(endpoint, options);
-    if (abort.signal.aborted) return;
+    if (!ticket.current()) return;
     report.value=d && d.instance_id===state.value?.id && d.container_id===state.value?.container_id ? d : undefined;
     const list=await request<Backups>('/api/v1/backups',options);
-    if (!abort.signal.aborted) {
+    if (ticket.current()) {
       backups.value=list.backups || [];
       if (!archive.value) selected.value='';
     }
-  } catch(e) { if (!abort.signal.aborted) error.value=errorMessage(e); }
+  } catch(e) {
+    if (ticket.current()) {
+      backups.value=[]; selected.value=''; error.value=errorMessage(e);
+    }
+  } finally { details.finish(ticket); }
 },{immediate:true});
 
 async function run(action:string) {
@@ -101,6 +108,8 @@ async function run(action:string) {
     if (!await confirmAction(titles[action]+target+' ? '+descriptions[action]+' Jeedom pourra être interrompu.')) return;
   }
   if (!active.value || generation!==session.generation || s.id!==state.value?.id || s.container_id!==state.value?.container_id || disabled(action)) return;
+  if (action==='restore' && (typed.value!=='RESTAURER' || file?.revision!==archive.value?.revision)) return;
+  details.cancel();
   sending.value=true; error.value='';
   try {
     const result=await post<TasksTask>(endpoint,payload);

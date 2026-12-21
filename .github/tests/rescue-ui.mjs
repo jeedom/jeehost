@@ -7,13 +7,13 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors=[], actions=[];
 const state={id:'a'.repeat(32),container_id:'b'.repeat(64),phase:'ready',mode:'auto',desired:'running',recovery:{suspended:true}};
 const backup={name:'backup-<test>.tar.gz',size:2048,modified_at:new Date().toISOString(),revision:'c'.repeat(64)};
-let task,report,stopped=false;
+let task,report,stopped=false,archiveAvailable=true;
 const server=createServer(async(req,res)=>{
   if (await serveBranding(req,res)) return;
   const json=value=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
   if(req.url==='/api/v1/session') return json({authenticated:true,csrf_token:'token'});
   if(req.url==='/api/v1/tasks') return json(task?[task]:[]);
-  if(req.url==='/api/v1/backups') return json({backups:[backup]});
+  if(req.url==='/api/v1/backups') return json({backups:archiveAvailable?[backup]:[]});
   if(req.url==='/api/v1/status') return json({version:'1.0',started_at:new Date().toISOString(),config:{web:{address:'0.0.0.0',port:81}},
     host:{docker:{state:'available'},distribution:'Debian 13',architecture:'arm64',checked_at:new Date().toISOString()},
     network:{interfaces:[]},tasks:task?[task]:[],installation:{enabled:true,core_version:'4.6.2',instance_status:'unhealthy',
@@ -63,6 +63,15 @@ try {
   await page.fill('#rescue-confirm','RESTAURER');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:'/tmp/jeehost-ui/rescue-mobile.png',fullPage:true});
+  archiveAvailable=false;
+  await page.locator('.rescue-restore').getByText('Actualiser').click();
+  await page.waitForFunction(()=>!document.querySelector('#rescue-confirm') && document.querySelector('#rescue-backup')?.disabled);
+  assert.equal(actions.length,1);
+  archiveAvailable=true;
+  await page.locator('.rescue-restore').getByText('Actualiser').click();
+  await page.selectOption('#rescue-backup',backup.revision);
+  assert.equal(await page.inputValue('#rescue-confirm'),'');
+  await page.fill('#rescue-confirm','RESTAURER');
   await page.click('#rescue-restore');
   assert.match(await page.textContent('#action-confirm-message'),/backup-<test>/);
   await page.click('#action-confirm-submit');
