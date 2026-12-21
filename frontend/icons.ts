@@ -6,7 +6,7 @@ import {
   mdiOpenInNew, mdiPencilOutline, mdiPlay, mdiPlus, mdiPower, mdiRefresh,
   mdiRestart, mdiServer, mdiSignalCellular3, mdiStop, mdiTextBoxOutline,
   mdiTrashCanOutline, mdiUndo, mdiViewGridOutline,
-  mdiViewGridPlusOutline, mdiWifi, mdiWifiOff
+  mdiViewGridPlusOutline, mdiWifi, mdiWifiOff, mdiWrenchOutline
 } from '@mdi/js';
 
 // Build-time selection only. Keys are native MDI export names, without aliases.
@@ -18,7 +18,7 @@ const icons = {
   mdiOpenInNew, mdiPencilOutline, mdiPlay, mdiPlus, mdiPower, mdiRefresh,
   mdiRestart, mdiServer, mdiSignalCellular3, mdiStop, mdiTextBoxOutline,
   mdiTrashCanOutline, mdiUndo, mdiViewGridOutline,
-  mdiViewGridPlusOutline, mdiWifi, mdiWifiOff
+  mdiViewGridPlusOutline, mdiWifi, mdiWifiOff, mdiWrenchOutline
 };
 
 export function iconStyles() {

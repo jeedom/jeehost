@@ -12,6 +12,13 @@ import {navigation} from '../composables/navigation';
 import {confirmAction, notify} from '../composables/feedback';
 import {LatestRequest} from '../composables/latest';
 
+export const rescueStatus = shallowRef<API.WebStatus>();
+export const rescueTitles: Record<string,string> = {
+  diagnose:'Analyser Jeedom', vendor:'Réparer les dépendances PHP', core:'Réinstaller le Core',
+  permissions:'Réparer les droits', cache:'Réinitialiser le cache', safe:'Démarrer sans les plugins',
+  normal:'Réactiver les plugins précédents', restore:'Restaurer une sauvegarde', rollback:'Reprendre le retour arrière'
+};
+
 export const hostRebootScheduleReport = shallowRef<API.HostRebootScheduleReport>();
 let hostRebootScheduleRevision = 0;
 export function publishHostRebootSchedule(report?: API.HostRebootScheduleStatus) {
@@ -76,6 +83,7 @@ const labels: Record<string, string> = { running: 'En cours', succeeded: 'Termin
 const kinds: Record<string, string> = { diagnostic: 'Diagnostic de la machine', 'install-service': 'Installation du service', 'install-full':'Installation de Jeedom', 'docker-install':'Installation de Docker', 'self-update': 'Mise à jour de Jeehost', 'self-update-check': 'Contrôle automatique de Jeehost' };
 kinds['api-boot-rotate']='Renouvellement de l’accès Jeedom';
 kinds['jeedom-password'] = 'Réinitialisation d’un mot de passe Jeedom';
+for (const [action,title] of Object.entries(rescueTitles)) kinds['jeedom-rescue-'+action]=title;
 Object.assign(kinds, {'images-clean':'Nettoyage des images inutilisées','image-revert':'Retour à une image Jeedom précédente','image-check':'Vérification de l’image','image-update':'Remplacement de l’image','host-check':'Vérification des paquets hôte','host-update':'Mise à jour des paquets hôte','jeedom-start':'Démarrage de Jeedom','jeedom-stop':'Arrêt de Jeedom','jeedom-restart':'Redémarrage de Jeedom','jeedom-mode':'Mode de supervision','jeedom-retry':'Nouvelle tentative','jeedom-recover':'Récupération de Jeedom','jeedom-reset':'Réinitialisation de Jeedom','network-change':'Configuration réseau','network-recovery':'Rétablissement du réseau','network-scan':'Recherche Wi-Fi','jeedom-boot':'Démarrage après reboot','jeedom-docker-start':'Démarrage de Docker'});
 function pill(id: string, text: string | undefined, level = '') { setText(el(id), text); el(id).className = 'pill ' + level; }
 function actionPending() { return postingAction || postingInstall || postingUpdate || updateBusy || passwordBusy || networkBusy || cellularBusy; }
@@ -288,10 +296,14 @@ function renderTasks(tasks: API.TasksTask[]) {
 async function refresh() {
   if (refreshing || document.hidden || !session.authenticated) return;
   refreshing = true;
+  const generation = session.generation;
   const scheduleRevision = hostRebootScheduleRevision;
   try {
     const s = await request<API.WebStatus>('/api/v1/status');
-    if (document.hidden || !session.authenticated) return;
+    if (document.hidden || !session.authenticated || generation!==session.generation) return;
+    rescueStatus.value=s;
+    const shortcut=document.getElementById('rescue-shortcut');
+    if (shortcut) shortcut.hidden=!(s.installation?.state?.recovery?.suspended || s.installation?.state?.host_change?.repair || s.installation?.health==='unhealthy');
     if (loadedVersion && loadedVersion !== s.version) { window.location.reload(); return; }
     loadedVersion = s.version;
     if (scheduleRevision === hostRebootScheduleRevision) hostRebootScheduleReport.value = s.reboot_schedule;
@@ -328,6 +340,7 @@ async function refresh() {
     if (activeTab === 'historique') metrics.refresh();
     setText(el('updated'), 'Dernier relevé : ' + date(s.host.checked_at));
   } catch (error) {
+    rescueStatus.value=undefined;
     if (scheduleRevision === hostRebootScheduleRevision) {
       hostRebootScheduleReport.value = {error: errorMessage(error)};
     }
@@ -480,9 +493,9 @@ function renderMaintenance(s: API.WebStatus) {
   el('image-force').disabled = disabled || !ready || !!pendingImage || !!pendingHost;
   renderImageHistory('image', state?.image_history, disabled || !ready || !!pendingImage || !!pendingHost);
   setText(el('image-update'), pendingImage ? 'Reprendre le remplacement' : 'Mettre à jour l’image');
-  el('host-check').disabled = disabled || !!pendingImage;
-  el('host-update').disabled = disabled || !!pendingImage || !!s.eeprom?.plan || !!s.eeprom?.reboot_required || (!pendingHost && host?.status !== 'available');
-  setText(el('host-update'), pendingHost ? 'Reprendre la maintenance' : 'Mettre à jour le système');
+  el('host-check').disabled = disabled || !!pendingImage || !!pendingHost?.repair;
+  el('host-update').disabled = disabled || !!pendingImage || !!pendingHost?.repair || !!s.eeprom?.plan || !!s.eeprom?.reboot_required || (!pendingHost && host?.status !== 'available');
+  setText(el('host-update'), pendingHost && !pendingHost.repair ? 'Reprendre la maintenance' : 'Mettre à jour le système');
   const imageTask = (s.tasks || []).find(t => t.kind.startsWith('image-') && t.status === 'running');
   const hostTask = (s.tasks || []).find(t => ['host-check','host-update'].includes(t.kind) && t.status === 'running');
   setText(el('image-message'), imageTask?.step || (pendingImage ? 'Mise à jour interrompue. Reprenez-la pour réactiver les relances automatiques.' : ({current:'Image à jour.',available:'Mise à jour d’image disponible.',stale:'Vérification à actualiser.',unknown:'Vérification impossible.'} as Record<string, string>)[image?.status!] || 'Aucun contrôle effectué.'));
@@ -491,7 +504,7 @@ function renderMaintenance(s: API.WebStatus) {
   setText(el('image-available'), pendingImage?.target || image?.available || 'Non contrôlée');
   setText(el('image-checked'), image?.checked_at ? date(image.checked_at) : 'Non effectué');
   setText(el('image-error'), image?.error || ''); el('image-error').hidden = !image?.error;
-  setText(el('host-message'), hostTask?.step || (pendingHost ? 'Mise à jour système interrompue. Consultez les événements avant de reprendre.' : ({current:'Système à jour.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'} as Record<string, string>)[host?.status!] || '') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
+  setText(el('host-message'), hostTask?.step || (pendingHost?.repair ? 'Une réparation de Jeedom est en attente dans Dépannage.' : pendingHost ? 'Mise à jour système interrompue. Consultez les événements avant de reprendre.' : ({current:'Système à jour.',available:(host?.packages?.length || 0) + ' paquet(s) à mettre à jour.',updated:'Maintenance terminée.',unknown:'Vérification impossible.'} as Record<string, string>)[host?.status!] || '') + (host?.reboot_required ? ' Redémarrage de la machine requis.' : ''));
   setText(el('host-error'), host?.error || ''); el('host-error').hidden = !host?.error; el('host-message').hidden = !host?.status && !hostTask && !pendingHost;
   setChildren(el('host-packages'), (host?.packages || []).map(pkg => { const li = document.createElement('li'); li.textContent = pkg.name + ' → ' + pkg.version; return li; }));
   el('host-packages-details').hidden = !host?.packages?.length;
@@ -989,6 +1002,7 @@ function updatePolling() {
 }
 document.addEventListener('visibilitychange', updatePolling);
 window.addEventListener('jeehost-auth', async event => {
+ rescueStatus.value=undefined;
  resetUnattended();
  if (event.detail) { csrf=session.csrf;updatePolling();logsTabChanged(); }
  else { for (const input of document.querySelectorAll<FormControl>('input[data-secret]')) input.value = '';csrf='';metrics.clear();el('host-battery').hidden=true;updatePolling();stopLogs();logsExportRequest?.abort();stopBackups();el('password-value').value='';passwordRequest.cancel();passwordAccounts=null; }

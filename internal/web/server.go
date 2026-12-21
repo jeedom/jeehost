@@ -167,6 +167,8 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/v1/install/full", a.installFull)
 	mux.HandleFunc("POST /api/v1/docker/install", a.installDocker)
 	mux.HandleFunc("POST /api/v1/reset", a.reset)
+	mux.HandleFunc("POST /api/v1/jeedom/rescue", a.rescue)
+	mux.HandleFunc("GET /api/v1/jeedom/rescue", a.rescue)
 	mux.HandleFunc("GET /api/v1/network/status", a.networkStatus)
 	mux.HandleFunc("POST /api/v1/network/internet-check", a.networkInternetCheck)
 	mux.HandleFunc("POST /api/v1/network/apply", a.networkApply)

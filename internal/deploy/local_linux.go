@@ -188,6 +188,10 @@ func validBackupName(name string) bool {
 }
 
 func backupInfo(name string, info os.FileInfo) Backup {
+	return Backup{Name: name, Size: info.Size(), ModifiedAt: info.ModTime().UTC(), Revision: fileRevision(info)}
+}
+
+func fileRevision(info os.FileInfo) string {
 	st := info.Sys().(*syscall.Stat_t)
 	// Bind the selection to this inode and its observed contents, so a list from
 	// before a reset or an archive replacement cannot select another file.
@@ -196,7 +200,7 @@ func backupInfo(name string, info os.FileInfo) Backup {
 		Size, Modified, Changed int64
 	}{uint64(st.Dev), st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Sec*1e9 + st.Ctim.Nsec}
 	h := sha256.Sum256(fmt.Appendf(nil, "%d:%d:%d:%d:%d", identity.Dev, identity.Ino, identity.Size, identity.Modified, identity.Changed))
-	return Backup{Name: name, Size: info.Size(), ModifiedAt: info.ModTime().UTC(), Revision: hex.EncodeToString(h[:])}
+	return hex.EncodeToString(h[:])
 }
 
 func (m *Manager) Backups(ctx context.Context) ([]Backup, error) {
@@ -263,19 +267,40 @@ func (m *Manager) OpenBackup(ctx context.Context, name, revision string) (*Backu
 		return nil, err
 	}
 	defer root.Close()
-	f, info, err := openRegular(root, "backup/"+name)
+	f, item, err := openSelectedBackup(root, name, revision)
 	if err != nil {
 		l.Close()
+		return nil, err
+	}
+	return &BackupDownload{File: f, Backup: item, lock: l}, nil
+}
+
+// Downloads hold the shared lock. Restores already own the exclusive task lock.
+func openSelectedBackup(root *os.Root, name, revision string) (*os.File, Backup, error) {
+	if !validBackupName(name) {
+		return nil, Backup{}, ErrBackupName
+	}
+	dir, err := root.Lstat("backup")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, Backup{}, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, Backup{}, errors.New("répertoire des sauvegardes inaccessible")
+	}
+	if !dir.IsDir() {
+		return nil, Backup{}, ErrBackupChanged
+	}
+	f, info, err := openRegular(root, "backup/"+name)
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, os.ErrNotExist
+			return nil, Backup{}, os.ErrNotExist
 		}
-		return nil, errors.New("archive inaccessible ou non sûre")
+		return nil, Backup{}, errors.New("archive inaccessible ou non sûre")
 	}
 	item := backupInfo(name, info)
 	if item.Revision != revision {
 		f.Close()
-		l.Close()
-		return nil, ErrBackupChanged
+		return nil, Backup{}, ErrBackupChanged
 	}
-	return &BackupDownload{File: f, Backup: item, lock: l}, nil
+	return f, item, nil
 }

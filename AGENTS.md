@@ -66,6 +66,7 @@ moteur Docker et des registres ; éviter d’y placer des décisions propres à 
 | `internal/deploy/image_updates.go`, `image_update_targets.go` | Contrôle global périodique des images, politiques par service/Jeedom, ancienneté observée des manifestes de plateforme, planification locale et sélection exacte des digests automatiques. |
 | `internal/deploy/image_transition.go` | Trois modes de changement d’image, sauvegarde/restauration PHP, copie privée temporaire hors volumes, validation gzip/tar et phases de réinitialisation liées au plan image. |
 | `internal/deploy/host.go` | Maintenance APT orchestrée avec l’état de Jeedom et restitution de son mode après intervention. |
+| `internal/deploy/rescue.go`, `repair.go`, `rescue/`, `internal/web/rescue.go` | Diagnostic Jeedom, actions de secours et retour arrière. Conserver les sondes PHP hors du démarrage du Core, les actions prédéfinies et le rapport sans sortie brute. |
 | `internal/deploy/reset.go` | Reset destructif HTML/SQL, validation de l’identité des volumes, étapes persistées et reprise, sans contrôle des autres consommateurs. |
 | `internal/deploy/local_linux.go` | Lecture de la version du Core et accès aux sauvegardes locales dans le volume reconnu ; ouverture confinée et vérification de révision. |
 | `internal/deploy/accounts.go` | Liste des comptes à la demande et génération de mots de passe via `jeecli.php` dans le conteneur reconnu ; tâches sans secret et contrôle de l’identité de l’installation. |
@@ -137,7 +138,7 @@ séparés**. Leurs routes ne sont pas interchangeables.
 | `internal/web/log_export.go`, `docs/logs.md` | Téléchargement privé `GET /api/v1/logs/download`, un ZIP temporaire masqué à la fois ; nettoyage après transfert, limites et manifeste. |
 | `internal/web/backups.go` | Liste et téléchargement des sauvegardes existantes, avec verrou de lecture pendant le transfert. |
 | `internal/web/accounts.go` | Routes web comptes/mot de passe ; résultat secret rendu uniquement à la requête initiale, jamais dans l’état ou l’historique. |
-| `frontend/src/App.vue`, `views/*.vue`, `components/*.vue` | Structure Vue des huit vues et composants partagés : navigation, connexion, mot de passe, confirmations et notifications. |
+| `frontend/src/App.vue`, `views/*.vue`, `components/*.vue` | Structure Vue des neuf vues et composants partagés de navigation, connexion, mot de passe, confirmations et notifications. |
 | `frontend/src/composables/api.ts`, `navigation.ts`, `feedback.ts` | Requêtes HTTP et répétitions bornées, navigation réactive par hash/clavier, confirmations annulées au changement de session et notifications éphémères. |
 | `frontend/src/controllers/operations.ts`, `access.ts`, `console.ts` | Contrôleurs des parcours existants, conservés pour les formulaires, les listes dynamiques et les API natives. Montage unique après les composants Vue ; pas de remontage au changement d’onglet. |
 | `frontend/src/composables/latest.ts` | Requête annulable « dernière réponse seule » (`LatestRequest`) : annulation à la fermeture/fin de session et réponses tardives ignorées. |
@@ -647,6 +648,7 @@ Les parcours navigateur sont dans `.github/tests/` :
 | `ui.mjs` | Interface générale, supervision, mises à jour, reconnexion, historique et maintenance. |
 | `network-ui.mjs` | IP, Wi-Fi, validation du nouvel accès, connexions actives et débits mesurés RX/TX (unités, trafic nul et mesures indisponibles). |
 | `backups-ui.mjs` | Version Core et téléchargement des sauvegardes. |
+| `rescue-ui.mjs` | Diagnostic, rapport, confirmations de réparation et restauration, mode arrêté, reprise et affichage mobile. |
 | `accounts-ui.mjs` | Chargement des comptes uniquement au clic, confirmation, génération, effacement du secret, erreurs et rendu mobile. |
 | `images-ui.mjs` | Choix tag/digest, saisies préservées, mesures de stockage et nettoyage confirmé sur ordinateur/mobile. |
 | `container-images-ui.mjs` | Vérification globale, réglages automatiques indépendants, défaut désactivé/48 h, saisies préservées, erreurs, blocage d’une image et mobile ; qualification manuelle uniquement. |
@@ -714,6 +716,7 @@ mode de livraison demandés par l’utilisateur.
 | `docs/network.md`, `docs/cellular.md`, `docs/hotspot.md` | Configuration réseau, secours 4G et partage Wi-Fi. |
 | `docs/maintenance.md`, `docs/automatic-updates.md` | Entretien et mises à jour de Jeehost. |
 | `docs/backups.md`, `docs/supervision.md`, `docs/reset.md` | Sauvegardes, pilotage et réinitialisation de Jeedom. |
+| `docs/troubleshooting.md` | Diagnostic et réparations depuis Jeehost quand l’interface Jeedom est indisponible. |
 | `docs/authentication.md`, `docs/history.md`, `docs/logs.md` | Accès, suivi des ressources et aide au diagnostic. |
 | `internal/deploy/testdata/redis-replica.json` | Exemple multi-conteneur validé par `TestServiceExampleManifestIsValid`. |
 
@@ -870,6 +873,10 @@ après rechargement du navigateur.
 
 ## Organisation web et matériel
 
+- `#depannage` utilise `/api/v1/jeedom/rescue` en session humaine. Les interventions
+  passent par le verrou des tâches. Une réparation de fichiers interrompue garde
+  son plan dans `host_change.repair`. Seul le retour arrière peut le lever.
+  La restauration locale reprend le plan de remplacement d’image existant.
 - Accueil contient Jeedom, ses images et données ; Services contient Docker et
   son stockage ; Hôte contient le système, ses réglages et les mises à jour de
   Jeehost. `#historique` affiche les métriques ; `#evenements` garde

@@ -16,6 +16,7 @@ import OverviewView from './views/OverviewView.vue';
 import HostView from './views/HostView.vue';
 import ServicesView from './views/ServicesView.vue';
 import NetworkView from './views/NetworkView.vue';
+import RescueView from './views/RescueView.vue';
 import LogsView from './views/LogsView.vue';
 import ConsoleView from './views/ConsoleView.vue';
 import MetricsView from './views/MetricsView.vue';
@@ -51,6 +52,7 @@ onMounted(() => {
       <HostView :active="navigation.active.value" />
       <ServicesView :active="navigation.active.value" />
       <NetworkView :active="navigation.active.value" />
+      <RescueView :active="navigation.active.value" />
       <LogsView :active="navigation.active.value" />
       <ConsoleView :active="navigation.active.value" />
       <MetricsView :active="navigation.active.value" />

@@ -801,7 +801,17 @@ export interface DeployImageChange {
   was_running: boolean;
 }
 
+export interface Diagnosis {
+  task: string;
+  instance_id: string;
+  container_id: string;
+  checked_at: string;
+  checks: Record<string, 'ok'|'error'|'different'|'unknown'|'safe'|'stopped'>;
+  free_mib: number;
+}
+
 export interface DeployHostChange {
+  repair?: {action: string};
   mode: string;
   previous_mode?: string;
   was_running: boolean;

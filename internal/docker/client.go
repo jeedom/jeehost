@@ -77,6 +77,7 @@ type Healthcheck struct {
 	Test []string
 }
 type HostConfig struct {
+	AutoRemove    bool                     `json:",omitempty"`
 	CapAdd        []string                 `json:",omitempty"`
 	SecurityOpt   []string                 `json:",omitempty"`
 	GroupAdd      []string                 `json:",omitempty"`

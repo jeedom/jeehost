@@ -58,13 +58,7 @@ func (m *Manager) accountContainer(ctx context.Context, instanceID string) (Engi
 	if err != nil {
 		return nil, c, s, err
 	}
-	c, err = s.container(ctx, e)
-	if err == nil {
-		err = m.validateContainer(c, s)
-	}
-	if err == nil {
-		err = m.checkStorage(ctx, e, s)
-	}
+	c, err = m.checkedJeedom(ctx, e, s)
 	if err == nil && (!c.State.Running || c.State.Restarting || c.State.Paused) {
 		err = errors.New("démarrez Jeedom avant de gérer les mots de passe")
 	}

@@ -285,7 +285,7 @@ func TestImageBackupHashMatchesFullValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	full, err := checkImageBackup(context.Background(), f)
+	full, err := checkImageBackup(context.Background(), f, false)
 	if err != nil {
 		t.Fatal(err)
 	}

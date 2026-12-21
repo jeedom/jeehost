@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -113,10 +114,6 @@ type maintenanceExecutor interface {
 // Keep only a bounded tail in PHP, require the explicit success marker, and
 // return a small result. flock and timeout apply even after Jeehost disconnects.
 func coreMaintenance(ctx context.Context, e Engine, id, operation, extra string) ([]byte, error) {
-	x, ok := e.(maintenanceExecutor)
-	if !ok {
-		return nil, errors.New("commandes de sauvegarde/restauration Jeedom indisponibles")
-	}
 	script := `$tail = ''; ob_start(function($s) use (&$tail) { $tail = substr($tail.$s, -16384); return ''; }, 4096); try { ` + extra + ` $NO_CLOUD_BACKUP = true; require '/var/www/html/install/` + operation + `.php'; ob_end_flush(); if (strpos($tail, '[END ` + strings.ToUpper(operation) + ` SUCCESS]') === false) { exit(1); } `
 	if operation == "backup" {
 		script += `echo json_encode(array('path' => realpath($backup_fullname)));`
@@ -124,7 +121,16 @@ func coreMaintenance(ctx context.Context, e Engine, id, operation, extra string)
 		script += `if (file_put_contents($marker, $checksum, LOCK_EX) === false) { exit(1); } echo 'JEEHOST_RESTORE_OK';`
 	}
 	script += ` } catch (Throwable $e) { while (ob_get_level()) { ob_end_clean(); } exit(1); }`
-	return x.ExecMaintenance(ctx, id, []string{"flock", "--nonblock", "/tmp/jeehost-image-maintenance.lock", "timeout", "--signal=TERM", "--kill-after=30s", "1800s", "php", "-r", script})
+	return maintenanceCommand(ctx, e, id, "1800s", "php", "-r", script)
+}
+
+func maintenanceCommand(ctx context.Context, e Engine, id, limit string, argv ...string) ([]byte, error) {
+	x, ok := e.(maintenanceExecutor)
+	if !ok {
+		return nil, errors.New("commandes de maintenance Jeedom indisponibles")
+	}
+	args := []string{"flock", "--nonblock", "/tmp/jeehost-image-maintenance.lock", "timeout", "--signal=TERM", "--kill-after=30s", limit}
+	return x.ExecMaintenance(ctx, id, append(args, argv...))
 }
 
 func imageVolumeRoot(ctx context.Context, e Engine, s State) (*os.Root, error) {
@@ -153,9 +159,25 @@ func (r contextReader) Read(b []byte) (int, error) {
 	return r.r.Read(b)
 }
 
+func localArchiveEntry(h *tar.Header) bool {
+	if !filepath.IsLocal(h.Name) || slices.Contains(strings.Split(h.Name, "/"), "..") {
+		return false
+	}
+	switch h.Typeflag {
+	case tar.TypeDir, tar.TypeReg:
+		return true
+	case tar.TypeLink:
+		return filepath.IsLocal(h.Linkname)
+	case tar.TypeSymlink:
+		return !filepath.IsAbs(h.Linkname) && filepath.IsLocal(filepath.Join(filepath.Dir(h.Name), h.Linkname))
+	default:
+		return false
+	}
+}
+
 // Read the whole gzip stream (including its CRC) without loading it into RAM.
 // A successful PHP exit alone does not prove that tar produced a usable backup.
-func checkImageBackup(ctx context.Context, f *os.File) (string, error) {
+func checkImageBackup(ctx context.Context, f *os.File, selected bool) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
@@ -176,6 +198,9 @@ func checkImageBackup(ctx context.Context, f *os.File) (string, error) {
 			return "", err
 		}
 		name := strings.TrimPrefix(header.Name, "./")
+		if selected && !localArchiveEntry(header) {
+			return "", errors.New("chemin hors de l’archive Jeedom")
+		}
 		if header.Typeflag == tar.TypeReg && header.Size > 0 {
 			database = database || name == "DB_backup.sql"
 			core = core || name == "core/config/version"
@@ -271,15 +296,55 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 		return err
 	}
 	defer f.Close()
-	sum, err := checkImageBackup(ctx, f)
+	sum, err := checkImageBackup(ctx, f, false)
 	if err != nil {
 		return fmt.Errorf("sauvegarde non valide ; aucun effacement : %w", err)
 	}
-	if err = f.Sync(); err != nil {
+	if err = m.protectBackup(ctx, s, f, info.Size(), sum); err != nil {
+		return err
+	}
+	return SaveState(m.StatePath, *s)
+}
+
+func (m *Manager) prepareLocalRestore(ctx context.Context, observed *observedJeedom, s *State, r RescueRequest, p *tasks.Progress) error {
+	if r.Validate() != nil || r.Action != "restore" || s.ID != r.InstanceID || s.ContainerID != r.ContainerID || s.ImageChange.Strategy != ImageRestore {
+		return ErrBackupChanged
+	}
+	if err := p.Step("Validation de l’archive locale et copie protégée hors des volumes"); err != nil {
+		return err
+	}
+	root, err := m.localDataWith(ctx, observed)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	f, item, err := openSelectedBackup(root, r.Backup, r.Revision)
+	if err != nil {
+		return ErrBackupChanged
+	}
+	defer f.Close()
+	sum, err := checkImageBackup(ctx, f, true)
+	if err != nil {
+		return errors.New("archive locale non valide, aucun effacement")
+	}
+	if err = m.protectBackup(ctx, s, f, item.Size, sum); err != nil {
+		return err
+	}
+	latest, err := root.Lstat("backup/" + r.Backup)
+	if err != nil || fileRevision(latest) != r.Revision {
+		os.Remove(m.imageBackupPath(s.ImageChange))
+		return ErrBackupChanged
+	}
+	return nil
+}
+
+func (m *Manager) protectBackup(ctx context.Context, s *State, f *os.File, size int64, sum string) error {
+	c := s.ImageChange
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	path := m.imageBackupPath(c)
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".backup-*")
@@ -289,7 +354,7 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
 	n, err := io.Copy(tmp, contextReader{ctx, f})
-	if err != nil || n != info.Size() {
+	if err != nil || n != size {
 		return errors.New("copie de sauvegarde incomplète ; aucun effacement")
 	}
 	copySum, err := hashImageBackup(ctx, tmp)
@@ -315,7 +380,7 @@ func (m *Manager) backupImage(ctx context.Context, e Engine, s *State, p *tasks.
 		return err
 	}
 	c.BackupSHA256 = sum
-	return SaveState(m.StatePath, *s)
+	return nil
 }
 
 func (m *Manager) resetImageVolumes(ctx context.Context, e Engine, s *State, p *tasks.Progress) error {

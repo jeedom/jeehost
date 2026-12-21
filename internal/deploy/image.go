@@ -126,6 +126,7 @@ func (m *Manager) RecreateAPIWork(rotate bool) tasks.Work {
 }
 
 type replacementOptions struct {
+	archive                    *RescueRequest
 	force, local, rotate, boot bool
 	version                    string
 	revert                     string
@@ -145,6 +146,9 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 		}
 		if options.instanceID != "" && options.instanceID != s.ID {
 			return errors.New("installation modifiée depuis la confirmation ; actualisez la page")
+		}
+		if options.archive != nil && (s.ImageChange != nil || options.archive.ContainerID != s.ContainerID) {
+			return ErrBackupChanged
 		}
 		if s.Phase != "ready" || s.PendingStop || s.HostChange != nil || s.Reset != nil {
 			return errors.New("terminez l'installation, l'arrêt demandé ou la maintenance hôte avant de remplacer l'image")
@@ -297,6 +301,15 @@ func (m *Manager) replaceImageWork(options replacementOptions) tasks.Work {
 			if options.strategy == ImageRestore {
 				s.ImageChange.ResetInstanceID, err = newID()
 				if err != nil {
+					return err
+				}
+			}
+			if options.archive != nil {
+				if err = m.prepareLocalRestore(ctx, &observedJeedom{engine: e, container: &c}, &s, *options.archive, p); err != nil {
+					return err
+				}
+				if err = m.checkRescueTarget(ctx, e, s, c); err != nil {
+					os.Remove(m.imageBackupPath(s.ImageChange))
 					return err
 				}
 			}
