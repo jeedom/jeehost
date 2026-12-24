@@ -53,10 +53,8 @@ func (m *Manager) prepareNM(ctx context.Context, i Interface, r Request, p *Pend
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, profile := range profiles {
-			if profile.Mode == "ap" && (profile.Auto || profile.Device != "") {
-				return nil, nil, errors.New("désactivez d’abord le hotspot avant de connecter le Wi-Fi client")
-			}
+		if hotspotEnabled(profiles) {
+			return nil, nil, errors.New("désactivez d’abord le hotspot avant de connecter le Wi-Fi client")
 		}
 	}
 	p.OldProfile = i.Profile

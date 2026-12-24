@@ -387,7 +387,9 @@ func (m *Manager) RunMonitor(ctx context.Context, cellularTick func(context.Cont
 		m.reconcileHotspotRadio(ctx, profiles)
 		m.reconcileHotspot(ctx, profiles)
 		cellularTick(ctx)
-		wifi.tick(ctx, m)
+		if m.IsLuna != nil {
+			wifi.tick(ctx, m, wifiUptime())
+		}
 		select {
 		case <-ctx.Done():
 			return

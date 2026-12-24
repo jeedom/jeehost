@@ -13,7 +13,6 @@ import (
 
 	"github.com/jeedom/jeehost/internal/atomicfile"
 	"github.com/jeedom/jeehost/internal/lock"
-	"golang.org/x/sys/unix"
 )
 
 const chipID = "mmc0:0001:1"
@@ -54,16 +53,14 @@ func wifiFixture(t *testing.T, driver string) (*Manager, *wifiFake, string) {
 	for _, file := range []string{"bind", "unbind", chipID + "/net/wlan0/ifindex", chipID + "/net/wlan1/ifindex"} {
 		writeFixture(t, m, dir+file, "")
 	}
+	for name := range f.states {
+		writeFixture(t, m, "/sys/class/net/"+name+"/device/uevent", "")
+	}
 	return m, f, dir
 }
 
-func kernelMessage(t *testing.T, age time.Duration, message string) string {
-	t.Helper()
-	var ts unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf(`{"__MONOTONIC_TIMESTAMP":"%d","MESSAGE":%q}`, (time.Duration(ts.Nano()) - age).Microseconds(), message)
+func kernelMessage(at time.Duration, message string) string {
+	return fmt.Sprintf(`{"__MONOTONIC_TIMESTAMP":"%d","MESSAGE":%q}`, at.Microseconds(), message)
 }
 
 func TestLunaWifiNewPowerFailureOnBothImages(t *testing.T) {
@@ -75,21 +72,29 @@ func TestLunaWifiNewPowerFailureOnBothImages(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				m, f, dir := wifiFixture(t, driver)
 				var w lunaWifiMonitor
-				f.log = kernelMessage(t, time.Second, trace)
-				w.tick(t.Context(), m)
-				w.tick(t.Context(), m)
+				now := time.Hour
+				f.log = kernelMessage(now, trace)
+				w.tick(t.Context(), m, now)
+				w.tick(t.Context(), m, now+time.Minute)
 				if len(f.calls) != 1 {
 					t.Fatal(f.calls)
 				}
-				time.Sleep(wifiCheckInterval)
-				w.tick(t.Context(), m)
-				if len(f.calls) != 2 {
+				now += wifiCheckInterval
+				w.tick(t.Context(), m, now)
+				if len(f.calls) != 2 || w.pending.id != "" {
 					t.Fatal("trace inchangée", f.calls)
 				}
-				f.log = kernelMessage(t, 0, trace)
+				now += wifiCheckInterval
+				f.log = kernelMessage(now-time.Second, trace)
+				w.tick(t.Context(), m, now)
+				if len(f.calls) != 3 {
+					t.Fatal("la trace isolée ne doit pas déclencher de réparation", f.calls)
+				}
+				now += wifiCheckInterval
+				f.log = kernelMessage(now-time.Second, trace)
 				f.profiles = oldUUID + ":wifi:no::/disabled\n22222222-2222-4222-8222-222222222222:wifi:yes:wlan3:/active\n33333333-3333-4333-8333-333333333333:wifi:yes::/auto"
-				time.Sleep(wifiCheckInterval)
-				w.tick(t.Context(), m)
+				m.Tasks.OnStep = func(string) { f.log = "" }
+				w.tick(t.Context(), m, now)
 				m.Tasks.Wait()
 				tasks, err := m.Tasks.List()
 				if err != nil || len(tasks) != 1 || tasks[0].Status != "succeeded" || tasks[0].Kind != "network-luna-wifi" {
@@ -111,20 +116,20 @@ func TestLunaWifiNoOtherHardwareOrUnrelatedFailures(t *testing.T) {
 	m, f, dir := wifiFixture(t, "rtw88_8821cs")
 	var w lunaWifiMonitor
 	m.IsLuna = func() bool { return false }
-	w.tick(t.Context(), m)
+	w.tick(t.Context(), m, time.Hour)
 	if len(f.calls) != 0 || m.lunaRadio().id != "" {
 		t.Fatal("contrôle hors Luna")
 	}
 	m.IsLuna = func() bool { return true }
 	f.log = strings.Join([]string{
-		kernelMessage(t, 0, "rtw88_8821cs mmc1:0001:1: failed to power on mac"),
-		kernelMessage(t, 0, "PC is at rtl8821c_power_on+0x1"),
-		kernelMessage(t, 0, "rtw88_8821cs "+chipID+": failed to send h2c command"),
-		kernelMessage(t, 10*time.Minute, "rtw88_8821cs "+chipID+": failed to power on mac"),
+		kernelMessage(time.Hour, "rtw88_8821cs mmc1:0001:1: failed to power on mac"),
+		kernelMessage(time.Hour, "PC is at rtl8821c_power_on+0x1"),
+		kernelMessage(time.Hour, "rtw88_8821cs "+chipID+": failed to send h2c command"),
+		kernelMessage(50*time.Minute, "rtw88_8821cs "+chipID+": failed to power on mac"),
 	}, "\n")
 	w = lunaWifiMonitor{}
-	w.tick(t.Context(), m)
-	if w.last != 0 || len(f.calls) != 1 {
+	w.tick(t.Context(), m, time.Hour)
+	if w.pending.id != "" || len(f.calls) != 1 {
 		t.Fatal(w, f.calls)
 	}
 	writeFixture(t, m, dir+"mmc1:0001:1/net/wlan2/ifindex", "")
@@ -134,7 +139,7 @@ func TestLunaWifiNoOtherHardwareOrUnrelatedFailures(t *testing.T) {
 }
 
 func TestLunaWifiProtectsConnectionsAndPendingOperations(t *testing.T) {
-	for _, tc := range []string{"connected", "activating", "unmanaged", "missing", "disabled", "carrier", "blocked", "setup", "busy", "identity", "race", "corrupt"} {
+	for _, tc := range []string{"connected", "activating", "unmanaged", "missing", "disabled", "carrier", "operstate", "bridge", "blocked", "setup", "busy", "identity", "identity-lost", "race", "corrupt"} {
 		t.Run(tc, func(t *testing.T) {
 			m, f, dir := wifiFixture(t, "rtl8821cs")
 			radio := m.lunaRadio()
@@ -151,6 +156,10 @@ func TestLunaWifiProtectsConnectionsAndPendingOperations(t *testing.T) {
 				f.enabled = "disabled"
 			case "carrier":
 				writeFixture(t, m, "/sys/class/net/wlan1/carrier", "1")
+			case "operstate":
+				writeFixture(t, m, "/sys/class/net/wlan1/operstate", "up")
+			case "bridge":
+				writeFixture(t, m, "/sys/class/net/wlan1/master", "")
 			case "blocked":
 				m.Blocked = func() bool { return true }
 			case "setup":
@@ -163,6 +172,8 @@ func TestLunaWifiProtectsConnectionsAndPendingOperations(t *testing.T) {
 				defer l.Close()
 			case "identity":
 				m.IsLuna = func() bool { return false }
+			case "identity-lost":
+				m.Tasks.OnStep = func(string) { m.IsLuna = func() bool { return false } }
 			case "race":
 				m.Tasks.OnStep = func(string) { f.states["wlan1"] = "100 (connected)" }
 			case "corrupt":
@@ -176,7 +187,8 @@ func TestLunaWifiProtectsConnectionsAndPendingOperations(t *testing.T) {
 				t.Fatal("coupure inattendue")
 			}
 			tasks, err := m.Tasks.List()
-			if err != nil || tc != "race" && len(tasks) != 0 || tc == "race" && (len(tasks) != 1 || tasks[0].Status != "failed") {
+			started := tc == "race" || tc == "identity-lost"
+			if err != nil || !started && len(tasks) != 0 || started && (len(tasks) != 1 || tasks[0].Status != "failed") {
 				t.Fatal(tasks, err)
 			}
 		})
@@ -198,8 +210,8 @@ func TestLunaWifiLimitsAndLostChip(t *testing.T) {
 				t.Fatal(at, tasks, err)
 			}
 			if i == 5 {
-				if len(alerts) != 1 || !strings.Contains(m.wifiWarning, "Redémarrez") {
-					t.Fatal(alerts, m.wifiWarning)
+				if len(alerts) != 1 || !strings.Contains(m.diagnostics[lunaWifiTask], "Redémarrez") {
+					t.Fatal(alerts, m.diagnostics[lunaWifiTask])
 				}
 				m.priority.CheckedAt = m.Now()
 				if ok, err := m.PrimaryInternet(t.Context()); !ok || err != nil {
@@ -207,8 +219,8 @@ func TestLunaWifiLimitsAndLostChip(t *testing.T) {
 				}
 			}
 		}
-		if m.wifiWarning != "" {
-			t.Fatal(m.wifiWarning)
+		if m.diagnostics[lunaWifiTask] != "" {
+			t.Fatal(m.diagnostics[lunaWifiTask])
 		}
 		m.startWifiRecovery(t.Context(), radio, 26*time.Hour)
 		synctest.Wait()
@@ -216,8 +228,8 @@ func TestLunaWifiLimitsAndLostChip(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.Tasks.Wait()
-		if !strings.Contains(m.wifiWarning, "Redémarrez") {
-			t.Fatal(m.wifiWarning)
+		if !strings.Contains(m.diagnostics[lunaWifiTask], "Redémarrez") {
+			t.Fatal(m.diagnostics[lunaWifiTask])
 		}
 	})
 }
@@ -244,15 +256,34 @@ func TestLunaWifiDetectsFailureAfterBind(t *testing.T) {
 		m, f, _ := wifiFixture(t, "rtw88_8821cs")
 		m.Run = func(ctx context.Context, cmd string, args ...string) (string, error) {
 			if cmd == "journalctl" {
-				return kernelMessage(t, 0, "rtw88_8821cs "+chipID+": failed to power on mac"), nil
+				return kernelMessage(wifiUptime()+time.Microsecond, "rtw88_8821cs "+chipID+": failed to power on mac"), nil
 			}
 			return f.run(ctx, cmd, args...)
 		}
 		m.startWifiRecovery(t.Context(), m.lunaRadio(), time.Hour)
 		m.Tasks.Wait()
 		tasks, err := m.Tasks.List()
-		if err != nil || len(tasks) != 1 || tasks[0].Status != "failed" || !strings.Contains(m.wifiWarning, "reste en erreur") {
-			t.Fatal(tasks, m.wifiWarning, err)
+		if err != nil || len(tasks) != 1 || tasks[0].Status != "failed" || !strings.Contains(m.diagnostics[lunaWifiTask], "reste en erreur") {
+			t.Fatal(tasks, m.diagnostics[lunaWifiTask], err)
+		}
+	})
+}
+
+func TestLunaWifiDoesNotForceHotspotOrClientWhenAPEnabled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, f, _ := wifiFixture(t, "rtw88_8821cs")
+		f.profiles = oldUUID + ":wifi:yes::/client\n22222222-2222-4222-8222-222222222222:wifi:yes::/ap"
+		m.Run = func(ctx context.Context, cmd string, args ...string) (string, error) {
+			if strings.Contains(strings.Join(args, " "), "--fields 802-11-wireless.mode,") && args[len(args)-1] != oldUUID {
+				return profileReply(args[8], map[string]string{"802-11-wireless.mode": "ap", "connection.interface-name": "wlan1", "802-11-wireless-security.key-mgmt": "wpa-psk"}), nil
+			}
+			return f.run(ctx, cmd, args...)
+		}
+		m.startWifiRecovery(t.Context(), m.lunaRadio(), time.Hour)
+		m.Tasks.Wait()
+		tasks, err := m.Tasks.List()
+		if err != nil || len(tasks) != 1 || tasks[0].Status != "succeeded" || strings.Contains(strings.Join(f.calls, "\n"), "connection up") {
+			t.Fatal(tasks, f.calls, err)
 		}
 	})
 }

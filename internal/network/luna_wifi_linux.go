@@ -17,7 +17,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const wifiCheckInterval = 5 * time.Minute
+const (
+	wifiCheckInterval = 5 * time.Minute
+	lunaWifiTask      = "network-luna-wifi"
+)
 
 type lunaRadio struct{ driver, id string }
 
@@ -77,56 +80,39 @@ func (m *Manager) lastWifiFailure(ctx context.Context, radio lunaRadio) (time.Du
 	return latest, nil
 }
 
-type lunaWifiMonitor struct {
-	next  time.Time
-	radio lunaRadio
-	last  time.Duration
-}
-
-func (w *lunaWifiMonitor) tick(ctx context.Context, m *Manager) {
-	now := m.Now()
-	if now.Before(w.next) || ctx.Err() != nil {
-		return
-	}
-	w.next = now.Add(wifiCheckInterval)
-	previous, last := w.radio, w.last
-	w.radio, w.last = m.lunaRadio(), 0
-	if w.radio.id == "" || m.Blocked != nil && m.Blocked() {
-		return
-	}
-	failure, err := m.lastWifiFailure(ctx, w.radio)
-	if err != nil {
-		m.wifiDiagnostic(err)
-		return
-	}
+// Use the same clock as the kernel journal and the per-boot attempt history.
+func wifiUptime() time.Duration {
 	var ts unix.Timespec
 	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts) != nil {
-		return
+		return 0
 	}
-	uptime := time.Duration(ts.Nano())
-	if failure == 0 || failure > uptime || uptime-failure > wifiCheckInterval {
-		m.wifiDiagnostic(nil)
-		return
-	}
-	w.last = failure
-	if previous != w.radio || last == 0 || failure <= last || uptime-last > 2*wifiCheckInterval+time.Minute {
-		return
-	}
-	m.startWifiRecovery(ctx, w.radio, uptime)
+	return time.Duration(ts.Nano())
 }
 
-// A Wi-Fi warning must never block configuration or influence 4G failover.
-func (m *Manager) wifiDiagnostic(err error) {
-	message := ""
-	if err != nil {
-		message = err.Error()
+type lunaWifiMonitor struct {
+	next    time.Duration
+	pending lunaRadio
+}
+
+func (w *lunaWifiMonitor) tick(ctx context.Context, m *Manager, uptime time.Duration) {
+	if uptime <= 0 || uptime < w.next || ctx.Err() != nil {
+		return
 	}
-	m.mu.Lock()
-	changed := message != m.wifiWarning
-	m.wifiWarning = message
-	m.mu.Unlock()
-	if changed && message != "" && m.Diagnostic != nil {
-		m.Diagnostic(message)
+	previous, next := w.pending, w.next
+	w.pending, w.next = lunaRadio{}, uptime+wifiCheckInterval
+	radio := m.lunaRadio()
+	if radio.id == "" || m.Blocked != nil && m.Blocked() {
+		return
+	}
+	// Disjoint five-minute windows prevent counting one old trace twice.
+	failure, err := m.lastWifiFailure(ctx, radio)
+	if err != nil || failure <= 0 || failure <= uptime-wifiCheckInterval || failure > uptime {
+		m.setNetworkDiagnostic(lunaWifiTask, err)
+		return
+	}
+	w.pending = radio
+	if previous == radio && uptime < next+wifiCheckInterval {
+		m.startWifiRecovery(ctx, radio, uptime)
 	}
 }
 
@@ -137,7 +123,7 @@ func (m *Manager) radioInterfaces(r lunaRadio) []string {
 	}
 	var names []string
 	for _, entry := range entries {
-		if !interfacePattern.MatchString(entry.Name()) {
+		if !m.supportedInterface(entry.Name()) {
 			return nil
 		}
 		names = append(names, entry.Name())
@@ -154,7 +140,7 @@ func (m *Manager) idleWifi(ctx context.Context, names []string) bool {
 	}
 	for _, name := range names {
 		state, err := m.radioDeviceState(ctx, name)
-		if err != nil || (state != 20 && state != 30 && state != 120) || m.read("/sys/class/net/"+name+"/carrier") == "1" {
+		if err != nil || (state != 20 && state != 30 && state != 120) || m.linkUp(name) {
 			return false
 		}
 	}
@@ -167,7 +153,7 @@ func (m *Manager) startWifiRecovery(ctx context.Context, radio lunaRadio, uptime
 	path := filepath.Join(filepath.Dir(m.Tasks.LockPath), "luna-wifi.json")
 	var attempts []time.Duration
 	var names []string
-	task, err := m.Tasks.StartWhen(ctx, "network-luna-wifi", func() (bool, error) {
+	task, err := m.Tasks.StartWhen(ctx, lunaWifiTask, func() (bool, error) {
 		if radio.id == "" || ctx.Err() != nil || m.Blocked != nil && m.Blocked() || m.lunaRadio() != radio {
 			return false, nil
 		}
@@ -203,14 +189,14 @@ func (m *Manager) startWifiRecovery(ctx context.Context, radio lunaRadio, uptime
 			return errors.New("enregistrement de la tentative de récupération Wi-Fi impossible")
 		}
 		err := m.reloadWifi(ctx, radio, names)
-		m.wifiDiagnostic(err)
+		m.setNetworkDiagnostic(lunaWifiTask, err)
 		if err != nil {
 			return err
 		}
 		return p.Step("Pilote Wi-Fi de la Luna rechargé")
 	})
 	if task.ID == "" && !errors.Is(err, lock.ErrBusy) {
-		m.wifiDiagnostic(err)
+		m.setNetworkDiagnostic(lunaWifiTask, err)
 	}
 }
 
@@ -235,8 +221,7 @@ func (m *Manager) reloadWifi(ctx context.Context, radio lunaRadio, names []strin
 		return errors.New("impossible de détacher la puce Wi-Fi de la Luna")
 	}
 	time.Sleep(3 * time.Second)
-	var before unix.Timespec
-	clockErr := unix.ClockGettime(unix.CLOCK_MONOTONIC, &before)
+	before := wifiUptime()
 	if _, err := bind.WriteString(radio.id + "\n"); err != nil {
 		return errors.New("puce Wi-Fi de la Luna non rattachée. Redémarrez la box.")
 	}
@@ -256,15 +241,17 @@ func (m *Manager) reloadWifi(ctx context.Context, radio lunaRadio, names []strin
 	if err != nil {
 		return err
 	}
-	for _, profile := range profiles {
-		if !profile.Auto || profile.Device != "" || !slices.Contains(names, profile.Interface) {
-			continue
-		}
-		if !m.idleWifi(ctx, names) {
-			break
-		}
-		if _, err := m.nm(ctx, "connection", "up", "uuid", profile.UUID, "ifname", profile.Interface); err == nil {
-			break
+	if !hotspotEnabled(profiles) {
+		for _, profile := range profiles {
+			if !profile.Auto || profile.Mode != "infrastructure" || profile.Device != "" || !slices.Contains(names, profile.Interface) {
+				continue
+			}
+			if !m.idleWifi(ctx, names) {
+				break
+			}
+			if _, err := m.nm(ctx, "connection", "up", "uuid", profile.UUID, "ifname", profile.Interface); err == nil {
+				break
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -274,7 +261,7 @@ func (m *Manager) reloadWifi(ctx context.Context, radio lunaRadio, names []strin
 	if err != nil {
 		return err
 	}
-	if clockErr == nil && after > time.Duration(before.Nano()) {
+	if after > before {
 		return errors.New("le pilote Wi-Fi de la Luna reste en erreur après la réinitialisation")
 	}
 	return nil

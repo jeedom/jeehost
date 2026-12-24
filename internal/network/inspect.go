@@ -39,9 +39,13 @@ func (m *Manager) wireless(name string) bool {
 	}
 	return false
 }
+func (m *Manager) linkUp(name string) bool {
+	return m.read("/sys/class/net/"+name+"/carrier") == "1" || m.read("/sys/class/net/"+name+"/operstate") == "up"
+}
+
 func (m *Manager) managed(ctx context.Context, name string) Interface {
 	i := Interface{Name: name, Addresses: []string{}, DNS: []string{}, DNSConfigured: []string{}, Mode: "unknown"}
-	i.Connected = m.read("/sys/class/net/"+name+"/carrier") == "1" || m.read("/sys/class/net/"+name+"/operstate") == "up"
+	i.Connected = m.linkUp(name)
 	i.Wireless = m.wireless(name)
 	if i.Wireless {
 		if radio, e := filepath.EvalSymlinks(m.path("/sys/class/net/" + name + "/phy80211")); e == nil {
@@ -155,7 +159,7 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	report.Priority = m.PriorityStatus()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	report.WifiWarning = m.wifiWarning
+	report.WifiWarning = m.diagnostics[lunaWifiTask]
 	p, err := m.load()
 	if err != nil {
 		report.Error = err.Error()

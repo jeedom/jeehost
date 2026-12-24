@@ -223,7 +223,9 @@ func Run(ctx context.Context, paths Paths, logger *slog.Logger, journal *service
 	if paths == DefaultPaths() {
 		button := luna.DefaultButton()
 		cellularManager.IsLuna = button.IsLuna
-		networkManager.IsLuna = button.IsLuna
+		if button.DetectedLuna() {
+			networkManager.IsLuna = button.DetectedLuna
+		}
 		var input *luna.Input
 		available := button.Available
 		if button.NativeBoard() {

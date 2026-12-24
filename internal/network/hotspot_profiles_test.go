@@ -16,7 +16,7 @@ func TestHotspotReconcileSkipsInventoryWithoutWirelessInterface(t *testing.T) {
 		calls++
 		return "", errors.New("unexpected command")
 	}
-	m.hotspotDiagnostic("radio", errors.New("ancien diagnostic"))
+	m.setNetworkDiagnostic("radio", errors.New("ancien diagnostic"))
 	m.ReconcileHotspotRadio(context.Background())
 	m.ReconcileHotspot(context.Background())
 	if calls != 0 {

@@ -20,7 +20,6 @@ import (
 
 type Manager struct {
 	IsLuna            func() bool
-	wifiWarning       string
 	Probe             func(context.Context, string, []string) bool
 	Blocked           func() bool
 	Diagnostic        func(string)
@@ -42,7 +41,7 @@ type Manager struct {
 	Now                    func() time.Time
 	BeforeChange           func(context.Context) error
 	CanResumeSetup         func() bool
-	hotspotDiagnostics     map[string]string
+	diagnostics            map[string]string
 	scans                  map[string][]AccessPoint
 	mu                     sync.Mutex
 	trafficMu              sync.Mutex

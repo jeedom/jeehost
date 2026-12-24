@@ -292,3 +292,39 @@ func BenchmarkButtonAvailable(b *testing.B) {
 		}
 	}
 }
+
+func TestDetectedLunaRequiresHardwareForAutomaticRecovery(t *testing.T) {
+	b, _ := automaticButton(t)
+	if !b.DetectedLuna() {
+		t.Fatal("factory Luna not detected")
+	}
+	if err := b.Ensure(); err != nil || !b.DetectedLuna() {
+		t.Fatal("Jeehost hook changed factory identification", err)
+	}
+	if err := os.WriteFile(b.ProfilePath, []byte("luna\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !b.DetectedLuna() {
+		t.Fatal("confirmed factory hardware with explicit profile rejected")
+	}
+	if err := os.WriteFile(b.HandlerPath, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if !b.IsLuna() || b.DetectedLuna() {
+		t.Fatal("manual button profile must not authorize automatic hardware resets")
+	}
+	for _, compatible := range []string{"jeedom,atlas", "raspberrypi,5-model-b", "jeedom,luna2", "rockchip,rk3328", ""} {
+		if err := os.WriteFile(b.CompatiblePath, []byte(compatible+"\x00"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if b.DetectedLuna() {
+			t.Fatalf("unexpected Luna detection for %q", compatible)
+		}
+	}
+	if err := os.WriteFile(b.CompatiblePath, []byte("jeedom,luna\x00rockchip,rk3328\x00"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if !b.DetectedLuna() {
+		t.Fatal("native Luna not detected")
+	}
+}
