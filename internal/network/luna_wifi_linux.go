@@ -24,6 +24,12 @@ const (
 
 type lunaRadio struct{ driver, id string }
 
+// Leave time to report a frozen driver before the kernel hung task watchdog
+// (120 seconds, then a reboot). Variable only for tests.
+var wifiResetTimeout = 45 * time.Second
+
+var errWifiFrozen = errors.New("réinitialisation de la puce Wi-Fi de la Luna figée. Redémarrez la box.")
+
 var sdioID = regexp.MustCompile(`^mmc[0-9]+:[0-9a-f]{4}:[1-7]$`)
 
 // The factory image and the Debian image use different drivers for the same
@@ -89,6 +95,38 @@ func wifiUptime() time.Duration {
 	return time.Duration(ts.Nano())
 }
 
+// A frozen driver reboots the box and clears the attempts kept in /run. This
+// durable marker exists only during a reset, so finding it again means that the
+// reset never ended. No wall clock is involved: the box may have no RTC.
+type wifiReset struct {
+	BootID string `json:"boot_id"`
+}
+
+func (m *Manager) wifiResetPath() string {
+	return filepath.Join(filepath.Dir(m.Tasks.Dir), "luna-wifi-reset.json")
+}
+
+func (m *Manager) bootID() (string, error) {
+	id := strings.TrimSpace(m.read("/proc/sys/kernel/random/boot_id"))
+	if !uuidPattern.MatchString(id) {
+		return "", errors.New("identifiant de démarrage indisponible pour le Wi-Fi de la Luna")
+	}
+	return id, nil
+}
+
+// unfinishedWifiReset reports a reset that never ended and whether it was
+// started during the current boot.
+func (m *Manager) unfinishedWifiReset() (found, thisBoot bool, err error) {
+	var reset wifiReset
+	if err := atomicfile.ReadJSON(m.wifiResetPath(), &reset); errors.Is(err, os.ErrNotExist) {
+		return false, false, nil
+	} else if err != nil || !uuidPattern.MatchString(reset.BootID) {
+		return false, false, errors.New("état de réinitialisation du Wi-Fi Luna illisible")
+	}
+	id, err := m.bootID()
+	return err == nil, reset.BootID == id, err
+}
+
 type lunaWifiMonitor struct {
 	next    time.Duration
 	pending lunaRadio
@@ -100,6 +138,11 @@ func (w *lunaWifiMonitor) tick(ctx context.Context, m *Manager, uptime time.Dura
 	}
 	previous, next := w.pending, w.next
 	w.pending, w.next = lunaRadio{}, uptime+wifiCheckInterval
+	// A frozen driver may log nothing more: keep the alert until the reboot.
+	if found, thisBoot, err := m.unfinishedWifiReset(); err == nil && found && thisBoot {
+		m.setNetworkDiagnostic(lunaWifiTask, errWifiFrozen)
+		return
+	}
 	radio := m.lunaRadio()
 	if radio.id == "" || m.Blocked != nil && m.Blocked() {
 		return
@@ -166,6 +209,17 @@ func (m *Manager) startWifiRecovery(ctx context.Context, radio lunaRadio, uptime
 		if !m.idleWifi(check, names) {
 			return false, nil
 		}
+		found, thisBoot, err := m.unfinishedWifiReset()
+		if err != nil {
+			return false, err
+		}
+		if found && thisBoot {
+			return false, errWifiFrozen
+		}
+		// At most one such reboot per day, whatever the attempts lost with /run.
+		if found && uptime < 24*time.Hour {
+			return false, errors.New("La box a redémarré pendant une réinitialisation du Wi-Fi de la Luna. Les essais automatiques sont suspendus pendant 24 h. Redémarrez la box si le Wi-Fi reste bloqué.")
+		}
 		if err := atomicfile.ReadJSON(path, &attempts); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return false, errors.New("historique de récupération du Wi-Fi Luna illisible")
 		}
@@ -188,42 +242,57 @@ func (m *Manager) startWifiRecovery(ctx context.Context, radio lunaRadio, uptime
 		if err := atomicfile.WriteJSON(path, append(attempts, uptime)); err != nil {
 			return errors.New("enregistrement de la tentative de récupération Wi-Fi impossible")
 		}
-		err := m.reloadWifi(ctx, radio, names)
+		err := m.guardedWifiReload(ctx, radio, names)
 		m.setNetworkDiagnostic(lunaWifiTask, err)
 		if err != nil {
 			return err
 		}
 		return p.Step("Pilote Wi-Fi de la Luna rechargé")
 	})
-	if task.ID == "" && !errors.Is(err, lock.ErrBusy) {
+	// A postponed attempt solves nothing: tick clears the alert once errors stop.
+	if task.ID == "" && err != nil && !errors.Is(err, lock.ErrBusy) {
 		m.setNetworkDiagnostic(lunaWifiTask, err)
 	}
 }
 
-func (m *Manager) reloadWifi(ctx context.Context, radio lunaRadio, names []string) error {
-	dir := m.path("/sys/bus/sdio/drivers/" + radio.driver)
-	// Open bind first. Once detached, always reattach, even during shutdown.
-	// Hotplug lets NM rediscover the radio without changing its managed flags.
-	bind, err := os.OpenFile(filepath.Join(dir, "bind"), os.O_WRONLY, 0)
+func (m *Manager) guardedWifiReload(ctx context.Context, radio lunaRadio, names []string) error {
+	id, err := m.bootID()
 	if err != nil {
-		return errors.New("réinitialisation du pilote Wi-Fi Luna indisponible")
-	}
-	defer bind.Close()
-	unbind, err := os.OpenFile(filepath.Join(dir, "unbind"), os.O_WRONLY, 0)
-	if err != nil {
-		return errors.New("détachement du pilote Wi-Fi Luna indisponible")
-	}
-	defer unbind.Close()
-	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := unbind.WriteString(radio.id + "\n"); err != nil {
-		return errors.New("impossible de détacher la puce Wi-Fi de la Luna")
+	if err := atomicfile.WriteJSON(m.wifiResetPath(), wifiReset{BootID: id}); err != nil {
+		return errors.New("enregistrement de la réinitialisation du Wi-Fi impossible")
 	}
-	time.Sleep(3 * time.Second)
-	before := wifiUptime()
-	if _, err := bind.WriteString(radio.id + "\n"); err != nil {
-		return errors.New("puce Wi-Fi de la Luna non rattachée. Redémarrez la box.")
+	err = m.reloadWifi(ctx, radio, names)
+	if errors.Is(err, errWifiFrozen) {
+		return err
+	}
+	if os.Remove(m.wifiResetPath()) != nil && err == nil {
+		err = errors.New("fin de réinitialisation du Wi-Fi non enregistrée")
+	}
+	return err
+}
+
+func (m *Manager) reloadWifi(ctx context.Context, radio lunaRadio, names []string) error {
+	type result struct {
+		before time.Duration
+		err    error
+	}
+	// A frozen sysfs write cannot be interrupted. Run it aside so that the
+	// operation lock is released; a late detach is still followed by a reattach.
+	done := make(chan result, 1)
+	go func() {
+		before, err := m.resetWifiChip(ctx, radio)
+		done <- result{before, err}
+	}()
+	var reset result
+	select {
+	case reset = <-done:
+	case <-time.After(wifiResetTimeout):
+		return errWifiFrozen
+	}
+	if reset.err != nil {
+		return reset.err
 	}
 	// Give NetworkManager time to autoconnect first, then retry only inactive
 	// automatic profiles explicitly tied to this chip, never a generic profile.
@@ -261,8 +330,37 @@ func (m *Manager) reloadWifi(ctx context.Context, radio lunaRadio, names []strin
 	if err != nil {
 		return err
 	}
-	if after > before {
+	if after > reset.before {
 		return errors.New("le pilote Wi-Fi de la Luna reste en erreur après la réinitialisation")
 	}
 	return nil
+}
+
+// resetWifiChip returns the uptime just before the chip was reattached.
+func (m *Manager) resetWifiChip(ctx context.Context, radio lunaRadio) (time.Duration, error) {
+	dir := m.path("/sys/bus/sdio/drivers/" + radio.driver)
+	// Open bind first. Once detached, always reattach, even during shutdown.
+	// Hotplug lets NM rediscover the radio without changing its managed flags.
+	bind, err := os.OpenFile(filepath.Join(dir, "bind"), os.O_WRONLY, 0)
+	if err != nil {
+		return 0, errors.New("réinitialisation du pilote Wi-Fi Luna indisponible")
+	}
+	defer bind.Close()
+	unbind, err := os.OpenFile(filepath.Join(dir, "unbind"), os.O_WRONLY, 0)
+	if err != nil {
+		return 0, errors.New("détachement du pilote Wi-Fi Luna indisponible")
+	}
+	defer unbind.Close()
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if _, err := unbind.WriteString(radio.id + "\n"); err != nil {
+		return 0, errors.New("impossible de détacher la puce Wi-Fi de la Luna")
+	}
+	time.Sleep(3 * time.Second)
+	before := wifiUptime()
+	if _, err := bind.WriteString(radio.id + "\n"); err != nil {
+		return 0, errors.New("puce Wi-Fi de la Luna non rattachée. Redémarrez la box.")
+	}
+	return before, nil
 }

@@ -393,7 +393,7 @@ explicite prioritaire.
 | `internal/network/nmcli.go` | Commandes NM et décodage multiligne commun aux interfaces, priorités et hotspot ; lectures groupées de profils sans cache, avec rejet des champs attendus manquants. |
 | `internal/network/adapters.go` | Application NetworkManager uniquement ; restauration de compatibilité des anciennes transactions ifupdown/networkd. |
 | `internal/network/setup_*.go` | Préparation opt-in de NetworkManager, import ponctuel des anciens formats simples, masques concurrents, état privé, annulation et validation/retour après reboot. |
-| `internal/network/luna_wifi_linux.go` | Le moniteur réseau vérifie toutes les cinq minutes les erreurs de mise sous tension du Wi-Fi SDIO sur Luna identifiée par le matériel, sans dérogation par profil manuel. Revalider la puce et toutes ses interfaces sous verrou. Les tentatives sont conservées dans `/run/jeehost/luna-wifi.json` avec l’horloge monotone. Le diagnostic Wi-Fi reste indépendant du secours 4G. |
+| `internal/network/luna_wifi_linux.go` | Le moniteur réseau vérifie toutes les cinq minutes les erreurs de mise sous tension du Wi-Fi SDIO sur Luna identifiée par le matériel, sans dérogation par profil manuel. Revalider la puce et toutes ses interfaces sous verrou. Les tentatives sont conservées dans `/run/jeehost/luna-wifi.json` avec l’horloge monotone. `/var/lib/jeehost/luna-wifi-reset.json` n’existe que pendant une réinitialisation : retrouvé après un reboot, il suspend les essais jusqu’à 24 h d’uptime, car un pilote figé redémarre la box (`kernel.hung_task_panic=1`, à ne jamais désactiver). L’écriture sysfs est bornée à 45 s pour libérer le verrou commun. Le diagnostic Wi-Fi reste indépendant du secours 4G. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
 | `internal/network/link.go` | Connexions actives, informations de liaison, signal et vitesses de liaison Ethernet/Wi-Fi disponibles. |
 | `internal/network/hotspot_clients.go` | Clients associés via iw, noms/IP des seuls baux DHCP valides et voisins de l’interface ; lecture passive bornée, sans historique ni scan. |
@@ -445,6 +445,7 @@ le mode développement peuvent utiliser d’autres répertoires.
 | `/var/lib/jeehost/cellular.json` | Configuration privée 4G, identité modem/SIM, secrets et intentions interrompues ; `internal/cellular`. Ne jamais exposer cet état en HTTP. |
 | `/var/lib/jeehost/cellular-recovery.json` | Budget privé des reconnexions Internet 4G, persisté avant déconnexion, indépendant de la configuration compatible avec les anciens binaires. |
 | `/var/lib/jeehost/automatic-update.json` | Activation, boot Linux, dernier/prochain contrôle et versions bloquées ; `internal/update/automatic.go`. |
+| `/var/lib/jeehost/luna-wifi-reset.json` | `boot_id` de la réinitialisation Wi-Fi Luna en cours, effacé à la fin ; `internal/network/luna_wifi_linux.go`. |
 | `/var/lib/jeehost/self-update-worker.json` | Suivi du worker de mise à jour ; `internal/update/web.go`. |
 | `/run/jeehost/service.lock`, `/run/jeehost/operation.lock` | Unicité du service et exclusion des opérations. |
 | `/run/jeehost/control.sock` | Accès local réservé à root, utilisé notamment par `jeehost status` ; `internal/app` et `internal/cli`. |
