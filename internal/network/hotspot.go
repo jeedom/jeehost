@@ -50,6 +50,15 @@ type wifiProfile struct {
 	Security                 string
 }
 
+func hotspotEnabled(profiles []wifiProfile) bool {
+	for _, p := range profiles {
+		if p.Mode == "ap" && (p.Auto || p.Device != "") {
+			return true
+		}
+	}
+	return false
+}
+
 type profileReader func(context.Context) ([]wifiProfile, error)
 
 // cycleWifiProfiles partage un inventaire réussi entre les contrôles d'un même

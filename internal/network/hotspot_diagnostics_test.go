@@ -13,20 +13,20 @@ func TestHotspotDiagnosticsDoNotSuspendPrimaryInternetOrCellular(t *testing.T) {
 	var notes []string
 	m.Diagnostic = func(reason string) { notes = append(notes, reason); _ = m.hotspotDiagnosticMessage() }
 	for n := 0; n < 3; n++ {
-		m.hotspotDiagnostic("radio", errors.New("radio hotspot indisponible"))
+		m.setNetworkDiagnostic("radio", errors.New("radio hotspot indisponible"))
 	}
-	m.hotspotDiagnostic("firewall", errors.New("partage hotspot indisponible"))
+	m.setNetworkDiagnostic("firewall", errors.New("partage hotspot indisponible"))
 	if ok, err := m.PrimaryInternet(context.Background()); err != nil || !ok {
 		t.Fatal("hotspot blocked primary Internet", ok, err)
 	}
 	if len(notes) != 2 || !strings.Contains(m.hotspotDiagnosticMessage(), "radio") || !strings.Contains(m.hotspotDiagnosticMessage(), "partage") {
 		t.Fatal(notes, m.hotspotDiagnosticMessage())
 	}
-	m.hotspotDiagnostic("radio", nil)
+	m.setNetworkDiagnostic("radio", nil)
 	if message := m.hotspotDiagnosticMessage(); strings.Contains(message, "radio") || !strings.Contains(message, "partage") {
 		t.Fatal(message)
 	}
-	m.hotspotDiagnostic("firewall", nil)
+	m.setNetworkDiagnostic("firewall", nil)
 	if m.hotspotDiagnosticMessage() != "" {
 		t.Fatal("resolved diagnostics retained")
 	}

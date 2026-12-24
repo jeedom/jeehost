@@ -257,6 +257,8 @@ func (p Pending) Public() *Change {
 }
 
 type Report struct {
+	WifiWarning string `json:"wifi_warning,omitempty"`
+
 	CheckedAt time.Time       `json:"checked_at"`
 	Hotspot   *HotspotReport  `json:"hotspot,omitempty"`
 	Priority  *PriorityReport `json:"priority,omitempty"`

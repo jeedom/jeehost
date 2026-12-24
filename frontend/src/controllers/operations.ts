@@ -1050,7 +1050,7 @@ let networkPageStatus: Partial<API.WebStatus> = {};
 let hotspotInitialized = false;
 let networkTaskState = '', networkPendingState = '';
 let networkRead: AbortController | null = null, networkReadAt = 0, networkActionError = '', cellularActionError = '';
-const userNetworkTask = (task: API.TasksTask) => task.kind.startsWith('network-') && !['network-priority','network-hotspot-firewall','network-hotspot-radio'].includes(task.kind);
+const userNetworkTask = (task: API.TasksTask) => task.kind.startsWith('network-') && !['network-priority','network-hotspot-firewall','network-hotspot-radio','network-luna-wifi'].includes(task.kind);
 function taskNotice(tasks: API.TasksTask[], predicate: (task: API.TasksTask) => boolean, id: string, submitting: boolean) {
   const task = (tasks || []).find(predicate);
   const message = submitting ? 'Envoi de la demande…' : task?.status === 'running' ? task.step || 'Opération en cours…' : task?.status === 'succeeded' ? task.step || 'Opération terminée.' : '';
@@ -1178,7 +1178,8 @@ function renderNetwork(s: Partial<API.WebStatus>) {
   networkTaskState=taskState;networkPendingState=pendingState;
   if ((changed && (networkPending?.phase === 'waiting' || latestNetworkTask && latestNetworkTask.status !== 'running')) || networkPending?.phase === 'waiting' && !networkObservationReady()) refreshNetworkReport();
   const error = networkActionError || (!networkBusy && taskFailed(latestNetworkTask) ? latestNetworkTask.error || 'Configuration réseau en échec. Consultez les événements.' : '');
-  setText(el('network-error'),error);el('network-error').hidden=!error || !!networkPending;
+  const messages = [error, networkReport.wifi_warning].filter(Boolean).join(' ');
+  setText(el('network-error'),messages);el('network-error').hidden=!messages || !!networkPending;
   setText(el('network-confirm-error'),networkActionError);el('network-confirm-error').hidden=!networkActionError || !networkPending;
   renderNetworkPending();
 }
@@ -2359,7 +2360,7 @@ el('cellular-form').addEventListener('submit',async event=>{
   cellularPost('configure',body);
 });
 
-Object.assign(kinds, {'network-priority':'Priorité des connexions Internet','network-internet-check':'Réglage du contrôle Internet','cellular-suspend':'Suspension du secours 4G','network-hotspot-install':'Installation de la prise en charge du hotspot'});
+Object.assign(kinds, {'network-luna-wifi':'Récupération du Wi-Fi de la Luna','network-priority':'Priorité des connexions Internet','network-internet-check':'Réglage du contrôle Internet','cellular-suspend':'Suspension du secours 4G','network-hotspot-install':'Installation de la prise en charge du hotspot'});
 function renderHotspot(s: Partial<API.WebStatus>) {
   const h=networkReport?.hotspot;
   if (!h?.enabled || (hotspotPasswordProfile && hotspotPasswordProfile!==h.profile)) clearHotspotPasswords(false);

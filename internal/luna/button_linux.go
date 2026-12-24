@@ -66,6 +66,10 @@ func readSafe(path string) ([]byte, os.FileMode, error) {
 	return data, info.Mode().Perm(), nil
 }
 func (b *Button) identified() ([]byte, os.FileMode, bool) {
+	return b.identifyHandler(true)
+}
+
+func (b *Button) identifyHandler(allowOverride bool) ([]byte, os.FileMode, bool) {
 	// A handler is necessary, never sufficient: hostname, CPU family and the
 	// presence of the Jeedom plugin are not hardware identification.
 	if b == nil {
@@ -77,7 +81,8 @@ func (b *Button) identified() ([]byte, os.FileMode, bool) {
 	}
 	profile, _, err := readSafe(b.ProfilePath)
 	if err == nil {
-		return data, mode, bytes.Equal(bytes.TrimSpace(profile), []byte("luna"))
+		match := bytes.Equal(bytes.TrimSpace(profile), []byte("luna"))
+		return data, mode, match && (allowOverride || b.automaticIdentity(data))
 	}
 	// An explicit invalid/unsafe profile must not fall back to auto-detection.
 	if !errors.Is(err, os.ErrNotExist) || !b.automaticIdentity(data) {
@@ -130,6 +135,16 @@ func (b *Button) IsLuna() bool {
 		return true
 	}
 	_, _, ok := b.identified()
+	return ok
+}
+
+// DetectedLuna requires a hardware match even when a local profile enables
+// the button manually. Unattended hardware resets must not rely on that override.
+func (b *Button) DetectedLuna() bool {
+	if b.NativeBoard() {
+		return true
+	}
+	_, _, ok := b.identifyHandler(false)
 	return ok
 }
 

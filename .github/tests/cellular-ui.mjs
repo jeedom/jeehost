@@ -271,7 +271,9 @@ try {
  await page.click('#tab-hote');assert.equal(await page.inputValue('#hotspot-saved-password'),'');await page.click('#tab-reseau');
  assert.equal(await page.inputValue('#hotspot-password'),'');
  // A cached observation cannot replace a newer explicit network read.
- await page.click('#network-refresh');await page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/network/status');
+ const refresh = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/network/status');
+ await page.click('#network-refresh');
+ await (await refresh).finished();
  observationOverride={...network,checked_at:'2000-01-01T00:00:00Z',hotspot:{...hotspot,active:false,enabled:false},pending:null};
  await nextStatus(page);
  assert.equal(await page.textContent('#hotspot-state'),'Actif');

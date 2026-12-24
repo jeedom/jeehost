@@ -297,7 +297,7 @@ func (m *Manager) reconcileHotspotRadio(ctx context.Context, wifiProfiles profil
 	if wireless, err := m.hasWirelessInterface(); err == nil && !wireless {
 		if before, err := m.loadHotspotRadio(); err == nil && before == nil {
 			if _, err := m.checkRadioConfig(nil); err == nil {
-				m.hotspotDiagnostic("radio", nil)
+				m.setNetworkDiagnostic("radio", nil)
 				return
 			}
 		}
@@ -327,15 +327,15 @@ func (m *Manager) reconcileHotspotRadio(ctx context.Context, wifiProfiles profil
 	}
 	c, err := plan(ctx)
 	if err != nil {
-		m.hotspotDiagnostic("radio", err)
+		m.setNetworkDiagnostic("radio", err)
 		return
 	}
 	if m.hotspotRadioReady(ctx, c) {
-		m.hotspotDiagnostic("radio", nil)
+		m.setNetworkDiagnostic("radio", nil)
 		return
 	}
 	_, err = m.Tasks.StartWhen(serviceCtx, "network-hotspot-radio", func() (bool, error) { return m.Blocked == nil || !m.Blocked(), nil }, func(ctx context.Context, p *tasks.Progress) (result error) {
-		defer func() { m.hotspotDiagnostic("radio", result) }()
+		defer func() { m.setNetworkDiagnostic("radio", result) }()
 		if m.BeforeChange != nil {
 			if err := m.BeforeChange(ctx); err != nil {
 				return err
@@ -351,6 +351,6 @@ func (m *Manager) reconcileHotspotRadio(ctx context.Context, wifiProfiles profil
 		return p.Step("Gestion des interfaces de la radio du hotspot rétablie")
 	})
 	if err != nil && !errors.Is(err, lock.ErrBusy) {
-		m.hotspotDiagnostic("radio", err)
+		m.setNetworkDiagnostic("radio", err)
 	}
 }

@@ -138,7 +138,7 @@ func (m *Manager) reconcileHotspot(ctx context.Context, wifiProfiles profileRead
 	}
 	profiles, err := wifiProfiles(ctx)
 	if err != nil {
-		m.hotspotDiagnostic("firewall", err)
+		m.setNetworkDiagnostic("firewall", err)
 		return
 	}
 	for _, profile := range profiles {
@@ -148,15 +148,15 @@ func (m *Manager) reconcileHotspot(ctx context.Context, wifiProfiles profileRead
 		address := profile.Address
 		ready, err := m.hotspotFirewallReady(ctx, profile.Device, address, profile.UUID)
 		if err != nil {
-			m.hotspotDiagnostic("firewall", err)
+			m.setNetworkDiagnostic("firewall", err)
 			return
 		}
 		if ready {
-			m.hotspotDiagnostic("firewall", nil)
+			m.setNetworkDiagnostic("firewall", nil)
 			continue
 		}
 		_, err = m.Tasks.StartWhen(serviceCtx, "network-hotspot-firewall", func() (bool, error) { return m.Blocked == nil || !m.Blocked(), nil }, func(ctx context.Context, p *tasks.Progress) (result error) {
-			defer func() { m.hotspotDiagnostic("firewall", result) }()
+			defer func() { m.setNetworkDiagnostic("firewall", result) }()
 			v, err := m.nmDevice(ctx, profile.Device)
 			if err != nil || v["GENERAL.CON-UUID"] != profile.UUID || !strings.HasPrefix(v["GENERAL.STATE"], "100") {
 				return errors.New("hotspot modifié avant la reprise du partage")
@@ -167,9 +167,9 @@ func (m *Manager) reconcileHotspot(ctx context.Context, wifiProfiles profileRead
 			return p.Step("Partage du hotspot rétabli après démarrage de Docker")
 		})
 		if err != nil && !errors.Is(err, lock.ErrBusy) {
-			m.hotspotDiagnostic("firewall", err)
+			m.setNetworkDiagnostic("firewall", err)
 		}
 		return
 	}
-	m.hotspotDiagnostic("firewall", nil)
+	m.setNetworkDiagnostic("firewall", nil)
 }
