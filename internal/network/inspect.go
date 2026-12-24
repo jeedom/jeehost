@@ -155,6 +155,7 @@ func (m *Manager) Inspect(ctx context.Context) Report {
 	report.Priority = m.PriorityStatus()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	report.WifiWarning = m.wifiWarning
 	p, err := m.load()
 	if err != nil {
 		report.Error = err.Error()

@@ -7,10 +7,10 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
 const errors=[];
 let pending=null,tasks=[],holdRead=false,releaseRead,failConfirm=false,failCellular=false;
-let networkReads=0;
+let networkReads=0, wifiWarning='';
 const oldAt=new Date(Date.now()-60000).toISOString();
 const nic=address=>({name:'wlan0',connected:true,up:true,wireless:true,ssid:'Maison',manager:'NetworkManager',mode:'dhcp',addresses:[address+'/24'],dns:[],dns_configured:[]});
-const network=fresh=>({checked_at:fresh?new Date().toISOString():oldAt,interfaces:[nic(fresh?'192.168.1.42':'192.168.1.10')],pending,setup:{ready:true}});
+const network=fresh=>({wifi_warning:wifiWarning,checked_at:fresh?new Date().toISOString():oldAt,interfaces:[nic(fresh?'192.168.1.42':'192.168.1.10')],pending,setup:{ready:true}});
 const installation={enabled:true,instance_status:'stopped',container_status:'exited',settings:{image:'ghcr.io/jeedom/core:4.6.2'},state:{id:'a'.repeat(32),phase:'ready',mode:'auto',desired:'running',recovery:{reason:'Panne observée (1/3) : relance en préparation'}}};
 let mobile={checked_at:oldAt,installed:true,available:true,phase:'standby',settings:{enabled:true,apn:'test'},modems:[]};
 const server=createServer(async(req,res)=>{
@@ -84,6 +84,15 @@ try{
  tasks=[{id:'background',kind:'network-priority',status:'succeeded',step:'Priorités appliquées',logs:[],started_at:new Date().toISOString()}, {id:'failed-user',kind:'network-change',status:'failed',error:'Wi-Fi inaccessible',step:'Connexion',logs:[],started_at:oldAt}];
  await nextStatus(page);
  assert.match(await page.textContent('#network-error'),/Wi-Fi inaccessible/,'background reconciliation cannot conceal user failure');
+ wifiWarning='Wi-Fi de la Luna bloqué. Redémarrez la box.';
+ tasks.unshift({...tasks[0],id:'wifi-recovery',kind:'network-luna-wifi'});
+ await page.click('#network-refresh');
+ await wait(()=>document.getElementById('network-error').textContent.includes('Redémarrez'));
+ assert.match(await page.textContent('#network-error'),/Wi-Fi inaccessible/,'Luna warning preserves the last user error');
+ assert.equal(await page.isEnabled('#network-interface'),true,'Wi-Fi warning does not block network settings');
+ wifiWarning='';
+ await page.click('#network-refresh');
+ await wait(()=>!document.getElementById('network-error').textContent.includes('Redémarrez'));
  mobile={...mobile,phase:'uninstalled',installed:false};failCellular=true;
  await nextStatus(page);
  await page.click('#cellular-install');

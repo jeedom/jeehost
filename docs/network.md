@@ -28,6 +28,16 @@ Dans les réglages de la connexion choisie :
 Le Wi-Fi de la box ne peut pas servir simultanément de connexion Internet
 et de [hotspot](hotspot.md).
 
+## Si le Wi-Fi de la Luna se bloque
+
+Sur **Luna**, Jeehost peut réinitialiser la puce Wi-Fi si son pilote signale
+des erreurs répétées. Il laisse les connexions et le hotspot actifs en place.
+Les réseaux enregistrés conservent leurs réglages.
+
+Jeehost espace les essais d’au moins une heure et se limite à trois essais
+sur 24 heures. Si un message dans **Réseau** vous invite à redémarrer la box,
+faites-le depuis **Hôte**.
+
 ## Après un changement
 
 La connexion peut être interrompue quelques instants.

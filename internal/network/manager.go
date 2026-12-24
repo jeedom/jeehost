@@ -19,6 +19,8 @@ import (
 )
 
 type Manager struct {
+	IsLuna            func() bool
+	wifiWarning       string
 	Probe             func(context.Context, string, []string) bool
 	Blocked           func() bool
 	Diagnostic        func(string)

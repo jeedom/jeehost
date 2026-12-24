@@ -393,6 +393,7 @@ explicite prioritaire.
 | `internal/network/nmcli.go` | Commandes NM et décodage multiligne commun aux interfaces, priorités et hotspot ; lectures groupées de profils sans cache, avec rejet des champs attendus manquants. |
 | `internal/network/adapters.go` | Application NetworkManager uniquement ; restauration de compatibilité des anciennes transactions ifupdown/networkd. |
 | `internal/network/setup_*.go` | Préparation opt-in de NetworkManager, import ponctuel des anciens formats simples, masques concurrents, état privé, annulation et validation/retour après reboot. |
+| `internal/network/luna_wifi_linux.go` | Le moniteur réseau vérifie toutes les cinq minutes les erreurs de mise sous tension du Wi-Fi SDIO sur Luna identifiée. Revalider la puce et toutes ses interfaces sous verrou. Les tentatives sont conservées dans `/run/jeehost/luna-wifi.json` avec l’horloge monotone. Le diagnostic Wi-Fi reste indépendant du secours 4G. |
 | `internal/network/interfaces.go` | Lecture des adresses des interfaces système. |
 | `internal/network/link.go` | Connexions actives, informations de liaison, signal et vitesses de liaison Ethernet/Wi-Fi disponibles. |
 | `internal/network/hotspot_clients.go` | Clients associés via iw, noms/IP des seuls baux DHCP valides et voisins de l’interface ; lecture passive bornée, sans historique ni scan. |

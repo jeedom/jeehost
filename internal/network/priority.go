@@ -378,6 +378,7 @@ func (m *Manager) TickUplinks(ctx context.Context) {
 func (m *Manager) RunMonitor(ctx context.Context, cellularTick func(context.Context)) {
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
+	var wifi lunaWifiMonitor
 	for {
 		m.TickUplinks(ctx)
 		// Un seul inventaire des profils Wi-Fi par cycle, jamais conservé
@@ -386,6 +387,7 @@ func (m *Manager) RunMonitor(ctx context.Context, cellularTick func(context.Cont
 		m.reconcileHotspotRadio(ctx, profiles)
 		m.reconcileHotspot(ctx, profiles)
 		cellularTick(ctx)
+		wifi.tick(ctx, m)
 		select {
 		case <-ctx.Done():
 			return

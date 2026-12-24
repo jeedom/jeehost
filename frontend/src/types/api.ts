@@ -190,6 +190,7 @@ export interface DeployImageTransitionRequest {
 
 export interface NetworkReport {
   checked_at: string;
+  wifi_warning?: string;
   hotspot?: NetworkHotspotReport | null;
   priority?: NetworkPriorityReport | null;
   setup?: NetworkSetupReport | null;
