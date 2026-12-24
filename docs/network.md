@@ -35,7 +35,8 @@ des erreurs répétées. Il laisse les connexions et le hotspot actifs en place.
 Les réseaux enregistrés conservent leurs réglages.
 
 Jeehost espace les essais d’au moins une heure et se limite à trois essais
-sur 24 heures. Si un message dans **Réseau** vous invite à redémarrer la box,
+sur 24 heures. Si la box redémarre pendant un essai, Jeehost n’en lance plus
+tant qu’elle n’est pas restée allumée 24 heures. Si un message dans **Réseau** vous invite à redémarrer la box,
 faites-le depuis **Hôte**.
 
 ## Après un changement

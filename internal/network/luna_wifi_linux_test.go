@@ -13,6 +13,7 @@ import (
 
 	"github.com/jeedom/jeehost/internal/atomicfile"
 	"github.com/jeedom/jeehost/internal/lock"
+	"golang.org/x/sys/unix"
 )
 
 const chipID = "mmc0:0001:1"
@@ -53,6 +54,7 @@ func wifiFixture(t *testing.T, driver string) (*Manager, *wifiFake, string) {
 	for _, file := range []string{"bind", "unbind", chipID + "/net/wlan0/ifindex", chipID + "/net/wlan1/ifindex"} {
 		writeFixture(t, m, dir+file, "")
 	}
+	writeFixture(t, m, "/proc/sys/kernel/random/boot_id", oldUUID+"\n")
 	for name := range f.states {
 		writeFixture(t, m, "/sys/class/net/"+name+"/device/uevent", "")
 	}
@@ -266,6 +268,15 @@ func TestLunaWifiDetectsFailureAfterBind(t *testing.T) {
 		if err != nil || len(tasks) != 1 || tasks[0].Status != "failed" || !strings.Contains(m.diagnostics[lunaWifiTask], "reste en erreur") {
 			t.Fatal(tasks, m.diagnostics[lunaWifiTask], err)
 		}
+		if _, err := os.Stat(m.wifiResetPath()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("réinitialisation terminée mais non effacée", err)
+		}
+		// Le délai d’une heure reporte l’essai sans masquer la panne.
+		m.startWifiRecovery(t.Context(), m.lunaRadio(), 65*time.Minute)
+		m.Tasks.Wait()
+		if tasks, err := m.Tasks.List(); err != nil || len(tasks) != 1 || !strings.Contains(m.diagnostics[lunaWifiTask], "reste en erreur") {
+			t.Fatal(tasks, m.diagnostics[lunaWifiTask], err)
+		}
 	})
 }
 
@@ -284,6 +295,86 @@ func TestLunaWifiDoesNotForceHotspotOrClientWhenAPEnabled(t *testing.T) {
 		tasks, err := m.Tasks.List()
 		if err != nil || len(tasks) != 1 || tasks[0].Status != "succeeded" || strings.Contains(strings.Join(f.calls, "\n"), "connection up") {
 			t.Fatal(tasks, f.calls, err)
+		}
+	})
+}
+
+func TestLunaWifiFrozenDriver(t *testing.T) {
+	previous := wifiResetTimeout
+	wifiResetTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { wifiResetTimeout = previous })
+	m, f, dir := wifiFixture(t, "rtl8821cs")
+	// Un tube plein bloque l’écriture comme un pilote figé.
+	unbind := m.path(dir + "unbind")
+	if err := os.Remove(unbind); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(unbind, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := unix.Open(unbind, unix.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for err == nil {
+		_, err = unix.Write(pipe, make([]byte, 4096))
+	}
+	radio := m.lunaRadio()
+	m.startWifiRecovery(t.Context(), radio, time.Hour)
+	m.Tasks.Wait()
+	tasks, err := m.Tasks.List()
+	if err != nil || len(tasks) != 1 || tasks[0].Status != "failed" || !strings.Contains(m.diagnostics[lunaWifiTask], "figée") {
+		t.Fatal(tasks, m.diagnostics[lunaWifiTask], err)
+	}
+	// Le verrou est libéré, le redémarrage de l’hôte reste possible.
+	l, err := lock.Acquire(m.Tasks.LockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	// Même sans nouvelle erreur noyau, l’alerte reste et aucun essai ne repart.
+	f.log = ""
+	var w lunaWifiMonitor
+	w.tick(t.Context(), m, 3*time.Hour)
+	m.startWifiRecovery(t.Context(), radio, 30*time.Hour)
+	m.Tasks.Wait()
+	if tasks, err := m.Tasks.List(); err != nil || len(tasks) != 1 || !strings.Contains(m.diagnostics[lunaWifiTask], "figée") {
+		t.Fatal(tasks, m.diagnostics[lunaWifiTask], err)
+	}
+	// Un détachement tardif est toujours suivi du rattachement.
+	buffer := make([]byte, 4096)
+	for deadline := time.Now().Add(10 * time.Second); m.read(dir+"bind") != chipID; time.Sleep(10 * time.Millisecond) {
+		_, _ = unix.Read(pipe, buffer)
+		if time.Now().After(deadline) {
+			t.Fatal("puce laissée détachée")
+		}
+	}
+	unix.Close(pipe)
+}
+
+func TestLunaWifiSuspendedAfterRebootDuringReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _, dir := wifiFixture(t, "rtl8821cs")
+		// Au redémarrage, /run est vide mais le marqueur du démarrage précédent reste.
+		if err := atomicfile.WriteJSON(m.wifiResetPath(), wifiReset{BootID: "22222222-2222-4222-8222-222222222222"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, at := range []time.Duration{11 * time.Minute, 23 * time.Hour} {
+			m.startWifiRecovery(t.Context(), m.lunaRadio(), at)
+			m.Tasks.Wait()
+			tasks, err := m.Tasks.List()
+			if err != nil || len(tasks) != 0 || m.read(dir+"unbind") != "" || !strings.Contains(m.diagnostics[lunaWifiTask], "suspendus") {
+				t.Fatal(at, tasks, m.diagnostics[lunaWifiTask], err)
+			}
+		}
+		m.startWifiRecovery(t.Context(), m.lunaRadio(), 24*time.Hour)
+		m.Tasks.Wait()
+		tasks, err := m.Tasks.List()
+		if err != nil || len(tasks) != 1 || tasks[0].Status != "succeeded" || m.diagnostics[lunaWifiTask] != "" {
+			t.Fatal(tasks, m.diagnostics[lunaWifiTask], err)
+		}
+		if _, err := os.Stat(m.wifiResetPath()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
 		}
 	})
 }
